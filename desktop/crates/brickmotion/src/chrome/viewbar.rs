@@ -9,6 +9,12 @@ use crate::icons::{self, Icon};
 pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
     let t = app.theme;
     recording_chip(ui, app, area);
+    let selected = app.doc.session().selection_len();
+    let mut toggle_local = false;
+    let mut toggle_collision = false;
+    let mut toggle_joints = false;
+    let mut toggle_smart = false;
+    let mut toggle_auto_plan = false;
     Area::new(Id::unique("viewbar"))
         .order(Order::Middle)
         .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -12.0))
@@ -28,39 +34,152 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
                             (Icon::Move, "Move Tool", crate::Tool::Move, "model.move"),
                             (Icon::Rotate, "Rotate Tool", crate::Tool::Rotate, "model.rotate_tool"),
                         ] {
-                            let tip = if doc_on { label } else { "Open a model to edit" };
-                            if super::icon_button_tip(ui, &t, i, label, tip, doc_on, app.edit.tool == tool, 28.0).clicked() {
-                                app.requested.push(cmd);
+                            let active = app.edit.tool == tool && app.viewport.nav_mode.is_none();
+                            let tip = if !doc_on {
+                                "Open a model to edit"
+                            } else if active && tool != crate::Tool::Select {
+                                "Click again to unselect"
+                            } else {
+                                label
+                            };
+                            if super::icon_button_tip(ui, &t, i, label, tip, doc_on, active, 28.0).clicked() {
+                                app.viewport.nav_mode = None;
+                                if app.edit.tool == tool && tool != crate::Tool::Select {
+                                    app.edit.tool = crate::Tool::Select;
+                                } else {
+                                    app.requested.push(cmd);
+                                }
+                            }
+                        }
+                        // Smart Joints toggle pill (joint-based rotations in Build & Animate).
+                        {
+                            let on = app.edit.smart_joints;
+                            let tip = if !doc_on {
+                                "Open a model to use Smart Joints"
+                            } else if on {
+                                "Smart Joints ON: rotate articulated joints about their real axis (click to turn off)"
+                            } else {
+                                "Smart Joints OFF: click to enable joint-based rotation rings and limits"
+                            };
+                            let (r, resp) = ui.allocate_exact_size(vec2(54.0, 28.0), if doc_on { Sense::click() } else { Sense::hover() });
+                            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, doc_on, on, "Joints Tool"));
+                            if on {
+                                ui.painter().rect_filled(r, t.radius, t.accent_bg());
+                            } else if doc_on && resp.hovered() {
+                                ui.painter().rect_filled(r, t.radius, t.bg3);
+                            }
+                            let fg = if on {
+                                t.accent
+                            } else if !doc_on {
+                                t.text3
+                            } else if resp.hovered() {
+                                t.text1
+                            } else {
+                                t.text2
+                            };
+                            ui.painter().text(r.center(), Align2::CENTER_CENTER, "Joints", egui::FontId::proportional(11.5), fg);
+                            if resp.on_hover_text(tip).clicked() && doc_on {
+                                toggle_smart = true;
                             }
                         }
                         sep(ui, &t);
                         for (i, label, mode) in [(Icon::Orbit, "Orbit", DragMode::Orbit), (Icon::Pan, "Pan", DragMode::Pan), (Icon::Search, "Zoom", DragMode::Zoom)] {
-                            if icon_button(ui, &t, i, label, true, app.viewport.mode == mode, 28.0).clicked() {
-                                app.viewport.mode = mode;
+                            let active = app.viewport.nav_mode == Some(mode);
+                            let tip = if active { format!("{label} — click again to unselect") } else { label.to_owned() };
+                            if super::icon_button_tip(ui, &t, i, label, &tip, true, active, 28.0).clicked() {
+                                app.viewport.nav_mode = if active { None } else { Some(mode) };
                             }
                         }
                         sep(ui, &t);
                         if icon_button(ui, &t, Icon::Fit, "Fit All", true, false, 28.0).clicked() {
                             app.requested.push("view.fit");
                         }
-                        icon_button(ui, &t, Icon::LookAt, "Look At Selection", false, false, 28.0);
+                        let can_look_at = selected > 0;
+                        let look_tip = if can_look_at { "Frame Selection (⌘F)" } else { "Select a piece to frame" };
+                        if super::icon_button_tip(ui, &t, Icon::LookAt, "Look At Selection", look_tip, can_look_at, false, 28.0).clicked() {
+                            app.requested.push("view.frame_selection");
+                        }
                         if icon_button(ui, &t, Icon::Home, "Home", true, false, 28.0).clicked() {
                             app.requested.push("view.home");
                         }
                         sep(ui, &t);
-                        let pieces = popover_button(ui, &t, Some("Pieces"), Icon::Brick, "Pieces", true);
+                        let scope_label = match app.edit.pick_scope {
+                            crate::edit::PickScope::Submodels => "Submodels",
+                            crate::edit::PickScope::Pieces => "Pieces",
+                        };
+                        let pieces = popover_button(ui, &t, Some(scope_label), Icon::Brick, "Click selects", true);
                         egui::Popup::from_toggle_button_response(&pieces).gap(8.0).show(|ui| {
-                            ui.set_min_width(180.0);
-                            ui.label(super::caption("Click selects", &t));
-                            let _ = ui.add(egui::Button::selectable(true, "Pieces"));
-                            for other in ["Submodels", "Whole step", "Connections"] {
-                                ui.add_enabled(false, egui::Button::selectable(false, other)).on_disabled_hover_text("Coming soon");
+                            use super::menu;
+                            use crate::edit::PickScope;
+                            menu::prepare_width(ui, 212.0);
+                            menu::section(ui, &t, "Click selects");
+                            if menu::item_check_note(
+                                ui,
+                                &t,
+                                "Submodels",
+                                (app.edit.pick_scope == PickScope::Pieces).then_some("⌥"),
+                                app.edit.pick_scope == PickScope::Submodels,
+                                true,
+                            ) {
+                                app.edit.pick_scope = PickScope::Submodels;
+                            }
+                            if menu::item_check_note(
+                                ui,
+                                &t,
+                                "Pieces",
+                                (app.edit.pick_scope == PickScope::Submodels).then_some("⌥"),
+                                app.edit.pick_scope == PickScope::Pieces,
+                                true,
+                            ) {
+                                app.edit.pick_scope = PickScope::Pieces;
+                            }
+                            menu::separator(ui, &t);
+                            for other in ["Whole step", "Connections"] {
+                                let _ = menu::item_check_note(ui, &t, other, Some("Soon"), false, false);
                             }
                         });
-                        popover_button(ui, &t, None, Icon::Sliders, "Display", false);
+                        let disp = popover_button(ui, &t, None, Icon::Sliders, "Display", true);
+                        egui::Popup::from_toggle_button_response(&disp).gap(8.0).show(|ui| {
+                            use super::menu;
+                            menu::prepare_width(ui, 232.0);
+                            menu::section(ui, &t, "Viewport & editing");
+                            if menu::item_toggle(ui, &t, Some(Icon::Target), "Local Axes", Some("L"), app.edit.local_axes, true) {
+                                toggle_local = true;
+                            }
+                            if menu::item_toggle(ui, &t, Some(Icon::Magnet), "Collision Checks", Some("K"), app.edit.collision, true) {
+                                toggle_collision = true;
+                            }
+                            if menu::item_toggle(ui, &t, Some(Icon::Rotate), "Smart Joints", Some("J"), app.edit.smart_joints, true) {
+                                toggle_smart = true;
+                            }
+                            if menu::item_toggle(ui, &t, Some(Icon::Eye), "Joint Markers", None, app.joints.show, true) {
+                                toggle_joints = true;
+                            }
+                            menu::separator(ui, &t);
+                            if menu::item_toggle(ui, &t, Some(Icon::Plan), "Plan Automatically", None, app.prefs.auto_plan, true) {
+                                toggle_auto_plan = true;
+                            }
+                        });
                     });
                 });
         });
+    if toggle_local {
+        app.requested.push("view.local_axes");
+    }
+    if toggle_collision {
+        app.requested.push("edit.collision");
+    }
+    if toggle_joints {
+        app.requested.push("view.joints");
+    }
+    if toggle_smart {
+        app.requested.push("edit.smart_joints");
+    }
+    if toggle_auto_plan {
+        app.prefs.auto_plan = !app.prefs.auto_plan;
+        let _ = app.prefs.save(&app.support);
+        app.apply_viewport_prefs();
+    }
     if let Some(p) = &app.edit.placement {
         let short = super::library::short_name(&p.part.name);
         let status = p.status_text();
@@ -70,6 +189,11 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
                 egui::Color32::from_rgb(0xe5, 0x48, 0x4d)
             }
             _ => t.text1,
+        };
+        let hint = if p.is_moving() {
+            "Release to drop · Alt free · R turn · Tab grip · Esc cancel"
+        } else {
+            "Click to place · Alt free · R turn · Tab grip · Esc cancel"
         };
         Area::new(Id::unique("placement-hud"))
             .order(Order::Middle)
@@ -86,36 +210,29 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
                             ui.spacing_mut().item_spacing.x = 8.0;
                             ui.label(RichText::new(short).strong().size(11.5).color(t.text1));
                             ui.label(RichText::new(status).strong().size(11.5).color(status_color));
-                            ui.label(
-                                RichText::new("Click to place · R turn · Tab grip · Esc cancel")
-                                    .size(11.0)
-                                    .color(t.text3),
-                            );
+                            ui.label(RichText::new(hint).size(11.0).color(t.text3));
                         });
                     });
             });
-    } else {
-        let selected = app.doc.session().selection().len();
-        if selected > 0 {
-            Area::new(Id::unique("selection-chip"))
-                .order(Order::Middle)
-                .anchor(Align2::LEFT_BOTTOM, vec2(12.0, -14.0))
-                .constrain_to(area)
-                .show(ui.ctx(), |ui| {
-                    Frame::NONE
-                        .fill(t.float_fill())
-                        .stroke(Stroke::new(1.0, t.border))
-                        .corner_radius(8)
-                        .inner_margin(Margin::symmetric(10, 5))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                let word = if selected == 1 { "piece" } else { "pieces" };
-                                ui.label(RichText::new(format!("{selected} {word}")).strong().size(11.5).color(t.text1));
-                                ui.label(RichText::new("selected").size(11.5).color(t.text2));
-                            });
+    } else if selected > 0 {
+        Area::new(Id::unique("selection-chip"))
+            .order(Order::Middle)
+            .anchor(Align2::LEFT_BOTTOM, vec2(12.0, -14.0))
+            .constrain_to(area)
+            .show(ui.ctx(), |ui| {
+                Frame::NONE
+                    .fill(t.float_fill())
+                    .stroke(Stroke::new(1.0, t.border))
+                    .corner_radius(8)
+                    .inner_margin(Margin::symmetric(10, 5))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let word = if selected == 1 { "piece" } else { "pieces" };
+                            ui.label(RichText::new(format!("{selected} {word}")).strong().size(11.5).color(t.text1));
+                            ui.label(RichText::new("selected").size(11.5).color(t.text2));
                         });
-                });
-        }
+                    });
+            });
     }
 }
 

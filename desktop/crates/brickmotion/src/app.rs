@@ -88,6 +88,10 @@ pub struct BrickMotionApp {
     colors: Option<std::rc::Rc<Vec<bm::ColorInfo>>>,
     /// The Browser's model tree.
     pub tree: chrome::tree::Tree,
+    /// Floating Browser layout (position offset, size, collapsed).
+    pub browser: chrome::browser::BrowserState,
+    /// Floating Properties layout (hidden, collapsed, offset, width).
+    pub properties: chrome::properties::PropertiesState,
     /// The command palette.
     pub palette: crate::palette::Palette,
     /// Tests: file dialogs are recorded here instead of shown.
@@ -147,6 +151,8 @@ pub struct BrickMotionApp {
     pub clipboard_image: Option<(usize, usize, Vec<u8>)>,
     /// A file export waiting for its save panel.
     pub(crate) pending_export: Option<crate::export_files::PendingExport>,
+    /// A parts inventory preparing on its own thread.
+    pub(crate) pending_inventory: Option<crate::inventory::PendingInventory>,
     /// Build playback transport, planner status, and cached timeline/lanes.
     pub transport: crate::transport::Transport,
     /// The camera key or move shown in the Camera panel, with its clock.
@@ -174,6 +180,11 @@ pub struct BrickMotionApp {
     pub queue_panel: chrome::queue_panel::QueuePanel,
     pub movie: chrome::export_movie::MoviePanel,
     pub still: chrome::export_still::StillPanel,
+    /// Model Checks floating panel and last refused edit.
+    pub checks: chrome::checks_panel::ChecksPanel,
+    pub loose: chrome::loose_panel::LoosePanel,
+    pub fits: chrome::fits_panel::FitsPanel,
+    pub last_refusal: Option<String>,
     /// View › Record Viewport.
     pub recording: crate::recording::RecordingState,
     /// (generation, version) → how many submodels can be filmed; read by `ctx` every frame.
@@ -235,6 +246,8 @@ impl BrickMotionApp {
             text_focus: false,
             palette: Default::default(),
             tree: Default::default(),
+            browser: Default::default(),
+            properties: Default::default(),
             snap: None,
             colors: None,
             dialog_requests: Vec::new(),
@@ -267,6 +280,7 @@ impl BrickMotionApp {
             clipboard_fails: false,
             clipboard_image: None,
             pending_export: None,
+            pending_inventory: None,
             transport: crate::transport::Transport::default(),
             camera_selection: None,
             director: false,
@@ -284,6 +298,10 @@ impl BrickMotionApp {
             queue_panel: Default::default(),
             movie: Default::default(),
             still: Default::default(),
+            checks: Default::default(),
+            loose: Default::default(),
+            fits: Default::default(),
+            last_refusal: None,
             recording: Default::default(),
             submodel_count: Default::default(),
             window: None,
@@ -317,10 +335,48 @@ impl BrickMotionApp {
                 && self.has_document
                 && self.prefs.auto_plan
                 && self.piece_count() > 0
-                && self.transport.state.plan == bm::playback::PlanState::Idle
+                && (self.transport.state.plan == bm::playback::PlanState::Idle || self.transport.state.stale)
                 && let Some(vp) = self.doc.viewport()
             {
                 self.transport.plan(vp);
+            }
+        }
+    }
+
+    /// Closes right-hand floating editors so Properties (or a Settings page) can take focus cleanly.
+    pub fn close_floating_editors(&mut self) {
+        self.look.open = false;
+        self.checks.open = false;
+        self.loose.open = false;
+        self.fits.open = false;
+        self.queue_panel.open = false;
+        self.movie.open = false;
+        self.still.open = false;
+        self.panels.camera = false;
+        self.panels.camera_focus = None;
+        self.camera_selection = None;
+        self.motion.target = None;
+        self.joints.open = None;
+    }
+
+    /// Focuses the viewport on a submodel path (empty returns to the main model), matching web's submodel view.
+    pub fn focus_submodel(&mut self, path: &[String]) {
+        self.cancel_placement();
+        let c = self.doc.session().focus(path);
+        let ok = c.refused.is_none();
+        self.edited(c);
+        if ok {
+            self.edit.step = None;
+            self.transport.focused_step = None;
+            self.transport.step_preview = None;
+            self.snap = None;
+            let has_pieces = self.piece_count() > 0;
+            if let Some(vp) = self.doc.viewport() {
+                vp.show_rest();
+                vp.fit_all();
+                if self.workspace == Workspace::Animate && self.prefs.auto_plan && has_pieces {
+                    self.transport.plan(vp);
+                }
             }
         }
     }
@@ -413,6 +469,11 @@ impl BrickMotionApp {
         self.flights.reset();
         self.motion = Default::default();
         self.joints.reset();
+        self.checks.reset();
+        self.loose.reset();
+        self.fits.reset();
+        self.pending_inventory = None;
+        self.last_refusal = None;
         // The old document (and its renderer) goes, off this thread; the widget sets the new one up.
         crate::loader::retire(std::mem::replace(&mut self.doc, doc));
         self.viewport.reset();
@@ -587,8 +648,10 @@ impl BrickMotionApp {
             workspace: self.workspace,
             playing: self.transport.state.playing || self.transport.state.waiting_to_play,
             joints: self.joints.show,
+            smart_joints: self.edit.smart_joints,
             recording: self.recording(),
             submodels: self.submodel_count(),
+            orthographic: self.doc.camera().is_some_and(|c| c.orthographic),
         }
     }
 
@@ -658,14 +721,44 @@ impl BrickMotionApp {
             }
             "view.fit" | "view.home" => self.viewport.queue(ViewOp::Fit),
             "view.frame_selection" => self.viewport.queue(ViewOp::FrameSelection),
+            "view.front" => self.viewport.queue(ViewOp::Preset(bm::ViewPreset::Front)),
+            "view.back" => self.viewport.queue(ViewOp::Preset(bm::ViewPreset::Back)),
+            "view.left" => self.viewport.queue(ViewOp::Preset(bm::ViewPreset::Left)),
+            "view.right" => self.viewport.queue(ViewOp::Preset(bm::ViewPreset::Right)),
+            "view.top" => self.viewport.queue(ViewOp::Preset(bm::ViewPreset::Top)),
+            "view.bottom" => self.viewport.queue(ViewOp::Preset(bm::ViewPreset::Bottom)),
+            "view.orthographic" => {
+                if let Some(vp) = self.doc.viewport() {
+                    let on = vp.camera().orthographic;
+                    vp.set_orthographic(!on);
+                }
+            }
             "view.palette" => self.palette.show_palette(),
-            "tool.select" => self.edit.tool = crate::edit::Tool::Select,
+            "tool.select" => {
+                self.edit.tool = crate::edit::Tool::Select;
+                self.viewport.nav_mode = None;
+            }
             "model.add_part" => {
+                self.browser.collapsed = false;
                 self.browser_tab = 3;
                 self.focus_filter = true;
             }
-            "model.move" => self.edit.tool = crate::edit::Tool::Move,
-            "model.rotate_tool" => self.edit.tool = crate::edit::Tool::Rotate,
+            "model.move" => {
+                self.viewport.nav_mode = None;
+                self.edit.tool = if self.edit.tool == crate::edit::Tool::Move {
+                    crate::edit::Tool::Select
+                } else {
+                    crate::edit::Tool::Move
+                };
+            }
+            "model.rotate_tool" => {
+                self.viewport.nav_mode = None;
+                self.edit.tool = if self.edit.tool == crate::edit::Tool::Rotate {
+                    crate::edit::Tool::Select
+                } else {
+                    crate::edit::Tool::Rotate
+                };
+            }
             "model.rotate" => crate::edit::turn(self, true),
             "model.rotate_back" => crate::edit::turn(self, false),
             "model.recolour" => self.swatches.open(chrome::swatches::Target::Selection),
@@ -684,6 +777,12 @@ impl BrickMotionApp {
             "edit.cut" => crate::edit::cut(self),
             "edit.paste" => crate::edit::paste(self),
             "view.local_axes" => self.edit.local_axes = !self.edit.local_axes,
+            "edit.smart_joints" => {
+                self.edit.smart_joints = !self.edit.smart_joints;
+                if !self.edit.smart_joints && !self.joints.show {
+                    self.joints.open = None;
+                }
+            }
             "edit.collision" => self.edit.collision = !self.edit.collision,
             "step.edit" => {
                 if let Some(i) = self.edit.step {
@@ -809,7 +908,31 @@ impl BrickMotionApp {
             "file.export_ldraw" => self.export_bytes(crate::FileExport::Ldraw, None),
             "file.export_plan" => self.export_bytes(crate::FileExport::Plan, None),
             "edit.copy_viewport" => self.copy_viewport_image(),
-            "model.look" | "view.look" => chrome::look_panel::toggle(self),
+            "model.look" | "view.look" => {
+                if !self.look.open {
+                    self.properties_page = chrome::properties::Page::Inspector;
+                }
+                chrome::look_panel::toggle(self);
+            }
+            "inspect.model_checks" => {
+                if !self.checks.open {
+                    self.properties_page = chrome::properties::Page::Inspector;
+                }
+                chrome::checks_panel::toggle(self);
+            }
+            "model.seat_loose" => {
+                if !self.loose.open {
+                    self.properties_page = chrome::properties::Page::Inspector;
+                }
+                chrome::loose_panel::toggle(self);
+            }
+            "model.what_fits" => {
+                if !self.fits.open {
+                    self.properties_page = chrome::properties::Page::Inspector;
+                }
+                chrome::fits_panel::toggle(self);
+            }
+            "model.inventory" | "file.import_inventory" => self.open_inventory_dialog(),
             "output.render_queue" => chrome::queue_panel::toggle(self),
             "output.export_still" => chrome::export_still::toggle(self),
             "file.export_movie" => chrome::export_movie::open(self, Vec::new()),
@@ -931,13 +1054,22 @@ impl BrickMotionApp {
                 }
             }
             "model.build_settings" => {
+                self.close_floating_editors();
+                self.properties.hidden = false;
+                self.properties.collapsed = false;
                 self.properties_page = chrome::properties::Page::BuildSettings;
             }
             "video.flights" => {
+                self.close_floating_editors();
+                self.properties.hidden = false;
+                self.properties.collapsed = false;
                 self.properties_page = chrome::properties::Page::BuildSettings;
                 self.build_settings.scroll_to_flights = true;
             }
             "video.staging" => {
+                self.close_floating_editors();
+                self.properties.hidden = false;
+                self.properties.collapsed = false;
                 self.properties_page = chrome::properties::Page::Staging;
             }
             "video.straighten" => {
@@ -945,7 +1077,10 @@ impl BrickMotionApp {
                 self.edited(c);
                 self.staging.straighten = false;
             }
-            "video.snap_sound" | "video.mix" => {
+            "video.snap_sound" => {
+                self.close_floating_editors();
+                self.properties.hidden = false;
+                self.properties.collapsed = false;
                 self.properties_page = chrome::properties::Page::SnapSound;
             }
             _ => return false,
@@ -956,6 +1091,7 @@ impl BrickMotionApp {
     /// After an edit: a refusal becomes a notice.
     pub(crate) fn edited(&mut self, c: bm::Changed) {
         if let Some(why) = c.refused {
+            self.last_refusal = Some(why.clone());
             crate::notices::push(&mut self.notices, Notice::Warning { title: "Couldn't edit".into(), detail: why });
         }
     }
@@ -977,16 +1113,34 @@ impl BrickMotionApp {
         self.begin_placement_at(part, step, None);
     }
 
+    /// Starts placing a library part with the ghost starting at `at` (viewport pixels from the top
+    /// left) when given, else the viewport centre.
+    pub fn begin_placement_from(&mut self, part: bm::library::PartMatch, at: Option<bm::Vec2>) {
+        let step = self.edit.step;
+        self.begin_placement_with_point(part, step, None, at);
+    }
+
     /// Starts placing a library part targeting a specific `(step, before)` arrival slot.
     pub fn begin_placement_at(&mut self, part: bm::library::PartMatch, step: Option<usize>, before: Option<usize>) {
+        self.begin_placement_with_point(part, step, before, None);
+    }
+
+    fn begin_placement_with_point(
+        &mut self,
+        part: bm::library::PartMatch,
+        step: Option<usize>,
+        before: Option<usize>,
+        at: Option<bm::Vec2>,
+    ) {
         if !self.has_document {
             return;
         }
-        let at = self
-            .viewport
-            .last_rect
-            .map(|r| bm::Vec2::new((r.width() * 0.5) as f64, (r.height() * 0.5) as f64))
-            .unwrap_or_else(|| bm::Vec2::new(320.0, 240.0));
+        let at = at.unwrap_or_else(|| {
+            self.viewport
+                .last_rect
+                .map(|r| bm::Vec2::new((r.width() * 0.5) as f64, (r.height() * 0.5) as f64))
+                .unwrap_or_else(|| bm::Vec2::new(320.0, 240.0))
+        });
         let colour = self.edit.colour;
         let collision = self.edit.collision;
         let p = {
@@ -1019,7 +1173,9 @@ impl BrickMotionApp {
         };
         match outcome {
             Some(crate::placement::Placed::Done) => {
-                if let Some(p) = self.edit.placement.take() {
+                if let Some(p) = self.edit.placement.take()
+                    && !p.is_moving()
+                {
                     self.history.record_part(&p.part.name, &p.part.description, &p.part.category);
                     let _ = self.history.save(&self.support);
                 }
@@ -1029,7 +1185,17 @@ impl BrickMotionApp {
                 ctx.request_repaint();
             }
             Some(crate::placement::Placed::Refused(why)) => {
-                crate::notices::push(&mut self.notices, Notice::Warning { title: "Couldn't place part".into(), detail: why });
+                let moving = self.edit.placement.as_ref().is_some_and(|p| p.is_moving());
+                if moving {
+                    self.cancel_placement();
+                }
+                self.last_refusal = Some(why.clone());
+                let title = if moving { "Couldn't move piece" } else { "Couldn't place part" };
+                crate::notices::push(&mut self.notices, Notice::Warning { title: title.into(), detail: why });
+            }
+            Some(crate::placement::Placed::Cancelled) => {
+                self.cancel_placement();
+                ctx.request_repaint();
             }
             None => {
                 ctx.request_repaint_after(Duration::from_millis(30));
@@ -1061,6 +1227,11 @@ impl BrickMotionApp {
         self.flights.reset();
         self.motion = Default::default();
         self.joints.reset();
+        self.checks.reset();
+        self.loose.reset();
+        self.fits.reset();
+        self.pending_inventory = None;
+        self.last_refusal = None;
         let mut s = bm::Session::new();
         match s.new_blank() {
             Ok(_) => {
@@ -1214,6 +1385,7 @@ impl BrickMotionApp {
         }
         self.queue.poll();
         self.poll_logo();
+        self.poll_inventory();
     }
 
     /// The window's context once the app has run a frame (None in window-less tests).
@@ -1348,6 +1520,9 @@ impl eframe::App for BrickMotionApp {
             self.keys.sync(self.doc.session());
             crate::flights::poll(self, ui.ctx());
             chrome::joints::sync(self, ui.ctx());
+            chrome::checks_panel::sync(self, ui.ctx());
+            chrome::loose_panel::sync(self, ui.ctx());
+            chrome::fits_panel::sync(self, ui.ctx());
             crate::flight_path::delete_key(self, ui.ctx());
             chrome::keys_track::delete_key(self, ui.ctx());
         }
@@ -1357,9 +1532,6 @@ impl eframe::App for BrickMotionApp {
             chrome::camera_lane::sync(self);
         }
         chrome::titlebar::show(ui, self);
-        if self.workspace == Workspace::Animate {
-            chrome::timeline::show(ui, self);
-        }
         chrome::central(ui, self);
         self.start_startup();
         crate::palette::show(ui, self);
@@ -1372,7 +1544,7 @@ impl eframe::App for BrickMotionApp {
         self.poll_placement(ui.ctx());
         self.previews.frame_end();
         self.autosave(std::time::Instant::now());
-        if self.autosaving.is_some() {
+        if self.autosaving.is_some() || self.inventory_pending() {
             ui.ctx().request_repaint_after(Duration::from_millis(50)); // to take its result
         }
         if self.quitting {

@@ -79,10 +79,35 @@ struct LoosePieces {
   std::vector<LoosePiece> pieces;
   std::string error;
 };
+using LoosePieceList = std::vector<LoosePiece>;
+
+/// Safe rows, minus every row that rests (at any depth) on a row that is not chosen.
+PieceList initialLooseChoice(const LoosePieceList& rows);
+/// The first listed holder up `piece`'s `onto` chain that is not in `chosen`, or UINT32_MAX.
+uint32_t looseWaitingOn(const LoosePieceList& rows, uint32_t piece, const PieceList& chosen);
+/// `chosen` without `piece` and every listed piece seated onto it, at any depth.
+PieceList looseUncheck(const LoosePieceList& rows, uint32_t piece, const PieceList& chosen);
+/// Row subtitle for a loose piece (offset, angle, holder, and safety note).
+std::string looseDetail(const LoosePiece& row, const std::string& ontoName);
+/// Row subtitle for a BrickNet habit suggestion ("In 1,234 of 67,185 BrickNet models").
+std::string habitWhy(const HabitFit& fit);
+
 struct JointEdit {
   PieceList pieces;
   uint32_t pivot = UINT32_MAX;
   PartPose pose;
+  std::string error;
+};
+
+/// Kinematic branch, resolved axis/pivot, and collision-free angular & slide travel for one joint.
+struct JointInfo {
+  PieceList pieces;
+  JointType type = JointType::Fixed;
+  Vec3 pivot, axis;
+  bool canTurn = false, canSlide = false, fullTurn = false;
+  double minDeg = 0, maxDeg = 0;
+  double minSlide = 0, maxSlide = 0;
+  std::string minBlocker, maxBlocker;
   std::string error;
 };
 
@@ -104,6 +129,12 @@ class AssemblyInspection {
   LoosePieces loosePieces();
   /// Degrees signed about the joint axis. Zero separates the moving branch along its release.
   JointEdit changeJoint(uint32_t fixed, uint32_t moving, double degrees, bool collision);
+  /// Kinematic branch and collision-free angular / slide limits for `(fixed, moving)`.
+  JointInfo jointInfo(uint32_t fixed, uint32_t moving, bool collision);
+  /// Turns (`degrees`, up to ±360°) and/or slides (`slideLdu`) the moving branch; `axisOverride`
+  /// (when non-zero on a ball joint) chooses the rotation axis. Both zero detaches along release.
+  JointEdit changeJointEx(uint32_t fixed, uint32_t moving, double degrees, double slideLdu, Vec3 axisOverride,
+                          bool collision);
 
  private:
   friend void ::bmappRetainAssemblyInspection(bmapp::AssemblyInspection*);

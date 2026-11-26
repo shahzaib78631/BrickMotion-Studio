@@ -4,6 +4,7 @@ pub mod geom;
 pub mod camera;
 pub mod export;
 pub mod gizmo;
+pub mod inventory;
 pub mod keys;
 pub mod library;
 pub mod motion;
@@ -88,6 +89,11 @@ impl Document {
 
     pub fn viewport(&mut self) -> Option<&mut Viewport> {
         self.viewport.as_mut()
+    }
+
+    /// The viewport camera, without needing the viewport mutably.
+    pub fn camera(&self) -> Option<Camera> {
+        self.viewport.as_ref().map(|v| v.camera())
     }
 
     pub fn parts(&mut self) -> (&Session, Option<&mut Viewport>) {

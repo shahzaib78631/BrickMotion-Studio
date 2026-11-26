@@ -272,13 +272,69 @@ void bm_session_select_none(BmSession* s) {
 void bm_session_hide(BmSession* s, const uint32_t* pieces, size_t n) {
   if (s) guardVoid([&] { s->s->hide(list(pieces, n)); });
 }
+void bm_session_show(BmSession* s, const uint32_t* pieces, size_t n) {
+  if (s) guardVoid([&] { s->s->show(list(pieces, n)); });
+}
 void bm_session_show_all(BmSession* s) {
   if (s) guardVoid([&] { s->s->showAll(); });
+}
+void bm_session_part_at(const BmSession* s, uint32_t piece, BmString* name, BmString* description, BmString* category) {
+  if (name) *name = BmString{nullptr, 0};
+  if (description) *description = BmString{nullptr, 0};
+  if (category) *category = BmString{nullptr, 0};
+  if (!s) return;
+  guardVoid([&] {
+    const bmapp::PartMatch m = s->s->partAt(piece);
+    if (name) *name = make(m.name);
+    if (description) *description = make(m.description);
+    if (category) *category = make(m.category);
+  });
+}
+int32_t bm_session_part_color(const BmSession* s, uint32_t piece) {
+  if (!s) return 16;
+  return guard<int32_t>(16, [&] { return static_cast<int32_t>(s->s->partColor(piece)); });
 }
 size_t bm_session_pieces_of_row(const BmSession* s, const char* id, uint32_t* out, size_t cap) {
   if (!s || !id) return 0;
   return guard<size_t>(0, [&] {
     std::vector<uint32_t> p = s->s->piecesOfRow(id);
+    for (size_t i = 0; i < p.size() && i < cap && out; ++i) out[i] = p[i];
+    return p.size();
+  });
+}
+
+BmChange bm_session_focus(BmSession* s, const char* const* path, size_t n) {
+  return change(s, [&] {
+    bmapp::StringList list;
+    list.reserve(path ? n : 0);
+    for (size_t i = 0; path && i < n; ++i)
+      if (path[i]) list.emplace_back(path[i]);
+    return s->s->focus(list);
+  });
+}
+
+BmString bm_session_focused(const BmSession* s) {
+  if (!s) return BmString{nullptr, 0};
+  return guard(BmString{nullptr, 0}, [&] { return make(s->s->focused()); });
+}
+
+BmString bm_session_focus_path(const BmSession* s) {
+  if (!s) return BmString{nullptr, 0};
+  return guard(BmString{nullptr, 0}, [&] {
+    const bmapp::StringList p = s->s->focusPath();
+    std::string joined;
+    for (size_t i = 0; i < p.size(); ++i) {
+      if (i > 0) joined.push_back('\n');
+      joined += p[i];
+    }
+    return make(joined);
+  });
+}
+
+size_t bm_session_use_pieces(const BmSession* s, uint32_t piece, uint32_t* out, size_t cap) {
+  if (!s) return 0;
+  return guard<size_t>(0, [&] {
+    const std::vector<uint32_t> p = s->s->usePieces(piece);
     for (size_t i = 0; i < p.size() && i < cap && out; ++i) out[i] = p[i];
     return p.size();
   });

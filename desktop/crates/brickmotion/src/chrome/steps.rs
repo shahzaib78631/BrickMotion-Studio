@@ -16,7 +16,6 @@ use crate::commands::{enabled, find};
 use crate::icons::{self, Icon};
 
 const ROW_H: f32 = 24.0;
-const MAX_H: f32 = 420.0;
 const COMMIT_INTERVAL: Duration = Duration::from_millis(300);
 
 #[derive(Debug)]
@@ -101,6 +100,14 @@ impl StepsState {
         self.rows.get(i)
     }
 
+    pub fn open_all(&mut self) {
+        self.open = (0..self.rows.len()).collect();
+    }
+
+    pub fn collapse_all(&mut self) {
+        self.open.clear();
+    }
+
     fn items_of(&mut self, s: &bm::Session, step: usize) -> &[ItemRow] {
         self.items.entry(step).or_insert_with(|| s.step_items(step))
     }
@@ -140,7 +147,7 @@ impl StepsState {
     }
 }
 
-pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
+pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) {
     let t0 = Instant::now();
     let t = app.theme;
     app.steps.sync(app.doc.session());
@@ -197,10 +204,13 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
     let mut clicked_item: Option<(Vec<u32>, egui::Modifiers)> = None;
     let mut menu_cmd: Option<(usize, &'static str)> = None;
 
+    let content_h = (lines.len() as f32 * ROW_H).max(ROW_H);
+    let scroll_h = if pinned_h { body_h } else { content_h.min(body_h) };
     egui::ScrollArea::vertical()
         .id_salt("steps-list")
-        .max_height(MAX_H)
-        .auto_shrink([false, true])
+        .min_scrolled_height(scroll_h)
+        .max_height(body_h)
+        .auto_shrink([false, !pinned_h])
         .show_rows(ui, ROW_H, lines.len(), |ui, range| {
             for idx in range {
                 match lines[idx] {
@@ -256,18 +266,19 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
                         let mut ctx_for_step = app.ctx();
                         ctx_for_step.step = Some(i);
                         resp.context_menu(|ui| {
-                            let play_entries: &[(&str, &str)] = &[
-                                ("step.play", "Play Step"),
-                                ("step.play_to_end", "Play to End"),
+                            use super::menu;
+                            menu::prepare(ui);
+                            let play_entries: &[(&str, Icon, &str)] = &[
+                                ("step.play", Icon::Play, "Play Step"),
+                                ("step.play_to_end", Icon::Next, "Play to End"),
                             ];
-                            for &(cmd_id, label) in play_entries {
+                            for &(cmd_id, ic, label) in play_entries {
                                 let on = find(cmd_id).is_some_and(|c| enabled(c, &ctx_for_step));
-                                if ui.add_enabled(on, egui::Button::new(label)).clicked() {
+                                if menu::item(ui, &t, Some(ic), label, None, on) {
                                     menu_cmd = Some((i, cmd_id));
-                                    ui.close();
                                 }
                             }
-                            ui.menu_button("Step Appearance", |ui| {
+                            menu::submenu(ui, &t, Some(Icon::Eye), "Step Appearance", |ui| {
                                 let modes: &[(&str, &str)] = &[
                                     ("step.appearance_assembled", "Assembled through This Step"),
                                     ("step.appearance_separated", "Separated from Earlier Steps"),
@@ -276,37 +287,39 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
                                 ];
                                 for &(cmd_id, label) in modes {
                                     let on = find(cmd_id).is_some_and(|c| enabled(c, &ctx_for_step));
-                                    if ui.add_enabled(on, egui::Button::new(label)).clicked() {
+                                    if menu::item(ui, &t, None, label, None, on) {
                                         menu_cmd = Some((i, cmd_id));
-                                        ui.close();
                                     }
                                 }
-                                ui.separator();
-                                if ui.button("Show All Steps").clicked() {
+                                menu::separator(ui, &t);
+                                if menu::item(ui, &t, Some(Icon::Eye), "Show All Steps", None, true) {
                                     menu_cmd = Some((i, "step.show_all"));
-                                    ui.close();
                                 }
                             });
-                            ui.separator();
-                            let entries: &[(&str, &str)] = &[
-                                ("step.edit", "Edit Step…"),
-                                ("step.insert_before", "Insert Step Before"),
-                                ("step.insert_after", "Insert Step After"),
-                                ("step.split", "Split at Selection"),
-                                ("step.merge", "Merge with Next"),
-                                ("model.to_step", "Gather Selection Here"),
-                                ("step.move_up", "Move Step Up"),
-                                ("step.move_down", "Move Step Down"),
-                                ("step.delete", "Delete Step"),
+                            menu::separator(ui, &t);
+                            let entries: &[(&str, Icon, &str, bool)] = &[
+                                ("step.edit", Icon::Sliders, "Edit Step…", false),
+                                ("step.insert_before", Icon::Plus, "Insert Step Before", false),
+                                ("step.insert_after", Icon::Plus, "Insert Step After", false),
+                                ("step.split", Icon::Razor, "Split at Selection", false),
+                                ("step.merge", Icon::Group, "Merge with Next", false),
+                                ("model.to_step", Icon::Step, "Gather Selection Here", false),
+                                ("step.move_up", Icon::Up, "Move Step Up", false),
+                                ("step.move_down", Icon::Down, "Move Step Down", false),
+                                ("step.delete", Icon::Close, "Delete Step", true),
                             ];
-                            for (k, &(cmd_id, label)) in entries.iter().enumerate() {
+                            for (k, &(cmd_id, ic, label, destructive)) in entries.iter().enumerate() {
                                 if matches!(k, 1 | 3 | 6 | 8) {
-                                    ui.separator();
+                                    menu::separator(ui, &t);
                                 }
                                 let on = find(cmd_id).is_some_and(|c| enabled(c, &ctx_for_step));
-                                if ui.add_enabled(on, egui::Button::new(label)).clicked() {
+                                let clicked = if destructive {
+                                    menu::item_destructive(ui, &t, Some(ic), label, on)
+                                } else {
+                                    menu::item(ui, &t, Some(ic), label, None, on)
+                                };
+                                if clicked {
                                     menu_cmd = Some((i, cmd_id));
-                                    ui.close();
                                 }
                             }
                         });
