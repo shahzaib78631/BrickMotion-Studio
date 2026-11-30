@@ -110,6 +110,7 @@ pub fn menu_model() -> Vec<MenuSection> {
                 C("model.what_fits"),
                 Sep,
                 C("model.build_settings"),
+                C("model.assembly_planes"),
             ],
         },
         MenuSection {

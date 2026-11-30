@@ -248,6 +248,75 @@ fn trim_intro_commits_once() {
 }
 
 #[test]
+fn intro_and_hero_stay_wide_enough_to_hold_in_a_long_video() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = animate_harness();
+    h.state().session().set_sequence_duration(bm::playback::Segment::Build, 600.0);
+    plan_ready(&mut h, Duration::from_secs(60));
+    h.run_steps(3);
+    let hero = |h: &Harness<'static, BrickMotionApp>| h.state().transport.duration() - h.state().transport.build_end();
+    let (before, depth) = (hero(&h), h.state().session().undo_depth());
+    for label in ["Intro", "Hero"] {
+        assert!(h.get_by_role_and_label(egui::accesskit::Role::Button, label).rect().width() > 24.0, "{label}");
+    }
+    // The Hero is held by its front, so it can grow although the lane ends there.
+    let from = h.get_by_label("Trim Hero").rect().center();
+    drag(&mut h, from, egui::pos2(from.x - 20.0, from.y), 6);
+    assert_eq!(h.state().session().undo_depth(), depth + 1);
+    plan_ready(&mut h, Duration::from_secs(60));
+    assert!(hero(&h) > before + 5.0, "{before} -> {}", hero(&h));
+}
+
+#[test]
+fn a_click_on_intro_or_hero_says_what_its_camera_does() {
+    use bm::playback::Segment;
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = animate_harness();
+    for (title, choice, segment) in [("Intro", "Camera Moves In", Segment::Intro), ("Hero", "Still", Segment::Hero)]
+    {
+        h.get_by_role_and_label(egui::accesskit::Role::Button, title).click();
+        h.run_steps(4);
+        assert!(h.state().session().sequence_move(segment));
+        h.get_all_by_label(choice).last().unwrap().click();
+        h.run_steps(4);
+        assert!(!h.state().session().sequence_move(segment), "{title}");
+        h.key_press(egui::Key::Escape);
+        plan_ready(&mut h, Duration::from_secs(60));
+        h.run_steps(4);
+    }
+}
+
+#[test]
+fn the_hero_menu_turns_the_model_and_closes_in_on_it() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = animate_harness();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Hero").click();
+    h.run_steps(4);
+    assert!(!h.state().session().hero_settings().turn_model);
+    assert!(h.query_by_label("Height").is_none());
+    h.get_by_label("Turn Model").click();
+    h.run_steps(4);
+    assert!(h.state().session().hero_settings().turn_model);
+    h.get_all_by_label("Close In on the Model").last().unwrap().click();
+    h.run_steps(4);
+    assert!(h.state().session().hero_settings().frame);
+    assert!(h.query_by_label("Height").is_some());
+    let depth = h.state().session().undo_depth();
+    let rect = h.get_by_label("Turn").rect();
+    drag(&mut h, rect.center(), egui::pos2(rect.center().x + 30.0, rect.center().y), 6);
+    h.run_steps(3);
+    let hero = h.state().session().hero_settings();
+    assert!(hero.degrees != 120.0 && hero.turn_model && hero.frame, "{hero:?}");
+    assert_eq!(h.state().session().undo_depth(), depth + 1);
+}
+
+#[test]
 fn failed_plan_shows_try_again() {
     if !bm::metal_available() {
         return;
@@ -557,7 +626,24 @@ fn pin_from_menu_round_trips() {
         .expect("visible local step 1 clip")
         .clone();
     let center = clip.rect_in(parts_r, view.lead_inset, view.offset).center();
-    assert!(!h.state().session().arrival_pins().contains(&clip.piece));
+    let item_id = h
+        .state()
+        .session()
+        .step_items(1)
+        .into_iter()
+        .find(|it| it.pieces.contains(&clip.piece))
+        .expect("step 1 item for clip")
+        .item;
+    let piece_of_item = |h: &Harness<'static, BrickMotionApp>| {
+        h.state()
+            .session()
+            .step_items(1)
+            .into_iter()
+            .find(|it| it.item == item_id)
+            .expect("item still in step 1")
+            .pieces[0]
+    };
+    assert!(!h.state().session().arrival_pins().contains(&piece_of_item(&h)));
 
     // Right-click the clip and choose "Pin This Arrival".
     h.event(egui::Event::PointerMoved(center));
@@ -578,20 +664,32 @@ fn pin_from_menu_round_trips() {
     h.run_steps(2);
     h.get_by_label("Pin This Arrival").click();
     h.run_steps(2);
-    assert!(h.state().session().arrival_pins().contains(&clip.piece));
+    let pinned_piece = piece_of_item(&h);
+    assert!(h.state().session().arrival_pins().contains(&pinned_piece));
+    assert_eq!(h.state().transport.current_piece(clip.piece), pinned_piece);
 
-    // Right-click again and choose "Release Arrival Pins".
-    h.event(egui::Event::PointerMoved(center));
+    // Right-click the same clip again (even before replan finishes) and choose "Release Arrival Pins".
+    let center2 = h
+        .state()
+        .timeline
+        .parts_lane
+        .clips
+        .iter()
+        .find(|c| h.state().transport.current_piece(c.piece) == pinned_piece)
+        .expect("remapped clip in lane")
+        .rect_in(parts_r, view.lead_inset, view.offset)
+        .center();
+    h.event(egui::Event::PointerMoved(center2));
     h.step();
     h.event(egui::Event::PointerButton {
-        pos: center,
+        pos: center2,
         button: egui::PointerButton::Secondary,
         pressed: true,
         modifiers: egui::Modifiers::NONE,
     });
     h.step();
     h.event(egui::Event::PointerButton {
-        pos: center,
+        pos: center2,
         button: egui::PointerButton::Secondary,
         pressed: false,
         modifiers: egui::Modifiers::NONE,
@@ -599,7 +697,7 @@ fn pin_from_menu_round_trips() {
     h.run_steps(2);
     h.get_by_label("Release Arrival Pins").click();
     h.run_steps(2);
-    assert!(!h.state().session().arrival_pins().contains(&clip.piece));
+    assert!(!h.state().session().arrival_pins().contains(&piece_of_item(&h)));
 }
 
 #[test]
@@ -794,4 +892,174 @@ fn clip_hover_shows_name_chip() {
     h.event(egui::Event::PointerMoved(center));
     h.run_steps(3);
     assert!(h.query_by_label(&format!("Part name {name}")).is_some(), "hover chip names {name}");
+}
+
+fn gap_after(h: &Harness<'static, BrickMotionApp>, step: i32) -> f64 {
+    let run = *h.state().transport.lanes.as_ref().unwrap().runs.iter().rfind(|r| r.step == step).unwrap();
+    run.next - run.end
+}
+
+#[test]
+fn a_pause_is_deleted_with_the_key_and_comes_back() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = animate_harness();
+    let (before, depth) = (gap_after(&h, 0), h.state().session().undo_depth());
+    assert!(before > 0.2, "{before}");
+    let at = h.get_by_label("Hold after Step 1").rect().center();
+    h.event(egui::Event::PointerMoved(at));
+    h.step();
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+        h.step();
+    }
+    let pieces = (0..h.state().session().steps().len()).map(|i| h.state().session().pieces_of_step(i).len()).sum::<usize>();
+    h.key_press(egui::Key::Backspace);
+    h.run_steps(2);
+    assert_eq!((0..h.state().session().steps().len()).map(|i| h.state().session().pieces_of_step(i).len()).sum::<usize>(), pieces);
+    assert_eq!(h.state().session().undo_depth(), depth + 1);
+    plan_ready(&mut h, Duration::from_secs(60));
+    let after = gap_after(&h, 0);
+    assert!(after < 0.13 && after < before, "{before} -> {after}");
+
+    // A chosen pause is the whole pause; Automatic is what there was.
+    assert!(h.state_mut().session().set_step_pause(0, 1.5).refused.is_none());
+    plan_ready(&mut h, Duration::from_secs(60));
+    assert!((gap_after(&h, 0) - 1.5).abs() < 0.06, "{}", gap_after(&h, 0));
+    assert!(h.state_mut().session().set_step_pause(0, -1.0).refused.is_none());
+    plan_ready(&mut h, Duration::from_secs(60));
+    assert!((gap_after(&h, 0) - before).abs() < 0.06);
+}
+
+#[test]
+fn a_step_dragged_past_the_next_one_changes_places() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = animate_harness();
+    let depth = h.state().session().undo_depth();
+    let titles = |h: &Harness<'static, BrickMotionApp>| (0..3).map(|i| h.state().session().pieces_of_step(i).len()).collect::<Vec<_>>();
+    let items = |h: &Harness<'static, BrickMotionApp>, i| h.state().session().step_items(i).iter().map(|x| x.name.clone()).collect::<Vec<_>>();
+    let before = titles(&h);
+    let (a, b) = (items(&h, 0), items(&h, 1));
+    let (run, next) = {
+        let runs = &h.state().transport.lanes.as_ref().unwrap().runs;
+        (runs[0], *runs.iter().find(|r| r.step == 1).unwrap())
+    };
+    let lane = h.get_all_by_label("Step 1").map(|n| n.rect()).max_by(|p, q| p.top().total_cmp(&q.top())).unwrap();
+    let (dur, lw) = (h.state().transport.duration(), h.state().timeline.view.logical_width());
+    let px = |s: f64| (s / dur * lw) as f32;
+    let from = egui::pos2(lane.left() + 3.0, lane.center().y);
+    let to = egui::pos2(from.x + px(next.end - run.start) - 4.0, from.y);
+    drag(&mut h, from, to, 8);
+    assert_eq!(h.state().session().undo_depth(), depth + 1);
+    assert_eq!((items(&h, 0), items(&h, 1)), (b, a), "{before:?} -> {:?}", titles(&h));
+    assert_eq!(h.state().edit.step, Some(1));
+}
+
+#[test]
+fn a_step_list_row_drags_to_another_place() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = animate_harness();
+    h.state_mut().set_workspace(Workspace::Build);
+    h.state_mut().browser_tab = 1;
+    h.run_steps(5);
+    let items = |h: &Harness<'static, BrickMotionApp>, i| h.state().session().step_items(i).iter().map(|x| x.name.clone()).collect::<Vec<_>>();
+    let (a, b, c) = (items(&h, 0), items(&h, 1), items(&h, 2));
+    let row = |h: &Harness<'static, BrickMotionApp>, l: &str| h.get_all_by_label(l).map(|n| n.rect()).min_by(|p, q| p.top().total_cmp(&q.top())).unwrap();
+    let (from, over) = (row(&h, "Step 1"), row(&h, "Step 3"));
+    let depth = h.state().session().undo_depth();
+    drag(&mut h, from.center(), over.center() + egui::vec2(0.0, 6.0), 8);
+    assert_eq!(h.state().session().undo_depth(), depth + 1);
+    assert_eq!((items(&h, 0), items(&h, 1), items(&h, 2)), (b, c, a));
+}
+
+#[test]
+fn a_steps_end_drags_its_duration() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = animate_harness();
+    let length = |h: &Harness<'static, BrickMotionApp>| {
+        let r = h.state().transport.lanes.as_ref().unwrap().runs[0];
+        r.end - r.start
+    };
+    let (before, depth) = (length(&h), h.state().session().undo_depth());
+    let (dur, lw) = (h.state().transport.duration(), h.state().timeline.view.logical_width());
+    let from = h.get_by_label("Duration of Step 1").rect().center();
+    let to = egui::pos2(from.x + (before * 0.5 / dur * lw) as f32, from.y);
+    drag(&mut h, from, to, 8);
+    assert_eq!(h.state().session().undo_depth(), depth + 1);
+    plan_ready(&mut h, Duration::from_secs(60));
+    let longer = length(&h);
+    assert!(longer > before * 1.2, "{before} -> {longer}");
+    assert!(run(h.state_mut(), "edit.undo"));
+    plan_ready(&mut h, Duration::from_secs(60));
+    assert!((length(&h) - before).abs() < 0.05);
+}
+
+#[test]
+fn pinned_arrival_order_is_kept_after_replan() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = animate_harness();
+
+    // Find a step with at least 3 local single-piece items.
+    let (step_idx, order_pieces, item_order_before): (usize, Vec<u32>, Vec<u64>) = {
+        let tl = h.state().transport.timeline.as_ref().expect("timeline");
+        let order: Vec<u32> = tl.flights.iter().map(|f| f.piece).collect();
+        let rank: std::collections::HashMap<u32, usize> =
+            order.iter().enumerate().map(|(i, &p)| (p, i)).collect();
+        let steps = h.state().session().steps().len();
+        let mut chosen = None;
+        for s in 0..steps {
+            let mut items = h.state().session().step_items(s);
+            if items.len() < 3 || items.iter().any(|it| it.submodel || it.pieces.len() != 1) {
+                continue;
+            }
+            items.sort_by_key(|it| rank.get(&it.pieces[0]).copied().unwrap_or(usize::MAX));
+            chosen = Some((s, order.clone(), items.into_iter().map(|it| it.item).collect()));
+            break;
+        }
+        chosen.expect("step with >=3 local single-piece items")
+    };
+
+    // Pin the last item in timeline order to arrive first in that step.
+    let target_item = *item_order_before.last().unwrap();
+    let from_idx = item_order_before.len() - 1;
+    let c = h.state_mut().session().reorder_arrival_in_order(step_idx, from_idx, 0, &order_pieces);
+    assert!(c.refused.is_none(), "reorder refused: {:?}", c.refused);
+    plan_ready(&mut h, Duration::from_secs(60));
+
+    let item_arrival_rank = |h: &Harness<'static, BrickMotionApp>| -> Vec<u64> {
+        let tl = h.state().transport.timeline.as_ref().expect("timeline");
+        let rank: std::collections::HashMap<u32, usize> =
+            tl.flights.iter().enumerate().map(|(i, f)| (f.piece, i)).collect();
+        let mut items = h.state().session().step_items(step_idx);
+        items.sort_by_key(|it| rank.get(&it.pieces[0]).copied().unwrap_or(usize::MAX));
+        items.into_iter().map(|it| it.item).collect()
+    };
+
+    let after = item_arrival_rank(&h);
+    assert_eq!(after[0], target_item, "pinned item must arrive first after replan: {after:?}");
+    let target_piece = h
+        .state()
+        .session()
+        .step_items(step_idx)
+        .into_iter()
+        .find(|it| it.item == target_item)
+        .unwrap()
+        .pieces[0];
+    assert!(h.state().session().arrival_pins().contains(&target_piece));
+
+    // Releasing the pin clears it cleanly.
+    let cur_order: Vec<u32> = h.state().transport.timeline.as_ref().unwrap().flights.iter().map(|f| f.piece).collect();
+    let c2 = h.state_mut().session().set_arrival_pinned_in_order(&[target_piece], false, &cur_order);
+    assert!(c2.refused.is_none(), "release refused: {:?}", c2.refused);
+    plan_ready(&mut h, Duration::from_secs(60));
+    assert!(h.state().session().arrival_pins().is_empty());
 }

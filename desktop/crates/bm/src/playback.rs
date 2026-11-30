@@ -73,6 +73,19 @@ impl AssemblyPreview {
     }
 }
 
+/// How the finished model is shown at the end of the Build.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeroSettings {
+    pub moves: bool,
+    /// The model turns and the camera holds; else the camera goes round it.
+    pub turn_model: bool,
+    /// A still camera closes in on the finished model, at `elevation` degrees with `margin` around it.
+    pub frame: bool,
+    pub degrees: f64,
+    pub elevation: f64,
+    pub margin: f64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Segment {
     Intro,

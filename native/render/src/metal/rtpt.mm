@@ -42,6 +42,8 @@ struct RtptUniformsGpu {
   simd_uint4 flags;
   simd_uint4 params;
   simd_uint4 outSize;
+  simd_float4 movedMin;
+  simd_float4 movedMax;
 };
 
 struct RtptPrevPoseGpu {
@@ -111,21 +113,17 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   if (!ptScene) return stats;
 
   const bool sceneChanged = (ptSceneRevision != lastChange);
-  if (sceneChanged) {
-    ptScene->prepare(scene, *meshes);
-    ptSceneRevision = lastChange;
-  }
 
   id<MTLDevice> dev = device->device;
 
   // Choose internal trace resolution:
   // - Offline 1-SPP movie export (options.exportOneSpp): 100% native 1:1 up to 1080p (<= 2.2M px)!
-  // - Interactive viewport & benchmarks: 100% native 1:1 up to ~720p (<= 1.1M px), and 60+ FPS Quality TAAU on Retina/4K.
+  // - Interactive viewport & benchmarks: 100% native 1:1 up to ~720p (<= 1.1M px), and crisp Quality TAAU on Retina/4K.
   double traceScale = 1.0;
   const bool nativeExport = options.exportOneSpp;
   const double totalPx = static_cast<double>(width) * static_cast<double>(height);
   const double nativeLimitPx = nativeExport ? 2200000.0 : 1100000.0;
-  const double targetTracePx = nativeExport ? 2100000.0 : ((scene.where.size() > 800u) ? 1020000.0 : 1200000.0);
+  const double targetTracePx = nativeExport ? 2100000.0 : ((scene.where.size() > 800u) ? 1000000.0 : 1150000.0);
   if (const char* envScale = std::getenv("BM_RTPT_SCALE")) {
     const double s = std::atof(envScale);
     if (s >= 0.30 && s <= 1.0) traceScale = s;
@@ -292,10 +290,11 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
 
   // Maintain triple-buffered per-piece transforms, updating ONLY when geometry actually moved
   // so camera orbits pay zero CPU copy and zero scattered GPU vertex-shader DRAM reads.
-  // Also classify small smooth assembly flight (keep static background history + 3x3 shadow-shock)
-  // vs large timeline scrubs / step cuts / teleports (atomic temporal + SHaRC flush -> 0% ghost shadows!).
+  // Also compute the tight scene-local AABB (`movedBox`) of moving/toggled pieces (prev + cur poses)
+  // so static regions keep full temporal/TAAU sharpness while moved footprints snap in 1 frame.
   const uint32_t pieceCount = static_cast<uint32_t>(scene.where.size());
   bool bigSceneJump = false;
+  bm::Box movedBox;
   if (pieceCount > 0 && rtptPoseCapacity < pieceCount) {
     rtptPoseCapacity = std::max<uint32_t>(pieceCount, 64u);
     for (int i = 0; i < 3; i++) {
@@ -314,8 +313,22 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     const auto* prevOut = hadPrev ? static_cast<const RtptPrevPoseGpu*>(rtptPoses[rtptPrevPoseSlot].contents) : nullptr;
     auto* curOut = static_cast<RtptPrevPoseGpu*>(rtptPoses[curPoseSlot].contents);
     if (rtptPrevVisible.size() != pieceCount) rtptPrevVisible.assign(pieceCount, 2u);
+    auto mergePoseBox = [&](const simd_float4& r0, const simd_float4& r1, const simd_float4& r2, const bm::Box& partBounds) {
+      if (partBounds.empty()) return;
+      const bm::Vec3 c = (partBounds.min + partBounds.max) * 0.5;
+      const bm::Vec3 h = (partBounds.max - partBounds.min) * 0.5;
+      const bm::Vec3 at{r0.x * c.x + r0.y * c.y + r0.z * c.z + r0.w,
+                        r1.x * c.x + r1.y * c.y + r1.z * c.z + r1.w,
+                        r2.x * c.x + r2.y * c.y + r2.z * c.z + r2.w};
+      const bm::Vec3 half{std::abs(r0.x) * h.x + std::abs(r0.y) * h.y + std::abs(r0.z) * h.z,
+                          std::abs(r1.x) * h.x + std::abs(r1.y) * h.y + std::abs(r1.z) * h.z,
+                          std::abs(r2.x) * h.x + std::abs(r2.y) * h.y + std::abs(r2.z) * h.z};
+      movedBox.merge(bm::Box{at - half, at + half});
+    };
     uint32_t movedCount = 0u, hiddenChangedCount = 0u, teleportCount = 0u;
-    for (const Group& g : scene.groups) {
+    for (size_t gi = 0; gi < scene.groups.size(); gi++) {
+      const Group& g = scene.groups[gi];
+      const bm::Box& partBounds = (gi < parts.size()) ? parts[gi].bounds : bm::Box{};
       for (const Instance& in : g.instances) {
         if (in.piece < rtptPoseCapacity) {
           const simd_float4 r0 = simd_make_float4(in.model[0], in.model[1], in.model[2], in.model[3]);
@@ -326,18 +339,25 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
           curOut[in.piece].r2 = r2;
           const uint8_t visNow = (in.flags & kNotShown) ? 0u : 1u;
           if (hadPrev) {
-            if (visNow != rtptPrevVisible[in.piece]) {
+            const uint8_t visPrev = rtptPrevVisible[in.piece];
+            const RtptPrevPoseGpu& pr = prevOut[in.piece];
+            if (visNow != visPrev) {
               hiddenChangedCount++;
+              if (visPrev != 0u) mergePoseBox(pr.r0, pr.r1, pr.r2, partBounds);
+              if (visNow != 0u) mergePoseBox(r0, r1, r2, partBounds);
             } else if (visNow != 0u) {
-              const RtptPrevPoseGpu& pr = prevOut[in.piece];
               const float dx = r0.w - pr.r0.w, dy = r1.w - pr.r1.w, dz = r2.w - pr.r2.w;
               const float dPos2 = dx * dx + dy * dy + dz * dz;
-              if (dPos2 > 1600.0f) {  // > 40 LDU single-frame jump = timeline scrub/teleport!
+              if (dPos2 > 32400.0f) {  // > 180 LDU single-frame jump = timeline scrub/teleport
                 teleportCount++;
                 movedCount++;
+                mergePoseBox(pr.r0, pr.r1, pr.r2, partBounds);
+                mergePoseBox(r0, r1, r2, partBounds);
               } else if (dPos2 > 1e-6f || simd_length_squared(r0.xyz - pr.r0.xyz) > 1e-6f ||
                          simd_length_squared(r1.xyz - pr.r1.xyz) > 1e-6f || simd_length_squared(r2.xyz - pr.r2.xyz) > 1e-6f) {
                 movedCount++;
+                mergePoseBox(pr.r0, pr.r1, pr.r2, partBounds);
+                mergePoseBox(r0, r1, r2, partBounds);
               }
             }
           }
@@ -347,8 +367,8 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     }
     rtptPrevPoseCount = pieceCount;
     if (geoMoved && hadPrev &&
-        (hiddenChangedCount > 3u || teleportCount > 3u || movedCount > 16u ||
-         (movedCount + hiddenChangedCount) * 5u >= std::max<uint32_t>(pieceCount, 1u))) {
+        (hiddenChangedCount > 12u || teleportCount > 12u || movedCount > 48u ||
+         (movedCount + hiddenChangedCount) * 3u >= std::max<uint32_t>(pieceCount, 1u))) {
       bigSceneJump = true;
     }
   }
@@ -357,6 +377,15 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     rtptStillFrames = 1;
   }
   id<MTLBuffer> prevPoseBuf = (rtptHasPrevPose && rtptPrevPoseSlot >= 0) ? rtptPoses[rtptPrevPoseSlot] : rtptPoses[curPoseSlot];
+
+  // Create command buffer early and encode ring-buffered fast TLAS update directly into it
+  // (zero separate command buffer, zero waitUntilCompleted CPU stall, zero per-frame Metal allocs).
+  id<MTLCommandBuffer> commands = [device->queue commandBuffer];
+  PathScene::Impl& ps = ptScene->impl();
+  if (sceneChanged) {
+    ps.prepareInto(scene, *meshes, commands, slot, true);
+    ptSceneRevision = lastChange;
+  }
 
   // Halton(2, 3) subpixel jitter (16x native, 32x under TAAU for dense sub-pixel reconstruction!).
   const uint32_t jitterPeriod = taauActive ? 32u : 16u;
@@ -379,18 +408,20 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   const simd_float4x4 vpUnjittered = simdFrom(multiply(proj, view));
   const simd_float4x4 vpJittered = simdFrom(multiply(projJittered, view));
 
-  PathScene::Impl& ps = ptScene->impl();
   bm::Vec3 right, up, forward;
   rtptCameraBasis(camera, right, up, forward);
   const LightRig rig = studioLights(camera, options.lightsFollowCamera);
   const bm::Box& b = scene.bounds;
   bm::Box fitted = liveBounds;
   fitted.merge(scene.bounds);
-  const double diagonal = fitted.empty() ? 100.0 : std::max(10.0, length(fitted.max - fitted.min));
+  const double restDiagonal = b.empty() ? 100.0 : std::max(10.0, length(b.max - b.min));
+  const double diagonal = fitted.empty() ? restDiagonal : std::max(restDiagonal, length(fitted.max - fitted.min));
   const bm::Vec3 middle = b.empty() ? scene.origin : (b.min + b.max) * 0.5;
   const double floorY = (b.empty() ? 0.0 : b.max.y - scene.origin.y) + kFloorLift;
-  // Finer world-space SHaRC base cell so 8-LDU gaps under floating plates & stud cavities never bleed.
-  const float sharcBase = std::clamp(static_cast<float>(diagonal / 96.0), 2.5f, 10.0f);
+  const double restModelH = b.empty() ? 40.0 : std::max(1.0, floorY - (b.min.y - scene.origin.y));
+  // Keep SHaRC base cell strictly constant from rest scene.bounds (NEVER from moving liveBounds!)
+  // so flying bricks never shift world-space cell boundaries and thrash the entire SHaRC cache!
+  const float sharcBase = std::clamp(static_cast<float>(restDiagonal / 96.0), 2.5f, 10.0f);
 
   RtptUniformsGpu ru{};
   ru.viewProjJittered = vpJittered;
@@ -407,11 +438,11 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   ru.rig = simd_make_float4(kWorldStrength, kRigSinSquared, static_cast<float>(cosR), 1.0f);
   ru.background = simd_make_float4(options.background[0], options.background[1], options.background[2], kFloorSkyPower);
   ru.floorPlane = simd_make_float4(static_cast<float>(floorY), options.floor ? 1.0f : 0.0f, kFloorKeyShare, static_cast<float>(std::max(kFloorExtent, 20.0) * diagonal));
-  ru.floorCentre = simd_make_float4(static_cast<float>(middle.x - scene.origin.x), static_cast<float>(middle.z - scene.origin.z), 0.0f, 0.0f);
+  ru.floorCentre = simd_make_float4(static_cast<float>(middle.x - scene.origin.x), static_cast<float>(middle.z - scene.origin.z), static_cast<float>(restModelH), 0.0f);
   const bm::Vec3 sMin = fitted.empty() ? bm::Vec3{-10, -10, -10} : (fitted.min - scene.origin - bm::Vec3{1, 1, 1});
   const bm::Vec3 sMax = fitted.empty() ? bm::Vec3{10, 10, 10} : (fitted.max - scene.origin + bm::Vec3{1, 1, 1});
   ru.sceneMin = rtptF4(sMin, sharcBase);
-  ru.sceneMax = rtptF4(sMax, (geoMoved || lookChanged) ? 0.35f : 0.96f);
+  ru.sceneMax = rtptF4(sMax, (lookChanged || bigSceneJump) ? 0.35f : (geoMoved ? 0.90f : 0.96f));
   ru.glass = simd_make_float4(kGlassIor, kGlassAbsorption, kGlassAbsorption / kPathGlassWall, kFloorThroughGlass);
   ru.jitter = simd_make_float4(jx, jy, rtptPrevJitter[0], rtptPrevJitter[1]);
   const simd_float3 accent = simd_make_float3(linearFromSrgb(kSelectionRgb[0]), linearFromSrgb(kSelectionRgb[1]), linearFromSrgb(kSelectionRgb[2]));
@@ -421,9 +452,15 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   const uint32_t maxSamples = static_cast<uint32_t>(std::max(1, options.pathMaxSamples));
   const bool instantOneSpp = (!rtptHasHistory) || nativeExport;
   const bool giChecker = (rtptHasHistory && !geoMoved && !nativeExport);
-  const uint32_t modeBits = (options.clay ? 1u : 0u) | (instantOneSpp ? 2u : 0u) | (giChecker ? 4u : 0u);
+  const bool camStill = camSame && rtptHasHistory && !lookChanged && !bigSceneJump;
+  const bool hasMovedBox = geoMoved && !bigSceneJump && !movedBox.empty();
+  const bool fullDynamic = geoMoved && (!hasMovedBox || bigSceneJump);
+  const uint32_t modeBits = (options.clay ? 1u : 0u) | (instantOneSpp ? 2u : 0u) | (giChecker ? 4u : 0u) |
+                            (camStill ? 8u : 0u) | (fullDynamic ? 16u : 0u);
   ru.params = simd_make_uint4(maxSamples, 1u, (geoMoved && rtptHasHistory && rtptHasPrevPose && prevPoseBuf != nil) ? 1u : 0u, pieceCount);
   ru.outSize = simd_make_uint4(static_cast<uint32_t>(width), static_cast<uint32_t>(height), taauActive ? 1u : 0u, modeBits);
+  ru.movedMin = hasMovedBox ? rtptF4(movedBox.min, 1.0) : simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+  ru.movedMax = hasMovedBox ? rtptF4(movedBox.max, 0.0) : simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f);
 
   // Fill DrawUniforms and visible instance index buffer.
   const size_t batchCount = std::max<size_t>(1, seen.size());
@@ -451,7 +488,6 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   const int prev = cur ^ 1;
   const MTLSize tg = MTLSizeMake(8, 8, 1);
 
-  id<MTLCommandBuffer> commands = [device->queue commandBuffer];
   const bool profile = std::getenv("BM_RTPT_PROFILE") != nullptr;
   auto submitStage = [&](const char* label) {
     if (!profile) return;
@@ -805,6 +841,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       [ce setTexture:rtptDi[cur] atIndex:6];
       [ce setTexture:visSrc atIndex:7];
       [ce setTexture:rtptHLen[cur] atIndex:8];
+      [ce setTexture:rtptMotion atIndex:9];
       [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
 
       [ce setComputePipelineState:pipelines.rtptResolveTaau];

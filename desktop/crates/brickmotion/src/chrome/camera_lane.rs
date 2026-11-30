@@ -100,6 +100,24 @@ pub fn auto_direct(app: &mut BrickMotionApp, clock: CameraClock, style: &str) {
     }
 }
 
+/// Auto-Direct off: its keys and moves go, those made by hand stay. With none left the view is free.
+pub fn stop_auto_direct(app: &mut BrickMotionApp, clock: CameraClock) {
+    let c = app.doc.session().stop_auto_direct(clock);
+    let ok = c.refused.is_none();
+    app.edited(c);
+    if ok {
+        app.camera_selection = None;
+        if app.doc.session().camera_keys(clock).is_empty() {
+            set_director(app, false);
+        }
+    }
+}
+
+/// Whether there is an Auto-Direct to turn off.
+pub fn auto_directed(app: &BrickMotionApp, clock: CameraClock) -> bool {
+    app.director || !app.doc.session().camera_director_style(clock).is_empty()
+}
+
 pub fn can_auto_direct(app: &BrickMotionApp, clock: CameraClock) -> bool {
     bm::camera::can_auto_direct(clock, app.doc.session(), app.transport.ready())
 }
@@ -278,7 +296,7 @@ pub fn lane_menu(ui: &mut Ui, app: &mut BrickMotionApp, clock: CameraClock) {
     }
     let can = can_auto_direct(app, clock);
     let reason = auto_direct_reason(app, clock);
-    ui.add_enabled_ui(can, |ui| {
+    ui.add_enabled_ui(can || auto_directed(app, clock), |ui| {
         ui.menu_button("Auto-Direct", |ui| director_menu(ui, app, clock)).response.on_disabled_hover_text(reason);
     });
     let mut follow = app.director;
@@ -301,8 +319,13 @@ pub fn lane_menu(ui: &mut Ui, app: &mut BrickMotionApp, clock: CameraClock) {
 /// Auto-Direct's styles, the current one checked.
 pub fn director_menu(ui: &mut Ui, app: &mut BrickMotionApp, clock: CameraClock) {
     let current = app.doc.session().camera_director_style(clock);
+    if ui.radio(current.is_empty(), "Off").on_hover_text("Removes Auto-Direct's camera keys; your own stay").clicked() {
+        stop_auto_direct(app, clock);
+        ui.close();
+    }
+    let can = can_auto_direct(app, clock);
     for (id, label, hint) in STYLES {
-        if ui.radio(current == id, label).on_hover_text(hint).clicked() {
+        if ui.add_enabled(can, egui::RadioButton::new(current == id, label)).on_hover_text(hint).clicked() {
             auto_direct(app, clock, id);
             ui.close();
         }

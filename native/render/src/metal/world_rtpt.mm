@@ -101,10 +101,22 @@ struct WrSharcResolvedGpu {
 struct WrGpuMesh {
   id<MTLBuffer> vertices = nil;
   id<MTLBuffer> indices = nil;
+  id<MTLBuffer> prevPos = nil;
   id<MTLAccelerationStructure> blas = nil;
+  id<MTLBuffer> dynamicScratch = nil;
   uint32_t indexCount = 0;
   uint32_t material = 0;
+  uint32_t dynamicBlasIdx = UINT32_MAX;
+  int staticBucket = -1;
+  bool hasPrevPos = false;
   bm::Box bounds;
+};
+
+struct WrDrawBatch {
+  uint32_t meshIndex = 0;
+  uint32_t firstInstance = 0;
+  uint32_t instanceCount = 0;
+  bool isGlass = false;
 };
 
 uint64_t texHandle(id<MTLTexture> tex) {
@@ -147,6 +159,7 @@ bool sameCam(const Camera& a, const Camera& b) {
 bool sameOpt(const WorldFrameOptions& a, const WorldFrameOptions& b) {
   auto eq = [](float x, float y) { return std::abs(x - y) <= 1e-5f; };
   return a.clay == b.clay && a.studioRig == b.studioRig && a.floor == b.floor &&
+         a.debugMotionVectors == b.debugMotionVectors &&
          eq(a.sunDir[0], b.sunDir[0]) && eq(a.sunDir[1], b.sunDir[1]) && eq(a.sunDir[2], b.sunDir[2]) &&
          eq(a.sunIntensity, b.sunIntensity) && eq(a.sunAngularRadius, b.sunAngularRadius) &&
          eq(a.skyIntensity, b.skyIntensity) && eq(a.background[0], b.background[0]) &&
@@ -353,8 +366,18 @@ struct WorldRenderer::Impl {
 
   // Scene GPU resources
   std::vector<WrGpuMesh> meshes;
+  std::vector<uint32_t> assetMeshToGpu;
+  std::vector<WrMeshGpuHost> gpuMeshTable;
+  std::vector<uint32_t> meshMatFlags;
   std::vector<WrInstanceGpuHost> hostInstances;
+  std::vector<WrDrawBatch> drawBatches;
   std::vector<bool> instanceIsGlass;
+  std::vector<uint32_t> staticBuckets[3];
+  uint32_t bucketBlasIdx[3] = {UINT32_MAX, UINT32_MAX, UINT32_MAX};
+  uint32_t bucketTlasIdx[3] = {UINT32_MAX, UINT32_MAX, UINT32_MAX};
+  std::vector<WrInstanceGpuHost> rtInstances;
+  std::vector<uint32_t> rtGeomMeshesHost;
+  std::vector<MTLAccelerationStructureInstanceDescriptor> tlasDescs;
   std::vector<id<MTLAccelerationStructure>> blasList;
   id<MTLBuffer> meshTable = nil;
   id<MTLBuffer> instanceTable = nil;
@@ -362,7 +385,10 @@ struct WorldRenderer::Impl {
   id<MTLBuffer> rtGeomMeshes = nil;
   id<MTLBuffer> materialTable = nil;
   id<MTLBuffer> tlasInstanceDesc = nil;
+  id<MTLBuffer> tlasScratch = nil;
   id<MTLAccelerationStructure> tlas = nil;
+  bool dynamicSceneMoved = false;
+  bool hasDynamicMotion = false;
   id<MTLTexture> dummyWhite = nil;
   id<MTLTexture> envTex = nil;
   id<MTLTexture> envMips = nil;
@@ -382,6 +408,7 @@ struct WorldRenderer::Impl {
   id<MTLTexture> diffHist[2] = {nil, nil}, specHist[2] = {nil, nil};
   id<MTLTexture> moments[2] = {nil, nil}, hLen[2] = {nil, nil};
   id<MTLTexture> diffPing = nil, specPing = nil, diffPong = nil;
+  id<MTLTexture> visPing = nil, visPong = nil;
   id<MTLTexture> colorTrace = nil;
   id<MTLTexture> taa[2] = {nil, nil};
   id<MTLBuffer> sharcAccum = nil, sharcResolved = nil;
@@ -402,6 +429,10 @@ struct WorldRenderer::Impl {
 
   bool buildPipelines(std::string& err);
   bool uploadScene(const WorldAsset& asset, std::string& err);
+  bool updateDynamicMesh(uint32_t assetMeshIdx, const std::vector<WorldVertex>& vertices,
+                         const std::vector<uint32_t>& indices, const std::vector<float>* prevPositions,
+                         double* bvhBuildMs);
+  void refreshRayResources();
   void rebuildEnvMips(const float sunDir[3]);
   void ensureTargets(int w, int h, int tw, int th);
   FrameStats drawFrame(const Camera& camera, const WorldFrameOptions& options, id<CAMetalDrawable> drawable);
@@ -596,7 +627,7 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
                               std::clamp(m.clearcoat, 0.0f, 1.0f),
                               std::clamp(m.clearcoatRoughness, 0.02f, 0.98f));
     gm.glass = simd_make_float4(std::clamp(m.transmission, 0.0f, 1.0f),
-                                std::clamp(m.ior, 1.02f, 2.8f),
+                                std::clamp(m.ior, 1.0f, 2.8f),
                                 m.normalScale,
                                 m.alphaCutoff);
 
@@ -654,15 +685,20 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
   materialTable = [dev newBufferWithBytes:gpuMats.data() length:gpuMats.size() * sizeof(WrMaterialGpuHost) options:MTLResourceStorageModeShared];
 
   // 3. Upload meshes into GPU vertex/index buffers!
-  std::vector<uint32_t> meshToGpu(asset.meshes.size(), UINT32_MAX);
-  std::vector<WrMeshGpuHost> gpuMeshTable;
-  std::vector<uint32_t> meshMatFlags;
+  assetMeshToGpu.assign(asset.meshes.size(), UINT32_MAX);
+  gpuMeshTable.clear();
+  meshMatFlags.clear();
   for (size_t i = 0; i < asset.meshes.size(); i++) {
     const WorldMesh& wm = asset.meshes[i];
     if (wm.vertices.empty() || wm.indices.size() < 3) continue;
     WrGpuMesh gm;
     gm.vertices = [dev newBufferWithBytes:wm.vertices.data() length:wm.vertices.size() * sizeof(WorldVertex) options:MTLResourceStorageModeShared];
     gm.indices = [dev newBufferWithBytes:wm.indices.data() length:wm.indices.size() * sizeof(uint32_t) options:MTLResourceStorageModeShared];
+    if (wm.prevPositions.size() == wm.vertices.size() * 3u) {
+      gm.prevPos = [dev newBufferWithBytes:wm.prevPositions.data() length:wm.prevPositions.size() * sizeof(float) options:MTLResourceStorageModeShared];
+      gm.hasPrevPos = true;
+      hasDynamicMotion = true;
+    }
     gm.indexCount = static_cast<uint32_t>(wm.indices.size());
     gm.material = static_cast<uint32_t>(std::clamp(wm.material, 0, static_cast<int>(gpuMats.size()) - 1));
     gm.bounds = wm.bounds;
@@ -670,7 +706,7 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
     const float wf = gpuMats[gm.material].attenuation.w;
     std::memcpy(&mFlags, &wf, sizeof(uint32_t));
     const uint32_t meshFlags = ((mFlags & 1u) ? 1u : 0u) | ((mFlags & 4u) ? 2u : 0u) | ((mFlags & 1024u) ? 4u : 0u);
-    meshToGpu[i] = static_cast<uint32_t>(meshes.size());
+    assetMeshToGpu[i] = static_cast<uint32_t>(meshes.size());
     gpuMeshTable.push_back({gm.vertices.gpuAddress, gm.indices.gpuAddress, gm.material, meshFlags});
     meshMatFlags.push_back(mFlags);
     meshes.push_back(gm);
@@ -696,15 +732,19 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
            std::abs(m[12]) < eps && std::abs(m[13]) < eps && std::abs(m[14]) < eps;
   };
 
-  std::vector<uint32_t> staticBuckets[3];  // 0: opaque (0x01), 1: alphaMask (0x02), 2: glass (0x04)
+  for (int b = 0; b < 3; b++) {
+    staticBuckets[b].clear();
+    bucketBlasIdx[b] = UINT32_MAX;
+    bucketTlasIdx[b] = UINT32_MAX;
+  }
   std::vector<size_t> dynamicInstIndices;
   hostInstances.reserve(asset.instances.size());
   instanceIsGlass.reserve(asset.instances.size());
   totalTriangles = 0;
 
   for (const WorldInstance& wi : asset.instances) {
-    if (wi.mesh >= meshToGpu.size() || meshToGpu[wi.mesh] == UINT32_MAX) continue;
-    const uint32_t gMesh = meshToGpu[wi.mesh];
+    if (wi.mesh >= assetMeshToGpu.size() || assetMeshToGpu[wi.mesh] == UINT32_MAX) continue;
+    const uint32_t gMesh = assetMeshToGpu[wi.mesh];
     const WrGpuMesh& gm = meshes[gMesh];
     const uint32_t matIdx = gm.material;
     const uint32_t mFlags = meshMatFlags[gMesh];
@@ -726,7 +766,8 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
     gi.ncol2 = simd_make_float4(simd_cross(c0, c1) * sign, 0.0f);
     gi.meshIndex = gMesh;
     gi.material = matIdx;
-    gi.flags = ((mFlags & 1u) ? 1u : 0u) | ((mFlags & 4u) ? 2u : 0u) | ((mFlags & 1024u) ? 4u : 0u);
+    gi.flags = ((mFlags & 1u) ? 1u : 0u) | ((mFlags & 4u) ? 2u : 0u) | ((mFlags & 1024u) ? 4u : 0u) |
+               (gm.hasPrevPos ? 8u : 0u);
     const size_t drawIdx = hostInstances.size();
     hostInstances.push_back(gi);
     instanceIsGlass.push_back((mFlags & 1024u) != 0u);
@@ -735,6 +776,7 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
     if (isIdentity(m)) {
       const int bucket = (mFlags & 1024u) ? 2 : ((mFlags & 1u) ? 1 : 0);
       staticBuckets[bucket].push_back(gMesh);
+      meshes[gMesh].staticBucket = bucket;
     } else {
       dynamicInstIndices.push_back(drawIdx);
     }
@@ -783,9 +825,9 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
   };
 
   blasList.clear();
-  std::vector<WrInstanceGpuHost> rtInstances;
-  std::vector<uint32_t> rtGeomMeshesHost;
-  std::vector<MTLAccelerationStructureInstanceDescriptor> tlasDescs;
+  rtInstances.clear();
+  rtGeomMeshesHost.clear();
+  tlasDescs.clear();
 
   // 4a. Unified Multi-Geometry BLASes for static buckets (at most 3 TLAS nodes total for all of Bistro/Sponza!)
   const uint32_t bucketMasks[3] = {0x01u, 0x02u, 0x04u};
@@ -801,6 +843,8 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
     }
     const uint32_t blasIdx = static_cast<uint32_t>(blasList.size());
     blasList.push_back(buildAndCompactBlas(geoms));
+    bucketBlasIdx[b] = blasIdx;
+    bucketTlasIdx[b] = static_cast<uint32_t>(tlasDescs.size());
 
     WrInstanceGpuHost rti{};
     rti.model0 = simd_make_float4(1, 0, 0, 0);
@@ -835,6 +879,7 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
       const uint32_t gMesh = hostInstances[idx].meshIndex;
       if (meshToDynBlas[gMesh] == UINT32_MAX) {
         meshToDynBlas[gMesh] = static_cast<uint32_t>(blasList.size() + needMeshes.size());
+        meshes[gMesh].dynamicBlasIdx = meshToDynBlas[gMesh];
         needMeshes.push_back(gMesh);
       }
     }
@@ -896,6 +941,35 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
     }
   }
 
+  // Group G-buffer draw instances by (isGlass, meshIndex) for hardware-instanced draw calls!
+  // Collapses 6,468 droplet instances into 1 drawIndexedPrimitives:...instanceCount: call.
+  {
+    std::vector<size_t> order(hostInstances.size());
+    for (size_t i = 0; i < order.size(); i++) order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+      if (instanceIsGlass[a] != instanceIsGlass[b]) return !instanceIsGlass[a];
+      return hostInstances[a].meshIndex < hostInstances[b].meshIndex;
+    });
+    std::vector<WrInstanceGpuHost> sortedInst;
+    std::vector<bool> sortedGlass;
+    sortedInst.reserve(order.size());
+    sortedGlass.reserve(order.size());
+    drawBatches.clear();
+    for (size_t idx : order) {
+      const uint32_t mi = hostInstances[idx].meshIndex;
+      const bool ig = instanceIsGlass[idx];
+      if (!drawBatches.empty() && drawBatches.back().meshIndex == mi && drawBatches.back().isGlass == ig) {
+        drawBatches.back().instanceCount++;
+      } else {
+        drawBatches.push_back({mi, static_cast<uint32_t>(sortedInst.size()), 1u, ig});
+      }
+      sortedInst.push_back(hostInstances[idx]);
+      sortedGlass.push_back(ig);
+    }
+    hostInstances = std::move(sortedInst);
+    instanceIsGlass = std::move(sortedGlass);
+  }
+
   instanceTable = [dev newBufferWithBytes:hostInstances.data() length:hostInstances.size() * sizeof(WrInstanceGpuHost) options:MTLResourceStorageModeShared];
   rtInstanceTable = [dev newBufferWithBytes:rtInstances.data() length:rtInstances.size() * sizeof(WrInstanceGpuHost) options:MTLResourceStorageModeShared];
   rtGeomMeshes = [dev newBufferWithBytes:rtGeomMeshesHost.data() length:rtGeomMeshesHost.size() * sizeof(uint32_t) options:MTLResourceStorageModeShared];
@@ -911,7 +985,7 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
   tlasDesc.instanceDescriptorType = MTLAccelerationStructureInstanceDescriptorTypeDefault;
   const MTLAccelerationStructureSizes tlasNeed = [dev accelerationStructureSizesWithDescriptor:tlasDesc];
   tlas = [dev newAccelerationStructureWithSize:tlasNeed.accelerationStructureSize];
-  id<MTLBuffer> tlasScratch = [dev newBufferWithLength:std::max<NSUInteger>(tlasNeed.buildScratchBufferSize, 16) options:MTLResourceStorageModePrivate];
+  tlasScratch = [dev newBufferWithLength:std::max<NSUInteger>(tlasNeed.buildScratchBufferSize, 16) options:MTLResourceStorageModePrivate];
   id<MTLCommandBuffer> cmd = [queue commandBuffer];
   id<MTLAccelerationStructureCommandEncoder> enc = [cmd accelerationStructureCommandEncoder];
   [enc buildAccelerationStructure:tlas descriptor:tlasDesc scratchBuffer:tlasScratch scratchBufferOffset:0];
@@ -919,20 +993,231 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
   [cmd commit];
   [cmd waitUntilCompleted];
 
-  // Collect every resource dereferenced via GPU pointers / bindless texture IDs for fast residency binding!
-  allRayResources.clear();
-  allRayResources.reserve(blasList.size() + meshes.size() * 2 + bindlessTextures.size());
-  for (id<MTLAccelerationStructure> as : blasList) allRayResources.push_back(as);
-  for (const WrGpuMesh& gm : meshes) {
-    allRayResources.push_back(gm.vertices);
-    allRayResources.push_back(gm.indices);
-  }
-  for (id<MTLTexture> t : bindlessTextures) allRayResources.push_back(t);
+  refreshRayResources();
 
   // Precompute 6-mip GGX specular + diffuse irradiance IBL pyramid for procedural sky (rebuilt on loadEnvironmentHdr).
   const float defaultSun[3] = {0.22f, 0.82f, 0.52f};
   rebuildEnvMips(defaultSun);
 
+  return true;
+}
+
+void WorldRenderer::Impl::refreshRayResources() {
+  allRayResources.clear();
+  allRayResources.reserve(blasList.size() + meshes.size() * 2 + bindlessTextures.size());
+  for (id<MTLAccelerationStructure> as : blasList) {
+    if (as) allRayResources.push_back(as);
+  }
+  for (const WrGpuMesh& gm : meshes) {
+    if (gm.vertices) allRayResources.push_back(gm.vertices);
+    if (gm.indices) allRayResources.push_back(gm.indices);
+  }
+  for (id<MTLTexture> t : bindlessTextures) {
+    if (t) allRayResources.push_back(t);
+  }
+}
+
+bool WorldRenderer::Impl::updateDynamicMesh(uint32_t assetMeshIdx, const std::vector<WorldVertex>& vertices,
+                                            const std::vector<uint32_t>& indices,
+                                            const std::vector<float>* prevPositions, double* bvhBuildMs) {
+  if (assetMeshIdx >= assetMeshToGpu.size() || assetMeshToGpu[assetMeshIdx] == UINT32_MAX) return false;
+  if (vertices.empty() || indices.size() < 3) return false;
+  const uint32_t gMesh = assetMeshToGpu[assetMeshIdx];
+  WrGpuMesh& gm = meshes[gMesh];
+
+  // Wait for any in-flight frames before mutating shared geometry/BLAS buffers.
+  for (int i = 0; i < 3; i++) dispatch_semaphore_wait(inFlight, DISPATCH_TIME_FOREVER);
+  for (int i = 0; i < 3; i++) dispatch_semaphore_signal(inFlight);
+
+  id<MTLDevice> dev = device->device;
+  id<MTLCommandQueue> queue = device->queue;
+
+  // 1. Update vertex, index, and optional previous-position buffers (reusing capacity to avoid alloc churn).
+  const size_t vBytes = vertices.size() * sizeof(WorldVertex);
+  const size_t iBytes = indices.size() * sizeof(uint32_t);
+  bool buffersReallocated = false;
+  if (!gm.vertices || gm.vertices.length < vBytes) {
+    gm.vertices = [dev newBufferWithLength:std::max(vBytes, vBytes + (vBytes >> 2)) options:MTLResourceStorageModeShared];
+    buffersReallocated = true;
+  }
+  std::memcpy(gm.vertices.contents, vertices.data(), vBytes);
+
+  if (!gm.indices || gm.indices.length < iBytes) {
+    gm.indices = [dev newBufferWithLength:std::max(iBytes, iBytes + (iBytes >> 2)) options:MTLResourceStorageModeShared];
+    buffersReallocated = true;
+  }
+  std::memcpy(gm.indices.contents, indices.data(), iBytes);
+
+  const uint32_t oldTris = gm.indexCount / 3;
+  const uint32_t newTris = static_cast<uint32_t>(indices.size() / 3);
+  gm.indexCount = static_cast<uint32_t>(indices.size());
+
+  const bool wantPrev = prevPositions && prevPositions->size() == vertices.size() * 3u;
+  if (wantPrev) {
+    const size_t pBytes = prevPositions->size() * sizeof(float);
+    if (!gm.prevPos || gm.prevPos.length < pBytes) {
+      gm.prevPos = [dev newBufferWithLength:std::max(pBytes, pBytes + (pBytes >> 2)) options:MTLResourceStorageModeShared];
+    }
+    std::memcpy(gm.prevPos.contents, prevPositions->data(), pBytes);
+    gm.hasPrevPos = true;
+    hasDynamicMotion = true;
+  } else {
+    gm.hasPrevPos = false;
+  }
+
+  // Update per-instance hasPrevPos bit (bit 3) and totalTriangles count.
+  uint32_t instCountForMesh = 0;
+  WrInstanceGpuHost* instPtr = static_cast<WrInstanceGpuHost*>(instanceTable.contents);
+  for (size_t i = 0; i < hostInstances.size(); i++) {
+    if (hostInstances[i].meshIndex == gMesh) {
+      instCountForMesh++;
+      if (gm.hasPrevPos) hostInstances[i].flags |= 8u;
+      else hostInstances[i].flags &= ~8u;
+      instPtr[i].flags = hostInstances[i].flags;
+    }
+  }
+  const uint64_t oldTotal = static_cast<uint64_t>(oldTris) * instCountForMesh;
+  const uint64_t newTotal = static_cast<uint64_t>(newTris) * instCountForMesh;
+  totalTriangles = (totalTriangles >= oldTotal) ? (totalTriangles - oldTotal + newTotal) : newTotal;
+
+  gpuMeshTable[gMesh].vertices = gm.vertices.gpuAddress;
+  gpuMeshTable[gMesh].indices = gm.indices.gpuAddress;
+  std::memcpy(meshTable.contents, gpuMeshTable.data(), gpuMeshTable.size() * sizeof(WrMeshGpuHost));
+
+  auto makeTriGeom = [&](uint32_t meshId) {
+    const WrGpuMesh& m = meshes[meshId];
+    auto geom = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
+    geom.vertexBuffer = m.vertices;
+    geom.vertexStride = sizeof(WorldVertex);
+    geom.vertexFormat = MTLAttributeFormatFloat3;
+    geom.indexBuffer = m.indices;
+    geom.indexType = MTLIndexTypeUInt32;
+    geom.triangleCount = m.indexCount / 3;
+    geom.opaque = YES;
+    return geom;
+  };
+
+  // 2. On first dynamic update of a mesh previously merged into a static bucket, promote it to its own BLAS/TLAS slot.
+  bool topologyPromoted = false;
+  if (gm.dynamicBlasIdx == UINT32_MAX) {
+    topologyPromoted = true;
+    if (gm.staticBucket >= 0 && gm.staticBucket < 3) {
+      const int b = gm.staticBucket;
+      auto& vec = staticBuckets[b];
+      vec.erase(std::remove(vec.begin(), vec.end(), gMesh), vec.end());
+      gm.staticBucket = -1;
+      const uint32_t bBlas = bucketBlasIdx[b];
+      const uint32_t bTlas = bucketTlasIdx[b];
+      if (bBlas < blasList.size() && bTlas < tlasDescs.size()) {
+        if (vec.empty()) {
+          // Disable the empty static bucket in TLAS without shifting existing indices.
+          tlasDescs[bTlas].mask = 0u;
+        } else {
+          NSMutableArray<MTLAccelerationStructureGeometryDescriptor*>* geoms =
+              [NSMutableArray arrayWithCapacity:vec.size()];
+          const uint32_t geomBase = static_cast<uint32_t>(rtGeomMeshesHost.size());
+          for (uint32_t mId : vec) {
+            [geoms addObject:makeTriGeom(mId)];
+            rtGeomMeshesHost.push_back(mId);
+          }
+          rtInstances[bTlas].meshIndex = geomBase;
+          auto bDesc = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
+          bDesc.geometryDescriptors = geoms;
+          const MTLAccelerationStructureSizes bNeed = [dev accelerationStructureSizesWithDescriptor:bDesc];
+          id<MTLAccelerationStructure> bAs = [dev newAccelerationStructureWithSize:bNeed.accelerationStructureSize];
+          id<MTLBuffer> bSc = [dev newBufferWithLength:std::max<NSUInteger>(bNeed.buildScratchBufferSize, 16) options:MTLResourceStorageModePrivate];
+          id<MTLCommandBuffer> bc = [queue commandBuffer];
+          id<MTLAccelerationStructureCommandEncoder> be = [bc accelerationStructureCommandEncoder];
+          [be buildAccelerationStructure:bAs descriptor:bDesc scratchBuffer:bSc scratchBufferOffset:0];
+          [be endEncoding];
+          [bc commit];
+          [bc waitUntilCompleted];
+          blasList[bBlas] = bAs;
+        }
+      }
+    }
+
+    gm.dynamicBlasIdx = static_cast<uint32_t>(blasList.size());
+    blasList.push_back(nil);
+
+    const uint32_t mFlags = meshMatFlags[gMesh];
+    const uint32_t geomBase = static_cast<uint32_t>(rtGeomMeshesHost.size());
+    rtGeomMeshesHost.push_back(gMesh);
+
+    WrInstanceGpuHost rti{};
+    rti.model0 = simd_make_float4(1, 0, 0, 0);
+    rti.model1 = simd_make_float4(0, 1, 0, 0);
+    rti.model2 = simd_make_float4(0, 0, 1, 0);
+    rti.model3 = simd_make_float4(0, 0, 0, 1);
+    rti.ncol0 = simd_make_float4(1, 0, 0, 0);
+    rti.ncol1 = simd_make_float4(0, 1, 0, 0);
+    rti.ncol2 = simd_make_float4(0, 0, 1, 0);
+    rti.meshIndex = geomBase;
+    rti.material = gm.material;
+    rti.flags = ((mFlags & 1u) ? 1u : 0u) | ((mFlags & 4u) ? 2u : 0u) | ((mFlags & 1024u) ? 4u : 0u);
+    rtInstances.push_back(rti);
+
+    MTLAccelerationStructureInstanceDescriptor td{};
+    td.transformationMatrix.columns[0] = MTLPackedFloat3Make(1, 0, 0);
+    td.transformationMatrix.columns[1] = MTLPackedFloat3Make(0, 1, 0);
+    td.transformationMatrix.columns[2] = MTLPackedFloat3Make(0, 0, 1);
+    td.transformationMatrix.columns[3] = MTLPackedFloat3Make(0, 0, 0);
+    td.options = MTLAccelerationStructureInstanceOptionOpaque;
+    td.mask = (mFlags & 1024u) ? 0x04u : ((mFlags & 1u) ? 0x02u : 0x01u);
+    td.intersectionFunctionTableOffset = 0;
+    td.accelerationStructureIndex = gm.dynamicBlasIdx;
+    tlasDescs.push_back(td);
+
+    rtInstanceTable = [dev newBufferWithBytes:rtInstances.data() length:rtInstances.size() * sizeof(WrInstanceGpuHost) options:MTLResourceStorageModeShared];
+    rtGeomMeshes = [dev newBufferWithBytes:rtGeomMeshesHost.data() length:rtGeomMeshesHost.size() * sizeof(uint32_t) options:MTLResourceStorageModeShared];
+    tlasInstanceDesc = [dev newBufferWithBytes:tlasDescs.data() length:tlasDescs.size() * sizeof(MTLAccelerationStructureInstanceDescriptor) options:MTLResourceStorageModeShared];
+  }
+
+  // 3. Rebuild this dynamic mesh's PreferFastBuild BLAS + rebuild TLAS in a single Metal command buffer!
+  auto blasDesc = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
+  blasDesc.geometryDescriptors = @[makeTriGeom(gMesh)];
+  blasDesc.usage = MTLAccelerationStructureUsagePreferFastBuild;
+  const MTLAccelerationStructureSizes bNeed = [dev accelerationStructureSizesWithDescriptor:blasDesc];
+  if (!blasList[gm.dynamicBlasIdx] || blasList[gm.dynamicBlasIdx].size < bNeed.accelerationStructureSize) {
+    const NSUInteger allocSz = std::max<NSUInteger>(bNeed.accelerationStructureSize, bNeed.accelerationStructureSize + (bNeed.accelerationStructureSize >> 2));
+    blasList[gm.dynamicBlasIdx] = [dev newAccelerationStructureWithSize:allocSz];
+    buffersReallocated = true;
+  }
+  if (!gm.dynamicScratch || gm.dynamicScratch.length < bNeed.buildScratchBufferSize) {
+    gm.dynamicScratch = [dev newBufferWithLength:std::max<NSUInteger>(bNeed.buildScratchBufferSize, 16) options:MTLResourceStorageModePrivate];
+  }
+
+  NSMutableArray<id<MTLAccelerationStructure>>* blasArray = [NSMutableArray arrayWithCapacity:blasList.size()];
+  for (id<MTLAccelerationStructure> as : blasList) [blasArray addObject:as];
+  auto tlasDesc = [MTLInstanceAccelerationStructureDescriptor descriptor];
+  tlasDesc.instancedAccelerationStructures = blasArray;
+  tlasDesc.instanceCount = tlasDescs.size();
+  tlasDesc.instanceDescriptorBuffer = tlasInstanceDesc;
+  tlasDesc.instanceDescriptorType = MTLAccelerationStructureInstanceDescriptorTypeDefault;
+  tlasDesc.usage = MTLAccelerationStructureUsagePreferFastBuild;
+  const MTLAccelerationStructureSizes tNeed = [dev accelerationStructureSizesWithDescriptor:tlasDesc];
+  if (!tlas || tlas.size < tNeed.accelerationStructureSize) {
+    tlas = [dev newAccelerationStructureWithSize:tNeed.accelerationStructureSize];
+  }
+  if (!tlasScratch || tlasScratch.length < tNeed.buildScratchBufferSize) {
+    tlasScratch = [dev newBufferWithLength:std::max<NSUInteger>(tNeed.buildScratchBufferSize, 16) options:MTLResourceStorageModePrivate];
+  }
+
+  id<MTLCommandBuffer> cmd = [queue commandBuffer];
+  id<MTLAccelerationStructureCommandEncoder> enc = [cmd accelerationStructureCommandEncoder];
+  [enc buildAccelerationStructure:blasList[gm.dynamicBlasIdx] descriptor:blasDesc scratchBuffer:gm.dynamicScratch scratchBufferOffset:0];
+  [enc buildAccelerationStructure:tlas descriptor:tlasDesc scratchBuffer:tlasScratch scratchBufferOffset:0];
+  [enc endEncoding];
+  [cmd commit];
+  [cmd waitUntilCompleted];
+  if (bvhBuildMs) {
+    *bvhBuildMs = (cmd.GPUEndTime > cmd.GPUStartTime) ? (cmd.GPUEndTime - cmd.GPUStartTime) * 1000.0 : 0.0;
+  }
+
+  if (buffersReallocated || topologyPromoted) {
+    refreshRayResources();
+  }
+  dynamicSceneMoved = true;
   return true;
 }
 
@@ -971,6 +1256,8 @@ void WorldRenderer::Impl::ensureTargets(int w, int h, int tw, int th) {
   diffPing = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
   specPing = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
   diffPong = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
+  visPing = mkTex(tw, th, MTLPixelFormatRG16Float, rwUsage);
+  visPong = mkTex(tw, th, MTLPixelFormatRG16Float, rwUsage);
   colorTrace = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
 
   const NSUInteger tilesX = static_cast<NSUInteger>((tw + 7) / 8);
@@ -1059,7 +1346,9 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     hasHistory = false;
     stillFrames = 0;
   }
-  stillFrames = (camSame && !lookChanged && hasHistory) ? (stillFrames + 1u) : 1u;
+  const bool sceneMoving = dynamicSceneMoved;
+  dynamicSceneMoved = false;
+  stillFrames = (camSame && !lookChanged && !sceneMoving && hasHistory) ? (stillFrames + 1u) : 1u;
   lastCamera = camera;
   lastOptions = options;
 
@@ -1134,14 +1423,16 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     u.studioLights[i] = f4(d, kRigStrength[i] * (i == 0 ? 1.0f : kPathFillShare));
   }
   u.background = simd_make_float4(options.background[0], options.background[1], options.background[2], static_cast<float>(floorY));
-  const bm::Vec3 sMin = bounds.empty() ? bm::Vec3{-1, -1, -1} : bounds.min;
-  const bm::Vec3 sMax = bounds.empty() ? bm::Vec3{1, 1, 1} : bounds.max;
+  const double aabbPad = std::max(diag * 0.005, 1e-4);
+  const bm::Vec3 sMin = bounds.empty() ? bm::Vec3{-1, -1, -1} : (bounds.min - bm::Vec3{aabbPad, aabbPad, aabbPad});
+  const bm::Vec3 sMax = bounds.empty() ? bm::Vec3{1, 1, 1} : (bounds.max + bm::Vec3{aabbPad, aabbPad, aabbPad});
   u.sceneMin = f4(sMin, sharcBase);
   u.sceneMax = f4(sMax, lookChanged ? 0.35f : 0.96f);
   u.jitter = simd_make_float4(jx, jy, prevJitter[0], prevJitter[1]);
   u.size = simd_make_uint4(static_cast<uint32_t>(traceW), static_cast<uint32_t>(traceH), frameIdx, stillFrames);
   const uint32_t modeBits = (options.clay ? 1u : 0u) | (options.studioRig ? 2u : 0u) |
-                            (options.floor ? 4u : 0u) | (hasHdr ? 8u : 0u);
+                            (options.floor ? 4u : 0u) | (hasHdr ? 8u : 0u) |
+                            (hasDynamicMotion ? 16u : 0u) | (options.debugMotionVectors ? 32u : 0u);
   u.flags = simd_make_uint4(tlas != nil ? 1u : 0u, hasHistory ? 1u : 0u, hasAlphaMask ? 1u : 0u, modeBits);
   u.params = simd_make_uint4(static_cast<uint32_t>(std::max(1, options.maxSamples)), 1u, static_cast<uint32_t>(hostInstances.size()), 0u);
   u.outSize = simd_make_uint4(static_cast<uint32_t>(width), static_cast<uint32_t>(height), taauActive ? 1u : 0u, 0u);
@@ -1200,31 +1491,43 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
                 stages:MTLRenderStageFragment];
     }
 
-    // 1a. Opaque + Alpha-Cutout meshes
+    // 1a. Opaque + Alpha-Cutout meshes (hardware-instanced by mesh!)
     [re setRenderPipelineState:gbufOpaque];
-    for (size_t i = 0; i < hostInstances.size(); i++) {
-      if (instanceIsGlass[i] && !options.clay) continue;
-      const WrGpuMesh& gm = meshes[hostInstances[i].meshIndex];
+    for (const WrDrawBatch& b : drawBatches) {
+      if (b.isGlass && !options.clay) continue;
+      const WrGpuMesh& gm = meshes[b.meshIndex];
       [re setVertexBuffer:gm.vertices offset:0 atIndex:0];
-      [re setVertexBuffer:instanceTable offset:i * sizeof(WrInstanceGpuHost) atIndex:2];
-      [re drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:gm.indexCount indexType:MTLIndexTypeUInt32 indexBuffer:gm.indices indexBufferOffset:0];
+      [re setVertexBuffer:instanceTable offset:b.firstInstance * sizeof(WrInstanceGpuHost) atIndex:2];
+      [re setVertexBuffer:(gm.prevPos ? gm.prevPos : gm.vertices) offset:0 atIndex:3];
+      [re drawIndexedPrimitives:MTLPrimitiveTypeTriangle
+                     indexCount:gm.indexCount
+                      indexType:MTLIndexTypeUInt32
+                    indexBuffer:gm.indices
+              indexBufferOffset:0
+                  instanceCount:b.instanceCount];
       stats.drawCalls++;
-      stats.instances++;
-      stats.triangles += gm.indexCount / 3;
+      stats.instances += b.instanceCount;
+      stats.triangles += static_cast<uint64_t>(gm.indexCount / 3) * b.instanceCount;
     }
 
-    // 1b. Refractive/Volumetric Glass meshes
+    // 1b. Refractive/Volumetric Glass meshes (hardware-instanced by mesh!)
     if (hasGlass && !options.clay) {
       [re setRenderPipelineState:gbufGlass];
-      for (size_t i = 0; i < hostInstances.size(); i++) {
-        if (!instanceIsGlass[i]) continue;
-        const WrGpuMesh& gm = meshes[hostInstances[i].meshIndex];
+      for (const WrDrawBatch& b : drawBatches) {
+        if (!b.isGlass) continue;
+        const WrGpuMesh& gm = meshes[b.meshIndex];
         [re setVertexBuffer:gm.vertices offset:0 atIndex:0];
-        [re setVertexBuffer:instanceTable offset:i * sizeof(WrInstanceGpuHost) atIndex:2];
-        [re drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:gm.indexCount indexType:MTLIndexTypeUInt32 indexBuffer:gm.indices indexBufferOffset:0];
+        [re setVertexBuffer:instanceTable offset:b.firstInstance * sizeof(WrInstanceGpuHost) atIndex:2];
+        [re setVertexBuffer:(gm.prevPos ? gm.prevPos : gm.vertices) offset:0 atIndex:3];
+        [re drawIndexedPrimitives:MTLPrimitiveTypeTriangle
+                       indexCount:gm.indexCount
+                        indexType:MTLIndexTypeUInt32
+                      indexBuffer:gm.indices
+                indexBufferOffset:0
+                    instanceCount:b.instanceCount];
         stats.drawCalls++;
-        stats.instances++;
-        stats.triangles += gm.indexCount / 3;
+        stats.instances += b.instanceCount;
+        stats.triangles += static_cast<uint64_t>(gm.indexCount / 3) * b.instanceCount;
       }
     }
 
@@ -1237,20 +1540,10 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
   }
   submitStage("1. G-Buffer");
 
-  // PASS 2: SHaRC World-Space Radiance Cache Resolve
-  {
-    id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
-    [ce setComputePipelineState:sharcResolve];
-    [ce setBytes:&u length:sizeof(u) atIndex:0];
-    [ce setBuffer:sharcAccum offset:0 atIndex:1];
-    [ce setBuffer:sharcResolved offset:0 atIndex:2];
-    [ce dispatchThreads:MTLSizeMake(kWrSharcCap, 1, 1) threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
-    [ce endEncoding];
-  }
-  submitStage("2. SHaRC");
-
   const MTLSize tileGroups = MTLSizeMake(static_cast<NSUInteger>((traceW + 7) / 8),
                                          static_cast<NSUInteger>((traceH + 7) / 8), 1);
+  const MTLSize traceGrid = MTLSizeMake(static_cast<NSUInteger>(traceW), static_cast<NSUInteger>(traceH), 1);
+  const MTLSize outGrid = MTLSizeMake(static_cast<NSUInteger>(width), static_cast<NSUInteger>(height), 1);
 
   auto bindRayResources = [&](id<MTLComputeCommandEncoder> ce) {
     if (!allRayResources.empty()) {
@@ -1258,9 +1551,20 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     }
   };
 
-  // PASS 3: Adaptive Control-Variate Direct Sun / Studio Lighting + 8x8 Tile Compaction
+  // Unified Single-Command-Encoder Compute Pipeline (PASSES 2 -> 6b): eliminates 10 redundant encoder boundaries!
   {
     id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
+    bindRayResources(ce);
+
+    // PASS 2: SHaRC World-Space Radiance Cache Resolve
+    [ce setComputePipelineState:sharcResolve];
+    [ce setBytes:&u length:sizeof(u) atIndex:0];
+    [ce setBuffer:sharcAccum offset:0 atIndex:1];
+    [ce setBuffer:sharcResolved offset:0 atIndex:2];
+    [ce dispatchThreads:MTLSizeMake(kWrSharcCap, 1, 1) threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+    if (profile) { [ce endEncoding]; submitStage("2. SHaRC"); ce = [cmd computeCommandEncoder]; bindRayResources(ce); }
+
+    // PASS 3: Blue-Noise Cosine-Weighted Direct Sun / Studio Lighting + 8x8 Tile Compaction
     [ce setComputePipelineState:directPass];
     [ce setBytes:&u length:sizeof(u) atIndex:0];
     [ce setAccelerationStructure:tlas atBufferIndex:1];
@@ -1281,63 +1585,52 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     [ce setTexture:diTex[prev] atIndex:5];
     [ce setTexture:diTex[cur] atIndex:6];
     [ce setTexture:gMat atIndex:7];
-    bindRayResources(ce);
     [ce dispatchThreadgroups:tileGroups threadsPerThreadgroup:tg];
-    [ce endEncoding];
-  }
-  submitStage("3. Direct+Tiles");
+    if (profile) { [ce endEncoding]; submitStage("3. Direct+Tiles"); ce = [cmd computeCommandEncoder]; bindRayResources(ce); }
 
-  // PASS 4a: Indirect Tile-Compacted Floor Shadow Catcher
-  if (options.floor) {
-    id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
-    [ce setComputePipelineState:traceFloor];
-    [ce setBytes:&u length:sizeof(u) atIndex:0];
-    [ce setAccelerationStructure:tlas atBufferIndex:1];
-    [ce setBuffer:rtInstanceTable offset:0 atIndex:2];
-    [ce setBuffer:meshTable offset:0 atIndex:3];
-    [ce setBuffer:materialTable offset:0 atIndex:4];
-    [ce setBuffer:floorTiles offset:0 atIndex:5];
-    [ce setBuffer:rtGeomMeshes offset:0 atIndex:6];
-    [ce setTexture:gPosId[cur] atIndex:0];
-    [ce setTexture:gMotion atIndex:1];
-    [ce setTexture:gPosId[prev] atIndex:2];
-    [ce setTexture:diffHist[prev] atIndex:3];
-    [ce setTexture:diffRaw atIndex:4];
-    bindRayResources(ce);
-    [ce dispatchThreadgroupsWithIndirectBuffer:tileIndirect indirectBufferOffset:32 threadsPerThreadgroup:tg];
-    [ce endEncoding];
-  }
-  submitStage("4a. Floor");
+    // PASS 4a: Indirect Tile-Compacted Floor Shadow Catcher
+    if (options.floor) {
+      [ce setComputePipelineState:traceFloor];
+      [ce setBytes:&u length:sizeof(u) atIndex:0];
+      [ce setAccelerationStructure:tlas atBufferIndex:1];
+      [ce setBuffer:rtInstanceTable offset:0 atIndex:2];
+      [ce setBuffer:meshTable offset:0 atIndex:3];
+      [ce setBuffer:materialTable offset:0 atIndex:4];
+      [ce setBuffer:floorTiles offset:0 atIndex:5];
+      [ce setBuffer:rtGeomMeshes offset:0 atIndex:6];
+      [ce setTexture:gPosId[cur] atIndex:0];
+      [ce setTexture:gMotion atIndex:1];
+      [ce setTexture:gPosId[prev] atIndex:2];
+      [ce setTexture:diffHist[prev] atIndex:3];
+      [ce setTexture:diffRaw atIndex:4];
+      [ce dispatchThreadgroupsWithIndirectBuffer:tileIndirect indirectBufferOffset:32 threadsPerThreadgroup:tg];
+      if (profile) { [ce endEncoding]; submitStage("4a. Floor"); ce = [cmd computeCommandEncoder]; bindRayResources(ce); }
+    }
 
-  // PASS 4b-1: 100%-SIMD-Dense Checkerboard Control-Variate Half-Res GI -> Separated (bounceRgb, skyVis)
-  {
-    const NSUInteger qW = static_cast<NSUInteger>((traceW + 1) / 2);
-    const NSUInteger qH = static_cast<NSUInteger>((traceH + 1) / 2);
-    const NSUInteger dispW = hasHistory ? ((qW + 1) / 2) : qW;
-    id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
-    [ce setComputePipelineState:traceGiQuarter];
-    [ce setBytes:&u length:sizeof(u) atIndex:0];
-    [ce setAccelerationStructure:tlas atBufferIndex:1];
-    [ce setBuffer:rtInstanceTable offset:0 atIndex:2];
-    [ce setBuffer:meshTable offset:0 atIndex:3];
-    [ce setBuffer:materialTable offset:0 atIndex:4];
-    [ce setBuffer:sharcResolved offset:0 atIndex:5];
-    [ce setBuffer:sharcAccum offset:0 atIndex:6];
-    [ce setBuffer:rtGeomMeshes offset:0 atIndex:7];
-    [ce setTexture:gPosId[cur] atIndex:0];
-    [ce setTexture:gNorm[cur] atIndex:1];
-    [ce setTexture:diTex[cur] atIndex:2];
-    [ce setTexture:envMips atIndex:3];
-    [ce setTexture:giQuarter atIndex:4];
-    bindRayResources(ce);
-    [ce dispatchThreads:MTLSizeMake(dispW, qH, 1) threadsPerThreadgroup:tg];
-    [ce endEncoding];
-  }
-  submitStage("4b1. GIQuarter");
+    // PASS 4b-1: 100%-SIMD-Dense Checkerboard Control-Variate Half-Res GI -> Separated (bounceRgb, skyVis)
+    {
+      const NSUInteger qW = static_cast<NSUInteger>((traceW + 1) / 2);
+      const NSUInteger qH = static_cast<NSUInteger>((traceH + 1) / 2);
+      const NSUInteger dispW = hasHistory ? ((qW + 1) / 2) : qW;
+      [ce setComputePipelineState:traceGiQuarter];
+      [ce setBytes:&u length:sizeof(u) atIndex:0];
+      [ce setAccelerationStructure:tlas atBufferIndex:1];
+      [ce setBuffer:rtInstanceTable offset:0 atIndex:2];
+      [ce setBuffer:meshTable offset:0 atIndex:3];
+      [ce setBuffer:materialTable offset:0 atIndex:4];
+      [ce setBuffer:sharcResolved offset:0 atIndex:5];
+      [ce setBuffer:sharcAccum offset:0 atIndex:6];
+      [ce setBuffer:rtGeomMeshes offset:0 atIndex:7];
+      [ce setTexture:gPosId[cur] atIndex:0];
+      [ce setTexture:gNorm[cur] atIndex:1];
+      [ce setTexture:diTex[cur] atIndex:2];
+      [ce setTexture:envMips atIndex:3];
+      [ce setTexture:giQuarter atIndex:4];
+      [ce dispatchThreads:MTLSizeMake(dispW, qH, 1) threadsPerThreadgroup:tg];
+      if (profile) { [ce endEncoding]; submitStage("4b1. GIQuarter"); ce = [cmd computeCommandEncoder]; bindRayResources(ce); }
+    }
 
-  // PASS 4b-2a: Zero-RT Bilateral Upsample of (bounceRgb, skyVis) + Specular Sentinel Init (~0.35 ms)
-  {
-    id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
+    // PASS 4b-2a: Zero-RT Tight Crevice-Preserving Bilateral Upsample + Specular Sentinel Init
     [ce setComputePipelineState:upsampleGi];
     [ce setBytes:&u length:sizeof(u) atIndex:0];
     [ce setBuffer:opaqueTiles offset:0 atIndex:1];
@@ -1347,61 +1640,52 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     [ce setTexture:diffRaw atIndex:3];
     [ce setTexture:specRaw atIndex:4];
     [ce dispatchThreadgroupsWithIndirectBuffer:tileIndirect indirectBufferOffset:16 threadsPerThreadgroup:tg];
-    [ce endEncoding];
-  }
 
-  // PASS 4b-2b: Indirect Tile-Compacted Mirror / Clearcoat / Polished-Metal-Only RT Specular
-  if (!options.clay) {
-    id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
-    [ce setComputePipelineState:traceSpec];
-    [ce setBytes:&u length:sizeof(u) atIndex:0];
-    [ce setAccelerationStructure:tlas atBufferIndex:1];
-    [ce setBuffer:rtInstanceTable offset:0 atIndex:2];
-    [ce setBuffer:meshTable offset:0 atIndex:3];
-    [ce setBuffer:materialTable offset:0 atIndex:4];
-    [ce setBuffer:sharcResolved offset:0 atIndex:5];
-    [ce setBuffer:sharcAccum offset:0 atIndex:6];
-    [ce setBuffer:specTiles offset:0 atIndex:7];
-    [ce setBuffer:rtGeomMeshes offset:0 atIndex:8];
-    [ce setTexture:gPosId[cur] atIndex:0];
-    [ce setTexture:gNorm[cur] atIndex:1];
-    [ce setTexture:gMat atIndex:2];
-    [ce setTexture:envMips atIndex:3];
-    [ce setTexture:specRaw atIndex:4];
-    bindRayResources(ce);
-    [ce dispatchThreadgroupsWithIndirectBuffer:tileIndirect indirectBufferOffset:48 threadsPerThreadgroup:tg];
-    [ce endEncoding];
-  }
-  submitStage("4b2. Up+Spec");
+    // PASS 4b-2b: Indirect Tile-Compacted Mirror / Clearcoat / Polished-Metal RT Specular (with hitDist!)
+    if (!options.clay) {
+      [ce setComputePipelineState:traceSpec];
+      [ce setBytes:&u length:sizeof(u) atIndex:0];
+      [ce setAccelerationStructure:tlas atBufferIndex:1];
+      [ce setBuffer:rtInstanceTable offset:0 atIndex:2];
+      [ce setBuffer:meshTable offset:0 atIndex:3];
+      [ce setBuffer:materialTable offset:0 atIndex:4];
+      [ce setBuffer:sharcResolved offset:0 atIndex:5];
+      [ce setBuffer:sharcAccum offset:0 atIndex:6];
+      [ce setBuffer:specTiles offset:0 atIndex:7];
+      [ce setBuffer:rtGeomMeshes offset:0 atIndex:8];
+      [ce setTexture:gPosId[cur] atIndex:0];
+      [ce setTexture:gNorm[cur] atIndex:1];
+      [ce setTexture:gMat atIndex:2];
+      [ce setTexture:envMips atIndex:3];
+      [ce setTexture:specRaw atIndex:4];
+      [ce dispatchThreadgroupsWithIndirectBuffer:tileIndirect indirectBufferOffset:48 threadsPerThreadgroup:tg];
+    }
+    if (profile) { [ce endEncoding]; submitStage("4b2. Up+Spec"); ce = [cmd computeCommandEncoder]; bindRayResources(ce); }
 
-  // PASS 4c: Indirect Tile-Compacted 16-Bounce Beer-Lambert Volume Glass
-  if (hasGlass && !options.clay) {
-    id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
-    [ce setComputePipelineState:traceGlass];
-    [ce setBytes:&u length:sizeof(u) atIndex:0];
-    [ce setAccelerationStructure:tlas atBufferIndex:1];
-    [ce setBuffer:rtInstanceTable offset:0 atIndex:2];
-    [ce setBuffer:meshTable offset:0 atIndex:3];
-    [ce setBuffer:materialTable offset:0 atIndex:4];
-    [ce setBuffer:sharcResolved offset:0 atIndex:5];
-    [ce setBuffer:sharcAccum offset:0 atIndex:6];
-    [ce setBuffer:glassTiles offset:0 atIndex:7];
-    [ce setBuffer:rtGeomMeshes offset:0 atIndex:8];
-    [ce setTexture:gPosId[cur] atIndex:0];
-    [ce setTexture:gNorm[cur] atIndex:1];
-    [ce setTexture:envMips atIndex:2];
-    [ce setTexture:specRaw atIndex:3];
-    bindRayResources(ce);
-    [ce dispatchThreadgroupsWithIndirectBuffer:tileIndirect indirectBufferOffset:0 threadsPerThreadgroup:tg];
-    [ce endEncoding];
-  }
-  submitStage("4c. Glass");
+    // PASS 4c: Single-Intersector Zero-Spill Dual-Domain-SHaRC Volume & Thin Glass RT
+    if (hasGlass && !options.clay) {
+      [ce setComputePipelineState:traceGlass];
+      [ce setBytes:&u length:sizeof(u) atIndex:0];
+      [ce setAccelerationStructure:tlas atBufferIndex:1];
+      [ce setBuffer:rtInstanceTable offset:0 atIndex:2];
+      [ce setBuffer:meshTable offset:0 atIndex:3];
+      [ce setBuffer:materialTable offset:0 atIndex:4];
+      [ce setBuffer:sharcResolved offset:0 atIndex:5];
+      [ce setBuffer:sharcAccum offset:0 atIndex:6];
+      [ce setBuffer:glassTiles offset:0 atIndex:7];
+      [ce setBuffer:rtGeomMeshes offset:0 atIndex:8];
+      [ce setTexture:gPosId[cur] atIndex:0];
+      [ce setTexture:gNorm[cur] atIndex:1];
+      [ce setTexture:envMips atIndex:2];
+      [ce setTexture:specRaw atIndex:3];
+      [ce dispatchThreadgroupsWithIndirectBuffer:tileIndirect indirectBufferOffset:0 threadsPerThreadgroup:tg];
+      if (profile) { [ce endEncoding]; submitStage("4c. Glass"); ce = [cmd computeCommandEncoder]; bindRayResources(ce); }
+    }
 
-  // PASS 5a: SVGF Temporal Accumulation
-  {
-    id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
+    // PASS 5a: SVGF Temporal + Virtual-Depth Parallax Specular + SHaRC Disocclusion Bridge + Direct Shadow Variance
     [ce setComputePipelineState:svgfTemporal];
     [ce setBytes:&u length:sizeof(u) atIndex:0];
+    [ce setBuffer:sharcResolved offset:0 atIndex:1];
     [ce setTexture:gPosId[cur] atIndex:0];
     [ce setTexture:gNorm[cur] atIndex:1];
     [ce setTexture:gMotion atIndex:2];
@@ -1417,14 +1701,12 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     [ce setTexture:specHist[cur] atIndex:12];
     [ce setTexture:moments[cur] atIndex:13];
     [ce setTexture:hLen[cur] atIndex:14];
-    [ce dispatchThreads:MTLSizeMake(static_cast<NSUInteger>(traceW), static_cast<NSUInteger>(traceH), 1) threadsPerThreadgroup:tg];
-    [ce endEncoding];
-  }
-  submitStage("5a. Temporal");
+    [ce setTexture:diTex[cur] atIndex:15];
+    [ce setTexture:visPong atIndex:16];
+    [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
+    if (profile) { [ce endEncoding]; submitStage("5a. Temporal"); ce = [cmd computeCommandEncoder]; }
 
-  // PASS 5b/5c/5d: SVGF 5-Tap A-Trous Spatial Filter
-  {
-    id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
+    // PASS 5b: Unified Joint Edge-Stopping A-Trous: Indirect GI + Direct Shadow Vis + Hit-Distance Specular (steps 1,2,4,8)!
     [ce setComputePipelineState:svgfAtrous];
     [ce setBytes:&u length:sizeof(u) atIndex:0];
     [ce setTexture:gPosId[cur] atIndex:0];
@@ -1436,58 +1718,56 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     [ce setTexture:hLen[cur] atIndex:6];
     [ce setTexture:diffPing atIndex:7];
     [ce setTexture:specPing atIndex:8];
-    [ce dispatchThreads:MTLSizeMake(static_cast<NSUInteger>(traceW), static_cast<NSUInteger>(traceH), 1) threadsPerThreadgroup:tg];
-    [ce endEncoding];
+    [ce setTexture:visPong atIndex:9];
+    [ce setTexture:visPing atIndex:10];
+    [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
 
-    // Step 2 (full 3x3 Gaussian) -> diffPong, Step 4 (cross) -> diffPing, Step 8 (diag) -> diffPong
     const uint32_t steps[3] = {2u, 4u, 8u};
     id<MTLTexture> inT[3] = {diffPing, diffPong, diffPing};
     id<MTLTexture> outT[3] = {diffPong, diffPing, diffPong};
+    id<MTLTexture> visInT[3] = {visPing, visPong, visPing};
+    id<MTLTexture> visOutT[3] = {visPong, visPing, visPong};
+    [ce setComputePipelineState:svgfAtrousDiff];
+    [ce setTexture:gPosId[cur] atIndex:0];
+    [ce setTexture:gNorm[cur] atIndex:1];
+    [ce setTexture:moments[cur] atIndex:3];
+    [ce setTexture:hLen[cur] atIndex:4];
     for (int p = 0; p < 3; p++) {
       WrUniformsGpu upass = u;
       upass.params.y = steps[p] | (static_cast<uint32_t>(p) << 16u);
-      id<MTLComputeCommandEncoder> de = [cmd computeCommandEncoder];
-      [de setComputePipelineState:svgfAtrousDiff];
-      [de setBytes:&upass length:sizeof(upass) atIndex:0];
-      [de setTexture:gPosId[cur] atIndex:0];
-      [de setTexture:gNorm[cur] atIndex:1];
-      [de setTexture:inT[p] atIndex:2];
-      [de setTexture:moments[cur] atIndex:3];
-      [de setTexture:hLen[cur] atIndex:4];
-      [de setTexture:outT[p] atIndex:5];
-      [de dispatchThreads:MTLSizeMake(static_cast<NSUInteger>(traceW), static_cast<NSUInteger>(traceH), 1) threadsPerThreadgroup:tg];
-      [de endEncoding];
+      [ce setBytes:&upass length:sizeof(upass) atIndex:0];
+      [ce setTexture:inT[p] atIndex:2];
+      [ce setTexture:outT[p] atIndex:5];
+      [ce setTexture:visInT[p] atIndex:6];
+      [ce setTexture:visOutT[p] atIndex:7];
+      [ce setTexture:specPing atIndex:8];
+      [ce setTexture:specRaw atIndex:9];
+      [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
     }
-  }
-  submitStage("5b. Atrous");
+    if (profile) { [ce endEncoding]; submitStage("5b. Atrous"); ce = [cmd computeCommandEncoder]; }
 
-  // PASS 6a: Re-Modulate Trace Color
-  {
-    id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
+    // PASS 6a: Re-Modulate Trace Color (uses 4-pass Shadow A-Trous visPong & 2-pass Specular specRaw!)
     [ce setComputePipelineState:reModulate];
     [ce setBytes:&u length:sizeof(u) atIndex:0];
     [ce setTexture:gPosId[cur] atIndex:0];
     [ce setTexture:gNorm[cur] atIndex:1];
     [ce setTexture:gMat atIndex:2];
     [ce setTexture:diffPong atIndex:3];
-    [ce setTexture:specPing atIndex:4];
+    [ce setTexture:specRaw atIndex:4];
     [ce setTexture:envMips atIndex:5];
     [ce setTexture:colorTrace atIndex:6];
     [ce setTexture:diTex[cur] atIndex:7];
-    [ce dispatchThreads:MTLSizeMake(static_cast<NSUInteger>(traceW), static_cast<NSUInteger>(traceH), 1) threadsPerThreadgroup:tg];
-    [ce endEncoding];
-  }
+    [ce setTexture:visPong atIndex:8];
+    [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
 
-  // PASS 6b: Direct-Hit Sub-Pixel Halton TAAU Resolve
-  {
-    id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
+    // PASS 6b: Direct-Hit Sub-Pixel Halton TAAU Resolve
     [ce setComputePipelineState:resolveTaau];
     [ce setBytes:&u length:sizeof(u) atIndex:0];
     [ce setTexture:colorTrace atIndex:0];
     [ce setTexture:gMotion atIndex:1];
     [ce setTexture:taa[prev] atIndex:2];
     [ce setTexture:taa[cur] atIndex:3];
-    [ce dispatchThreads:MTLSizeMake(static_cast<NSUInteger>(width), static_cast<NSUInteger>(height), 1) threadsPerThreadgroup:tg];
+    [ce dispatchThreads:outGrid threadsPerThreadgroup:tg];
     [ce endEncoding];
   }
   submitStage("6a. TAAU");
@@ -1604,6 +1884,14 @@ bool WorldRenderer::loadEnvironmentHdr(const std::filesystem::path& hdrPath) {
     impl_->stillFrames = 0;
   }
   return true;
+}
+
+bool WorldRenderer::updateDynamicMesh(uint32_t meshIndex, const std::vector<WorldVertex>& vertices,
+                                      const std::vector<uint32_t>& indices,
+                                      const std::vector<float>* prevPositions, double* bvhBuildMs) {
+  @autoreleasepool {
+    return impl_->updateDynamicMesh(meshIndex, vertices, indices, prevPositions, bvhBuildMs);
+  }
 }
 
 void WorldRenderer::resize(int width, int height) {

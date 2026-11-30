@@ -555,4 +555,166 @@ fn split_grown_units_switch_sets_the_clean_grown_plan_option() {
     h.get_by_role_and_label(Role::Switch, "Split grown units").click();
     h.run_steps(3);
     assert!(!h.state().session().build_settings().clean_grown_units, "--no-clean-grown");
+
+    assert!(!h.state().session().build_settings().animate_flagged, "off by default");
+    h.get_by_role_and_label(Role::Switch, "Animate flagged parts").click();
+    h.run_steps(3);
+    assert!(h.state().session().build_settings().animate_flagged, "--animate-flagged");
+    h.get_by_role_and_label(Role::Switch, "Animate flagged parts").click();
+    h.run_steps(3);
+    assert!(!h.state().session().build_settings().animate_flagged, "--no-animate-flagged");
+}
+
+#[test]
+fn animate_ribbon_shows_build_settings_and_assembly_planes() {
+    use brickmotion::chrome::properties::Page;
+    use egui::accesskit::Role;
+
+    let mut h = build_heli();
+    h.state_mut().set_workspace(Workspace::Animate);
+    h.run_steps(3);
+
+    // Build Settings must be reachable directly from the Animate top ribbon.
+    h.get_by_role_and_label(Role::Button, "Build Settings").click();
+    h.run_steps(3);
+    assert_eq!(h.state().properties_page, Page::BuildSettings);
+    assert!(h.query_by_label("Back to Properties").is_some());
+
+    // Assembly Planes must also be reachable directly from the Animate top ribbon.
+    h.get_by_role_and_label(Role::Button, "Assembly Planes").click();
+    h.run_steps(3);
+    assert_eq!(h.state().properties_page, Page::AssemblyPlanes);
+    assert!(h.query_by_label("Build locations").is_some());
+}
+
+#[test]
+fn long_submenu_is_bounded_and_clickable() {
+    use brickmotion::chrome::menu;
+    use brickmotion::theme::{self, Theme};
+    use egui::accesskit::Role;
+
+    #[derive(Default)]
+    struct State {
+        picked: Option<usize>,
+        submenu_clip: Option<egui::Rect>,
+        step40_rect: Option<egui::Rect>,
+    }
+
+    let mut h = Harness::builder().with_size([900.0, 700.0]).build_ui_state(
+        |ui, st: &mut State| {
+            let t = Theme::DARK;
+            theme::apply(ui.ctx(), &t);
+            egui::Area::new(egui::Id::unique("long-submenu-test"))
+                .fixed_pos(pos2(80.0, 80.0))
+                .show(ui.ctx(), |ui| {
+                    menu::prepare(ui);
+                    menu::submenu(ui, &t, None, "Move to Step", |ui| {
+                        st.submenu_clip = Some(ui.clip_rect());
+                        for step in 1..=40usize {
+                            let y0 = ui.cursor().top();
+                            if menu::item(ui, &t, None, &format!("Step {step}"), None, true) {
+                                st.picked = Some(step);
+                            }
+                            if step == 40 {
+                                st.step40_rect = Some(egui::Rect::from_min_max(
+                                    pos2(ui.min_rect().left(), y0),
+                                    pos2(ui.min_rect().right(), ui.cursor().top()),
+                                ));
+                            }
+                        }
+                    });
+                });
+        },
+        State::default(),
+    );
+    h.run_steps(2);
+
+    // Hover "Move to Step" to open its nested scrollable submenu.
+    let sub_btn = h.get_by_role_and_label(Role::Button, "Move to Step").rect().center();
+    h.hover_at(sub_btn);
+    h.run_steps(4);
+
+    let clip = h.state().submenu_clip.expect("submenu should have opened");
+    assert!(
+        clip.height() <= 365.0,
+        "submenu visible height must stay bounded (<= 360px), got {:?}",
+        clip
+    );
+    let step40 = h.state().step40_rect.expect("step 40 should exist inside scroll content");
+    assert!(
+        step40.top() > clip.bottom(),
+        "step 40 should sit below the scroll viewport fold until scrolled: clip={clip:?}, step40={step40:?}"
+    );
+
+    // Clicking a visible step inside the scrolled submenu still fires cleanly.
+    let s1 = h.get_by_role_and_label(Role::Button, "Step 1").rect();
+    assert!(clip.contains(s1.center()), "Step 1 should be visible inside the scroll viewport");
+    let click_pos = s1.center();
+    h.event(Event::PointerMoved(click_pos));
+    h.step();
+    h.event(Event::PointerButton { pos: click_pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.step();
+    h.event(Event::PointerButton { pos: click_pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.run_steps(2);
+    assert_eq!(h.state().picked, Some(1));
+}
+
+#[test]
+fn assembly_planes_panel_places_warns_and_undoes() {
+    use bm::settings::AssemblySpot;
+    use brickmotion::chrome::properties::Page;
+    use egui::accesskit::Role;
+
+    let mut h = Harness::builder().with_size([1440.0, 1200.0]).build_eframe(|cc| {
+        let mut app = BrickMotionApp::new_for_test_cc(cc, Some(HELI.into()));
+        app.wait_loaded();
+        app.dialogs_off();
+        app.prefs.auto_plan = false;
+        app
+    });
+    h.run_steps(3);
+
+    // Open Assembly Planes directly from the Build -> Model ribbon.
+    h.get_by_role_and_label(Role::Button, "Assembly Planes").click();
+    h.run_steps(3);
+    assert_eq!(h.state().properties_page, Page::AssemblyPlanes);
+    assert!(h.query_by_label("Build locations").is_some());
+
+    let planes0 = h.state().session().assembly_planes();
+    assert!(planes0.rows.len() >= 2, "helicopter should list Main model + submodel uses");
+    assert!(planes0.rows[0].main);
+    assert!(!planes0.rows[0].placed);
+    assert!(planes0.loose_pieces_follow);
+    assert!(!planes0.show_model_at_spot);
+
+    // Clicking Centre places the Main model at (0, 0, 0) and enables Show models at build spots.
+    h.get_by_role_and_label(Role::Button, "Centre").click();
+    h.run_steps(3);
+    let planes1 = h.state().session().assembly_planes();
+    assert!(planes1.rows[0].placed);
+    assert!((planes1.rows[0].spot.x).abs() < 1e-6);
+    assert!((planes1.rows[0].spot.z).abs() < 1e-6);
+    assert!(planes1.show_model_at_spot);
+
+    // Turning off Loose pieces follow model updates the session option.
+    h.get_by_role_and_label(Role::Switch, "Loose pieces follow model").click();
+    h.run_steps(3);
+    assert!(!h.state().session().assembly_planes().loose_pieces_follow);
+
+    // Placing a submodel at the same floor origin surfaces an overlap warning in the panel.
+    let sub_item = planes1.rows[1].item;
+    let c = h.state().session().set_assembly_spot(sub_item, Some(AssemblySpot { x: 0.0, z: 0.0, angle: 0.0 }), false);
+    assert!(c.refused.is_none());
+    h.run_steps(3);
+    let planes2 = h.state().session().assembly_planes();
+    assert!(!planes2.rows[0].warning.is_empty(), "main model should report overlap warning");
+    assert!(h.query_by_label(planes2.rows[0].warning.as_str()).is_some());
+
+    // Clicking Auto resets Main model back to automatic placement, and Undo restores it.
+    h.get_by_role_and_label(Role::Button, "Auto").click();
+    h.run_steps(3);
+    assert!(!h.state().session().assembly_planes().rows[0].placed);
+    assert!(run(h.state_mut(), "edit.undo"));
+    h.run_steps(2);
+    assert!(h.state().session().assembly_planes().rows[0].placed);
 }

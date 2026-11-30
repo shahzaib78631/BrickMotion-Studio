@@ -38,6 +38,8 @@ fn plan_ready(h: &mut Harness<'static, BrickMotionApp>, timeout: Duration) {
 }
 
 fn drag_slider(h: &mut Harness<'static, BrickMotionApp>, label: &str, from_frac: f32, to_frac: f32) {
+    h.get_by_role_and_label(Role::Slider, label).scroll_to_me(); // a short panel scrolls
+    h.run_steps(8);
     let rect = h.get_by_role_and_label(Role::Slider, label).rect();
     let p0 = pos2(rect.left() + rect.width() * from_frac, rect.center().y);
     let p1 = pos2(rect.left() + rect.width() * ((from_frac + to_frac) * 0.5), rect.center().y);

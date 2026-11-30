@@ -137,8 +137,16 @@ class Session {
   Changed mergeSteps(size_t first);
   /// `continuing`: part of one editing session (typing), which undoes as one step.
   Changed setStepFields(size_t at, const StepFields& fields, bool continuing);
+  /// How long the build waits after step `at`: 0 not at all; negative as the planner has it.
+  Changed setStepPause(size_t at, double seconds);
   MotionFields motionFields(MotionScope scope, size_t step, const PieceList& pieces) const;
   Changed setMotionFields(MotionScope scope, size_t step, const PieceList& pieces, const MotionFields& fields);
+  /// Whether a still camera moves in over the Intro, or orbits over the Hero (settings.video
+  /// introMove and heroOrbit; both do unless turned off).
+  bool sequenceMove(SequenceSegment segment) const;
+  Changed setSequenceMove(SequenceSegment segment, bool on);
+  HeroSettings heroSettings() const;
+  Changed setHeroSettings(const HeroSettings& hero);
   Changed setSequenceDuration(SequenceSegment segment, double seconds);
   StagingSettings stagingSettings() const;
   Changed setStagingSettings(const StagingSettings& settings);
@@ -174,6 +182,8 @@ class Session {
   /// The move leaving key `fromId`. `distance`: about how far the camera is (LDU), for slides.
   Changed chooseCameraPreset(CameraClock clock, const std::string& fromId, const std::string& presetId, double distance);
   Changed clearCameraTrack(CameraClock clock);
+  /// Takes Auto-Direct's keys and moves off the track; those made by hand stay.
+  Changed stopAutoDirect(CameraClock clock);
   /// The web's Auto-direct in a style ("reference", "showcase", "turntable", "calm", "energetic",
   /// "overhead") from the planned Build (Viewport::cameraDirectorInput), merged with the keys and
   /// moves made by hand; videos then use the track. On the Timeline clock the keys follow the
@@ -195,6 +205,8 @@ class Session {
   /// How the native planner orders and paces the build. A change replans.
   BuildSettings buildSettings() const;
   Changed setBuildSettings(const BuildSettings& settings);
+  /// Where this group is joined. `fromFile`: it is a submodel of the file, and the choice is its use's.
+  Changed setJoin(const PieceList& pieces, bool fromFile, JoinMode mode);
   SnapMix snapMix() const;
   Changed setSnapMix(const SnapMix& mix);
   Changed turnWaitingPart(uint32_t piece, double degrees);
@@ -244,11 +256,22 @@ class Session {
   Changed moveToNewStep(const PieceList& pieces, size_t index);
   Changed reorderInStep(size_t step, size_t from, size_t to);
   Changed reorderArrival(size_t step, size_t from, size_t to);
+  Changed reorderArrivalInOrder(size_t step, size_t from, size_t to, const PieceList& order);
   /// Drops the selected items before the original item index, or at the end of the step.
   Changed moveArrival(const PieceList& pieces, size_t step, size_t before, bool force);
+  /// Aligns `step` to `order` (the timeline's arrival order) before inserting at `before`.
+  Changed moveArrivalInOrder(const PieceList& pieces, size_t step, size_t before, bool force, const PieceList& order);
   Changed setArrivalPinned(const PieceList& pieces, bool pinned);
+  /// When pinning, aligns the affected steps to `order` before marking the chosen items pinned.
+  Changed setArrivalPinnedInOrder(const PieceList& pieces, bool pinned, const PieceList& order);
   PieceList arrivalPins() const;
   Changed regenerateSteps(const PieceList& buildOrder);
+  /// All assembly planes (main model + every submodel use), their stored/displayed spots and overlaps.
+  AssemblyPlanesState assemblyPlanes() const;
+  /// Sets or clears (`spot == nullptr`) the assembly plane for `item` (0 = main model, else SubItem id).
+  Changed setAssemblySpot(uint64_t item, const AssemblySpot* spot, bool continuing = false);
+  /// Updates main-model assembly plane switches (`loosePiecesFollow`, `showModelAtSpot`) in one undo step.
+  Changed setAssemblySpotOptions(bool loosePiecesFollow, bool showModelAtSpot);
   // Submodels. Pieces moved between models keep where they are in the world.
 
   /// `preferred`, else "<preferred> 2", 3, ...: the first name no submodel has.

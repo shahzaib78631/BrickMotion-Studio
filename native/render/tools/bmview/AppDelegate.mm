@@ -40,6 +40,7 @@ std::string describe(const bm::LoadReport& r) {
 @implementation AppDelegate {
   NSString* _path;
   BOOL _play, _raytracedGlass, _rtpt, _noPlan, _correct, _cleanGrown;
+  int _animateFlagged;  // -1: project default, 0: off, 1: on
   bm::plan::Order _order;
   bm::plan::FlightShape _flight;
   bm::plan::Planner _planner;
@@ -50,9 +51,9 @@ std::string describe(const bm::LoadReport& r) {
   dispatch_group_t _planning;
 }
 
-- (instancetype)initWithFile:(NSString*)path play:(BOOL)play raytracedGlass:(BOOL)raytracedGlass rtpt:(BOOL)rtpt noPlan:(BOOL)noPlan correct:(BOOL)correct cleanGrown:(BOOL)cleanGrown order:(bm::plan::Order)order flight:(bm::plan::FlightShape)flight planner:(bm::plan::Planner)planner worldLaunch:(BmViewWorldLaunch)worldLaunch {
+- (instancetype)initWithFile:(NSString*)path play:(BOOL)play raytracedGlass:(BOOL)raytracedGlass rtpt:(BOOL)rtpt noPlan:(BOOL)noPlan correct:(BOOL)correct cleanGrown:(BOOL)cleanGrown animateFlagged:(int)animateFlagged order:(bm::plan::Order)order flight:(bm::plan::FlightShape)flight planner:(bm::plan::Planner)planner worldLaunch:(BmViewWorldLaunch)worldLaunch {
   self = [super init];
-  if (self) _path = path, _play = play, _raytracedGlass = raytracedGlass, _rtpt = rtpt, _noPlan = noPlan, _correct = correct, _cleanGrown = cleanGrown, _order = order, _flight = flight, _planner = planner, _worldLaunch = std::move(worldLaunch), _planning = dispatch_group_create();
+  if (self) _path = path, _play = play, _raytracedGlass = raytracedGlass, _rtpt = rtpt, _noPlan = noPlan, _correct = correct, _cleanGrown = cleanGrown, _animateFlagged = animateFlagged, _order = order, _flight = flight, _planner = planner, _worldLaunch = std::move(worldLaunch), _planning = dispatch_group_create();
   return self;
 }
 
@@ -151,6 +152,7 @@ std::string describe(const bm::LoadReport& r) {
   bmview::Session* session = _session.get();
   __weak AppDelegate* weakSelf = self;
   const BOOL play = _play, correct = _correct, cleanGrown = _cleanGrown;
+  const int animateFlagged = _animateFlagged;
   const bm::plan::Order order = _order;
   dispatch_group_async(_planning, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     std::optional<bmtools::Planned> planned;
@@ -165,7 +167,7 @@ std::string describe(const bm::LoadReport& r) {
       options.cleanGrownUnits = cleanGrown;
       options.order = order;
       if (correct) corrected = std::make_shared<bm::Model>(*session->model);
-      planned = bmtools::planModel(correct ? *corrected : *session->model, *session->library, *session->full, session->ldraw, options, [&] { bm::plan::Style style = bm::plan::styleOf(session->file); style.shape = session->flight, style.planner = session->planner; return style; }());
+      planned = bmtools::planModel(correct ? *corrected : *session->model, *session->library, *session->full, session->ldraw, options, [&] { bm::plan::Style style = bm::plan::styleOf(session->file); style.shape = session->flight, style.planner = session->planner; if (animateFlagged >= 0) style.animateFlagged = animateFlagged != 0; return style; }());
       if (correct) bmtools::reportCorrections("bmview", *corrected, planned->corrections);
       bmtools::keysFromTrack(planned->track, planned->timeline);  // the build plays the director's camera
     } catch (const std::exception& e) {

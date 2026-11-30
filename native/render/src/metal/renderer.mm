@@ -439,16 +439,11 @@ FrameStats Renderer::draw(const Camera& camera, const FrameOptions& options, voi
   }
 }
 
-Image Renderer::readback() {
-  Image out;
-  Impl& impl = *impl_;
-  if (!impl.drewOffscreen || !impl.final || impl.width < 1 || impl.height < 1) return out;
-  out.width = impl.width, out.height = impl.height;
-  out.rgba.resize(static_cast<size_t>(impl.width) * static_cast<size_t>(impl.height) * 4);
-  [impl.final getBytes:out.rgba.data() bytesPerRow:static_cast<NSUInteger>(impl.width) * 4 fromRegion:MTLRegionMake2D(0, 0, static_cast<NSUInteger>(impl.width), static_cast<NSUInteger>(impl.height)) mipmapLevel:0];
+/// Metal's pictures are stored blue first.
+static void swapRedBlue(std::vector<uint8_t>& rgba) {
 #if defined(__aarch64__)
-  uint8_t* p = out.rgba.data();
-  const size_t n = out.rgba.size();
+  uint8_t* p = rgba.data();
+  const size_t n = rgba.size();
   size_t i = 0;
   for (; i + 64 <= n; i += 64) {
     uint8x16x4_t v = vld4q_u8(p + i);
@@ -459,8 +454,34 @@ Image Renderer::readback() {
   }
   for (; i < n; i += 4) std::swap(p[i], p[i + 2]);
 #else
-  for (size_t i = 0; i < out.rgba.size(); i += 4) std::swap(out.rgba[i], out.rgba[i + 2]);  // stored blue first
+  for (size_t i = 0; i < rgba.size(); i += 4) std::swap(rgba[i], rgba[i + 2]);  // stored blue first
 #endif
+}
+
+Image Renderer::readback() {
+  Image out;
+  Impl& impl = *impl_;
+  if (!impl.drewOffscreen || !impl.final || impl.width < 1 || impl.height < 1) return out;
+  out.width = impl.width, out.height = impl.height;
+  out.rgba.resize(static_cast<size_t>(impl.width) * static_cast<size_t>(impl.height) * 4);
+  [impl.final getBytes:out.rgba.data() bytesPerRow:static_cast<NSUInteger>(impl.width) * 4 fromRegion:MTLRegionMake2D(0, 0, static_cast<NSUInteger>(impl.width), static_cast<NSUInteger>(impl.height)) mipmapLevel:0];
+  swapRedBlue(out.rgba);
+  return out;
+}
+
+Image Renderer::kept(int slot) {
+  Image out;
+  if (slot < 0 || slot >= static_cast<int>(impl_->kept.size())) return out;
+  Impl::Kept& k = impl_->kept[static_cast<size_t>(slot)];
+  if (!k.commands) return out;
+  [k.commands waitUntilCompleted];
+  const bool drawn = k.commands.status == MTLCommandBufferStatusCompleted;
+  k.commands = nil;
+  if (!drawn) return out;
+  out.width = k.width, out.height = k.height;
+  const auto* bytes = static_cast<const uint8_t*>(k.pixels.contents);
+  out.rgba.assign(bytes, bytes + k.pixels.length);
+  swapRedBlue(out.rgba);
   return out;
 }
 

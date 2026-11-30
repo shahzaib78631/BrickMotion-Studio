@@ -125,7 +125,7 @@ TEST_CASE("still arguments", "[export]") {
   bmapp::RenderLook look;
   look.scene = "";
   CHECK(joined(bmapp::stillArguments(choice, look)) ==
-        "--size 1920x1080 --samples 128 --no-denoise --azimuth 45 --elevation -20 --fov 34.5 --lights-fixed");
+        "--size 1920x1080 --samples 128 --no-denoise --azimuth 0.7853981633974483 --elevation -0.3490658503988659 --fov 34.5 --lights-fixed");
   const auto scenes = bmapp::Session::scenes();
   REQUIRE_FALSE(scenes.empty());
   const auto& scene = scenes.front();

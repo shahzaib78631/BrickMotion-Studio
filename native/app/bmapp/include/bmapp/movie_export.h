@@ -18,6 +18,8 @@ struct MovieSettings {
   /// automatic camera: the web's exportCamera "track".
   bool cameraTrack = false;
   double yaw = 0, pitch = 0, fieldOfView = 0.6;
+  bool framed = false;  ///< the viewport's own target and distance, rather than framed for the shape
+  double target[3] = {}, distance = 0;
   double turntableSeconds = 8;
   std::string sceneCameraId;
   std::string snapRecordings;

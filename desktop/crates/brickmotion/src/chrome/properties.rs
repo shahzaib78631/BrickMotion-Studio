@@ -31,6 +31,7 @@ pub enum Page {
     #[default]
     Inspector,
     BuildSettings,
+    AssemblyPlanes,
     Staging,
     SnapSound,
 }
@@ -44,6 +45,7 @@ impl Page {
         match self {
             Page::Inspector => "Properties",
             Page::BuildSettings => "Build Settings",
+            Page::AssemblyPlanes => "Assembly Planes",
             Page::Staging => "Build Staging",
             Page::SnapSound => "Snap Sound",
         }
@@ -52,6 +54,7 @@ impl Page {
     pub fn icon(self) -> Icon {
         match self {
             Page::Inspector | Page::BuildSettings => Icon::Sliders,
+            Page::AssemblyPlanes => Icon::Target,
             Page::Staging => Icon::Stage,
             Page::SnapSound => Icon::Wave,
         }
@@ -60,7 +63,7 @@ impl Page {
     pub fn subtitle(self) -> &'static str {
         match self {
             Page::Inspector => "",
-            Page::BuildSettings | Page::Staging | Page::SnapSound => "Project",
+            Page::BuildSettings | Page::AssemblyPlanes | Page::Staging | Page::SnapSound => "Project",
         }
     }
 }
@@ -180,6 +183,7 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
                         match page {
                             Page::Inspector => {}
                             Page::BuildSettings => super::build_settings::show(ui, app, body_max_h),
+                            Page::AssemblyPlanes => super::assembly_planes::show(ui, app, body_max_h),
                             Page::Staging => super::staging::show(ui, app, body_max_h),
                             Page::SnapSound => super::sound::show(ui, app, body_max_h),
                         }

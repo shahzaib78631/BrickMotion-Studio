@@ -70,7 +70,7 @@ void matchesFlatten(const bmapp::Session& s) {
 }  // namespace
 
 TEST_CASE("every command undoes exactly", "[bmapp][commands]") {
-  for (int edit = 0; edit <= static_cast<int>(bmapp::Edit::WaitingSpot); edit++) {
+  for (int edit = 0; edit <= static_cast<int>(bmapp::Edit::AssemblySpot); edit++) {
     INFO("edit " << edit);
     bmapp::Session s;
     open(s, tower());
@@ -129,6 +129,11 @@ TEST_CASE("every command undoes exactly", "[bmapp][commands]") {
         break;
       }
       case bmapp::Edit::WaitingSpot: s.shiftWaitingPart(inSub, {40, 0, -20}); break;
+      case bmapp::Edit::AssemblySpot: {
+        const bmapp::AssemblySpot spot{6, -4, 45};
+        s.setAssemblySpot(0, &spot, false);
+        break;
+      }
       case bmapp::Edit::CameraTrack: {
         bmapp::SceneCamera view;
         view.position = {0, -80, -240};

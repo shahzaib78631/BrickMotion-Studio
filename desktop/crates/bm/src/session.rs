@@ -496,6 +496,11 @@ impl Session {
         take_change(unsafe { sys::bm_session_merge_steps(self.raw, first) })
     }
 
+    /// How long the build waits after step `at`: 0 not at all; negative as the planner has it.
+    pub fn set_step_pause(&self, at: usize, seconds: f64) -> Changed {
+        take_change(unsafe { sys::bm_session_set_step_pause(self.raw, at, seconds) })
+    }
+
     pub fn set_step_fields(&self, at: usize, fields: &StepFields, continuing: bool) -> Changed {
         let Ok(title) = CString::new(fields.title.as_str()) else {
             return Changed { structure: false, version: self.version(), refused: Some("invalid title".into()) };
@@ -530,13 +535,54 @@ impl Session {
         })
     }
 
+    pub fn move_arrival_in_order(
+        &self,
+        pieces: &[u32],
+        step: usize,
+        before: usize,
+        force: bool,
+        order: &[u32],
+    ) -> Changed {
+        take_change(unsafe {
+            sys::bm_session_move_arrival_in_order(
+                self.raw,
+                pieces.as_ptr(),
+                pieces.len(),
+                step,
+                before,
+                force,
+                order.as_ptr(),
+                order.len(),
+            )
+        })
+    }
+
     pub fn reorder_arrival(&self, step: usize, from: usize, to: usize) -> Changed {
         take_change(unsafe { sys::bm_session_reorder_arrival(self.raw, step, from, to) })
+    }
+
+    pub fn reorder_arrival_in_order(&self, step: usize, from: usize, to: usize, order: &[u32]) -> Changed {
+        take_change(unsafe {
+            sys::bm_session_reorder_arrival_in_order(self.raw, step, from, to, order.as_ptr(), order.len())
+        })
     }
 
     pub fn set_arrival_pinned(&self, pieces: &[u32], pinned: bool) -> Changed {
         take_change(unsafe {
             sys::bm_session_set_arrival_pinned(self.raw, pieces.as_ptr(), pieces.len(), pinned)
+        })
+    }
+
+    pub fn set_arrival_pinned_in_order(&self, pieces: &[u32], pinned: bool, order: &[u32]) -> Changed {
+        take_change(unsafe {
+            sys::bm_session_set_arrival_pinned_in_order(
+                self.raw,
+                pieces.as_ptr(),
+                pieces.len(),
+                pinned,
+                order.as_ptr(),
+                order.len(),
+            )
         })
     }
 
@@ -546,6 +592,39 @@ impl Session {
         let total = unsafe { sys::bm_session_arrival_pins(self.raw, out.as_mut_ptr(), out.len()) };
         out.truncate(total.min(n));
         out
+    }
+
+    pub fn hero_settings(&self) -> crate::playback::HeroSettings {
+        let h = unsafe { sys::bm_session_hero_settings(self.raw) };
+        crate::playback::HeroSettings {
+            moves: h.move_,
+            turn_model: h.turn_model,
+            frame: h.frame,
+            degrees: h.degrees,
+            elevation: h.elevation,
+            margin: h.margin,
+        }
+    }
+
+    pub fn set_hero_settings(&self, h: &crate::playback::HeroSettings) -> Changed {
+        let raw = sys::BmHeroSettings {
+            move_: h.moves,
+            turn_model: h.turn_model,
+            frame: h.frame,
+            degrees: h.degrees,
+            elevation: h.elevation,
+            margin: h.margin,
+        };
+        take_change(unsafe { sys::bm_session_set_hero_settings(self.raw, raw) })
+    }
+
+    /// Whether a still camera moves in over the Intro, or orbits over the Hero.
+    pub fn sequence_move(&self, segment: crate::playback::Segment) -> bool {
+        unsafe { sys::bm_session_sequence_move(self.raw, segment.to_raw()) }
+    }
+
+    pub fn set_sequence_move(&self, segment: crate::playback::Segment, on: bool) -> Changed {
+        take_change(unsafe { sys::bm_session_set_sequence_move(self.raw, segment.to_raw(), on) })
     }
 
     pub fn set_sequence_duration(&self, segment: crate::playback::Segment, seconds: f64) -> Changed {
@@ -572,6 +651,11 @@ impl Session {
 
     pub fn set_build_settings(&self, settings: &crate::settings::BuildSettings) -> Changed {
         take_change(unsafe { sys::bm_session_set_build_settings(self.raw, settings.to_raw()) })
+    }
+
+    /// Where a group (a lane submodel's pieces) is joined. `from_file`: the choice is its submodel use's.
+    pub fn set_join(&self, pieces: &[u32], from_file: bool, mode: crate::timeline::JoinMode) -> Changed {
+        take_change(unsafe { sys::bm_session_set_join(self.raw, pieces.as_ptr(), pieces.len(), from_file, mode as u8) })
     }
 
     pub fn staging_settings(&self) -> crate::settings::StagingSettings {
@@ -624,6 +708,28 @@ impl Session {
 
     pub fn waiting_shift(&self, piece: u32) -> Vec3 {
         Vec3::from_raw(unsafe { sys::bm_session_waiting_shift(self.raw, piece) })
+    }
+
+    pub fn assembly_planes(&self) -> crate::settings::AssemblyPlanesState {
+        crate::settings::AssemblyPlanesState::take_raw(unsafe { sys::bm_session_assembly_planes(self.raw) })
+    }
+
+    /// Moves or resets an assembly plane (`item == 0` is the main model; `spot == None` resets to Auto).
+    pub fn set_assembly_spot(
+        &self,
+        item: u64,
+        spot: Option<crate::settings::AssemblySpot>,
+        continuing: bool,
+    ) -> Changed {
+        let raw = spot.map(crate::settings::AssemblySpot::to_raw);
+        let ptr = raw.as_ref().map_or(std::ptr::null(), |s| s as *const sys::BmAssemblySpot);
+        take_change(unsafe { sys::bm_session_set_assembly_spot(self.raw, item, ptr, continuing) })
+    }
+
+    pub fn set_assembly_spot_options(&self, loose_pieces_follow: bool, show_model_at_spot: bool) -> Changed {
+        take_change(unsafe {
+            sys::bm_session_set_assembly_spot_options(self.raw, loose_pieces_follow, show_model_at_spot)
+        })
     }
 
     pub fn snap_mix(&self) -> crate::settings::SnapMix {

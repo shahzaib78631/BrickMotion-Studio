@@ -291,31 +291,31 @@ fn scene_camera_save_and_recall() {
     right_click(&mut h, row.center());
     h.get_by_label("Rename…").click();
     h.run_steps(2);
-    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Camera name").type_text("Hero");
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Camera name").type_text("Wide");
     h.run_steps(1);
     h.key_press(egui::Key::Enter);
     h.run_steps(3);
-    assert_eq!(h.state().session().scene_cameras().cameras[0].name, "Hero");
+    assert_eq!(h.state().session().scene_cameras().cameras[0].name, "Wide");
 
     h.state_mut().doc.viewport().unwrap().orbit(120.0, 40.0);
     h.run_steps(2);
     assert_ne!(h.state_mut().doc.viewport().unwrap().capture_scene_camera().position, saved.position);
-    click_in_panel(&mut h, "Look Through Hero");
+    click_in_panel(&mut h, "Look Through Wide");
     h.run_steps(3);
     let now = h.state_mut().doc.viewport().unwrap().capture_scene_camera();
     assert!((now.position.x - saved.position.x).abs() < 1e-3 && (now.position.z - saved.position.z).abs() < 1e-3);
     assert!(!h.state().director, "recalling a camera stops Follow Camera");
 
-    h.get_by_label("Hero").scroll_to_me();
+    h.get_by_label("Wide").scroll_to_me();
     h.run_steps(40);
-    let row = h.get_by_label("Hero").rect();
+    let row = h.get_by_label("Wide").rect();
     right_click(&mut h, row.center());
     // The first saved camera is already the video's: hand video back to the automatic camera.
     h.get_by_label("Use Automatic Camera for Video").click();
     h.run_steps(3);
     let cams = h.state().session().scene_cameras();
     assert!(!(cams.use_for_video && cams.active_id == id), "automatic camera for video");
-    let row = h.get_by_label("Hero").rect();
+    let row = h.get_by_label("Wide").rect();
     right_click(&mut h, row.center());
     h.get_by_label("Make Default for Video").click();
     h.run_steps(3);
@@ -438,4 +438,22 @@ fn escape_mid_slider_drag_reverts_without_closing_panel() {
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert_eq!(h.state().camera_selection, None);
+}
+
+#[test]
+fn auto_direct_turns_off_and_undoes() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = planned();
+    let clock = bm::camera::CameraClock::Build;
+    brickmotion::chrome::camera_lane::auto_direct(h.state_mut(), clock, brickmotion::chrome::camera_lane::STYLES[0].0);
+    assert!(!h.state().session().camera_keys(clock).is_empty());
+    let depth = h.state().session().undo_depth();
+    brickmotion::chrome::camera_lane::stop_auto_direct(h.state_mut(), clock);
+    assert!(h.state().session().camera_keys(clock).is_empty());
+    assert!(h.state().session().camera_director_style(clock).is_empty() && !h.state().director);
+    assert_eq!(h.state().session().undo_depth(), depth + 1);
+    assert!(run(h.state_mut(), "edit.undo"));
+    assert!(!h.state().session().camera_keys(clock).is_empty());
 }

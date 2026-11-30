@@ -110,6 +110,9 @@ fn struct_sizes_match() {
     assert_eq!(size(c"BmTimelineView"), size_of::<bm_sys::BmTimelineView>());
     assert_eq!(size(c"BmBuildSettings"), size_of::<bm_sys::BmBuildSettings>());
     assert_eq!(size(c"BmStagingSettings"), size_of::<bm_sys::BmStagingSettings>());
+    assert_eq!(size(c"BmAssemblySpot"), size_of::<bm_sys::BmAssemblySpot>());
+    assert_eq!(size(c"BmAssemblyPlaneRow"), size_of::<bm_sys::BmAssemblyPlaneRow>());
+    assert_eq!(size(c"BmHeroSettings"), size_of::<bm_sys::BmHeroSettings>());
     assert_eq!(size(c"BmSnapMix"), size_of::<bm_sys::BmSnapMix>());
     assert_eq!(size(c"BmKeyframe"), size_of::<bm_sys::BmKeyframe>());
     assert_eq!(size(c"BmKeyScene"), size_of::<bm_sys::BmKeyScene>());

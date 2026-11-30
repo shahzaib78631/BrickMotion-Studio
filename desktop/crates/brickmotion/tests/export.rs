@@ -763,3 +763,162 @@ fn logo_converts_in_background() {
         other => panic!("expected the logo's error notice, got {other:?}"),
     }
 }
+
+// A settings page in Properties used to hide every floating editor, so the export commands
+// opened a panel nobody could see.
+#[test]
+fn export_panels_show_over_a_settings_page() {
+    let mut h = app();
+    for page in ["model.build_settings", "video.staging", "video.snap_sound"] {
+        for (command, panel) in [
+            ("output.export_movie", "Export Video panel"),
+            ("output.export_still", "Export Still panel"),
+            ("file.export_movie", "Export Video panel"),
+            ("file.export_still", "Export Still panel"),
+            ("file.export_submodels", "Export Video panel"),
+            ("output.render_queue", "Render Queue panel"),
+        ] {
+            assert!(run(h.state_mut(), page));
+            h.run_steps(3);
+            assert!(run(h.state_mut(), command));
+            h.run_steps(3);
+            assert!(h.query_by_label(panel).is_some(), "{command} over {page}");
+        }
+    }
+}
+
+/// Opening one export after the other leaves the newest one room for its Continue button.
+#[test]
+fn export_panels_do_not_squeeze_each_other() {
+    let mut h = app();
+    for command in ["model.look", "file.export_movie", "file.export_still"] {
+        assert!(run(h.state_mut(), command));
+        h.run_steps(3);
+    }
+    let (panel, button) = (h.get_by_label("Export Still panel").rect(), h.get_by_label("Continue…").rect());
+    assert!(panel.height() > 200.0 && panel.contains_rect(button), "{panel:?} {button:?}");
+}
+
+// ---- The output frame ----
+
+#[test]
+fn the_output_frame_follows_the_shape_and_puts_the_view_back() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = app();
+    h.run_steps(5);
+    let camera = |h: &mut Harness<'static, BrickMotionApp>| h.state_mut().doc.viewport().expect("a viewport").camera();
+    let before = camera(&mut h);
+    for command in ["file.export_movie", "file.export_still"] {
+        assert!(run(h.state_mut(), command));
+        for (shape, aspect) in [(bm::export::FrameShape::ALL[0], 16.0 / 9.0), (bm::export::FrameShape::ALL[1], 9.0 / 16.0)] {
+            h.state_mut().movie.shape = shape;
+            h.state_mut().still.shape = shape;
+            h.run_steps(5);
+            let r = h.state().output_frame.rect().expect("an output frame");
+            assert!((r.width() / r.height() - aspect).abs() < 0.01, "{command} {r:?}");
+        }
+    }
+    // `bmexport still` takes the turn in radians: degrees filmed the model from the top.
+    let args = bm::export::still_arguments(&brickmotion::chrome::export_still::choice(h.state()), &h.state().session().render_look());
+    let value = |n: &str| args[args.iter().position(|a| a == n).expect(n) + 1].parse::<f64>().unwrap();
+    assert!((value("--azimuth") - before.yaw).abs() < 1e-6 && (value("--elevation") - before.pitch).abs() < 1e-6, "{args:?}");
+    assert!((value("--fov") - before.vertical_fov.to_degrees()).abs() < 1e-6, "{args:?}");
+    // Opened over another filming panel, the still still takes the view's own angle of view.
+    let a = brickmotion::chrome::export_still::choice(h.state()).angles;
+    assert!((a.fov_deg - before.vertical_fov.to_degrees()).abs() < 0.01, "{a:?}");
+    h.state_mut().still.open = false;
+    h.run_steps(3);
+    assert!(h.state().output_frame.rect().is_none());
+    let after = camera(&mut h);
+    assert!((after.distance - before.distance).abs() < 1e-6 && (after.vertical_fov - before.vertical_fov).abs() < 1e-9, "{before:?} {after:?}");
+}
+
+/// Writes the view with its frame, and the exporter's own picture, to compare by eye and by number.
+#[test]
+#[ignore = "needs FRAME_DIR"]
+fn output_frame_screenshots() {
+    let dir = PathBuf::from(std::env::var("FRAME_DIR").unwrap());
+    let model = std::env::var("FRAME_MODEL").unwrap_or(HELI.into());
+    let mut h = Harness::builder().with_size([1440.0, 900.0]).build_eframe(|cc| {
+        let mut app = BrickMotionApp::new_for_test_cc(cc, Some(model.into()));
+        app.wait_loaded();
+        app.dialogs_off();
+        app
+    });
+    h.run_steps(5);
+    if let Ok(t) = std::env::var("FRAME_TIME") {
+        let app = h.state_mut();
+        app.workspace = brickmotion::Workspace::Animate;
+        let vp = app.doc.viewport().unwrap();
+        vp.request_plan();
+        for _ in 0..600 {
+            h.run_steps(1);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            if h.state().transport.ready() {
+                break;
+            }
+        }
+        assert!(run(h.state_mut(), "file.export_movie"));
+        for &shape in &bm::export::FrameShape::ALL[..2] {
+            h.state_mut().movie.shape = shape;
+            h.run_steps(10);
+            let app = h.state_mut();
+            app.transport.seek(app.doc.viewport().unwrap(), t.parse().unwrap());
+            for _ in 0..20 {
+                h.run_steps(2);
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            println!("{} {:?} {:?}", shape.title(), h.state().output_frame.rect(), h.state().movie.camera);
+            h.render().unwrap().save(dir.join(format!("movie-{}.png", shape.title()))).unwrap();
+        }
+        return;
+    }
+    assert!(run(h.state_mut(), "file.export_still"));
+    for &shape in bm::export::FrameShape::ALL {
+        h.state_mut().still.shape = shape;
+        h.run_steps(20);
+        if std::env::var("FRAME_ZOOM").is_ok() {
+            h.state_mut().doc.viewport().unwrap().zoom_toward(0.6, 500.0, 300.0);
+            h.run_steps(2);
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            h.run_steps(10);
+        }
+        println!("{} {:?} {:?}", shape.title(), h.state().output_frame.rect(), bm::export::still_arguments(&brickmotion::chrome::export_still::choice(h.state()), &h.state().session().render_look()));
+        h.render().unwrap().save(dir.join(format!("frame-{}.png", shape.title()))).unwrap();
+    }
+}
+
+#[test]
+fn zooming_the_output_frame_stays_and_is_what_the_movie_films() {
+    if !bm::metal_available() {
+        return;
+    }
+    use brickmotion::chrome::export_movie::{self, CameraPick};
+    let mut h = app();
+    h.run_steps(5);
+    assert!(run(h.state_mut(), "file.export_movie"));
+    h.state_mut().movie.camera = CameraPick::Viewport;
+    h.run_steps(5);
+    let camera = |h: &mut Harness<'static, BrickMotionApp>| h.state_mut().doc.viewport().expect("a viewport").camera();
+    let fitted = camera(&mut h).distance;
+    for _ in 0..2 {
+        let vp = h.state_mut().doc.viewport().unwrap();
+        vp.zoom_toward(0.7, 400.0, 400.0);
+        let zoomed = camera(&mut h).distance;
+        h.run_steps(2);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        h.run_steps(5);
+        assert!((camera(&mut h).distance - zoomed).abs() < zoomed * 1e-6, "{fitted} {zoomed} {}", camera(&mut h).distance);
+        assert!((zoomed - fitted).abs() > fitted * 0.1);
+    }
+    let args = bm::export::movie_arguments(&export_movie::choice(h.state(), &[]));
+    let view = &args[args.iter().position(|a| a == "--view").expect("--view") + 1];
+    let d: f64 = view.rsplit(',').next().unwrap().parse().unwrap();
+    assert!((d - camera(&mut h).distance).abs() < 1e-3 * d, "{view}");
+    // Another shape is framed afresh.
+    h.state_mut().movie.shape = bm::export::FrameShape::ALL[1];
+    h.run_steps(5);
+    assert!(!h.state().movie.angles.framed);
+}

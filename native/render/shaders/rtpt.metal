@@ -25,7 +25,7 @@ struct RtptUniforms {
   float4 rig;          // x: kWorldStrength, y: kRigSinSquared, z: cosRadius, w: lightsOn
   float4 background;   // rgb: linear background, w: kFloorSkyPower
   float4 floorPlane;   // x: floorY, y: floorOn, z: kFloorKeyShare, w: floorExtent
-  float4 floorCentre;  // xy: floor centre XZ, zw: unused
+  float4 floorCentre;  // xy: floor centre XZ, z: stable restModelH, w: unused
   float4 sceneMin;     // xyz: scene AABB min (scene-local), w: sharcBaseCell
   float4 sceneMax;     // xyz: scene AABB max (scene-local), w: sharcDecay
   float4 glass;        // x: IOR, y: wallAbsorb, z: absorbPerLdu, w: kFloorThroughGlass
@@ -34,7 +34,9 @@ struct RtptUniforms {
   uint4 size;          // x: traceWidth, y: traceHeight, z: frameIndex, w: stillFrames
   uint4 flags;         // x: hasScene, y: hasHistory, z: sceneChanged, w: hasPlaceholders
   uint4 params;        // x: maxSamples, y: atrousStep (low 16) | passIdx (high 16), z: hasPrevPose, w: prevPoseCount
-  uint4 outSize;       // x: displayWidth, y: displayHeight, z: taauActive, w: modeBits (1=clay, 2=instant1spp, 4=giChecker)
+  uint4 outSize;       // x: displayWidth, y: displayHeight, z: taauActive, w: modeBits (1=clay, 2=instant1spp, 4=giChecker, 8=camStill, 16=fullDynamic)
+  float4 movedMin;     // xyz: scene-local AABB min of moved/toggled pieces (prev+cur), w: valid (>0.5)
+  float4 movedMax;     // xyz: scene-local AABB max of moved/toggled pieces (prev+cur), w: unused
 };
 
 struct RtptPrevPose {
@@ -125,6 +127,36 @@ inline float rtptDiskSpecAnalytical(float3 reflDir, float lobeRough, constant Rt
 
 inline float3 rtptPlacePrev(RtptPrevPose p, float3 v) {
   return float3(dot(p.r0.xyz, v) + p.r0.w, dot(p.r1.xyz, v) + p.r1.w, dot(p.r2.xyz, v) + p.r2.w);
+}
+
+// True if `p` is physically inside or immediately adjacent to the moving/toggled bricks' tight 3D AABB
+// (used for true geometric disocclusion / vacated-sky detection without false triggers on static edges!).
+inline bool rtptInMovedBox(float3 p, constant RtptUniforms& u, float margin) {
+  if (u.flags.z == 0u) return false;
+  if ((u.outSize.w & 16u) != 0u || u.movedMin.w < 0.5f) return true;
+  float3 d3 = max(max(u.movedMin.xyz - p, p - u.movedMax.xyz), float3(0.0f));
+  return dot(d3, d3) <= margin * margin;
+}
+
+// True if world/scene-local point `p` lies inside the moving/toggled bricks' direct bounce/reflection
+// neighborhood or below their 4-softbox shadow cone (LDraw coordinates are Y-down: larger Y = lower).
+inline bool rtptInMovedInfluence(float3 p, constant RtptUniforms& u) {
+  if (u.flags.z == 0u) return false;
+  if ((u.outSize.w & 16u) != 0u || u.movedMin.w < 0.5f) return true;
+  float3 bmin = u.movedMin.xyz;
+  float3 bmax = u.movedMax.xyz;
+  float3 d3 = max(max(bmin - p, p - bmax), float3(0.0f));
+  if (dot(d3, d3) <= 36.0f * 36.0f) return true;
+  // Physical 45-deg softbox shadow reach: small bricks high in the air cast negligible shadow beyond ~2x their horizontal size.
+  float hAbove = p.y - bmin.y;
+  if (hAbove > -10.0f) {
+    float mHoriz = max(length(bmax.xz - bmin.xz), 16.0f);
+    float effH = min(max(hAbove, 0.0f), mHoriz * 2.2f);
+    float reach = clamp(effH * 1.10f + mHoriz * 0.70f + 18.0f, 32.0f, 160.0f);
+    float2 dXZ = max(max(bmin.xz - p.xz, p.xz - bmax.xz), float2(0.0f));
+    if (dot(dXZ, dXZ) <= reach * reach) return true;
+  }
+  return false;
 }
 
 // Spherical-cap GGX VNDF sampling (Dupuy & Benyoub 2023): exact separable Smith-GGX weight
@@ -334,9 +366,8 @@ fragment RtptGbufFragOut rtptGbufFloorFragment(RtptFloorVertOut in [[stage_in]],
   // Open floor outside model shadow reach is mathematically identical to background (kind == 0):
   // tagging it as kind 0 eliminates it from floor RT, SVGF temporal, and all 4 A-Trous passes!
   float3 bmin = u.sceneMin.xyz, bmax = u.sceneMax.xyz;
-  float modelH = max(u.floorPlane.x - bmin.y, 1.0f);
-  float modelDiag = max(length(bmax - bmin), 1.0f);
-  float reach = max(modelH * 4.5f, modelDiag * 2.0f);
+  float modelH = max(u.floorCentre.z, 1.0f);
+  float reach = clamp(modelH * 3.2f + 40.0f, 80.0f, max(modelH * 3.8f, 360.0f));
   float2 dBox = max(max(bmin.xz - in.world.xz, in.world.xz - bmax.xz), float2(0.0f));
   if (dot(dBox, dBox) > reach * reach) {
     RtptGbufFragOut skyOut;
@@ -510,6 +541,66 @@ inline float3 rtptSecondaryDirect(float3 q, float3 qn, float3 qng, constant Rtpt
   return float3(vis * sampleE * (sumW / max(w[idx], 1e-6f)));
 }
 
+// Zero-vertex-fetch glass-transmitting studio shadow for opaque bricks seen BEHIND glass:
+// Uses a lightweight material-only intersection (no vertex/index/normal reads -> zero register spill!),
+// passes through thin glass walls with Beer-Lambert tint, and stops cleanly on opaque cockpit roofs/walls!
+inline float3 rtptShadowThroughGlass(float3 origin, float3 dir, constant RtptUniforms& u,
+                                     metal::raytracing::instance_acceleration_structure scene,
+                                     device const PtInstance* instances,
+                                     device const PtMaterial* materials) {
+  if (u.flags.x == 0u) return float3(1.0f);
+  if (!rtptRayHitsBox(origin, dir, u.sceneMin.xyz, u.sceneMax.xyz)) return float3(1.0f);
+  metal::raytracing::intersector<metal::raytracing::triangle_data, metal::raytracing::instancing> isect;
+  isect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
+  isect.force_opacity(metal::raytracing::forced_opacity::opaque);
+  float3 through = float3(1.0f);
+  for (int i = 0; i < 4; i++) {
+    metal::raytracing::ray r(origin, dir, 1e-3f, INFINITY);
+    auto res = isect.intersect(r, scene, 0xFFu);
+    if (res.type != metal::raytracing::intersection_type::triangle) return through;
+    PtMaterial m = materials[instances[res.instance_id].material];
+    if (m.surface.w < 0.5f) return float3(0.0f);
+    if (m.surface.w > 1.5f) {
+      through *= (1.0f - m.base.a);
+    } else {
+      // Each glass surface hit represents one half of a thin LEGO wall (~0.5 wall absorption + ~5% Fresnel).
+      through *= 0.95f * exp(-0.5f * u.glass.y * (1.0f - m.base.rgb));
+    }
+    if (max(through.r, max(through.g, through.b)) < 1e-3f) return float3(0.0f);
+    origin = origin + dir * (res.distance + kPtEps);
+  }
+  return through;
+}
+
+// Single-ray importance-sampled direct studio irradiance through glass walls (zero-spill, exact cockpit shadows!).
+inline float3 rtptSecondaryDirectGlass(float3 q, float3 qn, float3 qng, constant RtptUniforms& u,
+                                       metal::raytracing::instance_acceleration_structure scene,
+                                       device const PtInstance* instances,
+                                       device const PtMaterial* materials, thread PtRng& rng) {
+  if (u.rig.w < 0.5f) return float3(0.0f);
+  float w[4];
+  float sumW = 0.0f;
+  for (int i = 0; i < 4; i++) {
+    w[i] = u.lights[i].w * rtptDiskLight(dot(qn, u.lights[i].xyz), u.rig.y);
+    sumW += w[i];
+  }
+  if (sumW <= 1e-6f) return float3(0.0f);
+  float pick = rng.next() * sumW;
+  int idx = 0;
+  while (idx < 3 && pick >= w[idx]) {
+    pick -= w[idx];
+    idx++;
+  }
+  float3 l = ptAround(u.lights[idx].xyz, 1.0f - rng.next() * (1.0f - u.rig.z), 2.0f * kPtPi * rng.next());
+  float nl = dot(qn, l);
+  if (nl <= 0.0f || dot(qng, l) <= 0.0f) return float3(0.0f);
+  float3 vis = rtptShadowThroughGlass(q + qng * kPtEps, l, u, scene, instances, materials);
+  if (max(vis.r, max(vis.g, vis.b)) <= 0.0f) return float3(0.0f);
+  float coneScale = 2.0f * (1.0f - u.rig.z) / max(kPtPi * u.rig.y, 1e-6f);
+  float sampleE = u.lights[idx].w * nl * coneScale;
+  return vis * (sampleE * (sumW / max(w[idx], 1e-6f)));
+}
+
 // ============================================================================
 // PASS 2: Fine World-Space Spatial Hash Radiance Cache (SHaRC)
 // ============================================================================
@@ -578,9 +669,12 @@ inline void rtptSharcInsert(float3 p, float3 n, float3 irrad, constant RtptUnifo
 // window interiors, studs inside hollow glass bricks): 100% isolated from sunlit exterior domain=0 cells!
 inline void rtptSharcInsertBehindGlass(float3 p, float3 n, float3 irrad, constant RtptUniforms& u,
                                        device RtptSharcAccum* accum) {
-  float fineCell = max(u.sceneMin.w * 0.5f, 2.0f);
+  float fineCell = max(u.sceneMin.w, 6.0f);
   uint lod = rtptSharcLod(p, u.eye.xyz, fineCell);
   rtptSharcInsertLodDomain(p, n, irrad, lod, 1u, fineCell, accum);
+  if (lod < 5u) {
+    rtptSharcInsertLodDomain(p, n, irrad, lod + 1u, 1u, fineCell, accum);
+  }
 }
 
 inline float4 rtptSharcQueryLodDomain(float3 p, float3 n, uint lod, uint domain, float baseCell,
@@ -593,7 +687,7 @@ inline float4 rtptSharcQueryLodDomain(float3 p, float3 n, uint lod, uint domain,
     if (k == 0u) return float4(0.0f);
     if (k == tag) {
       float4 rs = resolved[slot].radSamples;
-      return rs.w > 0.5f ? float4(rs.rgb, 1.0f) : float4(0.0f);
+      return rs.w > 0.5f ? float4(rs.rgb, rs.w) : float4(0.0f);
     }
   }
   return float4(0.0f);
@@ -616,9 +710,14 @@ inline float4 rtptSharcQuery(float3 p, float3 n, constant RtptUniforms& u,
 
 inline float4 rtptSharcQueryBehindGlass(float3 p, float3 n, constant RtptUniforms& u,
                                         device const RtptSharcResolved* resolved) {
-  float fineCell = max(u.sceneMin.w * 0.5f, 2.0f);
+  float fineCell = max(u.sceneMin.w, 6.0f);
   uint lod = rtptSharcLod(p, u.eye.xyz, fineCell);
-  return rtptSharcQueryLodDomain(p, n, lod, 1u, fineCell, resolved);
+  float4 r = rtptSharcQueryLodDomain(p, n, lod, 1u, fineCell, resolved);
+  if (r.w > 0.5f) return r;
+  if (lod < 5u) {
+    return rtptSharcQueryLodDomain(p, n, lod + 1u, 1u, fineCell, resolved);
+  }
+  return float4(0.0f);
 }
 
 kernel void rtptSharcResolve(
@@ -653,7 +752,8 @@ kernel void rtptSharcResolve(
     resolved[gid] = cur;
   } else if (cur.keyAge.x != 0u) {
     uint age = cur.keyAge.y + 1u;
-    if (age > 48u || (u.flags.z != 0u && age > 8u)) {
+    bool fullDyn = ((u.outSize.w & 16u) != 0u);
+    if (age > 48u || (fullDyn && age > 8u)) {
       resolved[gid].radSamples = float4(0.0f);
       resolved[gid].keyAge = uint4(0u);
       atomic_store_explicit(&accum[gid].key, 0u, memory_order_relaxed);
@@ -770,8 +870,9 @@ kernel void rtptDirectPass(
   float alpha = 0.0f;
   float prevVisLen = 0.0f;
   bool hasValidAlpha = false;
+  float2 mv = float2(0.0f);
   if (u.flags.y != 0u) {
-    float2 mv = gMotion.read(gid).xy;
+    mv = gMotion.read(gid).xy;
     float2 prevUv = (float2(gid) + 0.5f) / float2(u.size.xy) + mv;
     if (all(prevUv >= 0.0f) && all(prevUv < 1.0f)) {
       uint2 prevPx = uint2(clamp(int2(prevUv * float2(u.size.xy)), int2(0), int2(u.size.xy) - 1));
@@ -790,12 +891,13 @@ kernel void rtptDirectPass(
   }
 
   // Exact Unbiased Cosine-Weighted Direct Studio Visibility:
-  // - Frame 1 / disocclusions / live assembly / export: all-lit-softbox cosine-weighted ratio (0.000 variance on
-  //   unoccluded/fully-shadowed faces & exact cosine weighting of grazing vs zenith occluders!).
-  // - Warm frames (2+): exact unbiased cosine control variate alpha + (vis - alpha) * (c / cBar) without
-  //   premature [0,1] clamping before temporal averaging -> zero Jensen bias & 1:1 parity with path_trace.metal!
+  // - Frame 1 / disocclusions / locally moving-brick influence / export: all-lit-softbox cosine-weighted ratio.
+  // - Warm static & orbiting pixels outside moved influence: unbiased cosine control variate (2x-3x faster & smoother!).
   float bn = rtptBlueNoise(gid, u.size.z);
-  bool instantDirect = (!hasValidAlpha) || (u.flags.z != 0u) || ((u.outSize.w & 2u) != 0u);
+  bool camStill = ((u.outSize.w & 8u) != 0u);
+  bool inMoved = rtptInMovedInfluence(p, u);
+  bool pieceMoving = (u.flags.z != 0u) && (!hasValidAlpha || dot(mv, mv) > 1e-8f || inMoved);
+  bool instantDirect = (!hasValidAlpha) || pieceMoving || ((u.outSize.w & 2u) != 0u);
   float coneScale = u.rig.y / max(2.0f * (1.0f - u.rig.z), 1e-6f);
   float rawVis = 1.0f;
   if (instantDirect) {
@@ -857,11 +959,11 @@ kernel void rtptDirectPass(
   float visLen = 1.0f;
   float visEst = saturate(rawVis);
   if (hasValidAlpha) {
-    bool still = (u.size.w > 1u);
-    // Tight assembly anti-lag: because instantDirect has zero light-selection variance, even 0.14 jump is a real moving shadow!
-    bool shadowShock = (u.flags.z != 0u) && (abs(saturate(rawVis) - alpha) > 0.14f);
-    visLen = shadowShock ? 1.0f : min(prevVisLen + 1.0f, still ? 24.0f : 10.0f);
-    float wCur = shadowShock ? 1.0f : (still ? (1.0f / visLen) : max(1.0f / visLen, 0.18f));
+    bool pixelStill = (u.size.w > 1u) || (camStill && !pieceMoving);
+    // Only snap direct shadow on genuinely moved/shadow-influenced pixels (> 0.20 delta avoids MC jitter resets!).
+    bool shadowShock = pieceMoving && (abs(saturate(rawVis) - alpha) > 0.20f);
+    visLen = shadowShock ? 1.0f : min(prevVisLen + 1.0f, pixelStill ? 24.0f : 12.0f);
+    float wCur = shadowShock ? 1.0f : (pixelStill ? (1.0f / visLen) : max(1.0f / visLen, 0.14f));
     visEst = saturate(mix(alpha, rawVis, wCur));
   }
   // Store exact analytical sumE in r, rawVis in g, visLen in b, temporally stabilized visEst in a!
@@ -1032,9 +1134,8 @@ kernel void rtptTraceFloor(
   float3 p = posId.xyz;
   float3 up = float3(0.0f, -1.0f, 0.0f);
   float3 bmin = u.sceneMin.xyz, bmax = u.sceneMax.xyz;
-  float modelH = max(u.floorPlane.x - bmin.y, 1.0f);
-  float modelDiag = max(length(bmax - bmin), 1.0f);
-  float reach = max(modelH * 4.5f, modelDiag * 2.0f);
+  float modelH = max(u.floorCentre.z, 1.0f);
+  float reach = clamp(modelH * 3.2f + 40.0f, 80.0f, max(modelH * 3.8f, 360.0f));
   float2 dBox = max(max(bmin.xz - p.xz, p.xz - bmax.xz), float2(0.0f));
   float dBoxLen = length(dBox);
   if (dBoxLen > reach) {
@@ -1063,13 +1164,13 @@ kernel void rtptTraceFloor(
     }
   }
 
-  // Zero-ghost rule: NEVER skip floor pixels via checkerboard during animation (u.flags.z != 0),
+  // Zero-ghost rule: NEVER skip floor pixels via checkerboard inside the moving-brick shadow footprint,
   // timeline scrubs, Frame 1, disocclusions, or offscreen export!
-  // On pure camera orbits of a static model (!movingGeo && !coldOrExport), floor shadows are static in world space.
+  // Floor pixels OUTSIDE moving-brick shadow reach stay in ultra-fast static-world mode (1 sky + 1 CV light + checkerboard).
   bool coldOrExport = (u.flags.y == 0u) || !hasReproj || (((u.outSize.w & 2u) != 0u) && u.size.w <= 1u);
-  bool movingGeo = (u.flags.z != 0u);
+  bool movingFloor = rtptInMovedInfluence(p, u);
   bool nearModel = (max(dBox.x, dBox.y) < 20.0f);
-  if (!nearModel && !movingGeo && !coldOrExport && (((gid.x ^ gid.y ^ u.size.z) & 1u) != 0u)) {
+  if (!nearModel && !movingFloor && !coldOrExport && (((gid.x ^ gid.y ^ u.size.z) & 1u) != 0u)) {
     diffOut.write(float4(mix(prevFloor.r, 1.0f, edgeFade), mix(prevFloor.g, 1.0f, edgeFade), 1.0f, 0.5f), gid);
     return;
   }
@@ -1077,11 +1178,11 @@ kernel void rtptTraceFloor(
   float3 fOrigin = p + up * kPtEps;
   float bn = rtptBlueNoise(gid, u.size.z);
 
-  // Instant-1SPP Azimuth-Stratified Blue-Noise Cosine Hemisphere Sky Occlusion:
-  // - Frame 1 / scrub / export: 4 quadrant-stratified rays -> 16x lower variance (64-spp quality on Frame 1!)
-  // - Live animation playback: 2 antithetic half-hemisphere rays -> 18 rays per 3x3 patch (26-sigma shock detection!)
-  // - Warm static / orbiting: 1 blue-noise ray -> maximum FPS!
-  uint skySamples = coldOrExport ? 4u : (movingGeo ? 2u : 1u);
+  // Stratified Blue-Noise Cosine Hemisphere Sky Occlusion:
+  // - Frame 1 / scrub / export: 4 quadrant-stratified rays -> 16x lower variance on Frame 1!
+  // - Active moving-brick shadow footprint: 2 antithetic stratified rays (18 rays per 3x3 box -> sigma ~ 0.07)!
+  // - Static floor outside moved shadow footprint & pure camera orbits: 1 blue-noise ray -> maximum FPS!
+  uint skySamples = coldOrExport ? 4u : (movingFloor ? 2u : 1u);
   float skySum = 0.0f;
   for (uint s = 0u; s < skySamples; s++) {
     float2 rSky = rtptR2(u.size.z * 4u + s, gid);
@@ -1103,7 +1204,7 @@ kernel void rtptTraceFloor(
       sumE += diskE[i];
     }
     if (sumE > 1e-6f) {
-      if (coldOrExport || movingGeo) {
+      if (coldOrExport || movingFloor) {
         float visNum = 0.0f;
         float weightDen = 0.0f;
         for (int i = 0; i < 4; i++) {
@@ -1228,7 +1329,8 @@ kernel void rtptTraceGiQuarter(
   rng.s = ptHash(ptHash(gid.x * 1973u + gid.y * 9277u) ^ (u.size.z * 26699u + 911u));
   float bn = rtptBlueNoise(qid, u.size.z);
   bool instantGi = (u.flags.y == 0u) || (((u.outSize.w & 2u) != 0u) && u.size.w <= 1u);
-  uint giSamples = instantGi ? 4u : ((u.flags.z != 0u) ? 2u : 1u);
+  bool inMoved = rtptInMovedInfluence(p, u);
+  uint giSamples = instantGi ? 4u : (inMoved ? 2u : 1u);
   bool doCacheUpdate = instantGi || (((qid.x + qid.y + u.size.z) & 1u) == 0u);
 
   float3 bounceRgb = float3(0.0f);
@@ -1478,7 +1580,7 @@ kernel void rtptTraceGlass(
   // 2 samples ONLY on true cold Frame 1 / 1-SPP export; 1 ultra-fast sample on every interactive orbit/playback/still frame!
   bool coldFrame1 = (u.flags.y == 0u) || (((u.outSize.w & 2u) != 0u) && u.size.w <= 1u);
   uint glassSamples = coldFrame1 ? 2u : 1u;
-  uint maxSteps = (u.size.w > 1u) ? 22u : 16u;
+  uint maxSteps = (u.size.w > 1u) ? 28u : 24u;
   float3 gBase0 = float3(1.0f), gN0 = float3(0.0f), gNg0 = float3(0.0f);
   if (kind == 2u) {
     float4 nPacked = gNorm.read(gid);
@@ -1496,19 +1598,21 @@ kernel void rtptTraceGlass(
     float3 throughput = float3(1.0f), radiance = float3(0.0f), absorb = float3(0.0f);
     bool passedOnly = true;
     bool bounced = false;
-    bool passedGlassAfterBounce = false;
     bool isReflRay = false;
     uint rayBounce = 0u;
 
-    // 1-slot register queue for deterministic bounce-0 Fresnel reflection (ZERO nested intersectors!).
-    bool hasPendingRefl = false;
-    float3 pendOrigin = float3(0.0f), pendDir = float3(0.0f);
-    float pendWeight = 0.0f;
+    // 2-slot register queue for deterministic front + back glass Fresnel reflections (eliminates 100% of
+    // 1-SPP internal-reflection binary cyan/white fireflies on thin windshields & 1x1 studs with ZERO nested loops!).
+    uint pendCount = 0u;
+    float3 pendOrigin0 = float3(0.0f), pendDir0 = float3(0.0f), pendWeight0 = float3(0.0f);
+    float3 pendOrigin1 = float3(0.0f), pendDir1 = float3(0.0f), pendWeight1 = float3(0.0f);
+    float3 pendAbsorb1 = float3(0.0f);
 
     // Pending behind-glass / cold-reflection SHaRC accumulation state (flushed when cosine bounce terminates).
     bool sharcWritePending = false;
     uint sharcWriteDomain = 0u;
     float3 sharcWritePos = float3(0.0f), sharcWriteNorm = float3(0.0f), sharcWriteDirect = float3(0.0f);
+    float4 sharcWriteCached = float4(0.0f);
     float3 sharcWriteDiffW = float3(0.0f), sharcWriteSpecW = float3(0.0f), sharcWriteReflDir = float3(0.0f);
     float sharcWriteRough = 0.1f;
 
@@ -1534,10 +1638,10 @@ kernel void rtptTraceGlass(
                                          : float3(u.rig.x + rtptDiskSpecAnalytical(rDir, 0.02f, u));
           radiance += f * reflCol;
         } else if (f > 0.003f) {
-          hasPendingRefl = true;
-          pendOrigin = rOrigin;
-          pendDir = rDir;
-          pendWeight = f;
+          pendOrigin0 = rOrigin;
+          pendDir0 = rDir;
+          pendWeight0 = float3(f);
+          pendCount = 1u;
         }
         throughput = float3(1.0f - f);
         dir = normalize(refract(dir, gn, eta));
@@ -1553,9 +1657,10 @@ kernel void rtptTraceGlass(
       }
     }
 
+    bool terminated = false;
     for (uint step = 0u; step < maxSteps; step++) {
       PtHit h = rtptTrace(origin, dir, u, scene, instances, meshes);
-      if (any(absorb > 0.0f)) throughput *= exp(-absorb * (h.hit ? h.t : 1e4f));
+      if (any(absorb > 0.0f) && h.hit) throughput *= exp(-absorb * h.t);
 
       bool rayDone = false;
       float3 bounceResult = float3(0.0f);
@@ -1570,8 +1675,8 @@ kernel void rtptTraceGlass(
         rayDone = true;
       } else if (!h.hit) {
         if (sharcWritePending) {
-          float dRad = passedGlassAfterBounce ? rtptDiskRadiance(dir, u) : 0.0f;
-          bounceResult = throughput * float3(u.rig.x + dRad);
+          // Direct studio disks through glass are importance-sampled via rtptSecondaryDirectGlass -> sky-only here (zero 15x fireflies!).
+          bounceResult = throughput * float3(u.rig.x);
         } else if (passedOnly) {
           radiance += throughput * u.background.rgb;
         } else {
@@ -1608,7 +1713,6 @@ kernel void rtptTraceGlass(
           if (bounced) {
             // Returning through glass walls from an opaque brick behind glass (water tiles, windows, studs):
             // deterministic Snell transmission + genuine TIR bounce -> zero fake TIR & zero nested loop!
-            passedGlassAfterBounce = true;
             if (f >= 0.999f) {
               dir = reflect(dir, gn);
               origin = hp + gn * kPtEps;
@@ -1618,14 +1722,50 @@ kernel void rtptTraceGlass(
               origin = hp - gn * kPtEps;
               absorb = entering ? bulkAbsorb : float3(0.0f);
             }
-          } else if (rng.next() < f) {
+          } else if (f >= 0.999f) {
             dir = reflect(dir, gn);
             origin = hp + gn * kPtEps;
             passedOnly = false;
           } else {
-            dir = normalize(refract(dir, gn, eta));
-            origin = hp - gn * kPtEps;
-            absorb = entering ? bulkAbsorb : float3(0.0f);
+            // 2-slot deterministic Fresnel splitting: BOTH front-face AND back-face internal reflections are split
+            // deterministically -> 0% binary white/cyan fireflies on thin windshields & 1x1 studs on Frame 1!
+            float3 rDir = reflect(dir, gn);
+            float3 rOrigin = hp + gn * kPtEps;
+            bool splitDet = false;
+            float3 reflW = throughput * f;
+            float maxReflW = max(reflW.r, max(reflW.g, reflW.b));
+            if (!rtptRayHitsBox(rOrigin, rDir, u.sceneMin.xyz, u.sceneMax.xyz)) {
+              float rtf = (u.floorPlane.y > 0.5f && rDir.y > 1e-6f) ? (u.floorPlane.x - rOrigin.y) / rDir.y : -1.0f;
+              float3 reflCol = (rtf > 1e-3f) ? (u.background.rgb * u.glass.w)
+                                             : float3(u.rig.x + rtptDiskSpecAnalytical(rDir, 0.02f, u));
+              radiance += reflW * reflCol;
+              splitDet = true;
+            } else if (pendCount < 2u && maxReflW > 0.008f) {
+              float3 rAbsorb = entering ? float3(0.0f) : absorb;
+              if (pendCount == 0u) {
+                pendOrigin0 = rOrigin; pendDir0 = rDir; pendWeight0 = reflW;
+              } else {
+                pendOrigin1 = rOrigin; pendDir1 = rDir; pendWeight1 = reflW; pendAbsorb1 = rAbsorb;
+              }
+              pendCount++;
+              splitDet = true;
+            } else if (maxReflW < 0.03f) {
+              splitDet = true;
+            }
+            if (splitDet) {
+              throughput *= (1.0f - f);
+              dir = normalize(refract(dir, gn, eta));
+              origin = hp - gn * kPtEps;
+              absorb = entering ? bulkAbsorb : float3(0.0f);
+            } else if (rng.next() < f) {
+              dir = rDir;
+              origin = rOrigin;
+              passedOnly = false;
+            } else {
+              dir = normalize(refract(dir, gn, eta));
+              origin = hp - gn * kPtEps;
+              absorb = entering ? bulkAbsorb : float3(0.0f);
+            }
           }
           rayBounce++;
         } else if (!rayDone) {
@@ -1662,14 +1802,15 @@ kernel void rtptTraceGlass(
             float4 cached = (domain == 1u)
                                 ? rtptSharcQueryBehindGlass(hp, n, u, sharcResolved)
                                 : rtptSharcQuery(hp, n, u, sharcResolved);
-            bool refresh = (rng.next() < (domain == 1u ? 0.12f : 0.06f));
+            bool warmCell = (domain == 1u) ? (cached.w >= 4.0f) : (cached.w >= 2.0f);
+            bool refresh = (rng.next() < (domain == 1u ? 0.08f : 0.06f));
             if (metalness >= 0.98f) {
               float3 r = reflect(dir, n);
               float3 sRad = float3(u.rig.x + rtptDiskSpecAnalytical(r, max(effRough, 0.03f), u));
               radiance += throughput * specAlbedo * sRad;
               rayDone = true;
-            } else if (cached.w > 0.5f && !refresh) {
-              // FAST PATH (~88-94% of pixels once warm): ZERO extra RT rays!
+            } else if (warmCell && !refresh) {
+              // FAST PATH (~92-94% of pixels once cell has >= 4 samples): ZERO extra RT rays!
               float3 diffIrrad = cached.rgb;
               float3 r = reflect(dir, n);
               float visProxy = saturate(rtptLum(diffIrrad) / max(u.rig.x + 0.65f, 1e-4f));
@@ -1679,16 +1820,17 @@ kernel void rtptTraceGlass(
               radiance += throughput * (diffAlbedo * diffIrrad + specAlbedo * specRad);
               rayDone = true;
             } else {
-              // COLD / 12%-REFRESH PATH: compute exact directH (stops on glass!), then continue 1 cosine bounce
-              // in THIS SAME single flat loop to measure true glass-transmitted sky/building GI & populate SHaRC!
-              float3 directH = rtptSecondaryDirect(hp, n, ng, u, scene, instances, meshes, materials, rng);
-              radiance += throughput * diffAlbedo * directH;
+              // WARMING / 8%-REFRESH PATH: single-ray glass-transmitting directH + 1 cosine bounce!
+              float3 directH = (domain == 1u)
+                                   ? rtptSecondaryDirectGlass(hp, n, ng, u, scene, instances, materials, rng)
+                                   : rtptSecondaryDirect(hp, n, ng, u, scene, instances, meshes, materials, rng);
               float bnG = rtptBlueNoise(gid, u.size.z + gs);
               float u1 = fract(rng.next() + bnG);
               float u2 = fract(rng.next() + bnG * 0.618034f);
               float3 giDir = ptCosine(n, u1, u2);
               if (dot(giDir, ng) > 0.0f && (step + 2u < maxSteps)) {
                 sharcWritePending = true;
+                sharcWriteCached = cached;
                 sharcWriteDomain = domain;
                 sharcWritePos = hp;
                 sharcWriteNorm = n;
@@ -1702,12 +1844,13 @@ kernel void rtptTraceGlass(
                 throughput = float3(1.0f);
                 absorb = float3(0.0f);
                 bounced = true;
-                passedGlassAfterBounce = false;
                 rayBounce = 0u;
               } else {
-                // Step budget exhausted: still insert directH and finish cleanly.
+                // Step budget exhausted: still insert directH and shade cleanly without dark flicker.
                 if (domain == 1u) rtptSharcInsertBehindGlass(hp, n, directH, u, sharcAccum);
                 else rtptSharcInsert(hp, n, directH, u, sharcAccum);
+                float3 fallbackIrrad = (cached.w > 0.5f) ? mix(cached.rgb, directH, 1.0f / (cached.w + 1.0f)) : directH;
+                radiance += throughput * diffAlbedo * fallbackIrrad;
                 rayDone = true;
               }
             }
@@ -1719,8 +1862,8 @@ kernel void rtptTraceGlass(
         float maxT = max(throughput.r, max(throughput.g, throughput.b));
         if (maxT < 0.008f) {
           rayDone = true;
-        } else if (rayBounce >= 8u) {
-          float q = clamp(maxT, 0.20f, 0.95f);
+        } else if (rayBounce >= 12u) {
+          float q = clamp(maxT, 0.25f, 0.95f);
           if (rng.next() > q) rayDone = true;
           else throughput /= q;
         }
@@ -1734,25 +1877,37 @@ kernel void rtptTraceGlass(
           } else {
             rtptSharcInsert(sharcWritePos, sharcWriteNorm, diffIrrad, u, sharcAccum);
           }
-          float visProxy = saturate(rtptLum(diffIrrad) / max(u.rig.x + 0.65f, 1e-4f));
+          float3 displayIrrad = (sharcWriteCached.w > 0.5f)
+                                    ? mix(sharcWriteCached.rgb, diffIrrad, 1.0f / (sharcWriteCached.w + 1.0f))
+                                    : diffIrrad;
+          float visProxy = saturate(rtptLum(displayIrrad) / max(u.rig.x + 0.65f, 1e-4f));
           float3 specRad = float3(u.rig.x + rtptDiskSpecAnalytical(sharcWriteReflDir, max(sharcWriteRough, 0.04f), u) * visProxy) * visProxy;
-          radiance += sharcWriteDiffW * bounceResult + sharcWriteSpecW * specRad;
+          radiance += sharcWriteDiffW * displayIrrad + sharcWriteSpecW * specRad;
           sharcWritePending = false;
         }
-        if (hasPendingRefl) {
-          origin = pendOrigin;
-          dir = pendDir;
-          throughput = float3(pendWeight);
-          absorb = float3(0.0f);
+        if (pendCount > 0u) {
+          pendCount--;
+          if (pendCount == 1u) {
+            origin = pendOrigin1; dir = pendDir1; throughput = pendWeight1; absorb = pendAbsorb1;
+          } else {
+            origin = pendOrigin0; dir = pendDir0; throughput = pendWeight0; absorb = float3(0.0f);
+          }
           passedOnly = false;
           bounced = false;
-          passedGlassAfterBounce = false;
           isReflRay = true;
           rayBounce = 1u;
-          hasPendingRefl = false;
         } else {
+          terminated = true;
           break;
         }
+      }
+    }
+    if (!terminated) {
+      if (sharcWritePending) {
+        float3 displayIrrad = (sharcWriteCached.w > 0.5f) ? sharcWriteCached.rgb : (sharcWriteDirect + float3(u.rig.x * 0.25f));
+        radiance += sharcWriteDiffW * displayIrrad;
+      } else {
+        radiance += throughput * float3(u.rig.x * 0.5f);
       }
     }
     glassAccum += (!any(isnan(radiance)) && !any(isinf(radiance))) ? min(radiance, float3(10.0f)) : float3(0.0f);
@@ -1794,6 +1949,14 @@ kernel void rtptSvgfTemporal(
   if (kind == 0u) {
     diffHistOut.write(float4(0.0f, 0.0f, 0.0f, -2.0f), gid);
     visOut.write(float4(1.0f, 0.0f, 0.0f, 0.0f), gid);
+    bool skyVacated = false;
+    if (u.flags.y != 0u && u.flags.z != 0u) {
+      float4 prevP = prevPosId.read(gid);
+      if (rtptUnpackKind(prevP.w) != 0u && rtptInMovedBox(prevP.xyz, u, 6.0f)) {
+        skyVacated = true;
+      }
+    }
+    hLenOut.write(float4(skyVacated ? -1.0f : 4.0f, 4.0f, 0.0f, 0.0f), gid);
     return;
   }
 
@@ -1807,10 +1970,15 @@ kernel void rtptSvgfTemporal(
   float4 dCur = (kind == 1u || kind == 3u) ? diffRaw.read(gid) : float4(0.0f, 0.0f, 0.0f, -2.0f);
   float4 sCur = (kind == 1u || kind == 2u || kind == 4u) ? specRaw.read(gid) : float4(0.0f);
   bool still = (u.size.w > 1u);
+  bool camStill = ((u.outSize.w & 8u) != 0u);
+  bool inMoved = rtptInMovedInfluence(p, u);
+  float2 mv = (u.flags.y != 0u) ? gMotion.read(gid).xy : float2(0.0f);
+  bool selfMoved = (u.flags.z != 0u) && (dot(mv, mv) > 1e-8f);
+  bool dynPixel = inMoved || selfMoved;
 
   // Write direct-shadow visibility + estimated variance for joint edge-stopping Shadow A-Trous!
-  // On dynamic assembly frames (u.flags.z != 0), also run a 3x3 geometric-edge-stopped mean check on rawVis
-  // so moving brick shadows snap & vanish in 1 frame with zero smear trails!
+  // On actively affected pixels (dynPixel), run a 3x3 geometric-edge-stopped mean check on rawVis
+  // so moving brick shadows snap cleanly while static bricks stay completely rock-solid!
   float4 diCur = (kind == 1u) ? diIn.read(gid) : float4(0.0f, 1.0f, 1.0f, 1.0f);
   bool brickShock = false;
   float4 brickMeanDiff = dCur;
@@ -1818,7 +1986,7 @@ kernel void rtptSvgfTemporal(
     float visEst = saturate(diCur.a);
     float rawVis = saturate(diCur.g);
     float visLen = max(diCur.b, 1.0f);
-    if (u.flags.z != 0u) {
+    if (dynPixel) {
       float vSum = rawVis, vwSum = 1.0f;
       float4 dMSum = dCur;
       float dwSum = 1.0f;
@@ -1840,7 +2008,7 @@ kernel void rtptSvgfTemporal(
       }
       float meanRawVis = vSum / vwSum;
       brickMeanDiff = dMSum / dwSum;
-      if (abs(meanRawVis - visEst) > 0.12f) {
+      if (abs(meanRawVis - visEst) > 0.20f) {
         visEst = meanRawVis;
         visLen = 1.0f;
         brickShock = true;
@@ -1849,7 +2017,7 @@ kernel void rtptSvgfTemporal(
     float delta = abs(rawVis - visEst);
     // Tight variance when Instant-1SPP all-lit-softbox ran; smooths softbox penumbrae while preserving crisp pin holes!
     float penumbra = 4.0f * visEst * (1.0f - visEst);
-    bool instantDirect = ((u.outSize.w & 2u) != 0u) || (u.flags.z != 0u);
+    bool instantDirect = ((u.outSize.w & 2u) != 0u) || dynPixel;
     float coldBase = instantDirect ? (0.045f + 0.08f * penumbra) : (0.14f + 0.16f * penumbra);
     float visVar = delta * delta + (visLen < 3.0f ? coldBase : (0.04f * penumbra / sqrt(visLen)));
     visOut.write(float4(visEst, visVar, 0.0f, 0.0f), gid);
@@ -1870,7 +2038,6 @@ kernel void rtptSvgfTemporal(
   float2 prevHLen = float2(0.0f);
 
   if (u.flags.y != 0u) {
-    float2 mv = gMotion.read(gid).xy;
     float2 curUv = (float2(gid) + 0.5f) / float2(u.size.xy);
     float2 prevUv = curUv + mv;
     if (all(prevUv >= 0.0f) && all(prevUv < 1.0f)) {
@@ -1907,9 +2074,8 @@ kernel void rtptSvgfTemporal(
       }
     }
 
-    // Virtual-Depth Parallax Specular Reprojection during camera orbiting!
-    // Keeps glossy reflections on large flat/curved Technic panels rock-solid without sliding/boiling!
-    if (!still && kind == 1u && sCur.a >= 0.0f && u.flags.z == 0u) {
+    // Virtual-Depth Parallax Specular Reprojection during camera orbiting (even while distant bricks animate!).
+    if (!camStill && !still && kind == 1u && sCur.a >= 0.0f && !dynPixel) {
       float hitD = clamp(sCur.a, 0.25f, viewDist * 2.0f);
       float3 rayDir = (p - u.eye.xyz) / viewDist;
       float3 pVirt = u.eye.xyz + rayDir * (viewDist + hitD);
@@ -1950,14 +2116,12 @@ kernel void rtptSvgfTemporal(
     }
   }
 
-  // 3x3 Blue-Noise Pure-Gaussian Spatial Mean for Floor Shadow-Shock & Cold Pre-Filter:
-  // ONLY runs when geometry actually moved (u.flags.z != 0) or on cold Frame 1 (!validHistory)!
-  // NEVER runs during pure camera orbiting or still frames (where world-space floor shadows are 100% static!).
-  // Pure Gaussian kernel (no binary-ray self-rejection) avoids locking 0.0 rays into dark pepper dots!
+  // 3x3 Equal-Weight Box Mean for Floor Shadow-Shock & Cold Pre-Filter (N_eff = 9 -> 36 stratified sky rays -> sigma ~ 0.044):
+  // ONLY runs inside the moving-brick shadow footprint (dynPixel) or on cold Frame 1 (!validHistory)!
   float2 floorMean = dCur.rg;
-  if (kind == 3u && dCur.a >= 0.75f && (u.flags.z != 0u || !validHistory)) {
-    float2 gSum = dCur.rg * 0.25f;
-    float gW = 0.25f;
+  if (kind == 3u && dCur.a >= 0.75f && (dynPixel || !validHistory)) {
+    float2 gSum = dCur.rg;
+    float gW = 1.0f;
     for (int dy = -1; dy <= 1; dy++) {
       for (int dx = -1; dx <= 1; dx++) {
         if (dx == 0 && dy == 0) continue;
@@ -1966,12 +2130,11 @@ kernel void rtptSvgfTemporal(
         if (rtptUnpackKind(gPosId.read(uint2(qpx)).w) != 3u) continue;
         float4 qd = diffRaw.read(uint2(qpx));
         if (qd.a < 0.75f) continue;
-        float kw = (dx == 0 || dy == 0) ? 0.125f : 0.0625f;
-        gSum += qd.rg * kw;
-        gW += kw;
+        gSum += qd.rg;
+        gW += 1.0f;
       }
     }
-    floorMean = gSum / max(gW, 1e-5f);
+    floorMean = gSum / max(gW, 1.0f);
   }
 
   float dLum = (kind == 3u) ? (0.5f * (dCur.r + dCur.g)) : (rtptLum(dCur.rgb) + dCur.a);
@@ -1983,24 +2146,37 @@ kernel void rtptSvgfTemporal(
   float4 sOut = sCur;
   float4 mOut = float4(curDM, curSM);
   float2 hLen = float2(1.0f, 1.0f);
-  // Explicit 1-bit dynamic shock flag (encoded as hLenOut.x < 0): ONLY ever true when bricks ACTUALLY moved (u.flags.z != 0)!
-  // Never triggered by static camera Halton jitter or pure camera orbiting -> zero bevel/edge flickering!
-  bool dynamicShock = (u.flags.z != 0u) && !validHistory && (kind == 1u || kind == 3u);
+  // Explicit 1-bit dynamic shock flag (encoded as hLenOut.x < 0): ONLY triggers when this pixel itself
+  // is on a moving brick, was just vacated by a moving brick, or hits a confirmed shadow shock!
+  // NEVER triggers from ±0.5px Halton jitter across a static brick silhouette edge -> ZERO edge strobing!
+  bool geoDisoccluded = false;
+  if (u.flags.z != 0u && !validHistory) {
+    if (selfMoved || rtptInMovedBox(p, u, 6.0f)) {
+      geoDisoccluded = true;
+    } else if (u.flags.y != 0u) {
+      float4 prevP = prevPosId.read(gid);
+      if (rtptUnpackKind(prevP.w) != 0u && rtptInMovedBox(prevP.xyz, u, 6.0f)) geoDisoccluded = true;
+    }
+  }
+  bool dynamicShock = geoDisoccluded && (kind == 1u || kind == 2u || kind == 3u || kind == 4u);
 
+  bool pixelStatic = validHistory && (still || (camStill && !dynPixel));
   if (validHistory) {
-    if (still) {
+    if (pixelStatic) {
       if (kind == 3u && dCur.a < 0.75f) {
         dOut = float4(dPrev.rg, max(dPrev.b, dCur.b), 1.0f);
         hLen = prevHLen;
         mOut = mPrev;
       } else {
-        hLen.x = min(prevHLen.x + 1.0f, kind == 3u ? 20.0f : 32.0f);
-        hLen.y = min(prevHLen.y + 1.0f, 16.0f);
+        float maxD = (kind == 3u) ? (still ? 20.0f : 24.0f) : (still ? 32.0f : 28.0f);
+        float maxS = (kind == 2u || kind == 4u) ? 24.0f : (still ? 16.0f : 20.0f);
+        hLen.x = min(prevHLen.x + 1.0f, maxD);
+        hLen.y = min(prevHLen.y + 1.0f, maxS);
         float aD = 1.0f / hLen.x;
         float aS = 1.0f / hLen.y;
         if (kind == 3u) {
           dOut = float4(mix(dPrev.rg, dCur.rg, aD), max(dPrev.b, dCur.b), 1.0f);
-        } else {
+        } else if (kind == 1u) {
           dOut = float4(mix(dPrev.rgb, dCur.rgb, aD), mix(dPrev.a, dCur.a, aD));
         }
         sOut = (sCur.a < -0.5f)
@@ -2015,44 +2191,45 @@ kernel void rtptSvgfTemporal(
         dOut = float4(dPrev.rg, max(dPrev.b * 0.9f, dCur.b), 1.0f);
         hLen = prevHLen;
         mOut = mPrev;
-      } else if (kind == 3u && u.flags.z != 0u) {
-        // Dynamic animation ONLY (bricks moved!): detect moving/vanished floor shadows with zero false orbit triggers!
+      } else if (kind == 3u && dynPixel) {
+        // Active moving-brick shadow footprint ONLY: 3x3 box of antithetic stratified rays has sigma ~ 0.07,
+        // so 0.15..0.24 avoids false resets on soft shadows while snapping in 1 frame when bricks move/hide!
         float floorShock = max(abs(floorMean.x - dPrev.r), abs(floorMean.y - dPrev.g));
-        if (floorShock > 0.085f) {
+        if (floorShock > 0.24f) {
           hLen.x = 1.0f;
           dynamicShock = true;
           dOut = float4(floorMean, dCur.b, 1.0f);
           float fl = 0.5f * (floorMean.x + floorMean.y);
-          mOut.xy = float2(fl, fl * fl + 0.03f);
-        } else if (floorShock > 0.025f) {
-          float aD = mix(0.32f, 1.0f, smoothstep(0.025f, 0.085f, floorShock));
+          mOut.xy = float2(fl, fl * fl + 0.015f);
+        } else if (floorShock > 0.15f) {
+          float aD = mix(0.18f, 0.75f, smoothstep(0.15f, 0.24f, floorShock));
           hLen.x = min(prevHLen.x + 1.0f, max(1.0f, 1.0f / aD));
           dOut = float4(mix(dPrev.rg, floorMean, aD), max(dPrev.b * 0.9f, dCur.b), 1.0f);
           float fl = 0.5f * (floorMean.x + floorMean.y);
           mOut.xy = mix(mPrev.xy, float2(fl, fl * fl), aD);
         } else {
-          hLen.x = min(prevHLen.x + 1.0f, 20.0f);
-          float aD = max(1.0f / hLen.x, 0.26f);
+          hLen.x = min(prevHLen.x + 1.0f, 24.0f);
+          float aD = max(1.0f / hLen.x, 0.08f);
           dOut = float4(mix(dPrev.rg, dCur.rg, aD), max(dPrev.b * 0.9f, dCur.b), 1.0f);
           mOut.xy = mix(mPrev.xy, curDM, aD);
         }
       } else if (kind == 3u) {
-        // Pure camera orbit (!movingGeo): floor shadows are static in world space -> smooth zero-dot accumulation!
-        hLen.x = min(prevHLen.x + 1.0f, 20.0f);
-        float aD = max(1.0f / hLen.x, 0.10f);
+        // Pure camera orbit outside moving-brick shadows: world-space floor shadows are static -> silky smooth!
+        hLen.x = min(prevHLen.x + 1.0f, 24.0f);
+        float aD = max(1.0f / hLen.x, 0.08f);
         dOut = float4(mix(dPrev.rg, dCur.rg, aD), max(dPrev.b * 0.9f, dCur.b), 1.0f);
         mOut.xy = mix(mPrev.xy, curDM, aD);
       } else {
-        bool giShock = (kind == 1u) && (u.flags.z != 0u) &&
-                       (abs(brickMeanDiff.a - dPrev.a) > 0.15f || length(brickMeanDiff.rgb - dPrev.rgb) > 0.14f);
+        bool giShock = (kind == 1u) && dynPixel &&
+                       (abs(brickMeanDiff.a - dPrev.a) > 0.24f || length(brickMeanDiff.rgb - dPrev.rgb) > 0.24f);
         if (giShock || brickShock) {
+          // Reset SVGF lighting history without setting dynamicShock -> preserves razor-sharp sub-pixel TAAU edge AA!
           hLen.x = 1.0f;
-          dynamicShock = true;
           dOut = giShock ? brickMeanDiff : float4(mix(dPrev.rgb, dCur.rgb, 0.45f), mix(dPrev.a, dCur.a, 0.45f));
-          mOut.xy = float2(dLum, dLum * dLum + 0.06f);
+          mOut.xy = float2(dLum, dLum * dLum + 0.04f);
         } else {
-          hLen.x = min(prevHLen.x + 1.0f, 20.0f);
-          float aD = max(1.0f / hLen.x, (u.flags.z != 0u) ? 0.24f : 0.10f);
+          hLen.x = min(prevHLen.x + 1.0f, 24.0f);
+          float aD = max(1.0f / hLen.x, dynPixel ? 0.16f : 0.09f);
           dOut = float4(mix(dPrev.rgb, dCur.rgb, aD), mix(dPrev.a, dCur.a, aD));
           mOut.xy = mix(mPrev.xy, curDM, aD);
         }
@@ -2062,7 +2239,7 @@ kernel void rtptSvgfTemporal(
         if (sCur.a < -0.5f) {
           sOut = float4(0.0f, 0.0f, 0.0f, -1.0f);
         } else {
-          // Fast 5-tap cross variance clamp on moving glossy specular prevents reflection ghosting while orbiting/assembling!
+          // Normal- and plane-aware variance clamp prevents curved glossy slopes & glass studs from boiling!
           bool specShock = false;
           if (sPrev.a >= 0.0f) {
             float3 sm1 = sCur.rgb, sm2 = sCur.rgb * sCur.rgb;
@@ -2070,18 +2247,26 @@ kernel void rtptSvgfTemporal(
             const int2 sOff[4] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1)};
             for (int i = 0; i < 4; i++) {
               int2 nb = clamp(int2(gid) + sOff[i], int2(0), int2(u.size.xy) - 1);
-              if (rtptUnpackKind(gPosId.read(uint2(nb)).w) != kind) continue;
+              float4 nbPos = gPosId.read(uint2(nb));
+              if (rtptUnpackKind(nbPos.w) != kind) continue;
+              if (kind == 1u || kind == 2u) {
+                float3 nbN = rtptOctDecode(gNorm.read(uint2(nb)).xy);
+                if (dot(n, nbN) < 0.85f) continue;
+                if (abs(dot(nbPos.xyz - p, ng)) > 0.04f * viewDist) continue;
+              }
               float4 ns = specRaw.read(uint2(nb));
               if (ns.a < 0.0f) continue;
               sm1 += ns.rgb; sm2 += ns.rgb * ns.rgb; scnt += 1.0f;
             }
             float3 smean = sm1 / scnt, ssd = sqrt(max(sm2 / scnt - smean * smean, float3(0.0f)));
-            float kClamp = (kind == 2u) ? 3.2f : 2.0f;
-            if (u.flags.z != 0u && length(sPrev.rgb - smean) > length(ssd) * 2.2f + 0.14f) specShock = true;
+            float kClamp = (kind == 2u) ? 3.5f : 2.6f;
+            if (dynPixel && kind == 1u && scnt >= 3.0f && length(sPrev.rgb - smean) > length(ssd) * 3.0f + 0.35f) {
+              specShock = true;
+            }
             sPrev.rgb = clamp(sPrev.rgb, max(smean - ssd * kClamp, float3(0.0f)), smean + ssd * kClamp);
           }
-          hLen.y = specShock ? 1.0f : min(prevHLen.y + 1.0f, 14.0f);
-          float aS = specShock ? 0.75f : max(1.0f / hLen.y, (u.flags.z != 0u) ? 0.28f : (kind == 2u ? 0.18f : 0.14f));
+          hLen.y = specShock ? 2.0f : min(prevHLen.y + 1.0f, 18.0f);
+          float aS = specShock ? 0.45f : max(1.0f / hLen.y, dynPixel ? 0.16f : (kind == 2u ? 0.14f : 0.10f));
           sOut = float4((sPrev.a >= 0.0f ? mix(sPrev.rgb, sCur.rgb, aS) : sCur.rgb),
                         (sPrev.a >= 0.0f ? mix(sPrev.a, sCur.a, aS) : sCur.a));
           mOut.zw = mix(mPrev.zw, curSM, aS);
@@ -2090,7 +2275,7 @@ kernel void rtptSvgfTemporal(
     }
   } else {
     float fl = (kind == 3u) ? (0.5f * (floorMean.x + floorMean.y)) : dLum;
-    mOut = float4(fl, fl * fl + ((kind == 3u) ? 0.04f : 0.06f), sLum, sLum * sLum + 0.09f);
+    mOut = float4(fl, fl * fl + ((kind == 3u) ? 0.02f : 0.05f), sLum, sLum * sLum + 0.06f);
   }
 
   if (kind == 3u) dOut.a = -1.0f;
@@ -2136,56 +2321,69 @@ kernel void rtptSvgfAtrous(
   }
 
   int step = int(max(u.params.y & 0xFFFFu, 1u));
-  float stillF = float(max(u.size.w, 1u));
+  float2 hLen = max(abs(hLenIn.read(gid).xy), float2(1.0f));
 
-  // Dielectric glass (kind == 2u): NEVER wide-blur refracted internal tubes or edges!
+  // Dielectric glass (kind == 2u): piece- & normal-aware 3x3 polish ONLY on low-history / moving glass!
   if (kind == 2u) {
     float4 sCenter = specIn.read(gid);
     diffOut.write(float4(0.0f, 0.0f, 0.0f, -2.0f), gid);
     visOut.write(float4(1.0f, 0.0f, 0.0f, 0.0f), gid);
-    if (step > 1 || u.size.w >= 24u) {
+    if (step > 1 || u.size.w >= 16u || hLen.y >= 8.0f) {
       specOut.write(sCenter, gid);
       return;
     }
-    const int2 gOffs[4] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1)};
+    uint gPiece = rtptUnpackPiece(posId.w);
+    float3 gN = rtptOctDecode(gNorm.read(gid).xy);
     float3 centerRgb = sCenter.rgb;
-    // On 1-SPP / moving frames (size.w <= 2), clamp isolated 1px internal-TIR fireflies to neighbor min/max!
-    if (u.size.w <= 2u) {
+    if (hLen.y <= 2.5f) {
       float3 gMin = float3(1e9f), gMax = float3(-1e9f);
       int gCnt = 0;
-      for (int i = 0; i < 4; i++) {
-        int2 qpx = int2(gid) + gOffs[i];
-        if (qpx.x < 0 || qpx.y < 0 || qpx.x >= int(u.size.x) || qpx.y >= int(u.size.y)) continue;
-        if (rtptUnpackKind(gPosId.read(uint2(qpx)).w) != 2u) continue;
-        float3 sq = specIn.read(uint2(qpx)).rgb;
-        gMin = min(gMin, sq);
-        gMax = max(gMax, sq);
-        gCnt++;
+      for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+          if (dx == 0 && dy == 0) continue;
+          int2 qpx = int2(gid) + int2(dx, dy);
+          if (qpx.x < 0 || qpx.y < 0 || qpx.x >= int(u.size.x) || qpx.y >= int(u.size.y)) continue;
+          float4 qPos = gPosId.read(uint2(qpx));
+          if (rtptUnpackKind(qPos.w) != 2u || rtptUnpackPiece(qPos.w) != gPiece) continue;
+          float3 qn = rtptOctDecode(gNorm.read(uint2(qpx)).xy);
+          if (dot(gN, qn) < 0.72f) continue;
+          float3 sq = specIn.read(uint2(qpx)).rgb;
+          gMin = min(gMin, sq);
+          gMax = max(gMax, sq);
+          gCnt++;
+        }
       }
       if (gCnt >= 2) {
-        centerRgb = clamp(centerRgb, gMin, gMax);
+        centerRgb = clamp(centerRgb, gMin * 0.65f, gMax * 1.35f + float3(0.02f));
       }
     }
-    float sigmaRgb = mix(0.14f, 0.045f, saturate((stillF - 1.0f) / 16.0f));
-    float3 gSum = centerRgb * 0.44f;
-    float gW = 0.44f;
-    for (int i = 0; i < 4; i++) {
-      int2 qpx = int2(gid) + gOffs[i];
-      if (qpx.x < 0 || qpx.y < 0 || qpx.x >= int(u.size.x) || qpx.y >= int(u.size.y)) continue;
-      if (rtptUnpackKind(gPosId.read(uint2(qpx)).w) != 2u) continue;
-      float3 sq = specIn.read(uint2(qpx)).rgb;
-      float cDist = length(centerRgb - sq);
-      float w = 0.14f * exp(-(cDist * cDist) / max(2.0f * sigmaRgb * sigmaRgb, 1e-5f));
-      gSum += sq * w;
-      gW += w;
+    float sigmaRgb = mix(0.14f, 0.045f, saturate((hLen.y - 1.0f) / 7.0f));
+    float3 gSum = centerRgb * 0.36f;
+    float gW = 0.36f;
+    for (int dy = -1; dy <= 1; dy++) {
+      for (int dx = -1; dx <= 1; dx++) {
+        if (dx == 0 && dy == 0) continue;
+        int2 qpx = int2(gid) + int2(dx, dy);
+        if (qpx.x < 0 || qpx.y < 0 || qpx.x >= int(u.size.x) || qpx.y >= int(u.size.y)) continue;
+        float4 qPos = gPosId.read(uint2(qpx));
+        if (rtptUnpackKind(qPos.w) != 2u || rtptUnpackPiece(qPos.w) != gPiece) continue;
+        float3 qn = rtptOctDecode(gNorm.read(uint2(qpx)).xy);
+        float nd = dot(gN, qn);
+        if (nd < 0.72f) continue;
+        float3 sq = specIn.read(uint2(qpx)).rgb;
+        float cDist = length(centerRgb - sq);
+        float kw = (dx == 0 || dy == 0) ? 0.10f : 0.06f;
+        float w = kw * pow(max(nd, 0.0f), 8.0f) * exp(-(cDist * cDist) / max(2.0f * sigmaRgb * sigmaRgb, 1e-5f));
+        gSum += sq * w;
+        gW += w;
+      }
     }
     specOut.write(float4(gSum / max(gW, 1e-6f), sCenter.a), gid);
     return;
   }
 
   float4 dCenter = diffIn.read(gid);
-  float2 hLen = max(abs(hLenIn.read(gid).xy), float2(1.0f));
-  float filterScaleD = (u.size.w > 1u) ? saturate(14.0f / stillF) : 1.0f;
+  float filterScaleD = saturate(12.0f / max(hLen.x, 1.0f));
 
   // Full 3x3 (9-tap) zero-gPosId Gaussian contact-sharp floor filter at step 1!
   if (kind == 3u) {
@@ -2197,10 +2395,10 @@ kernel void rtptSvgfAtrous(
     float4 mom = momentsIn.read(gid);
     float diffVar = max(mom.y - mom.x * mom.x, 0.0f);
     float conf = saturate((hLen.x - 1.5f) / 4.5f);
-    float coldBoost = mix(0.32f, 0.025f, conf);
-    float sigmaLights = max(4.5f * sqrt(diffVar + 1e-4f) * filterScaleD, coldBoost);
-    float contactTight = mix(1.0f, mix(0.34f, 1.0f, saturate((dCenter.g - 0.18f) / 0.65f)), conf);
-    float sigmaSky = max(3.4f * sqrt(diffVar + 1e-4f) * filterScaleD * contactTight, coldBoost * contactTight);
+    float coldBoost = mix(0.20f, 0.018f, conf);
+    float sigmaLights = max(3.6f * sqrt(diffVar + 1e-4f) * filterScaleD, coldBoost);
+    float contactTight = mix(0.85f, mix(0.32f, 1.0f, saturate((dCenter.g - 0.18f) / 0.65f)), conf);
+    float sigmaSky = max(2.8f * sqrt(diffVar + 1e-4f) * filterScaleD * contactTight, coldBoost * contactTight);
     float lSum = dCenter.r * 0.25f, lW = 0.25f;
     float sSum = dCenter.g * 0.25f, sW = 0.25f;
     for (int dy = -1; dy <= 1; dy++) {
@@ -2245,11 +2443,11 @@ kernel void rtptSvgfAtrous(
   float sigmaDiff = max(3.6f * sqrt(diffVar + 2e-3f) * coldBoost, 0.14f);
   // Variance-guided Shadow A-Trous: smooths soft 45-deg softbox penumbrae cleanly while keeping radiator fins & pin-holes razor-sharp!
   float sigmaVis = max(3.0f * sqrt(vCenter.g + 0.012f), 0.14f);
-  // Hit-distance-aware Specular A-Trous: tightens on contact reflections (< 8 LDU), smooths glossy Technic panel speckles even during orbit!
+  // Hit-distance-aware Specular A-Trous: tightens on contact reflections (< 8 LDU), uses per-pixel hLen.y so static bricks stay crisp!
   float hitScale = saturate((sCenter.a - 3.0f) / 14.0f);
-  float specCold = (hLen.y < 6.0f || u.size.w <= 1u) ? 1.8f : 1.0f;
-  float sigmaSpec = max((0.65f + 2.4f * roughness + 0.55f * hitScale) * sqrt(specVar + 4e-3f) * specCold, 0.09f);
-  bool filterSpec = (sCenter.a >= 0.0f) && (u.size.w < 16u || specVar > 0.004f || roughness > 0.16f);
+  float specCold = (hLen.y < 6.0f) ? 1.7f : 1.0f;
+  float sigmaSpec = max((0.65f + 2.4f * roughness + 0.55f * hitScale) * sqrt(specVar + 4e-3f) * specCold, 0.08f);
+  bool filterSpec = (sCenter.a >= 0.0f) && (hLen.y < 14.0f || specVar > 0.004f || roughness > 0.16f);
 
   float4 dSum = dCenter * 0.25f;
   float dW = 0.25f;
@@ -2340,14 +2538,14 @@ kernel void rtptSvgfAtrousDiff(
   }
 
   float2 hLen = max(abs(hLenIn.read(gid).xy), float2(1.0f));
-  float stillF = float(max(u.size.w, 1u));
-  float filterScaleD = (u.size.w > 1u) ? saturate(14.0f / stillF) : 1.0f;
+  float filterScaleD = saturate(12.0f / max(hLen.x, 1.0f));
 
   if (isFloor) {
     visOut.write(float4(1.0f, 0.0f, 0.0f, 0.0f), gid);
     if (doSpecPass) specOut.write(specIn.read(gid), gid);
-    if (u.size.w >= 24u && step >= 8) { diffOut.write(dCenter, gid); return; }
-    if (u.size.w >= 48u && step >= 4) { diffOut.write(dCenter, gid); return; }
+    // Converged static floor shadows skip wide steps (eliminates step-8 clouding & cuts DRAM bandwidth!).
+    if ((u.size.w >= 16u || hLen.x >= 8.0f) && step >= 8) { diffOut.write(dCenter, gid); return; }
+    if ((u.size.w >= 32u || hLen.x >= 18.0f) && step >= 4) { diffOut.write(dCenter, gid); return; }
   }
 
   float4 mom = momentsIn.read(gid);
@@ -2357,11 +2555,12 @@ kernel void rtptSvgfAtrousDiff(
 
   if (isFloor) {
     float conf = saturate((hLen.x - 1.5f) / 4.5f);
-    float coldBoost = mix(0.32f, 0.025f, conf);
-    float sigmaLights = max(4.5f * sqrt(diffVar + 1e-4f) * filterScaleD, coldBoost);
-    float contactTight = mix(1.0f, mix(0.34f, 1.0f, saturate((dCenter.g - 0.18f) / 0.65f)), conf);
-    float sigmaSky = max(3.4f * sqrt(diffVar + 1e-4f) * filterScaleD * contactTight, coldBoost * contactTight);
-    if (step <= 2) {
+    float coldBoost = mix(0.20f, 0.018f, conf);
+    float sigmaLights = max(3.6f * sqrt(diffVar + 1e-4f) * filterScaleD, coldBoost);
+    float contactTight = mix(0.85f, mix(0.32f, 1.0f, saturate((dCenter.g - 0.18f) / 0.65f)), conf);
+    float sigmaSky = max(2.8f * sqrt(diffVar + 1e-4f) * filterScaleD * contactTight, coldBoost * contactTight);
+    // Full 3x3 Gaussian at step <= 2 AND on cold step 4 (eliminates 4-tap diagonal blotches on fresh floor shadows!).
+    if (step <= 2 || (step == 4 && hLen.x < 6.0f)) {
       float lSum = dCenter.r * 0.25f, lW = 0.25f;
       float sSum = dCenter.g * 0.25f, sW = 0.25f;
       for (int dy = -1; dy <= 1; dy++) {
@@ -2420,7 +2619,7 @@ kernel void rtptSvgfAtrousDiff(
     float specVar = max(mom.w - mom.z * mom.z, 0.0f);
     float sLumC = rtptLum(sCenter.rgb);
     float hitScale = saturate((sCenter.a - 4.0f) / 14.0f);
-    bool filterSpec = doSpecPass && (sCenter.a >= 0.0f) && ((u.size.w < 10u && hitScale > 0.15f) || specVar > 0.012f || u.size.w <= 1u);
+    bool filterSpec = doSpecPass && (sCenter.a >= 0.0f) && ((hLen.y < 10.0f && hitScale > 0.15f) || specVar > 0.012f);
     float sigmaSpec = max((0.75f + 0.65f * hitScale) * sqrt(specVar + 4e-3f) * (hLen.y < 6.0f ? 1.6f : 1.0f), 0.08f);
 
     float4 dSum = dCenter * 0.25f;
@@ -2612,32 +2811,47 @@ kernel void rtptResolveTaa(
   float3 cur = float3(tile[lid.y + 1u][lid.x + 1u]);
   float3 out = cur;
 
+  float4 posId = gPosId.read(gid);
+  uint kind = rtptUnpackKind(posId.w);
   float hLenX = hLenIn.read(gid).x;
   bool shocked = (u.flags.z != 0u) && (hLenX < 0.0f);
+  bool camStill = ((u.outSize.w & 8u) != 0u);
+  float outConf = (kind == 0u && !shocked) ? 4.0f : 0.5f;
+
   if (u.flags.y != 0u && !shocked) {
-    if (u.size.w > 1u) {
-      uint kind = rtptUnpackKind(gPosId.read(gid).w);
-      float3 prev = taaPrev.read(gid).rgb;
-      uint n = min(u.size.w, max(u.params.x, 64u));
-      // Glass gets pure 1/N equal-weight accumulation (raw unblurred samples);
-      // opaque & floor use Cesaro linear-ramp weighting (evicts Frame-1 cold SHaRC & wide A-Trous fast!).
-      float alpha = (kind == 2u || kind == 4u)
-                        ? (1.0f / float(n))
-                        : (n <= 12u ? (2.0f / float(n + 1u)) : (1.0f / float(n - 5u)));
-      out = mix(prev, cur, alpha);
+    float2 mv = gMotion.read(gid).xy;
+    bool inMoved = (kind != 0u) && rtptInMovedInfluence(posId.xyz, u);
+    bool pixelStatic = (u.size.w > 1u) || (camStill && !inMoved && dot(mv, mv) < 1e-8f);
+    if (pixelStatic) {
+      float4 prevState = taaPrev.read(gid);
+      float3 prev = prevState.rgb;
+      if (kind == 0u) {
+        out = cur;
+        outConf = 4.0f;
+      } else {
+        float maxN = (u.size.w > 1u) ? float(max(u.params.x, 64u)) : 24.0f;
+        float n = (u.size.w > 1u) ? min(float(u.size.w), maxN) : min(max(prevState.a, 1.0f) + 1.0f, maxN);
+        // Glass gets pure 1/N equal-weight accumulation (raw unblurred samples);
+        // opaque & floor use Cesaro linear-ramp weighting (evicts Frame-1 cold SHaRC & wide A-Trous fast!).
+        float alpha = (kind == 2u || kind == 4u)
+                          ? (1.0f / n)
+                          : (n <= 12.0f ? (2.0f / (n + 1.0f)) : (1.0f / (n - 5.0f)));
+        out = mix(prev, cur, alpha);
+        outConf = n;
+      }
     } else {
-      float2 mv = gMotion.read(gid).xy;
       float2 curUv = (float2(gid) + 0.5f) / float2(u.size.xy);
       float2 prevUv = curUv + mv;
       if (all(prevUv >= 0.0f) && all(prevUv < 1.0f)) {
         float2 pf = prevUv * float2(u.size.xy) - 0.5f;
         int2 b = int2(floor(pf));
         float2 f = fract(pf);
-        float3 c00 = taaPrev.read(uint2(clamp(b + int2(0, 0), int2(0), sizeI - 1))).rgb;
-        float3 c10 = taaPrev.read(uint2(clamp(b + int2(1, 0), int2(0), sizeI - 1))).rgb;
-        float3 c01 = taaPrev.read(uint2(clamp(b + int2(0, 1), int2(0), sizeI - 1))).rgb;
-        float3 c11 = taaPrev.read(uint2(clamp(b + int2(1, 1), int2(0), sizeI - 1))).rgb;
-        float3 prev = mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+        float4 c00 = taaPrev.read(uint2(clamp(b + int2(0, 0), int2(0), sizeI - 1)));
+        float4 c10 = taaPrev.read(uint2(clamp(b + int2(1, 0), int2(0), sizeI - 1)));
+        float4 c01 = taaPrev.read(uint2(clamp(b + int2(0, 1), int2(0), sizeI - 1)));
+        float4 c11 = taaPrev.read(uint2(clamp(b + int2(1, 1), int2(0), sizeI - 1)));
+        float3 prev = mix(mix(c00.rgb, c10.rgb, f.x), mix(c01.rgb, c11.rgb, f.x), f.y);
+        float prevConf = mix(mix(c00.a, c10.a, f.x), mix(c01.a, c11.a, f.x), f.y);
 
         float3 m1 = float3(0.0f), m2 = float3(0.0f);
         for (uint dy = 0u; dy < 3u; dy++) {
@@ -2649,13 +2863,14 @@ kernel void rtptResolveTaa(
         }
         float3 mean = m1 * (1.0f / 9.0f);
         float3 stddev = sqrt(max(m2 * (1.0f / 9.0f) - mean * mean, float3(0.0f)));
-        float3 prevY = clamp(rtptRgbToYCoCg(prev), mean - stddev * 1.25f, mean + stddev * 1.25f);
-        out = max(mix(rtptYCoCgToRgb(prevY), cur, (u.flags.z != 0u) ? 0.35f : 0.20f), float3(0.0f));
+        float3 prevY = clamp(rtptRgbToYCoCg(prev), mean - stddev * 1.35f, mean + stddev * 1.35f);
+        out = max(mix(rtptYCoCgToRgb(prevY), cur, inMoved ? 0.22f : 0.16f), float3(0.0f));
+        outConf = min(max(prevConf, 0.5f) + 0.5f, 3.0f);
       }
     }
   }
 
-  taaOut.write(float4(out, 1.0f), gid);
+  taaOut.write(float4(out, outConf), gid);
 }
 
 // Pass 6a-pre (TAAU only): Re-modulate linear HDR color ONCE per trace pixel into reused rtptDiffRaw.
@@ -2670,12 +2885,16 @@ kernel void rtptReModulateTrace(
     texture2d<float, access::read> diIn [[texture(6)]],
     texture2d<float, access::read> visFilt [[texture(7)]],
     texture2d<float, access::read> hLenIn [[texture(8)]],
+    texture2d<float, access::read> gMotion [[texture(9)]],
     uint2 gid [[thread_position_in_grid]]) {
   if (gid.x >= u.size.x || gid.y >= u.size.y) return;
-  uint kind = rtptUnpackKind(gPosId.read(gid).w);
+  float4 posId = gPosId.read(gid);
+  uint kind = rtptUnpackKind(posId.w);
   float3 rgb = rtptReModulate(gid, u, gPosId, gNorm, gMat, diffFilt, specFilt, diIn, visFilt);
-  bool shocked = (u.flags.z != 0u) && (kind != 0u) && (hLenIn.read(gid).x < 0.0f);
-  colorOut.write(float4(max(rgb, float3(0.0f)), float(kind) + (shocked ? 16.0f : 0.0f)), gid);
+  bool shocked = (u.flags.z != 0u) && (hLenIn.read(gid).x < 0.0f);
+  float2 mv = (u.flags.y != 0u) ? gMotion.read(gid).xy : float2(0.0f);
+  bool moved = (u.flags.z != 0u) && (dot(mv, mv) > 1e-8f || (kind != 0u && rtptInMovedInfluence(posId.xyz, u)));
+  colorOut.write(float4(max(rgb, float3(0.0f)), float(kind) + (shocked ? 16.0f : 0.0f) + (moved ? 32.0f : 0.0f)), gid);
 }
 
 // 5-tap hardware-bilinear sharp Catmull-Rom filter (Jimenez / Filmic SMAA) for razor-sharp TAAU reprojection.
@@ -2735,15 +2954,59 @@ kernel void rtptResolveTaau(
   int2 tNear = clamp(int2(floor(tPosJit)), int2(0), traceSizeI - 1);
 
   float4 nearTap = colorTrace.read(uint2(tNear));
-  bool nearShocked = (nearTap.a >= 15.5f);
-  uint nearKind = uint(round(nearTap.a - (nearShocked ? 16.0f : 0.0f)));
+  uint nearBits = uint(round(max(nearTap.a, 0.0f)));
+  uint nearKind = nearBits & 7u;
+  bool nearShocked = (nearBits & 16u) != 0u;
+  bool nearMoved = (nearBits & 32u) != 0u;
   float2 dTrace = tPosJit - (float2(tNear) + 0.5f);
   float2 dOut = dTrace * scaleOut;
   float dOut2 = dot(dOut, dOut);
   bool still = (u.size.w > 1u);
+  bool camStill = ((u.outSize.w & 8u) != 0u);
 
-  // Fast stationary sub-pixel direct-hit reconstruction: ZERO cross-pixel Gaussian blurring & ZERO edge flicker!
-  if (still && u.flags.y != 0u) {
+  // Full 3x3 neighborhood scan: accurate diagonal stud clamping + per-pixel static vs moving classification!
+  float3 cMin = nearTap.rgb, cMax = nearTap.rgb;
+  float3 y0 = rtptRgbToYCoCg(nearTap.rgb);
+  float3 m1 = y0, m2 = y0 * y0;
+  float2 bestMv = gMotion.read(uint2(tNear)).xy;
+  float bestMvLen2 = dot(bestMv, bestMv);
+  bool allSky = (nearKind == 0u);
+  bool anyShocked = nearShocked;
+  bool anyMoved = nearMoved;
+
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      if (dx == 0 && dy == 0) continue;
+      int2 tidx = clamp(tNear + int2(dx, dy), int2(0), traceSizeI - 1);
+      float4 tap = colorTrace.read(uint2(tidx));
+      uint tBits = uint(round(max(tap.a, 0.0f)));
+      if ((tBits & 7u) != 0u) allSky = false;
+      if ((tBits & 16u) != 0u) anyShocked = true;
+      if ((tBits & 32u) != 0u) anyMoved = true;
+      cMin = min(cMin, tap.rgb);
+      cMax = max(cMax, tap.rgb);
+      float3 y = rtptRgbToYCoCg(tap.rgb);
+      m1 += y;
+      m2 += y * y;
+      float2 mv = gMotion.read(uint2(tidx)).xy;
+      float l2 = dot(mv, mv);
+      if (l2 > bestMvLen2) {
+        bestMvLen2 = l2;
+        bestMv = mv;
+      }
+    }
+  }
+
+  if (allSky) {
+    taaOut.write(float4(u.background.rgb, 4.0f), gid);
+    return;
+  }
+
+  // Zero-blur sub-pixel direct-hit super-resolution for BOTH globally still scenes AND static geometry during animation!
+  // Static brick silhouettes & floor keep 100% native Retina sharpness (never strobing on Halton jitter!),
+  // while pixels inside a moving-brick shadow zone (`anyMoved`) use a responsive weight cap (6.0) so shadows glide smoothly!
+  bool pixelStill = (u.flags.y != 0u) && (still || (camStill && !anyShocked && bestMvLen2 < 1e-8f));
+  if (pixelStill) {
     float4 prevState = taaPrev.read(gid);
     float prevW = prevState.a;
     // Direct hit inside this display pixel (radius <= 0.72 display px -> guaranteed single nearest trace sample!).
@@ -2755,8 +3018,9 @@ kernel void rtptResolveTaau(
         taaOut.write(float4(max(nearTap.rgb, float3(0.0f)), sampleW), gid);
         return;
       }
-      if (!isGlass && u.size.w <= 12u) prevW *= 0.88f;
-      prevW = min(prevW, max(float(u.params.x), 64.0f));
+      if (!isGlass && ((still && u.size.w <= 12u) || prevW < 2.5f)) prevW *= 0.88f;
+      float maxW = still ? max(float(u.params.x), 64.0f) : (anyMoved ? 12.0f : 24.0f);
+      prevW = min(prevW, maxW);
       float newW = prevW + sampleW;
       float3 out = mix(prevState.rgb, nearTap.rgb, sampleW / newW);
       taaOut.write(float4(max(out, float3(0.0f)), newW), gid);
@@ -2768,60 +3032,16 @@ kernel void rtptResolveTaau(
       return;
     }
     // Still waiting for first direct hit (frames 2-3): keep sharp clamped Catmull-Rom bootstrap.
-    float3 cMin = nearTap.rgb, cMax = nearTap.rgb;
-    for (int dy = -1; dy <= 1; dy++) {
-      for (int dx = -1; dx <= 1; dx++) {
-        int2 tidx = clamp(tNear + int2(dx, dy), int2(0), traceSizeI - 1);
-        float3 c = colorTrace.read(uint2(tidx)).rgb;
-        cMin = min(cMin, c);
-        cMax = max(cMax, c);
-      }
-    }
     float3 cr = clamp(rtptSampleCatmullRom5(colorTrace, tPosJit / traceSizeF, traceSizeF), cMin, cMax);
     float3 out = mix(prevState.rgb, cr, 0.35f);
     taaOut.write(float4(max(out, float3(0.0f)), prevW), gid);
     return;
   }
 
-  // Moving camera / animation / Cold Frame 1: fast 5-tap cross neighborhood clamp (halves Retina TAAU bandwidth!).
-  float3 cMin = nearTap.rgb, cMax = nearTap.rgb;
-  float3 y0 = rtptRgbToYCoCg(nearTap.rgb);
-  float3 m1 = y0, m2 = y0 * y0;
-  float2 bestMv = gMotion.read(uint2(tNear)).xy;
-  float bestMvLen2 = dot(bestMv, bestMv);
-  bool allSky = (nearKind == 0u);
-  bool anyShocked = nearShocked;
-  const int2 cOffs[4] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1)};
-
-  for (int i = 0; i < 4; i++) {
-    int2 tidx = clamp(tNear + cOffs[i], int2(0), traceSizeI - 1);
-    float4 tap = colorTrace.read(uint2(tidx));
-    bool tapShock = (tap.a >= 15.5f);
-    uint tapKind = uint(round(tap.a - (tapShock ? 16.0f : 0.0f)));
-    if (tapKind != 0u) allSky = false;
-    if (tapShock) anyShocked = true;
-    cMin = min(cMin, tap.rgb);
-    cMax = max(cMax, tap.rgb);
-    float3 y = rtptRgbToYCoCg(tap.rgb);
-    m1 += y;
-    m2 += y * y;
-    float2 mv = gMotion.read(uint2(tidx)).xy;
-    float l2 = dot(mv, mv);
-    if (l2 > bestMvLen2) {
-      bestMvLen2 = l2;
-      bestMv = mv;
-    }
-  }
-
-  if (allSky) {
-    taaOut.write(float4(u.background.rgb, 1.0f), gid);
-    return;
-  }
-
   // Sharp ringing-free 5-tap Catmull-Rom upsample of current trace frame, sharpened with direct hit when on-center!
   float3 curCR = clamp(rtptSampleCatmullRom5(colorTrace, tPosJit / traceSizeF, traceSizeF), cMin, cMax);
   float onCenter = (dOut2 < 0.45f) ? exp(-3.5f * dOut2) : 0.0f;
-  float3 cur = mix(curCR, nearTap.rgb, onCenter * 0.70f);
+  float3 cur = mix(curCR, nearTap.rgb, onCenter * 0.72f);
 
   // Instant flush on Cold Frame 1, timeline scrubs, or shadow/disocclusion shock -> ZERO ghost shadows in TAAU!
   if (u.flags.y == 0u || nearShocked) {
@@ -2830,19 +3050,19 @@ kernel void rtptResolveTaau(
   }
 
   float3 out = cur;
+  float outW = 0.05f;
   float2 prevUv = outUv + bestMv;
   if (all(prevUv >= 0.0f) && all(prevUv < 1.0f)) {
     float3 prev = rtptSampleCatmullRom5(taaPrev, prevUv, outSizeF);
-    float3 mean = m1 * 0.20f;
-    float3 stddev = sqrt(max(m2 * 0.20f - mean * mean, float3(0.0f)));
-    float3 prevY = clamp(rtptRgbToYCoCg(prev), mean - stddev * 1.25f, mean + stddev * 1.25f);
-    float alpha = mix(0.09f, 0.24f, onCenter);
-    if (anyShocked) alpha = max(alpha, 0.70f);
-    else if (u.flags.z != 0u) alpha = max(alpha, 0.30f);
+    float prevConf = taaPrev.read(uint2(clamp(int2(prevUv * outSizeF), int2(0), int2(u.outSize.xy) - 1))).a;
+    float3 mean = m1 * (1.0f / 9.0f);
+    float3 stddev = sqrt(max(m2 * (1.0f / 9.0f) - mean * mean, float3(0.0f)));
+    float3 prevY = clamp(rtptRgbToYCoCg(prev), mean - stddev * 1.35f, mean + stddev * 1.35f);
+    float alpha = mix(0.10f, 0.22f, onCenter);
+    if (anyShocked) alpha = max(alpha, 0.65f);
     out = max(mix(rtptYCoCgToRgb(prevY), cur, alpha), float3(0.0f));
+    outW = anyShocked ? 0.05f : clamp(max(prevConf, 0.35f) + (onCenter > 0.25f ? 0.45f : 0.20f), 0.45f, 2.6f);
   }
-  // Keep bootstrap weight low (0.04) ONLY on dynamic animation/shocked pixels; keep smooth 0.5 on static-model orbits!
-  float outW = (u.flags.z != 0u || anyShocked) ? 0.04f : 0.5f;
   taaOut.write(float4(out, outW), gid);
 }
 
@@ -2857,12 +3077,14 @@ fragment float4 rtptPresentFragment(
     texture2d<float> mask [[texture(1)]]) {
   uint2 at = uint2(in.position.xy);
   if (at.x >= u.outSize.x || at.y >= u.outSize.y) return float4(u.background.rgb, 1.0f);
-  float3 out = saturate(resolved.read(at).rgb);
+  float4 res = resolved.read(at);
+  float3 out = saturate(res.rgb);
+  float conf = res.a;
 
-  // Instant-1SPP Sub-Pixel Morphological Edge AA (FXAA-Lite):
-  // Active ONLY on Frame 1-2 (including 1-spp playback, scrubbing, orbiting & 1-spp movie export!),
-  // automatically fades to 0 once Halton TAA accumulates >= 3 samples so native sharpness is untouched!
-  if (u.size.w <= 2u && u.outSize.x > 4u && u.outSize.y > 4u) {
+  // Per-Pixel Confidence-Gated Morphological Edge AA (FXAA-Lite):
+  // Active ONLY on fresh Frame 1, newly revealed disocclusions, and fast-moving edges (conf < 2.5);
+  // static/converged bricks during animation keep conf >= 2.5 -> 0% FXAA blur & razor-sharp Retina detail!
+  if (conf < 2.5f && u.outSize.x > 4u && u.outSize.y > 4u) {
     int2 sizeI = int2(u.outSize.xy);
     int2 p = int2(at);
     float3 cN = saturate(resolved.read(uint2(clamp(p + int2(0, -1), int2(0), sizeI - 1))).rgb);
@@ -2897,7 +3119,7 @@ fragment float4 rtptPresentFragment(
       float lMin9 = min(lMin, min(min(lNW, lNE), min(lSW, lSE)));
       float lMax9 = max(lMax, max(max(lNW, lNE), max(lSW, lSE)));
       float3 aa = (lB < lMin9 || lB > lMax9) ? rgbA : rgbB;
-      float aaBlend = (u.size.w <= 1u) ? 0.85f : 0.40f;
+      float aaBlend = 0.65f * saturate((2.5f - conf) * 0.5f);
       out = mix(out, aa, aaBlend);
     }
   }

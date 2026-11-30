@@ -49,8 +49,21 @@ struct PathScene::Impl {
   id<MTLBuffer> materialTable = nil;  ///< PtMaterialGpu, one a Scene group
   id<MTLBuffer> meshTable = nil;      ///< PtMeshGpu, one a structure
 
+  static constexpr int kRingSlots = 3;
+  id<MTLAccelerationStructure> tlasRing[kRingSlots] = {nil, nil, nil};
+  NSUInteger tlasCap[kRingSlots] = {0, 0, 0};
+  id<MTLBuffer> tlasScratchRing[kRingSlots] = {nil, nil, nil};
+  id<MTLBuffer> instanceDescRing[kRingSlots] = {nil, nil, nil};
+  id<MTLBuffer> instanceTableRing[kRingSlots] = {nil, nil, nil};
+  id<MTLBuffer> materialTableRing[kRingSlots] = {nil, nil, nil};
+  id<MTLBuffer> meshTableRing[kRingSlots] = {nil, nil, nil};
+  size_t meshTableCount[kRingSlots] = {0, 0, 0};
+
   /// Builds the structures of these parts, compacted, and waits.
   void buildParts(const std::vector<std::string>& parts, MeshLibrary& meshes);
+  /// Rebuilds instance tables and TLAS into `commands` (or synchronously when `commands == nil`)
+  /// using ring slot `slot` (0..kRingSlots-1), reusing grown GPU allocations across frames.
+  void prepareInto(const Scene& scene, MeshLibrary& meshes, id<MTLCommandBuffer> commands, int slot, bool fastBuild);
 };
 
 }  // namespace bmr

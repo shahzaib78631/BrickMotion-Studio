@@ -245,11 +245,25 @@ pub fn popup_row(
             .show(|ui| {
                 // The app's own menu rows: full width, a checkmark on the current one.
                 super::menu::prepare(ui);
-                for (i, &opt) in options.iter().enumerate() {
-                    if super::menu::item_check(ui, t, opt, *selected == i, true) && *selected != i {
-                        *selected = i;
-                        changed = true;
+                let mut draw_options = |ui: &mut Ui| {
+                    for (i, &opt) in options.iter().enumerate() {
+                        if super::menu::item_check(ui, t, opt, *selected == i, true) && *selected != i {
+                            *selected = i;
+                            changed = true;
+                        }
                     }
+                };
+                if options.len() > 10 {
+                    egui::ScrollArea::vertical()
+                        .id_salt(popup_id.with("scroll"))
+                        .max_height(super::menu::max_list_height(ui))
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                            draw_options(ui);
+                        });
+                } else {
+                    draw_options(ui);
                 }
             });
     }

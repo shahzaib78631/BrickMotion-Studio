@@ -393,6 +393,12 @@ pub struct BmLaneSubmodel {
     pub has_attach: bool,
     pub name: *const c_char,
     pub pieces: usize,
+    pub reason: *const c_char,
+    pub choice: u8,
+    pub joined: u8,
+    pub from_file: bool,
+    pub adjustable: bool,
+    pub needed: bool,
 }
 
 #[repr(C)]
@@ -421,12 +427,14 @@ pub struct BmBuildSettings {
     pub order: BmBuildOrder,
     pub flight: BmFlightShape,
     pub clean_grown_units: bool,
+    pub animate_flagged: bool,
     pub pieces_per_second: f64,
     pub gap: f64,
     pub step_pause: f64,
     pub clearance: f64,
     pub corner: f64,
     pub video_seconds: f64,
+    pub join_at_model: bool,
 }
 
 #[repr(C)]
@@ -437,6 +445,40 @@ pub struct BmStagingSettings {
     pub sides: *const c_char,
     pub match_: *const c_char,
     pub aspect: f64,
+}
+
+#[repr(C)]
+pub struct BmAssemblyPlanes {
+    _private: [u8; 0],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BmAssemblySpot {
+    pub x: f64,
+    pub z: f64,
+    pub angle: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct BmAssemblyPlaneRow {
+    pub item: u64,
+    pub model: *const c_char,
+    pub item_id: *const c_char,
+    pub submodel: *const c_char,
+    pub path: *const c_char,
+    pub label: *const c_char,
+    pub depth: i32,
+    pub main: bool,
+    pub placed: bool,
+    pub spot: BmAssemblySpot,
+    pub display: BmAssemblySpot,
+    pub has_display: bool,
+    pub raw_min: BmVec3,
+    pub raw_max: BmVec3,
+    pub floor_y: f64,
+    pub warning: *const c_char,
 }
 
 pub type BmSnapSource = u32;
@@ -453,6 +495,17 @@ pub type BmSnapExample = u32;
 pub const BM_SNAP_PLATE: BmSnapExample = 0;
 pub const BM_SNAP_BRICK: BmSnapExample = 1;
 pub const BM_SNAP_PIN: BmSnapExample = 2;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct BmHeroSettings {
+    pub move_: bool,
+    pub turn_model: bool,
+    pub frame: bool,
+    pub degrees: f64,
+    pub elevation: f64,
+    pub margin: f64,
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -730,6 +783,9 @@ pub struct BmViewAngles {
     pub pitch_deg: f64,
     pub fov_deg: f64,
     pub orthographic: bool,
+    pub framed: bool,
+    pub target: [f64; 3],
+    pub distance: f64,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -927,6 +983,7 @@ unsafe extern "C" {
     pub fn bm_session_copy(s: *const BmSession, pieces: *const u32, n: usize) -> BmString;
     pub fn bm_session_paste(s: *mut BmSession, ldraw_text: *const c_char, offset: BmVec3) -> BmChange;
     pub fn bm_viewport_camera(v: *const BmViewport) -> BmCamera;
+    pub fn bm_viewport_shot_camera(v: *const BmViewport) -> BmCamera;
     pub fn bm_viewport_selection_center(v: *mut BmViewport) -> BmVec3;
     pub fn bm_arrow_axis(camera: BmCamera, arrow: BmArrow) -> BmVec3;
 
@@ -981,6 +1038,7 @@ unsafe extern "C" {
     pub fn bm_session_move_step(s: *mut BmSession, from: usize, to: usize) -> BmChange;
     pub fn bm_session_split_step(s: *mut BmSession, at: usize, pieces: *const u32, n: usize) -> BmChange;
     pub fn bm_session_merge_steps(s: *mut BmSession, first: usize) -> BmChange;
+    pub fn bm_session_set_step_pause(s: *mut BmSession, at: usize, seconds: f64) -> BmChange;
     pub fn bm_session_set_step_fields(s: *mut BmSession, at: usize, title: *const c_char, notes: *const c_char, pause_after: f64, pin_order: bool, continuing: bool) -> BmChange;
     pub fn bm_session_move_to_step(s: *mut BmSession, pieces: *const u32, n: usize, step: usize) -> BmChange;
     pub fn bm_session_reorder_in_step(s: *mut BmSession, step: usize, from: usize, to: usize) -> BmChange;
@@ -1033,15 +1091,23 @@ unsafe extern "C" {
     pub fn bm_tick_interval(duration: f64, width: f64) -> f64;
 
     pub fn bm_session_move_arrival(s: *mut BmSession, pieces: *const u32, n: usize, step: usize, before: usize, force: bool) -> BmChange;
+    pub fn bm_session_move_arrival_in_order(s: *mut BmSession, pieces: *const u32, n: usize, step: usize, before: usize, force: bool, order: *const u32, order_n: usize) -> BmChange;
     pub fn bm_session_reorder_arrival(s: *mut BmSession, step: usize, from: usize, to: usize) -> BmChange;
+    pub fn bm_session_reorder_arrival_in_order(s: *mut BmSession, step: usize, from: usize, to: usize, order: *const u32, order_n: usize) -> BmChange;
     pub fn bm_session_set_arrival_pinned(s: *mut BmSession, pieces: *const u32, n: usize, pinned: bool) -> BmChange;
+    pub fn bm_session_set_arrival_pinned_in_order(s: *mut BmSession, pieces: *const u32, n: usize, pinned: bool, order: *const u32, order_n: usize) -> BmChange;
     pub fn bm_session_arrival_pins(s: *const BmSession, out: *mut u32, cap: usize) -> usize;
+    pub fn bm_session_hero_settings(s: *const BmSession) -> BmHeroSettings;
+    pub fn bm_session_set_hero_settings(s: *mut BmSession, hero: BmHeroSettings) -> BmChange;
+    pub fn bm_session_sequence_move(s: *const BmSession, segment: BmSegment) -> bool;
+    pub fn bm_session_set_sequence_move(s: *mut BmSession, segment: BmSegment, on: bool) -> BmChange;
     pub fn bm_session_set_sequence_duration(s: *mut BmSession, segment: BmSegment, seconds: f64) -> BmChange;
     pub fn bm_session_regenerate_steps(s: *mut BmSession, order: *const u32, n: usize) -> BmChange;
     pub fn bm_session_move_to_new_step(s: *mut BmSession, pieces: *const u32, n: usize, index: usize) -> BmChange;
     pub fn bm_session_undo_depth(s: *const BmSession) -> usize;
 
     pub fn bm_session_build_settings(s: *const BmSession) -> BmBuildSettings;
+    pub fn bm_session_set_join(s: *mut BmSession, pieces: *const u32, n: usize, from_file: bool, mode: u8) -> BmChange;
     pub fn bm_session_set_build_settings(s: *mut BmSession, settings: BmBuildSettings) -> BmChange;
     pub fn bm_session_staging_settings(s: *const BmSession) -> BmStagingSettings;
     pub fn bm_session_set_staging_settings(s: *mut BmSession, settings: BmStagingSettings) -> BmChange;
@@ -1059,6 +1125,17 @@ unsafe extern "C" {
     pub fn bm_viewport_end_waiting_drag(v: *mut BmViewport) -> BmVec3;
     pub fn bm_session_shift_waiting_part(s: *mut BmSession, piece: u32, delta: BmVec3) -> BmChange;
     pub fn bm_session_waiting_shift(s: *const BmSession, piece: u32) -> BmVec3;
+    pub fn bm_session_assembly_planes(s: *const BmSession) -> *mut BmAssemblyPlanes;
+    pub fn bm_viewport_assembly_planes(v: *const BmViewport) -> *mut BmAssemblyPlanes;
+    pub fn bm_assembly_planes_loose_pieces_follow(p: *const BmAssemblyPlanes) -> bool;
+    pub fn bm_assembly_planes_show_model_at_spot(p: *const BmAssemblyPlanes) -> bool;
+    pub fn bm_assembly_planes_focused_is_root(p: *const BmAssemblyPlanes) -> bool;
+    pub fn bm_assembly_planes_len(p: *const BmAssemblyPlanes) -> usize;
+    pub fn bm_assembly_planes_at(p: *const BmAssemblyPlanes, i: usize) -> BmAssemblyPlaneRow;
+    pub fn bm_assembly_planes_free(p: *mut BmAssemblyPlanes);
+    pub fn bm_session_set_assembly_spot(s: *mut BmSession, item: u64, spot: *const BmAssemblySpot, continuing: bool) -> BmChange;
+    pub fn bm_session_set_assembly_spot_options(s: *mut BmSession, loose_pieces_follow: bool, show_model_at_spot: bool) -> BmChange;
+    pub fn bm_viewport_floor_point(v: *const BmViewport, x: f64, y: f64, level_y: f64, out: *mut BmVec3) -> bool;
     pub fn bm_session_snap_mix(s: *const BmSession) -> BmSnapMix;
     pub fn bm_session_set_snap_mix(s: *mut BmSession, mix: BmSnapMix) -> BmChange;
     pub fn bm_snap_mix_preset(name: *const c_char) -> BmSnapMix;
@@ -1123,6 +1200,7 @@ unsafe extern "C" {
     pub fn bm_session_set_camera_key(s: *mut BmSession, clock: i32, key: BmCameraKey, continuing: bool) -> BmChange;
     pub fn bm_session_set_camera_move(s: *mut BmSession, clock: i32, m: BmCameraMove, continuing: bool) -> BmChange;
     pub fn bm_session_choose_camera_preset(s: *mut BmSession, clock: i32, from: *const c_char, preset: *const c_char, distance: f64) -> BmChange;
+    pub fn bm_session_stop_auto_direct(s: *mut BmSession, clock: i32) -> BmChange;
     pub fn bm_session_clear_camera_track(s: *mut BmSession, clock: i32) -> BmChange;
     pub fn bm_session_export_camera(s: *const BmSession) -> BmString;
     pub fn bm_session_set_export_camera(s: *mut BmSession, camera: *const c_char) -> BmChange;
@@ -1141,6 +1219,8 @@ unsafe extern "C" {
     pub fn bm_viewport_recall_scene_camera(v: *mut BmViewport, id: *const c_char) -> bool;
     pub fn bm_viewport_follows_camera_track(v: *mut BmViewport) -> bool;
     pub fn bm_viewport_set_director_preview(v: *mut BmViewport, directed: bool);
+    pub fn bm_viewport_film(v: *mut BmViewport, camera: i32, aspect: f64, share: f64, angles: BmViewAngles, scene_camera_id: *const c_char);
+    pub fn bm_viewport_end_film(v: *mut BmViewport);
     pub fn bm_camera_clock_info(clock: i32, s: *const BmSession, build_fps: f64, build_duration: f64, build_ready: bool) -> BmCameraClockInfo;
     pub fn bm_can_auto_direct(clock: i32, s: *const BmSession, build_ready: bool) -> bool;
     pub fn bm_add_camera_key_from_view(s: *mut BmSession, v: *mut BmViewport, clock: i32, now: f64, info: BmCameraClockInfo, id: *mut BmString, added: *mut bool) -> BmChange;
@@ -1338,7 +1418,7 @@ pub const DECLARED: &[&str] = &[
     "bm_session_step_items", "bm_items_len", "bm_items_at", "bm_item_pieces", "bm_items_free",
     "bm_session_pieces_of_step", "bm_session_insert_step", "bm_session_delete_step",
     "bm_session_move_step", "bm_session_split_step", "bm_session_merge_steps",
-    "bm_session_set_step_fields", "bm_session_move_to_step", "bm_session_reorder_in_step",
+    "bm_session_set_step_pause", "bm_session_stop_auto_direct", "bm_session_set_step_fields", "bm_session_move_to_step", "bm_session_reorder_in_step",
     "bm_viewport_play", "bm_viewport_play_range", "bm_viewport_seek", "bm_viewport_set_playback_rate",
     "bm_viewport_set_playback_loop", "bm_viewport_request_plan", "bm_viewport_regenerate_plan",
     "bm_viewport_playback_state", "bm_viewport_plan_error", "bm_viewport_planned_version",
@@ -1352,18 +1432,26 @@ pub const DECLARED: &[&str] = &[
     "bm_timeline_view_magnify", "bm_timeline_view_zoom_by", "bm_timeline_view_fit",
     "bm_timeline_view_reveal", "bm_timeline_view_pan_at_edge", "bm_timeline_view_time_at",
     "bm_tick_interval",
-    "bm_session_move_arrival", "bm_session_reorder_arrival", "bm_session_set_arrival_pinned",
+    "bm_session_move_arrival", "bm_session_move_arrival_in_order", "bm_session_reorder_arrival",
+    "bm_session_reorder_arrival_in_order", "bm_session_set_arrival_pinned", "bm_session_set_arrival_pinned_in_order",
+    "bm_session_hero_settings", "bm_session_set_hero_settings", "bm_session_sequence_move", "bm_session_set_sequence_move", "bm_viewport_shot_camera",
     "bm_session_arrival_pins", "bm_session_set_sequence_duration", "bm_session_regenerate_steps",
     "bm_session_move_to_new_step", "bm_session_undo_depth",
     "bm_session_build_settings", "bm_session_set_build_settings",
     "bm_session_staging_settings", "bm_session_set_staging_settings",
     "bm_session_staging_turn", "bm_session_set_staging_turn",
     "bm_session_moved_waiting_parts", "bm_session_put_back_waiting_parts",
-    "bm_session_apply_staging", "bm_session_turn_waiting_part",
+    "bm_session_apply_staging", "bm_session_turn_waiting_part", "bm_session_set_join",
     "bm_viewport_can_turn_waiting_part", "bm_viewport_waiting_turn_to_match",
     "bm_viewport_can_move_waiting_part", "bm_viewport_begin_waiting_drag",
     "bm_viewport_drag_waiting_part", "bm_viewport_end_waiting_drag",
     "bm_session_shift_waiting_part", "bm_session_waiting_shift",
+    "bm_session_assembly_planes", "bm_viewport_assembly_planes",
+    "bm_assembly_planes_loose_pieces_follow", "bm_assembly_planes_show_model_at_spot",
+    "bm_assembly_planes_focused_is_root", "bm_assembly_planes_len",
+    "bm_assembly_planes_at", "bm_assembly_planes_free",
+    "bm_session_set_assembly_spot", "bm_session_set_assembly_spot_options",
+    "bm_viewport_floor_point",
     "bm_session_snap_mix", "bm_session_set_snap_mix",
     "bm_snap_mix_preset", "bm_write_snap_preview", "bm_viewport_write_snap_track",
     "bm_session_key_scene", "bm_session_set_key_scene", "bm_session_key_objects", "bm_key_objects_len",
@@ -1427,4 +1515,5 @@ pub const DECLARED: &[&str] = &[
     "bm_session_set_group", "bm_session_group_names", "bm_session_groups_of", "bm_session_select_group",
     "bm_session_scale", "bm_model_import_read", "bm_model_import_error", "bm_session_import_model",
     "bm_model_import_free", "bm_session_pose_of", "bm_inspection_fits",
+    "bm_viewport_film", "bm_viewport_end_film",
 ];

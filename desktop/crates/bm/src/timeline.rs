@@ -118,6 +118,38 @@ pub struct LaneSubmodel {
     pub name: String,
     pub path: Vec<String>,
     pub pieces: Vec<u32>,
+    /// Why its pieces are joined before they go in ("" when they are not).
+    pub reason: String,
+    /// Where the author wants it joined.
+    pub choice: JoinMode,
+    /// Where it is joined; `Automatic`: nowhere, its pieces fly straight into the model.
+    pub joined: JoinMode,
+    /// A submodel of the file, not a group the planner made.
+    pub from_file: bool,
+    pub adjustable: bool,
+    /// One of its pieces has no way in alone.
+    pub needed: bool,
+}
+
+/// Where a group's pieces are joined before they go in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum JoinMode {
+    #[default]
+    Automatic,
+    Side,
+    Model,
+    OneByOne,
+}
+
+impl JoinMode {
+    fn from_raw(v: u8) -> Self {
+        match v {
+            1 => Self::Side,
+            2 => Self::Model,
+            3 => Self::OneByOne,
+            _ => Self::Automatic,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -135,6 +167,8 @@ pub struct BuildLanes {
     pub steps: Vec<LaneStep>,
     pub submodels: Vec<LaneSubmodel>,
     pub diagnostics: Vec<usize>,
+    /// Per piece of a group that is joined first: the innermost such group.
+    groups: std::collections::HashMap<u32, usize>,
 }
 
 unsafe impl Send for BuildLanes {}
@@ -150,6 +184,7 @@ impl BuildLanes {
                 steps: Vec::new(),
                 submodels: Vec::new(),
                 diagnostics: Vec::new(),
+                groups: Default::default(),
             };
         }
 
@@ -173,7 +208,7 @@ impl BuildLanes {
             .collect();
 
         let sub_len = unsafe { sys::bm_lanes_submodels_len(raw) };
-        let submodels = (0..sub_len)
+        let submodels: Vec<LaneSubmodel> = (0..sub_len)
             .map(|i| {
                 let sm = unsafe { sys::bm_lanes_submodel_at(raw, i) };
                 let mut pieces = vec![0u32; sm.pieces];
@@ -196,6 +231,12 @@ impl BuildLanes {
                     name: borrowed(sm.name),
                     path,
                     pieces,
+                    reason: borrowed(sm.reason),
+                    choice: JoinMode::from_raw(sm.choice),
+                    joined: JoinMode::from_raw(sm.joined),
+                    from_file: sm.from_file,
+                    adjustable: sm.adjustable,
+                    needed: sm.needed,
                 }
             })
             .collect();
@@ -205,7 +246,26 @@ impl BuildLanes {
         let got = unsafe { sys::bm_lanes_diagnostics(raw, diagnostics.as_mut_ptr(), diagnostics.len()) };
         diagnostics.truncate(got.min(diag_len));
 
-        Self { raw, runs, steps, submodels, diagnostics }
+        let mut groups: std::collections::HashMap<u32, usize> = Default::default();
+        for (i, s) in submodels.iter().enumerate().filter(|(_, s)| s.scheduled) {
+            for &p in &s.pieces {
+                let at = groups.entry(p).or_insert(i);
+                if submodels[*at].pieces.len() > s.pieces.len() {
+                    *at = i;
+                }
+            }
+        }
+        Self { raw, runs, steps, submodels, diagnostics, groups }
+    }
+
+    /// The innermost group this piece (the timeline's number for it) is joined in, or was asked not to be.
+    pub fn group_of(&self, piece: u32) -> Option<&LaneSubmodel> {
+        self.groups.get(&piece).map(|&i| &self.submodels[i])
+    }
+
+    /// Whether this piece is joined with others before it goes in.
+    pub fn joined_first(&self, piece: u32) -> bool {
+        self.group_of(piece).is_some_and(|g| g.joined != JoinMode::OneByOne)
     }
 
     pub fn run_index_at(&self, seconds: f64) -> Option<usize> {

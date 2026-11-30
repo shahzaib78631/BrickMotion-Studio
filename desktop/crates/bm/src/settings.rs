@@ -5,6 +5,7 @@ use std::path::Path;
 use bm_sys as sys;
 
 use crate::borrowed;
+use crate::geom::Vec3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BuildOrder {
@@ -59,12 +60,15 @@ pub struct BuildSettings {
     pub order: BuildOrder,
     pub flight: FlightShape,
     pub clean_grown_units: bool,
+    pub animate_flagged: bool,
     pub pieces_per_second: f64,
     pub gap: f64,
     pub step_pause: f64,
     pub clearance: f64,
     pub corner: f64,
     pub video_seconds: f64,
+    /// Groups with no choice of their own are joined in front of their way in, not beside the model.
+    pub join_at_model: bool,
 }
 
 impl Default for BuildSettings {
@@ -74,12 +78,14 @@ impl Default for BuildSettings {
             order: BuildOrder::TakeApart,
             flight: FlightShape::Automatic,
             clean_grown_units: false,
+            animate_flagged: false,
             pieces_per_second: 2.0,
             gap: 0.05,
             step_pause: 0.25,
             clearance: 24.0,
             corner: 20.0,
             video_seconds: 0.0,
+            join_at_model: false,
         }
     }
 }
@@ -91,12 +97,14 @@ impl BuildSettings {
             order: BuildOrder::from_raw(r.order),
             flight: FlightShape::from_raw(r.flight),
             clean_grown_units: r.clean_grown_units,
+            animate_flagged: r.animate_flagged,
             pieces_per_second: r.pieces_per_second,
             gap: r.gap,
             step_pause: r.step_pause,
             clearance: r.clearance,
             corner: r.corner,
             video_seconds: r.video_seconds,
+            join_at_model: r.join_at_model,
         }
     }
     pub(crate) fn to_raw(self) -> sys::BmBuildSettings {
@@ -105,12 +113,14 @@ impl BuildSettings {
             order: self.order.to_raw(),
             flight: self.flight.to_raw(),
             clean_grown_units: self.clean_grown_units,
+            animate_flagged: self.animate_flagged,
             pieces_per_second: self.pieces_per_second,
             gap: self.gap,
             step_pause: self.step_pause,
             clearance: self.clearance,
             corner: self.corner,
             video_seconds: self.video_seconds,
+            join_at_model: self.join_at_model,
         }
     }
 
@@ -183,6 +193,99 @@ impl StagingSettings {
             match_: match_.as_ptr(),
             aspect: self.aspect,
         }))
+    }
+}
+
+/// Floor position in studs (`x`, `z`) and yaw facing in degrees about vertical (+Y down).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct AssemblySpot {
+    pub x: f64,
+    pub z: f64,
+    pub angle: f64,
+}
+
+impl AssemblySpot {
+    pub(crate) fn from_raw(r: sys::BmAssemblySpot) -> Self {
+        Self { x: r.x, z: r.z, angle: r.angle }
+    }
+    pub(crate) fn to_raw(self) -> sys::BmAssemblySpot {
+        sys::BmAssemblySpot { x: self.x, z: self.z, angle: self.angle }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AssemblyPlaneRow {
+    pub item: u64,
+    pub model: String,
+    pub item_id: String,
+    pub submodel: String,
+    pub path: String,
+    pub label: String,
+    pub depth: i32,
+    pub main: bool,
+    pub placed: bool,
+    pub spot: AssemblySpot,
+    pub display: AssemblySpot,
+    pub has_display: bool,
+    pub raw_min: Vec3,
+    pub raw_max: Vec3,
+    pub floor_y: f64,
+    pub warning: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AssemblyPlanesState {
+    pub rows: Vec<AssemblyPlaneRow>,
+    pub loose_pieces_follow: bool,
+    pub show_model_at_spot: bool,
+    pub focused_is_root: bool,
+}
+
+impl Default for AssemblyPlanesState {
+    fn default() -> Self {
+        Self {
+            rows: Vec::new(),
+            loose_pieces_follow: true,
+            show_model_at_spot: false,
+            focused_is_root: true,
+        }
+    }
+}
+
+impl AssemblyPlanesState {
+    pub(crate) fn take_raw(h: *mut sys::BmAssemblyPlanes) -> Self {
+        if h.is_null() {
+            return Self::default();
+        }
+        let loose_pieces_follow = unsafe { sys::bm_assembly_planes_loose_pieces_follow(h) };
+        let show_model_at_spot = unsafe { sys::bm_assembly_planes_show_model_at_spot(h) };
+        let focused_is_root = unsafe { sys::bm_assembly_planes_focused_is_root(h) };
+        let n = unsafe { sys::bm_assembly_planes_len(h) };
+        let rows = (0..n)
+            .map(|i| {
+                let r = unsafe { sys::bm_assembly_planes_at(h, i) };
+                AssemblyPlaneRow {
+                    item: r.item,
+                    model: borrowed(r.model),
+                    item_id: borrowed(r.item_id),
+                    submodel: borrowed(r.submodel),
+                    path: borrowed(r.path),
+                    label: borrowed(r.label),
+                    depth: r.depth,
+                    main: r.main,
+                    placed: r.placed,
+                    spot: AssemblySpot::from_raw(r.spot),
+                    display: AssemblySpot::from_raw(r.display),
+                    has_display: r.has_display,
+                    raw_min: Vec3::from_raw(r.raw_min),
+                    raw_max: Vec3::from_raw(r.raw_max),
+                    floor_y: r.floor_y,
+                    warning: borrowed(r.warning),
+                }
+            })
+            .collect();
+        unsafe { sys::bm_assembly_planes_free(h) };
+        Self { rows, loose_pieces_follow, show_model_at_spot, focused_is_root }
     }
 }
 

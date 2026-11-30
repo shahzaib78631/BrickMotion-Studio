@@ -203,6 +203,64 @@ TEST_CASE("pin order marks the items", "[bmapp][structure]") {
   for (const Json& i : p["steps"][0]["pieces"]) CHECK_FALSE(i.contains("assembly"));
 }
 
+TEST_CASE("releasing an arrival pin clears step pinOrder while keeping sibling pins", "[bmapp][structure]") {
+  Fixture f;
+  bmapp::Session& s = f.s;
+  bmapp::StepFields fields = s.stepFields(0);
+  fields.pinOrder = true;
+  REQUIRE(s.setStepFields(0, fields, false).refused.empty());
+  REQUIRE(s.stepFields(0).pinOrder);
+  const auto a = pieces(s, "a");
+  const auto b = pieces(s, "b");
+  REQUIRE(s.setArrivalPinned(a, false).refused.empty());
+  CHECK_FALSE(s.stepFields(0).pinOrder);
+  CHECK(s.arrivalPins() == b);
+}
+
+TEST_CASE("toggling pinOrder on then off in one open gesture still invalidates planInputs", "[bmapp][structure]") {
+  Fixture f;
+  bmapp::Session& s = f.s;
+  const uint64_t initialInputs = s.impl().planInputs;
+  bmapp::StepFields fields = s.stepFields(0);
+  fields.pinOrder = true;
+  REQUIRE(s.setStepFields(0, fields, true).refused.empty());
+  const uint64_t afterOn = s.impl().planInputs;
+  CHECK(afterOn > initialInputs);
+  fields.pinOrder = false;
+  REQUIRE(s.setStepFields(0, fields, true).refused.empty());
+  CHECK(s.impl().planInputs > afterOn);
+}
+
+TEST_CASE("timeline-ordered arrival pinning, moving and reordering align step items first", "[bmapp][structure]") {
+  Fixture f;
+  bmapp::Session& s = f.s;
+  const auto a = pieces(s, "a");
+  const auto b = pieces(s, "b");
+  // Timeline order is [b, a], reversed from file order [a, b].
+  bmapp::PieceList timelineOrder;
+  timelineOrder.insert(timelineOrder.end(), b.begin(), b.end());
+  timelineOrder.insert(timelineOrder.end(), a.begin(), a.end());
+
+  // Pinning `a` in timeline order aligns step 0 to [b, a] before pinning `a`.
+  REQUIRE(s.setArrivalPinnedInOrder(a, true, timelineOrder).refused.empty());
+  CHECK(ids(plan(s)["steps"][0]) == std::vector<std::string>{"b", "a"});
+  CHECK(s.arrivalPins() == pieces(s, "a"));
+  s.undo();
+  CHECK(ids(plan(s)["steps"][0]) == std::vector<std::string>{"a", "b"});
+
+  // Moving `a` to timeline slot 0 (before `b`) with force aligns first, then moves `a` before `b` and pins it.
+  REQUIRE(s.moveArrivalInOrder(a, 0, 0, true, timelineOrder).refused.empty());
+  CHECK(ids(plan(s)["steps"][0]) == std::vector<std::string>{"a", "b"});
+  CHECK(s.arrivalPins() == pieces(s, "a"));
+  s.undo();
+
+  // Reordering arrival 1 (`a` in timeline [b, a]) to slot 0 moves `a` before `b` and pins only `a`.
+  REQUIRE(s.reorderArrivalInOrder(0, 1, 0, timelineOrder).refused.empty());
+  CHECK(ids(plan(s)["steps"][0]) == std::vector<std::string>{"a", "b"});
+  CHECK(s.arrivalPins() == pieces(s, "a"));
+  CHECK_FALSE(s.stepFields(0).pinOrder);
+}
+
 TEST_CASE("move pieces to step", "[bmapp][structure]") {
   Fixture f;
   bmapp::Session& s = f.s;
@@ -249,5 +307,88 @@ TEST_CASE("step edits in a shared submodel undo exactly", "[bmapp][structure]") 
   CHECK(ids(p["submodels"]["Pair"]["steps"][1]) == std::vector<std::string>{"p2"});
   s.undo();
   s.undo();
+  CHECK(plan(s).dump() == original);
+}
+
+TEST_CASE("assembly planes place, coalesce drags, detect overlaps, persist and undo", "[bmapp][structure]") {
+  Fixture f;
+  bmapp::Session& s = f.s;
+  const std::string original = plan(s).dump();
+
+  auto state = s.assemblyPlanes();
+  REQUIRE(state.rows.size() == 3);  // Main model + u1 + u2
+  CHECK(state.rows[0].main);
+  CHECK(state.rows[0].item == 0);
+  CHECK_FALSE(state.rows[0].placed);
+  CHECK(state.loosePiecesFollow);
+  CHECK_FALSE(state.showModelAtSpot);
+  const uint64_t subItem = state.rows[1].item;
+  REQUIRE(subItem != 0);
+
+  // Continuing drag on main model coalesces into a single undo step.
+  const size_t depth0 = s.undoDepth();
+  bmapp::AssemblySpot sp1{2.0, -1.0, 15.0};
+  bmapp::AssemblySpot sp2{4.0, -2.0, 45.0};
+  bmapp::AssemblySpot sp3{6.0, -4.0, 90.0};
+  REQUIRE(s.setAssemblySpot(0, &sp1, true).refused.empty());
+  REQUIRE(s.setAssemblySpot(0, &sp2, true).refused.empty());
+  REQUIRE(s.setAssemblySpot(0, &sp3, true).refused.empty());
+  s.endGesture();
+  CHECK(s.undoDepth() == depth0 + 1);
+
+  state = s.assemblyPlanes();
+  REQUIRE(state.rows[0].placed);
+  CHECK(state.rows[0].spot.x == 6.0);
+  CHECK(state.rows[0].spot.z == -4.0);
+  CHECK(state.rows[0].spot.angle == 90.0);
+
+  // Turn off loosePiecesFollow and turn on showModelAtSpot.
+  REQUIRE(s.setAssemblySpotOptions(false, true).refused.empty());
+  state = s.assemblyPlanes();
+  CHECK_FALSE(state.loosePiecesFollow);
+  CHECK(state.showModelAtSpot);
+
+  // Placing submodel at the same floor coordinates triggers overlap warnings on both rows.
+  bmapp::AssemblySpot overlapSpot{6.0, -4.0, 0.0};
+  REQUIRE(s.setAssemblySpot(subItem, &overlapSpot, false).refused.empty());
+  state = s.assemblyPlanes();
+  CHECK(state.rows[1].placed);
+  CHECK_FALSE(state.rows[0].warning.empty());
+  CHECK_FALSE(state.rows[1].warning.empty());
+
+  // Moving submodel far away clears both warnings.
+  bmapp::AssemblySpot clearSpot{30.0, 30.0, 45.0};
+  REQUIRE(s.setAssemblySpot(subItem, &clearSpot, false).refused.empty());
+  state = s.assemblyPlanes();
+  CHECK(state.rows[0].warning.empty());
+  CHECK(state.rows[1].warning.empty());
+
+  // Persistence round-trip via .brickmotion JSON.
+  const std::string saved = s.projectBytes();
+  const auto tmp = std::filesystem::temp_directory_path() / "bmapp-assembly-planes-test.brickmotion";
+  {
+    std::ofstream out(tmp, std::ios::binary);
+    out << saved;
+  }
+  bmapp::Session reopened;
+  REQUIRE(reopened.open(tmp.string()).ok);
+  std::filesystem::remove(tmp);
+  const auto got = reopened.assemblyPlanes();
+  REQUIRE(got.rows.size() == 3);
+  CHECK(got.rows[0].placed);
+  CHECK(got.rows[0].spot.x == 6.0);
+  CHECK(got.rows[0].spot.z == -4.0);
+  CHECK(got.rows[0].spot.angle == 90.0);
+  CHECK(got.rows[1].placed);
+  CHECK(got.rows[1].spot.x == 30.0);
+  CHECK(got.rows[1].spot.z == 30.0);
+  CHECK(got.rows[1].spot.angle == 45.0);
+  CHECK_FALSE(got.loosePiecesFollow);
+  CHECK(got.showModelAtSpot);
+
+  // Reset main model to Auto, then undo all 5 edits back to exact original JSON.
+  REQUIRE(s.setAssemblySpot(0, nullptr, false).refused.empty());
+  CHECK_FALSE(s.assemblyPlanes().rows[0].placed);
+  for (int i = 0; i < 5; i++) s.undo();
   CHECK(plan(s).dump() == original);
 }

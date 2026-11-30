@@ -17,6 +17,8 @@ pub struct QueuePanel {
 pub fn toggle(app: &mut BrickMotionApp) {
     app.queue_panel.open = !app.queue_panel.open;
     if app.queue_panel.open {
+        app.movie.open = false;
+        app.still.open = false;
         app.panels.unfold(PanelKind::Queue);
     }
 }

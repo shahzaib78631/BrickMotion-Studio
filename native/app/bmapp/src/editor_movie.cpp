@@ -101,6 +101,12 @@ int runEditorMovie(const std::vector<std::string>& args) {
         if (option == "--azimuth") spec.yaw = radians;
         else if (option == "--elevation") spec.pitch = radians;
         else spec.fieldOfView = radians;
+      } else if (option == "--view") {
+        double* t = spec.target;
+        if (std::sscanf(value.c_str(), "%lf,%lf,%lf,%lf", t, t + 1, t + 2, &spec.distance) != 4 ||
+            !std::isfinite(t[0] + t[1] + t[2] + spec.distance) || spec.distance <= 0)
+          return fail("The camera is invalid.");
+        spec.framed = true;
       } else if (option == "--duration") {
         if (!parseDouble(value, spec.turntableSeconds)) return fail("The turntable duration is invalid.");
       } else return fail("Unknown movie option " + option + ".");

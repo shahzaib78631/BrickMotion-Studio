@@ -16,6 +16,7 @@ pub mod loader;
 pub mod logo;
 pub mod menubar;
 mod notices;
+pub mod output_frame;
 pub mod palette;
 pub mod placement;
 pub mod previews;

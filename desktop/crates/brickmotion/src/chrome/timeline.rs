@@ -4,14 +4,14 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use bm::playback::{PlanState, Segment};
-use bm::steps::StepFields;
 use bm::timeline::{TimelineView, tick_interval};
 use egui::{
     Align, Align2, Area, Color32, CornerRadius, CursorIcon, FontId, Id, Key, Layout, Margin, Order,
     Rect, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
-use super::{float_frame, icon_button, icon_button_tip};
+use super::widgets::{SliderEvent, slider_row};
+use super::{float_frame, icon_button, icon_button_tip, menu};
 use crate::BrickMotionApp;
 use crate::transport::Clock;
 use crate::commands::{enabled, find};
@@ -67,6 +67,20 @@ pub enum TimelineDrag {
         original: f64,
         seconds: f64,
     },
+    /// A step dragged to another place; it moves once, on release. `at` is the gap it goes in.
+    Step {
+        step: usize,
+        at: Option<usize>,
+    },
+    /// A step's end dragged: its flights take `seconds` in all, at `time` times their own.
+    StepTime {
+        run: usize,
+        step: usize,
+        start_x: f32,
+        original: f64,
+        from_time: f64,
+        time: f64,
+    },
     Trim {
         segment: Segment,
         start_x: f32,
@@ -87,6 +101,8 @@ pub struct TimelineState {
     pub follows_playhead: bool,
     pub drag: Option<TimelineDrag>,
     pub height: f32,
+    /// What the Side builds lanes have added to `height`, so they never push the Parts lane out of sight.
+    side_build_height: f32,
     pub show_diagnostics: bool,
     focused_hold: Option<(usize, usize)>,
     pub last_lanes_rect: Option<Rect>,
@@ -109,6 +125,7 @@ impl Default for TimelineState {
             follows_playhead: true,
             drag: None,
             height: 300.0,
+            side_build_height: 0.0,
             show_diagnostics: false,
             focused_hold: None,
             last_lanes_rect: None,
@@ -154,6 +171,12 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
     let t = app.theme;
 
     let max_h = (area.height() - super::ribbon::SPACE - 120.0).clamp(180.0, 520.0);
+    if app.transport.lanes.is_some() {
+        let lanes = RowLayout::from_app(app).submodel_lanes.iter().filter(|(scheduled, _)| *scheduled).count();
+        let extra = SUB_H * lanes.min(1) as f32;
+        app.timeline.height += extra - app.timeline.side_build_height;
+        app.timeline.side_build_height = extra;
+    }
     let h = app.timeline.height.clamp(180.0, max_h);
     let w = (area.width() - 16.0).max(320.0);
     let card_pos = pos2(area.left() + 8.0, (area.bottom() - h - 8.0).max(area.top() + super::ribbon::SPACE + 8.0));
@@ -503,36 +526,44 @@ fn timeline_overflow_menu(ui: &mut Ui, app: &mut BrickMotionApp) {
 /// Which row heights appear under the ruler for both the track heads and the lanes.
 struct RowLayout {
     build_open: bool,
-    submodel_depths: Vec<i32>,
+    /// (joined first, depth), the joined ones first.
+    submodel_lanes: Vec<(bool, i32)>,
     parts_h: f32,
 }
 
 impl RowLayout {
     fn from_app(app: &mut BrickMotionApp) -> Self {
         let build_open = app.timeline.open.contains(&Track::Build) && app.transport.lanes.is_some();
-        let mut depths: Vec<i32> = app
+        let mut submodel_lanes: Vec<(bool, i32)> = app
             .transport
             .lanes
             .as_ref()
             .map(|l| {
-                let mut ds: Vec<i32> = l.submodels.iter().map(|s| s.depth).collect();
-                ds.sort_unstable();
+                let mut ds: Vec<(bool, i32)> = l.submodels.iter().map(|s| (s.scheduled, s.depth)).collect();
+                ds.sort_unstable_by_key(|&(scheduled, depth)| (!scheduled, depth));
                 ds.dedup();
                 ds
             })
             .unwrap_or_default();
         let parts_h = if build_open && let Some(tl) = app.transport.timeline.clone() {
-            app.timeline.parts_lane.ensure_layout(&tl, &app.timeline.view, &app.transport.pins);
+            let transport = &app.transport;
+            app.timeline.parts_lane.ensure_layout(
+                &tl,
+                &app.timeline.view,
+                &transport.pins,
+                transport.remap_tag(),
+                |p| transport.current_piece(p),
+            );
             app.timeline.parts_lane.height()
         } else {
             PARTS_PLACEHOLDER_H
         };
         if !build_open {
-            depths.clear();
+            submodel_lanes.clear();
         }
         Self {
             build_open,
-            submodel_depths: depths,
+            submodel_lanes,
             parts_h,
         }
     }
@@ -693,13 +724,10 @@ fn timeline_body(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect
                         },
                     );
 
-                    // 2d. Submodel lanes (one per depth level)
-                    for &depth in &layout.submodel_depths {
-                        let head_label = if depth == 0 {
-                            "Submodels".to_owned()
-                        } else {
-                            format!("Submodels ({})", depth + 1)
-                        };
+                    // 2d. Side builds (one lane per depth), then submodels built in place
+                    for &(scheduled, depth) in &layout.submodel_lanes {
+                        let kind = if scheduled { "Side builds" } else { "Submodels" };
+                        let head_label = if depth == 0 { kind.to_owned() } else { format!("{kind} ({})", depth + 1) };
                         split_row(
                             ui,
                             heads.width(),
@@ -709,7 +737,7 @@ fn timeline_body(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect
                             |ui, hr| sub_head(ui, &t, hr, sub_bg, &head_label),
                             |ui, lr| {
                                 ui.painter().rect_filled(lr, 0.0, sub_bg);
-                                submodels_lane(ui, app, lr, dur, depth);
+                                super::side_builds::lane(ui, app, lr, dur, depth, scheduled);
                             },
                         );
                     }
@@ -1081,7 +1109,9 @@ fn handle_navigation_and_drags(
         if can_nav { Sense::click_and_drag() } else { Sense::hover() },
     );
     ruler_resp.widget_info(|| WidgetInfo::labeled(egui::Role::Slider, can_nav, "Timeline Ruler"));
-    if can_nav && (ruler_resp.is_pointer_button_down_on() || ruler_resp.clicked() || ruler_resp.drag_started()) {
+    if can_nav
+        && !matches!(app.timeline.drag, Some(TimelineDrag::Scrub))
+        && (ruler_resp.is_pointer_button_down_on() || ruler_resp.clicked() || ruler_resp.drag_started()) {
         app.timeline.scrubbing = true;
         app.timeline.drag = Some(TimelineDrag::Scrub);
         if let Some(pos) = ruler_resp.interact_pointer_pos().or(latest_pos) {
@@ -1098,6 +1128,8 @@ fn handle_navigation_and_drags(
             app.timeline.drag,
             Some(
                 TimelineDrag::Hold { .. }
+                    | TimelineDrag::Step { .. }
+                    | TimelineDrag::StepTime { .. }
                     | TimelineDrag::Trim { .. }
                     | TimelineDrag::Arrival { .. }
                     | TimelineDrag::CameraKey { .. }
@@ -1122,8 +1154,14 @@ fn handle_navigation_and_drags(
                 match drag {
                     TimelineDrag::Scrub => {
                         let t = app.timeline.view.time_at(local_x, dur);
+                        let before = app.transport.time();
                         if let Some(vp) = app.doc.viewport() {
-                            app.transport.seek(vp, t);
+                            app.transport.scrub(vp, t);
+                        }
+                        if app.transport.time() != before {
+                            // The viewport has already drawn this frame: show the new time without
+                            // waiting for the pointer to move again.
+                            ui.ctx().request_repaint();
                         }
                     }
                     TimelineDrag::Hold { run, step, start_x, original, .. } => {
@@ -1133,9 +1171,28 @@ fn handle_navigation_and_drags(
                         let seconds = ((raw * 10.0).round() / 10.0).clamp(0.0, 10.0);
                         app.timeline.drag = Some(TimelineDrag::Hold { run, step, start_x, original, seconds });
                     }
+                    TimelineDrag::Step { step, .. } => {
+                        let at = app.transport.lanes.as_ref().and_then(|lanes| {
+                            let s = app.timeline.view.time_at(local_x, dur);
+                            let run = lanes.runs.iter().filter(|r| r.step >= 0).min_by(|a, b| {
+                                let away = |r: &bm::timeline::LaneRun| (r.start - s).max(s - r.end).max(0.0);
+                                away(a).total_cmp(&away(b))
+                            })?;
+                            Some(run.step as usize + usize::from(s > (run.start + run.end) / 2.0))
+                        });
+                        app.timeline.drag = Some(TimelineDrag::Step { step, at });
+                    }
+                    TimelineDrag::StepTime { run, step, start_x, original, from_time, .. } => {
+                        let lw = app.timeline.view.logical_width().max(1.0);
+                        let seconds = original + (pos.x - start_x) as f64 / lw * dur;
+                        let time = ((from_time * seconds / original * 100.0).round() / 100.0).clamp(0.25, 4.0);
+                        app.timeline.drag = Some(TimelineDrag::StepTime { run, step, start_x, original, from_time, time });
+                    }
                     TimelineDrag::Trim { segment, start_x, original, .. } => {
                         let lw = app.timeline.view.logical_width().max(1.0);
                         let dx = (pos.x - start_x) as f64;
+                        // the Hero is held by its front: the video ends where the lane does
+                        let dx = if segment == Segment::Hero { -dx } else { dx };
                         let raw = original + dx / lw * dur;
                         let (lo, hi) = if segment == Segment::Build { (1.0, 1800.0) } else { (0.2, 120.0) };
                         let seconds = ((raw * 10.0).round() / 10.0).clamp(lo, hi);
@@ -1168,7 +1225,13 @@ fn handle_navigation_and_drags(
             app.timeline.drag = None;
             app.timeline.scrubbing = false;
             match drag {
-                TimelineDrag::Scrub | TimelineDrag::Arrival { .. } => {}
+                TimelineDrag::Scrub => {
+                    let t = app.transport.time();
+                    if let Some(vp) = app.doc.viewport() {
+                        app.transport.seek(vp, t);
+                    }
+                }
+                TimelineDrag::Arrival { .. } => {}
                 TimelineDrag::CameraKey { clock, id, original, seconds, .. } => {
                     super::camera_lane::commit_drag(app, clock, &id, original, seconds);
                 }
@@ -1177,6 +1240,20 @@ fn handle_navigation_and_drags(
                 TimelineDrag::Hold { step, original, seconds, .. } => {
                     if (seconds - original).abs() >= 0.05 {
                         commit_hold(app, step, seconds);
+                    }
+                }
+                TimelineDrag::Step { step, at } => {
+                    if let Some(at) = at {
+                        super::steps::drop_step(app, step, at);
+                    }
+                }
+                TimelineDrag::StepTime { step, from_time, time, .. } => {
+                    if (time - from_time).abs() >= 0.005 {
+                        let scope = bm::motion::MotionScope::Step;
+                        let s = app.doc.session();
+                        let fields = bm::motion::MotionFields { time, ..s.motion_fields(scope, step, &[]) };
+                        let c = s.set_motion_fields(scope, step, &[], fields);
+                        app.edited(c);
                     }
                 }
                 TimelineDrag::Trim { segment, original, seconds, .. } => {
@@ -1192,14 +1269,15 @@ fn handle_navigation_and_drags(
     }
 
     // Keyboard ← / → on a focused hold handle adjust hold by ±0.1 s.
-    if let Some((_run_id, step)) = app.timeline.focused_hold
+    if let Some((run_id, step)) = app.timeline.focused_hold
         && !app.text_focus
         && app.timeline.drag.is_none()
     {
         let left = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowLeft));
         let right = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowRight));
         if left || right {
-            let cur = app.steps.row(step).map_or(0.0, |r| r.pause_after);
+            let run = app.transport.lanes.as_ref().and_then(|l| l.runs.iter().find(|r| r.id == run_id).copied());
+            let cur = run.map_or(0.0, |r| r.next - r.end);
             let next = ((cur + if right { 0.1 } else { -0.1 }) * 10.0).round() / 10.0;
             commit_hold(app, step, next.clamp(0.0, 10.0));
         }
@@ -1207,15 +1285,21 @@ fn handle_navigation_and_drags(
 }
 
 fn commit_hold(app: &mut BrickMotionApp, step: usize, seconds: f64) {
-    let Some(row) = app.steps.row(step) else { return };
-    let fields = StepFields {
-        title: row.title.clone(),
-        notes: row.notes.clone(),
-        pause_after: seconds.clamp(0.0, 10.0),
-        pin_order: row.pin_order,
-    };
-    let c = app.doc.session().set_step_fields(step, &fields, false);
+    let c = app.doc.session().set_step_pause(step, seconds.clamp(0.0, 10.0));
     app.edited(c);
+}
+
+/// Delete or Backspace takes the chosen pause out.
+pub fn delete_key(app: &mut BrickMotionApp, ctx: &egui::Context) {
+    let Some((_, step)) = app.timeline.focused_hold else { return };
+    if app.text_focus || app.timeline.drag.is_some() || app.workspace != crate::Workspace::Animate || app.transport.clock() != Clock::Build {
+        return;
+    }
+    let none = egui::Modifiers::NONE;
+    if ctx.input_mut(|i| i.consume_key(none, Key::Delete) || i.consume_key(none, Key::Backspace)) {
+        app.timeline.focused_hold = None;
+        commit_hold(app, step, 0.0);
+    }
 }
 
 fn paint_ruler(ui: &Ui, app: &BrickMotionApp, r: Rect, dur: f64, can_nav: bool) {
@@ -1342,16 +1426,29 @@ fn sequence_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
     let items = [
         (Segment::Intro, "Intro", 0.0, d_intro, authored[0].2, None),
         (Segment::Build, "Build", d_intro, d_build, authored[1].2, Some((Segment::Intro, authored[0].2))),
-        (Segment::Hero, "Hero", d_intro + d_build, d_hero, authored[2].2, Some((Segment::Build, authored[1].2))),
+        (Segment::Hero, "Hero", (dur - d_hero).max(0.0), d_hero, authored[2].2, Some((Segment::Build, authored[1].2))),
     ];
+    // A second or two in a long video is a few pixels: the Intro and the Hero keep a width that
+    // can be read and held, and the Build gives way.
+    let least = SEQ_CLIP_W.min(view.logical_width() as f32 * 0.25);
+    let at = |s: f64| r.left() + view.screen_x(s, dur) as f32;
+    let intro_x = at(d_intro).max(at(0.0) + least);
+    let hero_x = at(dur - d_hero).min(at(dur) - least);
+    let moving = |seg: Segment| matches!(&app.timeline.drag, Some(TimelineDrag::Trim { segment, .. }) if *segment == seg);
+    let build_x = if moving(Segment::Build) { at(d_intro + d_build) } else { hero_x };
 
     let clip_p = ui.painter_at(r);
     let mut seek_to: Option<f64> = None;
     let mut start_trim: Option<(Segment, f32, f64)> = None;
+    let mut change: Option<bm::Changed> = None;
+    let mut play: Option<Segment> = None;
 
     for (seg, title, from, len, orig, _prec) in items {
-        let x0 = r.left() + view.screen_x(from, dur) as f32;
-        let x1 = r.left() + view.screen_x(from + len, dur) as f32;
+        let (x0, x1) = match seg {
+            Segment::Intro => (at(0.0), intro_x),
+            Segment::Build => (intro_x, build_x.max(intro_x)),
+            Segment::Hero => (hero_x, at(dur)),
+        };
         let w = (x1 - x0 - 2.0).max(0.0);
         if w < 3.0 || x1 < r.left() || x0 > r.right() {
             continue;
@@ -1368,10 +1465,16 @@ fn sequence_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
             clip_p.rect_stroke(rect, 4.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
         }
 
-        // Trailing trim handle (also registered with accessible label for tests).
+        // The trim handle: the clip's end, or the Hero's front.
         let handle_w = w.min(10.0);
-        let handle_r = Rect::from_min_max(pos2(rect.right() - handle_w, rect.top()), rect.max);
-        let body_r = Rect::from_min_max(rect.min, pos2(handle_r.left().max(rect.left()), rect.bottom()));
+        let hero = seg == Segment::Hero;
+        let handle_x = if hero { rect.left() } else { rect.right() - handle_w };
+        let handle_r = Rect::from_min_size(pos2(handle_x, rect.top()), vec2(handle_w, rect.height()));
+        let body_r = if hero {
+            Rect::from_min_max(pos2(handle_r.right(), rect.top()), rect.max)
+        } else {
+            Rect::from_min_max(rect.min, pos2(handle_r.left().max(rect.left()), rect.bottom()))
+        };
 
         let h_resp = ui
             .interact(handle_r, ui.scope_id().with(("seq-trim", title)), Sense::drag())
@@ -1379,7 +1482,10 @@ fn sequence_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
         h_resp.widget_info(|| WidgetInfo::labeled(egui::Role::Slider, true, format!("Trim {title}")));
         if h_resp.hovered() || dragging_this {
             clip_p.rect_filled(
-                Rect::from_center_size(pos2(rect.right() - 3.0, rect.center().y), vec2(2.0, 10.0)),
+                Rect::from_center_size(
+                    pos2(if hero { rect.left() + 3.0 } else { rect.right() - 3.0 }, rect.center().y),
+                    vec2(2.0, 10.0),
+                ),
                 1.0,
                 t.text2,
             );
@@ -1395,6 +1501,9 @@ fn sequence_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
             b_resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, title));
             if b_resp.clicked() {
                 seek_to = Some(from);
+            }
+            if seg != Segment::Build {
+                sequence_menu(app, &b_resp, seg, title, orig, &mut change, &mut play);
             }
         }
 
@@ -1420,6 +1529,122 @@ fn sequence_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
     {
         app.transport.seek(vp, s);
     }
+    if let Some(seg) = play
+        && let Some(vp) = app.doc.viewport()
+    {
+        match seg {
+            Segment::Intro => vp.play_range(0.0, app.transport.build_start()),
+            _ => vp.play_range(app.transport.build_end(), 0.0),
+        }
+    }
+    if let Some(c) = change {
+        app.edited(c);
+    }
+}
+
+/// The least width of the Intro and the Hero on the Sequence lane.
+const SEQ_CLIP_W: f32 = 46.0;
+
+/// The Intro's or the Hero's own menu, from a click on its clip: how long it lasts, and whether
+/// the camera moves.
+fn sequence_menu(app: &BrickMotionApp, resp: &egui::Response, seg: Segment, title: &str, length: f64, change: &mut Option<bm::Changed>, play: &mut Option<Segment>) {
+    let t = app.theme;
+    let open = (resp.clicked() || resp.secondary_clicked()).then_some(egui::SetOpenCommand::Toggle);
+    egui::Popup::menu(resp)
+        .open_memory(open)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            menu::prepare_width(ui, 250.0);
+            let intro = seg == Segment::Intro;
+            let about = if intro { "Before the first piece flies" } else { "After the last piece lands" };
+            menu::header(ui, &t, title, Some(about));
+            menu::separator(ui, &t);
+            let id = ui.scope_id().with(("seq-length", title));
+            let mut seconds = ui.data(|d| d.get_temp(id)).unwrap_or(length);
+            let hi = length.max(10.0);
+            match slider_row(ui, &t, ("seq-length", title), "Length", &mut seconds, 0.2..=hi, 0.1, |v| format!("{v:.1} s"), super::widgets::parse_number, true) {
+                SliderEvent::Changing => {
+                    ui.data_mut(|d| d.insert_temp(id, seconds));
+                }
+                SliderEvent::Committed(v) => {
+                    ui.data_mut(|d| d.remove::<f64>(id));
+                    if (v - length).abs() >= 0.05 {
+                        *change = Some(app.doc.session().set_sequence_duration(seg, v));
+                    }
+                }
+                SliderEvent::None => {}
+            }
+            if intro {
+                let mut on = app.doc.session().sequence_move(seg);
+                if super::widgets::switch_row(ui, &t, "Camera Moves In", &mut on, true) {
+                    *change = Some(app.doc.session().set_sequence_move(seg, on));
+                }
+            } else {
+                hero_choices(ui, app, change);
+            }
+            menu::separator(ui, &t);
+            if menu::item(ui, &t, Some(Icon::Play), &format!("Play {title}"), None, app.transport.ready()) {
+                *play = Some(seg);
+            }
+            if app.director {
+                egui::Frame::NONE.inner_margin(egui::Margin::symmetric(10, 4)).show(ui, |ui| {
+                    let note = "With Follow Camera on, the camera moves this way only where the Camera track has no keys.";
+                    ui.add(egui::Label::new(RichText::new(note).size(11.0).color(t.text3)).wrap());
+                });
+            }
+        });
+}
+
+/// What turns in the Hero, how far, and whether the camera closes in on the finished model.
+fn hero_choices(ui: &mut Ui, app: &BrickMotionApp, change: &mut Option<bm::Changed>) {
+    let t = app.theme;
+    let saved = app.doc.session().hero_settings();
+    let id = ui.scope_id().with("hero-draft");
+    let mut hero = ui.data(|d| d.get_temp(id)).unwrap_or(saved);
+    let (mut commit, mut held) = (false, false);
+
+    let mut kind = if !hero.moves { 2 } else { usize::from(hero.turn_model) };
+    egui::Frame::NONE.inner_margin(Margin::symmetric(0, 4)).show(ui, |ui| {
+        if super::widgets::segmented(ui, &t, "hero-kind", &["Turn Camera", "Turn Model", "Still"], &mut kind, true) {
+            hero.moves = kind != 2;
+            if hero.moves {
+                hero.turn_model = kind == 1;
+            }
+            commit = true;
+        }
+    });
+    let mut row = |ui: &mut Ui, label: &str, value: &mut f64, range: std::ops::RangeInclusive<f64>, step: f64, show: fn(f64) -> String| {
+        match slider_row(ui, &t, ("hero", label), label, value, range, step, show, super::widgets::parse_number, true) {
+            SliderEvent::Changing => held = true,
+            SliderEvent::Committed(v) => {
+                *value = v;
+                commit = true;
+            }
+            SliderEvent::None => {}
+        }
+    };
+    let degrees = |v: f64| format!("{v:.0}°");
+    if hero.moves {
+        row(ui, "Turn", &mut hero.degrees, -360.0..=360.0, 5.0, degrees);
+    }
+    let mut framed = hero.frame;
+    super::widgets::switch_row(ui, &t, "Close In on the Model", &mut framed, true);
+    if framed {
+        row(ui, "Height", &mut hero.elevation, 5.0..=85.0, 1.0, degrees);
+        row(ui, "Margin", &mut hero.margin, 1.0..=2.0, 0.01, |v| format!("{v:.2}×"));
+    }
+    if framed != hero.frame {
+        hero.frame = framed;
+        commit = true;
+    }
+    if commit {
+        ui.data_mut(|d| d.remove::<bm::playback::HeroSettings>(id));
+        *change = Some(app.doc.session().set_hero_settings(&hero));
+    } else if held {
+        ui.data_mut(|d| d.insert_temp(id, hero));
+    } else {
+        ui.data_mut(|d| d.remove::<bm::playback::HeroSettings>(id));
+    }
 }
 
 fn steps_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
@@ -1439,6 +1664,11 @@ fn steps_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
     let mut clicked_run: Option<(usize, usize)> = None;
     let mut double_clicked_step: Option<usize> = None;
     let mut menu_action: Option<(usize, StepMenuAction)> = None;
+    let mut start_drag: Option<TimelineDrag> = None;
+    let flights = app.transport.flights();
+    let flown: HashMap<i32, f64> =
+        lanes.steps.iter().map(|s| (s.step, s.flights.iter().filter_map(|&i| flights.get(i)).map(|f| f.end - f.start).sum())).collect();
+    let last_run: HashMap<i32, usize> = lanes.runs.iter().map(|r| (r.step, r.id)).collect();
 
     for run in &lanes.runs {
         if run.next < vis0 || run.start > vis1 {
@@ -1453,9 +1683,33 @@ fn steps_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
             continue;
         }
         let visible_rect = rect.intersect(r);
+        let handle;
         let selected = active_run == Some(run.id) || active_step == Some(step);
 
-        let resp = ui.interact(visible_rect, ui.scope_id().with(("tl-run", run.id)), Sense::click());
+        let resp = ui.interact(visible_rect, ui.scope_id().with(("tl-run", run.id)), Sense::click_and_drag());
+        if resp.drag_started_by(egui::PointerButton::Primary) && app.timeline.drag.is_none() {
+            start_drag = Some(TimelineDrag::Step { step, at: None });
+        }
+        // The end of the step's last run stretches it.
+        let seconds = flown.get(&run.step).copied().unwrap_or(0.0);
+        let stretching = matches!(&app.timeline.drag, Some(TimelineDrag::StepTime { run: rid, .. }) if *rid == run.id);
+        if (w >= 20.0 && seconds > 0.01 && last_run.get(&run.step) == Some(&run.id)) || stretching {
+            let edge = Rect::from_min_max(pos2(rect.right() - 7.0, rect.top()), rect.max).intersect(r);
+            let h = ui.interact(edge, ui.scope_id().with(("tl-run-end", run.id)), Sense::drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
+            h.widget_info(|| WidgetInfo::labeled(egui::Role::Slider, true, format!("Duration of Step {}", step + 1)));
+            if h.drag_started()
+                && app.timeline.drag.is_none()
+                && let Some(pos) = ui.input(|i| i.pointer.press_origin()).or_else(|| h.interact_pointer_pos())
+            {
+                let s = app.doc.session();
+                let scope = bm::motion::MotionScope::Step;
+                let now = bm::motion::effective_motion(s, scope, step, s.motion_fields(scope, step, &[])).time;
+                start_drag = Some(TimelineDrag::StepTime { run: run.id, step, start_x: pos.x, original: seconds, from_time: now, time: now });
+            }
+            handle = h.hovered() || stretching;
+        } else {
+            handle = false;
+        }
         let label_name = format!("Step {}", step + 1);
         resp.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, selected, &label_name));
 
@@ -1490,6 +1744,30 @@ fn steps_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
             }
         }
 
+        if handle {
+            clip_p.rect_filled(Rect::from_center_size(pos2(rect.right() - 4.0, rect.center().y), vec2(2.0, 12.0)), 1.0, t.text2);
+        }
+        match &app.timeline.drag {
+            Some(TimelineDrag::StepTime { run: rid, original, from_time, time, .. }) if *rid == run.id => {
+                let grown = original * time / from_time;
+                let x = (x1 as f64 + (grown - original) / dur * view.logical_width()) as f32;
+                clip_p.vline(x, r.y_range(), Stroke::new(1.5, t.accent));
+                badge(&clip_p, &t, pos2(x, r.center().y), r, &format!("{grown:.1} s · {time:.2}×"));
+            }
+            Some(TimelineDrag::Step { step: from, at: Some(at) }) => {
+                if *from == step {
+                    clip_p.rect_filled(rect, 6.0, t.accent_a(50));
+                }
+                // The gap it goes in: before step `at`, or after the last one.
+                let first = lanes.runs.iter().find(|q| q.step == *at as i32).map(|q| q.id);
+                let x = if first == Some(run.id) { Some(x0) } else if first.is_none() && step + 1 == *at { Some(x1) } else { None };
+                if let Some(x) = x {
+                    clip_p.vline(x.max(r.left() + 1.0), r.y_range(), Stroke::new(2.0, t.accent));
+                }
+            }
+            _ => {}
+        }
+
         if resp.double_clicked() {
             double_clicked_step = Some(step);
         } else if resp.clicked() {
@@ -1513,6 +1791,8 @@ fn steps_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
             if menu::item(ui, &t, Some(Icon::Fly), "Step Motion…", None, true) {
                 menu_action = Some((step, StepMenuAction::Motion));
             }
+            menu::separator(ui, &t);
+            pause_menu(ui, &t, |seconds| menu_action = Some((step, StepMenuAction::Pause(seconds))));
             menu::separator(ui, &t);
             let entries: &[(&str, Icon, &str, bool)] = &[
                 ("step.edit", Icon::Sliders, "Edit Step…", false),
@@ -1542,7 +1822,9 @@ fn steps_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
         });
     }
 
-    if let Some(step) = double_clicked_step {
+    if let Some(drag) = start_drag {
+        app.timeline.drag = Some(drag);
+    } else if let Some(step) = double_clicked_step {
         app.edit.step = Some(step);
         let (session, vp) = app.doc.parts();
         if let Some(vp) = vp {
@@ -1576,6 +1858,7 @@ fn steps_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
                 let target = super::motion_panel::MotionTarget { scope: bm::motion::MotionScope::Step, step, pieces: Vec::new() };
                 super::motion_panel::open(app, target);
             }
+            StepMenuAction::Pause(seconds) => set_pause(app, step, seconds),
             StepMenuAction::Command(id) => {
                 app.requested.push(id);
             }
@@ -1588,7 +1871,37 @@ enum StepMenuAction {
     PlayToEnd,
     SelectPieces,
     Motion,
+    Pause(f64),
     Command(&'static str),
+}
+
+fn set_pause(app: &mut BrickMotionApp, step: usize, seconds: f64) {
+    let c = app.doc.session().set_step_pause(step, seconds);
+    app.edited(c);
+}
+
+/// What a step's menu and its pause's menu offer for the pause after it.
+fn pause_menu(ui: &mut Ui, t: &Theme, mut pick: impl FnMut(f64)) {
+    use super::menu;
+    if menu::item(ui, t, Some(Icon::Plus), "1-Second Pause After", None, true) {
+        pick(1.0);
+    }
+    if menu::item(ui, t, None, "Automatic Pause After", None, true) {
+        pick(-1.0);
+    }
+    if menu::item_destructive(ui, t, Some(Icon::Close), "Delete Pause After", true) {
+        pick(0.0);
+    }
+}
+
+fn badge(p: &egui::Painter, t: &Theme, at: egui::Pos2, lane: Rect, text: &str) {
+    let g = p.layout_no_wrap(text.to_owned(), FontId::monospace(10.0), t.text1);
+    let w = g.size().x + 10.0;
+    let x = at.x.clamp(lane.left() + w / 2.0, (lane.right() - w / 2.0).max(lane.left() + w / 2.0));
+    let r = Rect::from_center_size(pos2(x, at.y), vec2(w, 16.0));
+    p.rect_filled(r, 4.0, t.bg2);
+    p.rect_stroke(r, 4.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
+    p.galley(r.center() - g.size() / 2.0, g, t.text1);
 }
 
 fn pauses_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
@@ -1611,6 +1924,7 @@ fn pauses_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
     let clip_p = ui.painter_at(r);
     let mut start_hold: Option<(usize, usize, f32, f64)> = None;
     let mut focus_hold: Option<(usize, usize)> = None;
+    let mut menu_pause: Option<(usize, f64)> = None;
 
     for run in &lanes.runs {
         let dragging_this = matches!(&app.timeline.drag, Some(TimelineDrag::Hold { run: rid, .. }) if *rid == run.id);
@@ -1644,7 +1958,6 @@ fn pauses_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
         clip_p.rect_filled(strip, 2.0, fill);
 
         if editable && let Some(step) = step_opt {
-            let orig = app.steps.row(step).map_or(0.0, |row| row.pause_after);
             let hit = Rect::from_min_size(pos2(strip.left(), r.top() + 2.0), vec2(w.max(12.0), r.height() - 4.0))
                 .intersect(r);
             let resp = ui
@@ -1658,13 +1971,17 @@ fn pauses_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
                     Theme::alpha(t.text1, 90),
                 );
             }
-            if resp.clicked() {
+            if resp.clicked() || resp.secondary_clicked() {
                 focus_hold = Some((run.id, step));
             }
+            resp.context_menu(|ui| {
+                super::menu::prepare(ui);
+                pause_menu(ui, &t, |seconds| menu_pause = Some((step, seconds)));
+            });
             if resp.drag_started()
                 && let Some(pos) = ui.input(|i| i.pointer.press_origin()).or_else(|| resp.interact_pointer_pos())
             {
-                start_hold = Some((run.id, step, pos.x, orig));
+                start_hold = Some((run.id, step, pos.x, gap));
             }
             if dragging_this {
                 let badge = format!("{shown_secs:.1} s");
@@ -1685,87 +2002,13 @@ fn pauses_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
             original,
             seconds: original,
         });
+    } else if let Some((step, seconds)) = menu_pause {
+        app.timeline.focused_hold = None;
+        set_pause(app, step, seconds);
     } else if let Some(fh) = focus_hold {
         app.timeline.focused_hold = Some(fh);
-    }
-}
-
-fn submodels_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64, depth: i32) {
-    let Some(lanes) = app.transport.lanes.clone() else { return };
-    if dur <= 0.0 {
-        return;
-    }
-    let t = app.theme;
-    let view = app.timeline.view;
-    let margin = 96.0 * dur / view.logical_width().max(1.0);
-    let vis0 = view.visible_start() * dur - margin;
-    let vis1 = view.visible_end() * dur + margin;
-    let clip_p = ui.painter_at(r);
-
-    let mut picked: Option<(Vec<u32>, f64)> = None;
-    let mut open_submodel: Option<Vec<String>> = None;
-    for (idx, sm) in lanes.submodels.iter().enumerate() {
-        if sm.depth != depth || sm.end < vis0 || sm.start > vis1 {
-            continue;
-        }
-        let x0 = r.left() + view.screen_x(sm.start, dur) as f32;
-        let x1 = r.left() + view.screen_x(sm.end, dur) as f32;
-        let w = (x1 - x0 - 2.0).max(4.0);
-        let rect = Rect::from_min_size(pos2(x0 + 1.0, r.top() + 4.0), vec2(w, r.height() - 8.0));
-        if rect.right() < r.left() || rect.left() > r.right() {
-            continue;
-        }
-        let resp = ui
-            .interact(rect.intersect(r), ui.scope_id().with(("tl-sub", idx)), Sense::click())
-            .on_hover_text(format!("{} — click to select · double-click to open submodel", sm.name));
-        resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &sm.name));
-        clip_p.rect(
-            rect,
-            CornerRadius::same(4),
-            if resp.hovered() {
-                t.accent_a(55)
-            } else {
-                t.bg3
-            },
-            Stroke::new(1.0, t.border2),
-            StrokeKind::Inside,
-        );
-        if let Some(att) = sm.attach {
-            let ax = r.left() + view.screen_x(att, dur) as f32;
-            if ax >= rect.left() && ax <= rect.right() {
-                clip_p.rect_filled(
-                    Rect::from_min_max(pos2(ax, rect.top() + 2.0), pos2(rect.right() - 1.0, rect.bottom() - 2.0)),
-                    2.0,
-                    t.accent_a(90),
-                );
-            }
-        }
-        if w > 36.0 && !sm.name.is_empty() {
-            let tc = rect.shrink2(vec2(6.0, 0.0)).intersect(r);
-            if tc.width() > 2.0 {
-                ui.painter().with_clip_rect(tc).text(
-                    pos2(rect.left() + 6.0, rect.center().y),
-                    Align2::LEFT_CENTER,
-                    &sm.name,
-                    FontId::proportional(11.0),
-                    t.text2,
-                );
-            }
-        }
-        if resp.double_clicked() && !sm.path.is_empty() {
-            open_submodel = Some(sm.path.clone());
-        } else if resp.clicked() {
-            picked = Some((sm.pieces.clone(), sm.end));
-        }
-    }
-
-    if let Some(path) = open_submodel {
-        app.focus_submodel(&path);
-    } else if let Some((pieces, end)) = picked {
-        app.doc.session().select(&pieces, bm::SelectMode::Replace);
-        if let Some(vp) = app.doc.viewport() {
-            app.transport.seek(vp, end);
-        }
+    } else if ui.input(|i| i.pointer.any_click()) {
+        app.timeline.focused_hold = None; // clicked elsewhere
     }
 }
 

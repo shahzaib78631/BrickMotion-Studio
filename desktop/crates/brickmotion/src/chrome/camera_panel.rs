@@ -457,14 +457,17 @@ fn camera_body(ui: &mut Ui, app: &mut BrickMotionApp) {
     inset_group(ui, |ui| {
         let style = app.doc.session().camera_director_style(clock);
         let can = camera_lane::can_auto_direct(app, clock);
-        let mut at = STYLES.iter().position(|(id, _, _)| *id == style).unwrap_or(usize::MAX);
-        let labels: Vec<&str> = STYLES.iter().map(|(_, l, _)| *l).collect();
-        let current = if at < STYLES.len() { STYLES[at].1 } else { "None" };
+        let mut at = STYLES.iter().position(|(id, _, _)| *id == style).map_or(0, |i| i + 1);
+        let labels: Vec<&str> = std::iter::once("Off").chain(STYLES.iter().map(|(_, l, _)| *l)).collect();
+        let current = labels[at];
+        let can = can || camera_lane::auto_directed(app, clock);
         let changed = ui
             .scope(|ui| popup_row(ui, &t, "camera_style", "Auto-Direct style", current, &labels, &mut at, can))
             .inner;
-        if changed && at < STYLES.len() {
-            camera_lane::auto_direct(app, clock, STYLES[at].0);
+        if changed && at == 0 {
+            camera_lane::stop_auto_direct(app, clock);
+        } else if changed && camera_lane::can_auto_direct(app, clock) {
+            camera_lane::auto_direct(app, clock, STYLES[at - 1].0);
         }
         hairline(ui);
         let mut follow = app.director;

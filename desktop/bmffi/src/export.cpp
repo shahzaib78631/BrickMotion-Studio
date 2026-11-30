@@ -56,7 +56,7 @@ E pick(int32_t v, int32_t count, E fallback) {
 }
 
 bmapp::ViewAngles toAngles(const BmViewAngles& a) {
-  return {a.present, a.yaw_deg, a.pitch_deg, a.fov_deg, a.orthographic};
+  return {a.present, a.yaw_deg, a.pitch_deg, a.fov_deg, a.orthographic, a.framed, {a.target[0], a.target[1], a.target[2]}, a.distance};
 }
 
 bmapp::MovieChoice toMovie(const BmMovieChoice& c) {
@@ -155,7 +155,7 @@ int32_t bm_movie_bit_rate(int32_t width, int32_t height, int32_t fps, int32_t qu
 }
 BmViewAngles bm_view_angles(BmCamera camera) {
   const auto a = bmapp::viewAngles(bmffi::to_camera(camera));
-  return BmViewAngles{a.present, a.yawDeg, a.pitchDeg, a.fovDeg, a.orthographic};
+  return BmViewAngles{a.present, a.yawDeg, a.pitchDeg, a.fovDeg, a.orthographic, a.framed, {a.target.x, a.target.y, a.target.z}, a.distance};
 }
 
 BmStrings* bm_movie_arguments(BmMovieChoice choice) {

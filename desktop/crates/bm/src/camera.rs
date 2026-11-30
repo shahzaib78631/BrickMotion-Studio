@@ -327,6 +327,11 @@ impl Session {
         take_change(unsafe { sys::bm_session_choose_camera_preset(self.raw, clock.raw(), from, preset, distance) })
     }
 
+    /// Takes Auto-Direct's keys and moves off the track; those made by hand stay.
+    pub fn stop_auto_direct(&self, clock: CameraClock) -> Changed {
+        take_change(unsafe { sys::bm_session_stop_auto_direct(self.raw, clock.raw()) })
+    }
+
     pub fn clear_camera_track(&self, clock: CameraClock) -> Changed {
         take_change(unsafe { sys::bm_session_clear_camera_track(self.raw, clock.raw()) })
     }

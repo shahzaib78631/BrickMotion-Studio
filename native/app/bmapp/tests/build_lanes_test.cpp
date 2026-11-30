@@ -130,6 +130,37 @@ TEST_CASE("arrival target before the first later flight, else after the last in 
   CHECK_FALSE(bmapp::arrivalTarget(lanes, t, nullptr, 1.5, {}).ok);
 }
 
+TEST_CASE("arrival target uses timeline arrival order when flights differ from file order", "[lanes]") {
+  bmapp::Session s;
+  REQUIRE(s.open(helicopter().string()).ok);
+  size_t step = 0;
+  while (step < s.stepCount() && s.stepItems(step).size() < 4) ++step;
+  REQUIRE(step < s.stepCount());
+  const std::vector<bmapp::ItemRow> items = s.stepItems(step);
+  // Timeline plays step items in reversed order: [3, 2, 1, 0].
+  bmapp::BuildTimeline t;
+  t.version = 1;
+  t.duration = 10;
+  t.buildEnd = 9;
+  for (size_t pos = 0; pos < 4; ++pos) {
+    const size_t fileIdx = 3 - pos;
+    REQUIRE(!items[fileIdx].pieces.empty());
+    t.flights.push_back(flight(items[fileIdx].pieces[0], int(step), 1 + 0.4 * double(pos), 1.5 + 0.4 * double(pos)));
+  }
+  const bmapp::BuildLanes lanes = bmapp::buildLanes(t, &s);
+
+  // Between flight 1 (1.4) and flight 2 (1.8) is timeline slot 2 (not file index 1).
+  bmapp::ArrivalTarget a = bmapp::arrivalTarget(lanes, t, &s, 1.5, {});
+  REQUIRE(a.ok);
+  CHECK(a.before == 2);
+  CHECK_THAT(a.time, WithinAbs(1.8, 1e-9));
+
+  // Past the last flight (items[0] at 2.2) is timeline slot 4 (not file index 1).
+  a = bmapp::arrivalTarget(lanes, t, &s, 2.3, {});
+  REQUIRE(a.ok);
+  CHECK(a.before == 4);
+}
+
 TEST_CASE("packLane reuses the first free row", "[lanes]") {
   const bmapp::LanePacking p = bmapp::packLane({{0, 10}, {5, 10}, {12, 3}});
   CHECK(p.rows == std::vector<uint32_t>{0, 1, 0});

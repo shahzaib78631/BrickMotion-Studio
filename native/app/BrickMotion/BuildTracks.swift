@@ -361,8 +361,9 @@ struct BuildTracks: View {
     }, panAtEdge: { x in
       navigation.panAtEdge(x)
     }, drop: { pieces, target, force in
+      let order = workspace.flights.map(\.id)
       model.select(pieces: pieces)
-      model.context.perform { $0.moveArrival(ViewportView.list(pieces), target.step, target.before, force) }
+      model.context.perform { $0.moveArrivalInOrder(ViewportView.list(pieces), target.step, target.before, force, ViewportView.list(order)) }
     }, editFlight: { workspace.editFlight($0, model: model) })
     .frame(width: scale.width, height: partLayout.height)
     .contentShape(Rectangle())

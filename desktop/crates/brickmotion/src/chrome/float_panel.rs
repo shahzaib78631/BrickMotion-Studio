@@ -196,14 +196,21 @@ pub struct Panels {
     pub camera: bool,
     /// Which Camera ribbon button opened the panel.
     pub camera_focus: Option<CameraFocus>,
+    /// A panel was opened since the last frame: it takes the right edge back from a settings page.
+    opened: bool,
 }
 
 impl Panels {
     /// Opening a panel shows its contents again.
     pub fn unfold(&mut self, kind: PanelKind) {
+        self.opened = true;
         if let Some(p) = self.places.get_mut(&kind) {
             p.folded = false;
         }
+    }
+
+    pub(super) fn take_opened(&mut self) -> bool {
+        std::mem::take(&mut self.opened)
     }
 
     pub fn folded(&self, kind: PanelKind) -> bool {

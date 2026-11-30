@@ -173,6 +173,7 @@ TEST_CASE("build settings are saved only where they differ and replan the build"
   auto build = session.buildSettings();
   build.order = bmapp::BuildOrder::BottomUp;
   build.flight = bmapp::FlightShape::Arc;
+  build.animateFlagged = true;
   build.piecesPerSecond = 0.5;  // flights at their longest (0.9 s)
   build.stepPause = 1;          // two step changes, each held 0.75 s longer
   REQUIRE(session.setBuildSettings(build).refused.empty());
@@ -180,6 +181,7 @@ TEST_CASE("build settings are saved only where they differ and replan the build"
   const auto saved = settingsOf(session)["native"]["build"];
   CHECK(saved["order"] == "bottom-up");
   CHECK(saved["flight"] == "arc");
+  CHECK(saved["animateFlagged"] == true);
   CHECK(saved["piecesPerSecond"] == 0.5);
   CHECK_FALSE(saved.contains("gap"));
 
@@ -195,6 +197,7 @@ TEST_CASE("build settings are saved only where they differ and replan the build"
   bmapp::Session reopened;
   REQUIRE(reopened.openBytes(session.projectBytes(), "build.brickmotion").ok);
   CHECK(reopened.buildSettings().order == bmapp::BuildOrder::BottomUp);
+  CHECK(reopened.buildSettings().animateFlagged);
   bmapp::Viewport fresh(reopened);
   fresh.resize(200, 150, 1);
   fresh.setPreferences({});

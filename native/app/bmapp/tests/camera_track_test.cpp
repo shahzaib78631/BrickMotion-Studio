@@ -307,12 +307,131 @@ TEST_CASE("the Build clock is the web's: camera key seconds mean the same moment
   REQUIRE_FALSE(timeline.flights.empty());
   CHECK(timeline.buildStart == Approx(1.0).margin(1e-9));
   CHECK(timeline.flights.front().start == Approx(1.0).margin(1.0 / 30));
-  CHECK(timeline.duration - timeline.buildEnd == Approx(0.5).margin(1e-9));
+  CHECK(timeline.duration - timeline.buildEnd == Approx(3.0).margin(1e-9));
+  REQUIRE(session.setSequenceMove(bmapp::SequenceSegment::Hero, false).refused.empty());
+  viewport.draw(nullptr);
+  finishPlan(viewport);
+  CHECK(viewport.buildTimeline().duration - viewport.buildTimeline().buildEnd == Approx(0.5).margin(1e-9));
+  session.undo();
+  viewport.draw(nullptr);
+  finishPlan(viewport);
   REQUIRE(session.setSequenceDuration(bmapp::SequenceSegment::Intro, 0).refused.empty());  // held at 0.2, as the web
   viewport.draw(nullptr);
   finishPlan(viewport);
   timeline = viewport.buildTimeline();
   CHECK(timeline.buildStart == Approx(0.2).margin(1e-9));
+}
+
+TEST_CASE("a still camera moves in over the Intro and orbits over the Hero, around a shot that stays put", "[bmapp][camera-track]") {
+  using Segment = bmapp::SequenceSegment;
+  bmapp::Session session;
+  REQUIRE(session.newBlank().ok);
+  for (const double y : {-24.0, -48.0})
+    REQUIRE(session.placePart("3001.dat", 4, {{}, {0, y, 0}}, 0, session.generation(), session.version()).refused.empty());
+  bmapp::Viewport viewport(session);
+  if (!viewport.ok()) SKIP("no Metal device");
+  viewport.resize(160, 90, 1);
+  viewport.setPreferences({});
+  viewport.requestPlan();
+  finishPlan(viewport);
+  const auto t = viewport.buildTimeline();
+  viewport.seek((t.buildStart + t.buildEnd) / 2);
+  const auto shot = viewport.camera();
+  CHECK(shot.distance == viewport.shotCamera().distance);
+  viewport.seek(0);
+  CHECK(viewport.camera().distance > shot.distance * 1.2);
+  viewport.seek(t.buildStart);
+  CHECK(viewport.camera().distance == Approx(shot.distance));
+  viewport.seek(t.buildEnd);
+  CHECK(viewport.camera().yaw == Approx(shot.yaw));
+  viewport.seek(t.duration);
+  CHECK(viewport.camera().yaw - shot.yaw == Approx(2 * 3.14159265358979 / 3));
+  // Moving the view meanwhile moves the shot: a pan follows the picture, a zoom does not run away.
+  const auto before = viewport.camera();
+  viewport.pan(10, 0);
+  const auto panned = viewport.camera();
+  const double dx = panned.target.x - before.target.x, dz = panned.target.z - before.target.z;
+  CHECK(std::abs(dx * std::sin(before.yaw) + dz * std::cos(before.yaw)) < 1e-6);
+  for (int i = 0; i < 50; ++i) viewport.seek(i % 2 ? t.duration : 0);
+  viewport.seek((t.buildStart + t.buildEnd) / 2);
+  CHECK(viewport.camera().distance == Approx(shot.distance));
+  CHECK(viewport.camera().yaw == Approx(shot.yaw));
+  // Either is turned off, saved with the project and undone.
+  for (const auto segment : {Segment::Intro, Segment::Hero}) {
+    CHECK(session.sequenceMove(segment));
+    CHECK(session.setSequenceMove(segment, false).version > 0);
+    CHECK_FALSE(session.sequenceMove(segment));
+  }
+  bmapp::Session reopened;
+  REQUIRE(reopened.openBytes(session.projectBytes(), "still.brickmotion").ok);
+  CHECK_FALSE(reopened.sequenceMove(Segment::Intro));
+  viewport.draw(nullptr);
+  finishPlan(viewport);
+  viewport.seek(0);
+  CHECK(viewport.camera().distance == viewport.shotCamera().distance);
+  viewport.seek(viewport.buildTimeline().duration);
+  CHECK(viewport.camera().yaw == viewport.shotCamera().yaw);
+  session.undo();
+  session.undo();
+  CHECK(session.sequenceMove(Segment::Intro));
+  // The model turns instead, with the camera held; further, the other way, and closed in on.
+  {
+    auto hero = session.heroSettings();
+    CHECK((hero.degrees == 120 && !hero.turnModel && !hero.frame));
+    viewport.draw(nullptr);
+    finishPlan(viewport);
+    const double end = viewport.buildTimeline().duration;
+    viewport.seek(end);
+    const auto orbited = viewport.camera();
+    hero.turnModel = true;
+    const auto changed = session.setHeroSettings(hero);
+    CHECK(changed.sceneOnly);
+    viewport.draw(nullptr);
+    CHECK(viewport.camera().yaw == viewport.shotCamera().yaw);
+    CHECK(viewport.camera().yaw != orbited.yaw);
+    const auto turned = viewport.capture();
+    viewport.seek(viewport.buildTimeline().buildEnd);
+    CHECK(viewport.capture().rgba != turned.rgba);
+    viewport.seek(end);
+    hero.turnModel = false, hero.degrees = -90;
+    session.setHeroSettings(hero);
+    viewport.draw(nullptr);
+    CHECK(viewport.camera().yaw - viewport.shotCamera().yaw == Approx(-3.14159265358979 / 2));
+    hero.frame = true, hero.elevation = 50, hero.margin = 2;
+    session.setHeroSettings(hero);
+    viewport.draw(nullptr);
+    CHECK(viewport.camera().pitch == Approx(50 * 3.14159265358979 / 180));
+    const double far = viewport.camera().distance;
+    hero.margin = 1;
+    session.setHeroSettings(hero);
+    viewport.draw(nullptr);
+    CHECK(far == Approx(2 * viewport.camera().distance));
+    bmapp::Session saved;
+    REQUIRE(saved.openBytes(session.projectBytes(), "hero.brickmotion").ok);
+    CHECK(saved.heroSettings() == hero);
+    for (int i = 0; i < 4; ++i) session.undo();
+    CHECK(session.heroSettings() == bmapp::HeroSettings{});
+  }
+  // A Camera track moves so only where it has no keys of its own.
+  viewport.draw(nullptr);
+  finishPlan(viewport);
+  const auto again = viewport.buildTimeline();
+  viewport.seek((again.buildStart + again.buildEnd) / 2);
+  const auto view = viewport.captureSceneCamera();
+  const double held = viewport.shotCamera().yaw;
+  REQUIRE(session.addCameraKey(bmapp::CameraClock::Build, again.buildStart, view, 30, again.duration).refused.empty());
+  viewport.setDirectorPreview(true);
+  viewport.seek(0);
+  CHECK(viewport.camera().distance > viewport.shotCamera().distance * 1.2);
+  viewport.seek(again.duration);
+  CHECK(viewport.camera().yaw - held == Approx(2 * 3.14159265358979 / 3));
+  const double seen = viewport.camera().yaw;
+  viewport.orbit(1, 0);  // taking the view over starts from what was seen
+  CHECK(std::abs(viewport.camera().yaw - seen) < 0.05);
+  REQUIRE(session.addCameraKey(bmapp::CameraClock::Build, again.duration, view, 30, again.duration).refused.empty());
+  viewport.seek(again.duration - 0.1);
+  viewport.seek(again.duration);
+  CHECK(viewport.camera().yaw == Approx(held));
 }
 
 TEST_CASE("what is being built holds on a unit while it is built on its spot, as the web's focus plan", "[bmapp][camera-track]") {

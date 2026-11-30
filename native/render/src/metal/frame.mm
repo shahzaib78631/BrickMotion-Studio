@@ -108,7 +108,7 @@ FrameStats Renderer::Impl::draw(const Camera& camera, const FrameOptions& option
   }
   const bool wantMatchedPlastic = (options.studioLook || options.plasticMatch || options.worldGi) && !options.clay;
   const bool wantWorldGi = (options.studioLook || options.worldGi) && wantMatchedPlastic && !options.screenSpaceGi && !useHybridRt;
-  const bool worldGiActive = wantWorldGi && prepareWorldGi(rig, hookWorld, options.interactive, drawable == nil);
+  const bool worldGiActive = wantWorldGi && prepareWorldGi(rig, hookWorld, options.interactive, drawable == nil && !options.liveWorldGi, options.liveWorldGi, options.movieWorldGi);
   stats.worldGiReady = worldGiActive;
   stats.worldGiBaking = wantWorldGi && worldGiPending;
   const bool wantNeuralRt = useNeural && camera.orthoHalfHeight <= 0 &&
@@ -1253,6 +1253,19 @@ FrameStats Renderer::Impl::draw(const Camera& camera, const FrameOptions& option
     [enc endEncoding];
   }
 
+  const bool keep = !drawable && options.keepAs >= 1 && options.keepAs <= static_cast<int>(kept.size());
+  if (keep) {
+    Kept& k = kept[static_cast<size_t>(options.keepAs - 1)];
+    const NSUInteger row = static_cast<NSUInteger>(width) * 4, bytes = row * static_cast<NSUInteger>(height);
+    if (!k.pixels || k.pixels.length != bytes) k.pixels = [device->device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+    id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
+    [blit copyFromTexture:target sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+               sourceSize:MTLSizeMake(static_cast<NSUInteger>(width), static_cast<NSUInteger>(height), 1)
+                 toBuffer:k.pixels destinationOffset:0 destinationBytesPerRow:row destinationBytesPerImage:bytes];
+    [blit endEncoding];
+    k.commands = commands, k.width = width, k.height = height;
+  }
+
   // Kept for picking.
   drewFrame = true, idsReady = false, lastSlot = slot, lastCamera = camera;
   lastList.swap(list);
@@ -1268,7 +1281,7 @@ FrameStats Renderer::Impl::draw(const Camera& camera, const FrameOptions& option
   [commands commit];
   stats.submitted = true;
   stats.cpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
-  if (!drawable) {
+  if (!drawable && !keep) {
     [commands waitUntilCompleted];
     stats.gpuMs = (commands.GPUEndTime - commands.GPUStartTime) * 1000.0;
     drewOffscreen = true;

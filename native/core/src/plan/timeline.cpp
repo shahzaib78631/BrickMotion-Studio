@@ -105,6 +105,12 @@ Style styleOf(const std::filesystem::path& project) {
   number("buildSeconds", style.buildSeconds);
   number("outroSeconds", style.outroSeconds);
   if (video.is_object() && video.contains("heroOrbit") && video["heroOrbit"].is_boolean()) style.heroOrbit = video["heroOrbit"].get<bool>();
+  const nlohmann::json nativeBuild = j.contains("settings") && j["settings"].is_object() &&
+      j["settings"].contains("native") && j["settings"]["native"].is_object() &&
+      j["settings"]["native"].contains("build") && j["settings"]["native"]["build"].is_object()
+      ? j["settings"]["native"]["build"] : nlohmann::json();
+  if (nativeBuild.is_object() && nativeBuild.contains("animateFlagged") && nativeBuild["animateFlagged"].is_boolean())
+    style.animateFlagged = nativeBuild["animateFlagged"].get<bool>();
   return style;
 }
 
@@ -296,9 +302,20 @@ struct Node {
   int window = -1;
   Xform carry;      ///< where the frame its motions are in stands (a unit's spot), in the model
   Xform floorWorld; ///< where it waits, in the model
+  bool atModel = false;  ///< a unit joined in front of its way in: it has no floor of its own
+  bool unit() const { return own >= 0 || atModel; }
 };
 
 }  // namespace
+
+Xform assemblySpotTransform(const AssemblySpot& spot, const Box& box) {
+  const double rad = spot.angle * std::acos(-1.0) / 180.0;
+  const double c = std::cos(rad), s = std::sin(rad);
+  const Mat3 r{{c, 0, s, 0, 1, 0, -s, 0, c}};
+  const Vec3 center{(box.min.x + box.max.x) * 0.5, 0, (box.min.z + box.max.z) * 0.5};
+  const Vec3 target{spot.x * staging::kStud, 0, spot.z * staging::kStud};
+  return Xform{r, target - r * center};
+}
 
 Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& plan, const Style& style, Vec3 down,
                        connect::ConnectorDb* connectors, connect::Graph* graph, collide::ShapeCache* sharedShapes,
@@ -323,7 +340,9 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
   if (all.empty()) return out;
   const double fps = style.fps > 0 ? style.fps : 30;
   const double ground = all.max.y;  // the floor: the model's lowest point
-  const staging::Footprint layout{all.min.x, all.min.z, all.max.x, all.max.z};
+  const staging::Footprint layout = style.hasFloorLayoutOverride
+      ? style.floorLayoutOverride
+      : staging::Footprint{all.min.x, all.min.z, all.max.x, all.max.z};
   auto boxOf = [&](const std::vector<uint32_t>& set) {
     Box b;
     for (uint32_t p : set) b.merge(boxes[p]);
@@ -354,6 +373,41 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
       if (m.sub < 0) set.insert(set.end(), m.unit.pieces.begin(), m.unit.pieces.end());
     return set;
   };
+  // Pieces the author wants in alone are flown in even where no way in was found: never popped.
+  std::vector<uint8_t> inAlone(n, 0);
+  for (const JoinChoice& c : style.joins)
+    if (c.join == Join::Apart)
+      for (uint32_t p : c.pieces)
+        if (p < n) inAlone[p] = 1;
+  auto shouldFly = [&](const Move& m, const Box& box) {
+    if (box.empty()) return false;
+    if (flown(m.flag) && !m.path.empty()) return true;
+    if (std::any_of(m.unit.pieces.begin(), m.unit.pieces.end(), [&](uint32_t p) { return inAlone[p] != 0; })) return true;
+    return style.animateFlagged;
+  };
+  // Fallback approach path for a flagged move when `style.animateFlagged` is enabled: follows the
+  // move's attempted direction when it does not enter through the floor, otherwise lowers straight
+  // down from open air above the model.
+  auto fallbackPath = [&](const Move& m, const Box& box) -> std::vector<Xform> {
+    Vec3 d{0, -1, 0};
+    if (length(m.insertion) > 0.5) {
+      const Vec3 cand = -normalized(m.insertion);
+      if (cand.y <= 0.1) d = cand;
+    }
+    double exit = std::numeric_limits<double>::infinity();
+    const double lo[3] = {box.min.x, box.min.y, box.min.z}, hi[3] = {box.max.x, box.max.y, box.max.z};
+    const double alo[3] = {all.min.x, all.min.y, all.min.z}, ahi[3] = {all.max.x, all.max.y, all.max.z};
+    const double dir[3] = {d.x, d.y, d.z};
+    for (int i = 0; i < 3; i++) {
+      if (dir[i] > 1e-6 && i != 1) exit = std::min(exit, (ahi[i] + kExitMargin - lo[i]) / dir[i]);
+      if (dir[i] < -1e-6) exit = std::min(exit, (hi[i] - (alo[i] - kExitMargin)) / -dir[i]);
+    }
+    const double minDist = std::max(m.seatTravel, 4.0) + 40.0;
+    if (!std::isfinite(exit) || exit < minDist) exit = minDist;
+    Xform open;
+    open.t = d * exit;
+    return {Xform{}, open};
+  };
 
   // --- 1. the flights in play order, each unit's floor on a spot of its own beside the model ---
   std::vector<Floor> ctxs(1);
@@ -362,6 +416,92 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
   Box scene = bandsBox(ctxs[0].bands, all);
   double sideRight = all.max.x;
   for (const staging::Region& r : ctxs[0].bands) sideRight = std::max(sideRight, (r.x0 + r.width) * kStud);
+  collide::ShapeCache localShapes;
+  const collide::World world(model, parts, sharedShapes ? *sharedShapes : localShapes, sharedShapes ? sharedTravel : nullptr);
+  // Where a group may be joined just in front of its way in: the nearest pose on that way where
+  // it, and each of its pieces coming into it, is clear of what is built by then and of the floor.
+  auto inFront = [&](const Plan& p, uint32_t mi, const std::vector<staging::Region>& bands, const Xform& carry, Xform& out) {
+    const Move& m = p.moves[mi];
+    if (m.path.size() < 2 || !flown(m.flag)) return false;
+    for (const Xform& x : m.path)
+      if (!isIdentity(x.r)) return false;
+    const Plan& sub = p.subs[static_cast<size_t>(m.sub)];
+    std::vector<uint8_t> before(n, 0);
+    for (uint32_t k = 0; k < mi; k++)
+      for (uint32_t q : p.moves[k].unit.pieces) before[q] = 1;
+    const auto clear = [&](uint32_t q, Vec3 t) {
+      Xform move;
+      move.t = t;
+      const Xform pose = move * pieces[q].world;
+      std::vector<uint32_t> near;
+      world.near(local[q].transformed(pose), &before, near);
+      return std::none_of(near.begin(), near.end(), [&](uint32_t o) { return collide::overlap(world.shape(q), pose, world.shape(o), world.pose(o), {}, nullptr, collide::Depth::Outer); });
+    };
+    std::function<bool(const Plan&, Vec3)> comeIn = [&](const Plan& s, Vec3 at) {
+      for (const Move& step : s.moves) {
+        if (step.sub >= 0 && !comeIn(s.subs[static_cast<size_t>(step.sub)], at)) return false;
+        for (size_t k = 0; k + 1 < step.path.size() || k == 0; k++) {
+          const Vec3 a = step.path.empty() ? Vec3{} : step.path[k].t;
+          const Vec3 b = k + 1 < step.path.size() ? step.path[k + 1].t : a;
+          const double length_ = std::min(length(b - a), std::max(step.seatTravel, 4.0) + 60);
+          const Vec3 d = length_ > 1e-9 ? normalized(b - a) : Vec3{};
+          for (double s_ = 0; s_ <= length_ + 1e-9; s_ += collide::kSweepStep)
+            for (uint32_t q : step.unit.pieces)
+              if (!local[q].empty() && !clear(q, at + a + d * s_)) return false;
+          if (step.path.size() < 2) break;
+        }
+      }
+      return true;
+    };
+    const Box seat = boxOf(m.unit.pieces);
+    double walked = 0, next = std::max(m.seatTravel, 4.0) + 40;
+    for (size_t k = 0; k + 1 < m.path.size(); k++) {
+      const Vec3 a = m.path[k].t, b = m.path[k + 1].t;
+      const double leg = length(b - a);
+      for (; next <= walked + leg + 1e-9; next += 20) {
+        if (cancel && cancel->cancelled()) return false;
+        const Vec3 at = a + normalized(b - a) * (next - walked);
+        Xform shift;
+        shift.t = at;
+        const Box there = seat.transformed(carry * shift);
+        if (there.max.y > ground + 1e-6) continue;
+        const bool overWaiting = there.max.y > ground - 120 && std::any_of(bands.begin(), bands.end(), [&](const staging::Region& r) {
+          return there.max.x > r.x0 * kStud && there.min.x < (r.x0 + r.width) * kStud && there.max.z > r.z0 * kStud && there.min.z < (r.z0 + r.depth) * kStud;
+        });
+        if (overWaiting || !comeIn(sub, at)) continue;
+        out = shift;
+        return true;
+      }
+      walked += leg;
+    }
+    return false;
+  };
+  // The spot the author placed this submodel use on, if any.
+  auto authoredSpot = [&](const Move& m) {
+    const AssemblySpot* chosenSpot = nullptr;
+    if (m.source == UnitSource::Authored && !style.buildSpots.empty() && !m.unit.pieces.empty()) {
+      std::string common = pieces[m.unit.pieces.front()].id;
+      for (size_t pi = 1; pi < m.unit.pieces.size(); ++pi) {
+        const std::string& id = pieces[m.unit.pieces[pi]].id;
+        size_t k = 0;
+        while (k < common.size() && k < id.size() && common[k] == id[k]) ++k;
+        common.resize(k);
+      }
+      const size_t slash = common.rfind('/');
+      if (slash != std::string::npos && slash > 0) {
+        const std::string prefix = common.substr(0, slash);
+        if (const auto it = style.buildSpots.find(prefix); it != style.buildSpots.end()) {
+          chosenSpot = &it->second;
+        } else {
+          const size_t prevSlash = prefix.rfind('/');
+          const std::string leaf = prevSlash == std::string::npos ? prefix : prefix.substr(prevSlash + 1);
+          if (const auto itLeaf = style.buildSpots.find(leaf); itLeaf != style.buildSpots.end())
+            chosenSpot = &itLeaf->second;
+        }
+      }
+    }
+    return chosenSpot;
+  };
   std::vector<Node> nodes;
   std::vector<int> lastAtDepth;
   int counter = 0;
@@ -376,27 +516,58 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
       f.move = top, f.parent = parent, f.depth = level, f.pieces = m.unit.pieces, f.flag = m.flag, f.insertion = m.insertion, f.seatTravel = m.seatTravel;
     }
     const Box box = boxOf(m.unit.pieces);
-    const bool flies = flown(m.flag) && !m.path.empty() && !box.empty();
+    const bool flies = shouldFly(m, box);
+    bool atModel = false;
     if (flies && m.sub >= 0 && static_cast<size_t>(m.sub) < p.subs.size() && level < 8) {
-      // Its own spot, right of everything so far, its own bands round it.
+      const JoinChoice* choice = joinChoice(style.joins, model, m.unit.pieces, m.source);
+      const bool wanted = choice && choice->join != Join::Apart ? choice->join == Join::Model : style.joinAtModel && !authoredSpot(m);
+      Xform front;
+      const bool room = std::find(style.noRoom.begin(), style.noRoom.end(), m.unit.pieces) == style.noRoom.end();
+      atModel = wanted && room && inFront(p, mi, ctxs[static_cast<size_t>(ctx)].bands, carry, front);
+      if (atModel) {
+        Node& node = nodes.back();
+        node.atModel = node.f.atModel = true;
+        node.floorWorld = carry * front;
+        node.f.staging = front;
+        const Plan& sub = p.subs[static_cast<size_t>(m.sub)];
+        for (uint32_t k = 0; k < sub.moves.size(); k++) lay(sub, k, self, ctx, carry * front, top, level + 1);
+      } else {
+        nodes.back().f.keptAside = wanted;
+      }
+    }
+    if (atModel) {
+      // Joined in front of its way in: it has no floor of its own.
+    } else if (flies && m.sub >= 0 && static_cast<size_t>(m.sub) < p.subs.size() && level < 8) {
+      // Its own spot: explicit buildSpot when authored on this submodel use, else right of everything so far.
       const Plan& sub = p.subs[static_cast<size_t>(m.sub)];
+      const AssemblySpot* chosenSpot = authoredSpot(m);
       const double zMid = (all.min.z + all.max.z) / 2;
-      Xform spot;
-      spot.t = {sideRight + staging::kSideGap * kStud - box.min.x, ground - box.max.y, zMid - (box.min.z + box.max.z) / 2};
       auto footprintAt = [&](const Xform& s) {
         const Box b = box.transformed(s);
         return staging::Footprint{b.min.x, b.min.z, b.max.x, b.max.z};
       };
       const double area = padArea(loose(sub)) * floorArea;
-      std::vector<staging::Region> bands = initialBands(footprintAt(spot), area);
-      double edge = box.transformed(spot).min.x;
-      for (const staging::Region& r : bands) edge = std::min(edge, r.x0 * kStud);
-      const double shift = std::max(0.0, sideRight + staging::kSideGap * kStud - edge);
-      if (shift > 0) spot.t.x += shift, bands = initialBands(footprintAt(spot), area);
+      Xform spot;
+      std::vector<staging::Region> bands;
+      if (chosenSpot) {
+        Box unmovedBox;
+        for (uint32_t q : m.unit.pieces) unmovedBox.merge(local[q].transformed(style.spotInverse * pieces[q].world));
+        Xform placedSpot = assemblySpotTransform(*chosenSpot, unmovedBox.empty() ? box : unmovedBox);
+        placedSpot.t.y += ground - (unmovedBox.empty() ? box.max.y : unmovedBox.max.y);
+        spot = placedSpot * style.spotInverse;
+        bands = initialBands(footprintAt(spot), area);
+      } else {
+        spot.t = {sideRight + staging::kSideGap * kStud - box.min.x, ground - box.max.y, zMid - (box.min.z + box.max.z) / 2};
+        bands = initialBands(footprintAt(spot), area);
+        double edge = box.transformed(spot).min.x;
+        for (const staging::Region& r : bands) edge = std::min(edge, r.x0 * kStud);
+        const double shift = std::max(0.0, sideRight + staging::kSideGap * kStud - edge);
+        if (shift > 0) spot.t.x += shift, bands = initialBands(footprintAt(spot), area);
+      }
       const Box focus = bandsBox(bands, box.transformed(spot));
       scene.merge(focus);
       const double savedRight = sideRight;
-      sideRight = std::max(box.transformed(spot).max.x, focus.max.x);
+      if (!chosenSpot) sideRight = std::max(box.transformed(spot).max.x, focus.max.x);
       Floor c;
       c.bands = bands, c.around = footprintAt(spot), c.parent = ctx;
       if (static_cast<size_t>(level) < lastAtDepth.size() && lastAtDepth[static_cast<size_t>(level)] >= 0) {
@@ -572,8 +743,6 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
   }
 
   // --- 3. each flight's way through the air, in play order, round what stands then ---
-  collide::ShapeCache localShapes;
-  const collide::World world(model, parts, sharedShapes ? *sharedShapes : localShapes, sharedShapes ? sharedTravel : nullptr);
   scene.min = scene.min - Vec3{400, 400, 400}, scene.max = scene.max + Vec3{400, 400, 400};
   Grid built, temp;  // into the model, and everything else (the floor, units on their spots)
   built.shape(scene), temp.shape(scene);
@@ -617,9 +786,9 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
     for (size_t i = 0; i < count; i++) {
       const Node& nd = nodes[i];
       const Move& m = nd.plan->moves[nd.mi];
-      if (!flown(m.flag) || m.path.empty() || boxOf(m.unit.pieces).empty()) continue;
+      if (!shouldFly(m, boxOf(m.unit.pieces))) continue;
       flyingUnits++;
-      if (nd.own >= 0) continue;
+      if (nd.unit()) continue;
       const std::vector<int> key = stepsOf(pieces[m.unit.pieces.front()]);
       if (stepCount == 0 || key != last) stepCount++;
       last = key;
@@ -647,11 +816,15 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
       for (int from : c.shownFrom)
         if (static_cast<size_t>(from) == i) tempDirty = true;
     if (tempDirty) rebuildTemp(i);
-    const bool flies = flown(m.flag) && !m.path.empty() && !boxOf(unit).empty();
+    const Box unitBox = boxOf(unit);
+    const bool flies = shouldFly(m, unitBox);
     if (flies) {
+      const std::vector<Xform> synth = m.path.empty() ? fallbackPath(m, unitBox) : std::vector<Xform>{};
+      const std::vector<Xform>& path = m.path.empty() ? synth : m.path;
+      if (m.path.empty() && path.size() >= 2) f.insertion = normalized(path[0].t - path[1].t);
       bool turnsInPath = false;
-      for (const Xform& x : m.path) turnsInPath = turnsInPath || !isIdentity(x.r);
-      const Box seatBox = boxOf(unit);
+      for (const Xform& x : path) turnsInPath = turnsInPath || !isIdentity(x.r);
+      const Box seatBox = unitBox;
       const Vec3 pivot = (seatBox.min + seatBox.max) * 0.5;
       const Xform& carry = nd.carry;
       const Xform floorWorld = nd.floorWorld;
@@ -662,7 +835,7 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
       const double below = seatBox.max.y - pivot.y;
       const Vec3 S = floorWorld.apply(pivot);
       std::vector<Vec3> P;
-      for (const Xform& x : m.path) P.push_back(carry.apply(x.apply(pivot)));
+      for (const Xform& x : path) P.push_back(carry.apply(x.apply(pivot)));
       const size_t np = P.size();
       const double groundUp = -ground;
       auto standing = [&](double x, double z, double r) { return std::max({built.maxNear(x, z, r), temp.maxNear(x, z, r), groundUp}); };
@@ -1158,7 +1331,22 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
         // clear; try a little further out when even that is blocked. Only a piece that cannot get
         // there at all is lifted over what stands.
         bool placed = false;
-        if (style.shape == FlightShape::Auto) {
+        if (nd.atModel) {  // already in front of its way in: pushed straight along it
+          direct = true, placed = true;
+          route = {S}, routeTurn = {1};
+          for (size_t k = np; k-- > 1;) {
+            const Vec3 d = normalized(P[k] - P[k - 1]);
+            const double along = dot(S - P[k - 1], d);
+            if (route.size() == 1 && (along < -1e-6 || along > length(P[k] - P[k - 1]) + 1e-6 || length(S - (P[k - 1] + d * along)) > 1e-3)) continue;
+            for (Vec3 v : k > 1 ? std::vector<Vec3>{P[k - 1]} : std::vector<Vec3>{seatFrom, P[0]})
+              if (length(v - route.back()) > 1e-6) route.push_back(v), routeTurn.push_back(1);
+          }
+          routeAt.assign(1, 0);
+          for (size_t r = 1; r < route.size(); r++) routeAt.push_back(routeAt.back() + length(route[r] - route[r - 1]));
+          if (route.size() >= 2) sJoin = routeAt[1], sEntry = sJoin, sSeat = routeAt[route.size() - 2];
+          f.fallback = false, f.fallbackAt = 0;
+        }
+        if (!placed && style.shape == FlightShape::Auto) {
           for (double e : {0.0, 40.0, 120.0, 320.0}) {
             const Vec3 join = P[np - 1] + dOut * e;
             if (e > 0 && up(join) - below < groundUp) break;
@@ -1283,11 +1471,11 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
           r.y = std::min(t.y, all.min.y - kExitMargin - ub.max.y - carry.t.y);
           return r;
         };
-        const Vec3 open = m.path.back().t;
+        const Vec3 open = path.back().t;
         f.staging.r = Mat3{};
         f.waypoints = {f.staging, Xform{}, Xform{}};
-        f.waypoints[1].t = raised(f.staging.t), f.waypoints[2].t = raised(open), f.waypoints[2].r = m.path.back().r;
-        for (size_t k = m.path.size(); k-- > 0;) f.waypoints.push_back(m.path[k]);
+        f.waypoints[1].t = raised(f.staging.t), f.waypoints[2].t = raised(open), f.waypoints[2].r = path.back().r;
+        for (size_t k = path.size(); k-- > 0;) f.waypoints.push_back(path[k]);
         const size_t n = f.waypoints.size();
         if (n <= 4) {
           f.at = {0, 0.24, 0.76, 1};
@@ -1325,7 +1513,7 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
         }
       }
     }
-    if (nd.own >= 0) tempDirty = true;  // a unit has left its spot
+    if (nd.unit()) tempDirty = true;  // a unit has left its spot
   }
 
   // --- 4. when: one after another, a pause where the build moves to its next step ---
@@ -1337,7 +1525,7 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
     bool any = false;
     for (size_t i = 0; i < count; i++) {
       const Node& nd = nodes[i];
-      if (nd.own >= 0 || nd.f.frames <= 0) continue;
+      if (nd.unit() || nd.f.frames <= 0) continue;
       keys[i] = stepsOf(pieces[nd.plan->moves[nd.mi].unit.pieces.front()]);
       if (any && keys[i] != last) changes++;
       last = keys[i], any = true;
@@ -1357,7 +1545,7 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
         f.appearFrame = f.startFrame;
         continue;
       }
-      if (nd.own < 0) {
+      if (!nd.unit()) {
         if (any && keys[i] != last) clock += pause * fps;
         last = keys[i], any = true;
       }
@@ -1386,8 +1574,20 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
     else if (!nd.staged) nd.f.appearFrame = nd.f.startFrame;
     out.flights.push_back(std::move(nd.f));
   }
+  {  // a group one of whose pieces could not get to it there after all is joined at the side
+    Style aside = style;
+    for (const Flight& f : out.flights) {
+      const Flight* up = f.fallback && flown(f.flag) ? &f : nullptr;
+      for (; up && !up->atModel; up = up->parent >= 0 ? &out.flights[static_cast<size_t>(up->parent)] : nullptr) {}
+      if (up && std::find(aside.noRoom.begin(), aside.noRoom.end(), up->pieces) == aside.noRoom.end()) aside.noRoom.push_back(up->pieces);
+    }
+    if (aside.noRoom.size() > style.noRoom.size())
+      return buildTimeline(model, parts, plan, aside, down, connectors, graph, sharedShapes, cancel, previousChecks, sharedTravel);
+  }
   out.frames = static_cast<int>(std::ceil(clock - 1e-9));
   for (const Flight& f : out.flights) out.frames = std::max(out.frames, f.startFrame + f.frames);
+  if (style.hasAssemblySpot && style.loosePiecesFollow)
+    out.sceneTransform = assemblySpotTransform(style.assemblySpot, all);
   // A camera that follows the build: one key a second, looking at what is being placed.
   const double radius = 0.5 * length(all.max - all.min);
   const Vec3 centre = (all.min + all.max) * 0.5;
@@ -1397,7 +1597,8 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
     while (fi + 1 < out.flights.size() && out.flights[fi].startFrame + out.flights[fi].frames < at) fi++;
     Box seat;
     for (uint32_t p : out.flights[fi].pieces) seat.merge(boxes[p]);
-    const Vec3 target = seat.empty() ? centre : centre * 0.7 + (seat.min + seat.max) * 0.15;
+    const Vec3 rawTarget = seat.empty() ? centre : centre * 0.7 + (seat.min + seat.max) * 0.15;
+    const Vec3 target = out.sceneTransform.apply(rawTarget);
     const double progress = out.frames > 0 ? static_cast<double>(at) / out.frames : 0;
     out.camera.push_back({at, target, 2.4 * radius + 100, 0.7854 + 1.5708 * progress, 0.4363});
   }
@@ -1408,7 +1609,7 @@ Xform motionAt(const Timeline& t, size_t flight, double frame) {
   Xform x = poseAt(t.flights[flight], frame);
   for (int up = t.flights[flight].parent, guard = 0; up >= 0 && static_cast<size_t>(up) < t.flights.size() && guard < 64; up = t.flights[static_cast<size_t>(up)].parent, guard++)
     x = poseAt(t.flights[static_cast<size_t>(up)], frame) * x;
-  return x;
+  return t.sceneTransform * x * t.seatTransform;
 }
 
 const std::vector<uint32_t>& piecesOf(const Flight& f, const Plan& plan) {

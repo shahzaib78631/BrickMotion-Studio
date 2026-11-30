@@ -120,6 +120,59 @@ TEST_CASE("reorder arrival and move to new step") {
   bm_session_free(s);
 }
 
+TEST_CASE("ordered arrival edits align step items before pinning and moving") {
+  BmSession* s = openHeli();
+  std::vector<std::vector<uint32_t>> items;
+  const size_t step = stepWith(s, 3, &items);
+  // Reversed timeline order for the step's first 3 items: [2, 1, 0].
+  std::vector<uint32_t> order;
+  order.push_back(items[2][0]);
+  order.push_back(items[1][0]);
+  order.push_back(items[0][0]);
+  BmItems* orig = bm_session_step_items(s, step);
+  const uint64_t id0 = bm_items_at(orig, 0).item;
+  const uint64_t id1 = bm_items_at(orig, 1).item;
+  const uint64_t id2 = bm_items_at(orig, 2).item;
+  bm_items_free(orig);
+
+  BmChange c = bm_session_set_arrival_pinned_in_order(s, items[1].data(), items[1].size(), true, order.data(), order.size());
+  CHECK(c.refused.len == 0);
+  bm_string_free(c.refused);
+  BmItems* afterPin = bm_session_step_items(s, step);
+  CHECK(bm_items_at(afterPin, 0).item == id2);
+  CHECK(bm_items_at(afterPin, 1).item == id1);
+  CHECK(bm_items_at(afterPin, 2).item == id0);
+  bm_items_free(afterPin);
+
+  c = bm_session_undo(s);
+  bm_string_free(c.refused);
+
+  c = bm_session_reorder_arrival_in_order(s, step, 2, 0, order.data(), order.size());
+  CHECK(c.refused.len == 0);
+  bm_string_free(c.refused);
+  BmItems* afterReorder = bm_session_step_items(s, step);
+  CHECK(bm_items_at(afterReorder, 0).item == id0);
+  CHECK(bm_items_at(afterReorder, 1).item == id2);
+  CHECK(bm_items_at(afterReorder, 2).item == id1);
+  bm_items_free(afterReorder);
+
+  c = bm_session_undo(s);
+  bm_string_free(c.refused);
+
+  // Move [items[2], items[0]] in timeline order to before slot 2 (after items[1]) with force.
+  std::vector<uint32_t> dragged{items[2][0], items[0][0]};
+  c = bm_session_move_arrival_in_order(s, dragged.data(), dragged.size(), step, 2, true, order.data(), order.size());
+  CHECK(c.refused.len == 0);
+  bm_string_free(c.refused);
+  BmItems* afterMove = bm_session_step_items(s, step);
+  CHECK(bm_items_at(afterMove, 0).item == id1);
+  CHECK(bm_items_at(afterMove, 1).item == id2);
+  CHECK(bm_items_at(afterMove, 2).item == id0);
+  bm_items_free(afterMove);
+
+  bm_session_free(s);
+}
+
 TEST_CASE("undo depth counts edits") {
   BmSession* s = openHeli();
   CHECK(bm_session_undo_depth(s) == 0);

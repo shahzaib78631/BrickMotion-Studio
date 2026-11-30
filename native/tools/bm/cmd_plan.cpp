@@ -34,8 +34,10 @@ int cmdPlan(const Args& args) {
   if (!plan::parse(option(args, "--planner", "native", bad), planner)) bad = true;
   plan::Order order = plan::Order::Reverse;
   if (!plan::parse(option(args, "--order", "reverse", bad), order)) bad = true;
+  const std::string join = option(args, "--join", "side", bad);
+  if (join != "side" && join != "model") bad = true;
   if (bad || args.empty() || args[0].rfind("--", 0) == 0) {
-    std::fprintf(stderr, "usage: bm plan <file> [--truth <insertion-truth.json>] [--explain <part>] [--out <plan.json>] [--json] [--budget <seconds>] [--threads N] [--no-certify] [--no-studio] [--correct] [--clean-grown|--no-clean-grown] [--order reverse|forward] [--flight auto|web|arc] [--planner native|legacy]\n");
+    std::fprintf(stderr, "usage: bm plan <file> [--truth <insertion-truth.json>] [--explain <part>] [--out <plan.json>] [--json] [--budget <seconds>] [--threads N] [--no-certify] [--no-studio] [--correct] [--clean-grown|--no-clean-grown] [--animate-flagged|--no-animate-flagged] [--order reverse|forward] [--join side|model] [--flight auto|web|arc] [--planner native|legacy]\n");
     return kUsage;
   }
   const std::string ldraw = defaultLDrawDir();
@@ -105,7 +107,15 @@ int cmdPlan(const Args& args) {
       plan::Style style = plan::styleOf(fs::path(std::string(args[0])));
       style.shape = shape;
       style.planner = planner;
+      style.joinAtModel = join == "model";
+      if (flag(args, "--animate-flagged")) style.animateFlagged = true;
+      if (flag(args, "--no-animate-flagged")) style.animateFlagged = false;
       const plan::Timeline played = plan::buildTimeline(model, cache, plan, style, {0, 1, 0}, &db, &graph);
+      if (style.joinAtModel) {
+        const auto atModel = std::count_if(played.flights.begin(), played.flights.end(), [](const plan::Flight& f) { return f.atModel; });
+        const auto aside = std::count_if(played.flights.begin(), played.flights.end(), [](const plan::Flight& f) { return f.keptAside; });
+        std::printf("joined        %td groups at the model, %td at the side for want of room there\n", atModel, aside);
+      }
       if (!timelinePath.empty()) {  // each flight as played: when, and how high its pieces go
         nlohmann::json j = plan::toJson(played);
         const std::vector<int> owner = plan::owners(played, plan, model.pieces().size());
@@ -122,7 +132,7 @@ int cmdPlan(const Args& args) {
               highest = std::min(highest, b.max.y);
               if (frame == f.startFrame) floorBottom = std::max(floorBottom, b.max.y);
             }
-          o["appearFrame"] = f.appearFrame, o["liftAt"] = f.liftAt, o["fallback"] = f.fallback, o["depth"] = f.depth, o["direct"] = f.direct;
+          o["appearFrame"] = f.appearFrame, o["liftAt"] = f.liftAt, o["fallback"] = f.fallback, o["depth"] = f.depth, o["direct"] = f.direct, o["atModel"] = f.atModel;
           o["highestBottom"] = highest, o["floorBottom"] = floorBottom;
         }
         std::ofstream out(timelinePath);

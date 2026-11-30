@@ -36,6 +36,10 @@ pub struct StepsState {
     items: HashMap<usize, Vec<ItemRow>>,
     pieces: HashMap<usize, Vec<u32>>,
     pub editor: Option<StepEditor>,
+    /// The row being dragged to another place.
+    drag: Option<usize>,
+    /// Where a drag at the list's edge scrolls it next.
+    scroll: Option<f32>,
     pub last_show: Duration,
 }
 
@@ -147,6 +151,25 @@ impl StepsState {
     }
 }
 
+/// Moves step `from` to the gap `at` (0 before the first), as dropped. One undo step.
+pub fn drop_step(app: &mut BrickMotionApp, from: usize, at: usize) {
+    let to = if at > from { at - 1 } else { at };
+    if to == from || from >= app.steps.len() || to >= app.steps.len() {
+        return;
+    }
+    let c = app.doc.session().move_step(from, to);
+    if c.refused.is_none() {
+        // What was unfolded stays unfolded under its new number.
+        let mut order: Vec<usize> = (0..app.steps.len()).collect();
+        let moved = order.remove(from);
+        order.insert(to, moved);
+        app.steps.open = (0..order.len()).filter(|&i| app.steps.open.contains(&order[i])).collect();
+        app.edit.step = Some(to);
+        app.transport.focused_step = Some(to);
+    }
+    app.edited(c);
+}
+
 pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) {
     let t0 = Instant::now();
     let t = app.theme;
@@ -203,10 +226,16 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
     let mut double_clicked_step: Option<usize> = None;
     let mut clicked_item: Option<(Vec<u32>, egui::Modifiers)> = None;
     let mut menu_cmd: Option<(usize, &'static str)> = None;
+    let mut grabbed: Option<usize> = None;
+    let mut seen: Vec<(usize, Rect)> = Vec::new();
 
     let content_h = (lines.len() as f32 * ROW_H).max(ROW_H);
     let scroll_h = if pinned_h { body_h } else { content_h.min(body_h) };
-    egui::ScrollArea::vertical()
+    let mut area = egui::ScrollArea::vertical();
+    if let Some(y) = app.steps.scroll.take() {
+        area = area.vertical_scroll_offset(y);
+    }
+    let list = area
         .id_salt("steps-list")
         .min_scrolled_height(scroll_h)
         .max_height(body_h)
@@ -217,7 +246,11 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
                     Line::Step(i) => {
                         let row = &app.steps.rows[i];
                         let chosen = app.edit.step == Some(i);
-                        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
+                        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click_and_drag());
+                        seen.push((i, rect));
+                        if resp.drag_started() && !filtering {
+                            grabbed = Some(i);
+                        }
                         let step_label = format!("Step {}", i + 1);
                         resp.widget_info(|| WidgetInfo::selected(egui::Role::TreeItem, true, chosen, &step_label));
                         if chosen {
@@ -378,6 +411,39 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
                 }
             }
         });
+
+    if grabbed.is_some() {
+        app.steps.drag = grabbed;
+    }
+    if let Some(from) = app.steps.drag {
+        let area = list.inner_rect;
+        let (pos, down, esc) = ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down(), i.key_pressed(Key::Escape)));
+        let gap = pos.filter(|p| area.expand(24.0).contains(*p)).and_then(|p| {
+            let (last, _) = *seen.last()?;
+            Some(seen.iter().find(|(_, r)| p.y < r.center().y).map_or(last + 1, |(i, _)| *i))
+        });
+        if let Some(at) = gap {
+            let y = seen.iter().find(|(i, _)| *i == at).map_or_else(|| seen.last().map_or(area.bottom(), |l| l.1.bottom()), |l| l.1.top());
+            let y = y.clamp(area.top() + 1.0, area.bottom() - 1.0);
+            ui.painter().hline(area.x_range(), y, Stroke::new(2.0, t.accent));
+        }
+        ui.ctx().set_cursor_icon(if gap.is_some() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::NoDrop });
+        if esc {
+            app.steps.drag = None;
+        } else if !down {
+            app.steps.drag = None;
+            if let Some(at) = gap {
+                drop_step(app, from, at);
+            }
+        } else if let Some(p) = pos {
+            // Held at an edge, the list runs on.
+            let dy = if p.y < area.top() + 12.0 { 6.0 } else if p.y > area.bottom() - 12.0 { -6.0 } else { 0.0 };
+            if dy != 0.0 {
+                app.steps.scroll = Some((list.state.clamped_offset().y - dy).clamp(0.0, (list.content_size.y - area.height()).max(0.0)));
+            }
+            ui.ctx().request_repaint();
+        }
+    }
 
     if let Some(i) = toggled_step {
         if !app.steps.open.remove(&i) {

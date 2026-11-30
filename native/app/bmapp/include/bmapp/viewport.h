@@ -64,6 +64,17 @@ struct PlacementPreview {
 
 /// What the editor's view may leave out of the project's look (RenderLook), and how it plans.
 /// Exports draw the look as saved.
+/// The export camera a view looks through (Viewport::film).
+enum class FilmCamera : int { Director, Track, Angle, Saved, Turntable, Still };
+/// Radians. Not present: the default angle.
+struct FilmAngles {
+  bool present = false, orthographic = false;
+  double yaw = 0, pitch = 0, fov = 0.6;
+  bool framed = false;  ///< from `distance` before `target`, rather than framed for the shape
+  Vec3 target{};
+  double distance = 0;
+};
+
 struct ViewportPreferences {
   bool edges = true;
   bool floor = true;
@@ -86,6 +97,13 @@ struct BuildSubmodelRow {
   double start = 0, attach = 0, end = 0;
   StringList path;
   PieceList pieces;
+  std::string name;
+  std::string reason;       ///< why its pieces are joined before they go in, and what came of the choice
+  bool fromFile = false;    ///< a submodel of the file; otherwise the planner joined its pieces
+  bool adjustable = false;  ///< where it is joined can be chosen
+  bool needed = false;      ///< one of its pieces has no way in alone
+  JoinMode choice = JoinMode::Automatic;
+  JoinMode joined = JoinMode::Side;  ///< where it is joined
 };
 
 struct BuildTimeline {
@@ -170,6 +188,8 @@ class Viewport {
   /// Looks from that side, straight on, with everything in view.
   void view(ViewPreset preset);
   CameraState camera() const;
+  /// The shot itself, without the moves the Intro and the Hero lay on it (camera() has them).
+  CameraState shotCamera() const;
   SceneCamera captureSceneCamera() const;
   /// True when the Camera track of the clock shown (the Build's, or the Keyframes timeline's on
   /// the Keyframes tab) has keys and a scene to follow: with Follow Camera on it films that video
@@ -196,6 +216,10 @@ class Viewport {
   void setPlaybackRate(double rate);
   void setPlaybackLoop(bool loop);
   void setDirectorPreview(bool directed);
+  /// Looks through an export's camera, framed for `outputAspect`: the output is the middle `share`
+  /// of the view's height. `endFilm` puts the view back. Call again when any of it changes.
+  void film(FilmCamera camera, double outputAspect, double share, const FilmAngles& angles, const std::string& sceneCameraId);
+  void endFilm();
   void useKeyframes(bool enabled);
   KeyList bakeFlight(uint32_t piece);
   KeyList bakeFlightInScene(uint32_t piece, const KeyScene& scene);
@@ -214,6 +238,10 @@ class Viewport {
   /// The plan's presentation rows. Only read after observing a new ready version.
   BuildTimeline buildTimeline() const;
   PieceList buildOrder() const;
+  /// Assembly planes enriched with automatic submodel floor spots from the current plan.
+  AssemblyPlanesState assemblyPlanes() const;
+  /// Intersects the pointer (points, top left) with the horizontal plane at `levelY` (LDU, +Y down).
+  bool floorPoint(double x, double y, double levelY, Vec3* out) const;
   bool canTurnWaitingPart(uint32_t piece) const;
   double waitingTurnToMatch(uint32_t piece) const;
   /// Whether `piece` waits on the floor alone at the frame shown, so it can be dragged there.
@@ -265,7 +293,7 @@ class Viewport {
   struct Impl;
 
  private:
-  bool drawFrame(void* metalDrawable, bool& submitted);
+  bool drawFrame(void* metalDrawable, bool& submitted, bool live);
   friend void ::bmappRetainViewport(Viewport*);
   friend void ::bmappReleaseViewport(Viewport*);
   std::atomic<int> refs_{1};

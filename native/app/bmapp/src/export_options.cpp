@@ -29,6 +29,9 @@ void appendAngles(StringList& out, const ViewAngles& angles, bool orthographic) 
   out.insert(out.end(), {"--azimuth", number(angles.yawDeg), "--elevation", number(angles.pitchDeg), "--fov",
                          number(angles.fovDeg)});
   if (orthographic && angles.orthographic) out.push_back("--orthographic");
+  if (angles.framed)
+    out.insert(out.end(), {"--view", number(angles.target.x) + "," + number(angles.target.y) + "," + number(angles.target.z) +
+                                         "," + number(angles.distance)});
 }
 
 const char* qualityTitle(MovieQuality quality) {
@@ -157,7 +160,8 @@ int movieBitRate(int width, int height, int fps, MovieQuality quality) {
 
 ViewAngles viewAngles(const CameraState& camera) {
   const double degrees = 180 / M_PI;
-  return {true, camera.yaw * degrees, camera.pitch * degrees, camera.verticalFOV * degrees, camera.orthographic};
+  return {true, camera.yaw * degrees, camera.pitch * degrees, camera.verticalFOV * degrees, camera.orthographic,
+          false, camera.target, camera.distance};
 }
 
 const char* movieSourceTitle(MovieSource source) {
@@ -233,7 +237,21 @@ const char* stillQualityTitle(StillQuality quality) {
 StringList stillArguments(const StillChoice& choice, const RenderLook& look) {
   StringList out{"--size", sizeText(stillSize(choice.shape, choice.large)), "--samples",
                  std::to_string(static_cast<int>(choice.quality)), "--no-denoise"};
-  if (choice.viewportAngle && choice.angles.present) appendAngles(out, choice.angles, false);
+  // `bmexport still` turns by radians (its --fov is in degrees); the movie helper takes degrees.
+  if (choice.viewportAngle && choice.angles.present) {
+    const double radians = M_PI / 180;
+    out.insert(out.end(), {"--azimuth", number(choice.angles.yawDeg * radians), "--elevation",
+                           number(choice.angles.pitchDeg * radians), "--fov", number(choice.angles.fovDeg)});
+    if (choice.angles.framed) {
+      // Where OrbitCamera::eye puts it.
+      const auto& a = choice.angles;
+      const double yaw = a.yawDeg * radians, pitch = a.pitchDeg * radians, across = std::cos(pitch) * a.distance;
+      const auto at = [](double x, double y, double z) { return number(x) + "," + number(y) + "," + number(z); };
+      out.insert(out.end(), {"--eye", at(a.target.x - across * std::sin(yaw), a.target.y - std::sin(pitch) * a.distance,
+                                         a.target.z - across * std::cos(yaw)),
+                             "--target", at(a.target.x, a.target.y, a.target.z)});
+    }
+  }
   out.push_back(look.lightsFollowCamera ? "--lights-follow" : "--lights-fixed");
   if (!look.smoothCurves) out.push_back("--no-smooth-curves");
   if (!look.roundedEdges) out.push_back("--no-rounded-edges");

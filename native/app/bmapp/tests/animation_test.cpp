@@ -730,3 +730,35 @@ TEST_CASE("a flight path's points are added, moved and deleted as the web's", "[
   model.undo();
   CHECK(model.keyValue(0, C::PositionY, 25) == Catch::Approx(5));
 }
+
+TEST_CASE("the staging turn carries the pieces of a group joined at the model, and not the group") {
+  std::vector<bm::Piece> pieces(2);
+  pieces[0].world.t = {-100, 0, 0}, pieces[1].world.t = {100, 0, 40};
+  const bm::Model model(bm::Model::Data{std::move(pieces), {}, {}, bm::ldraw::Library(std::filesystem::path(BM_FIXTURES) / "lib"), {}});
+  const auto timeline = [&](bool member) {
+    bm::plan::Timeline t;
+    bm::plan::Flight f;
+    f.startFrame = 10, f.frames = 10, f.seatAt = 8;
+    f.staging.t = {300, 0, 50};
+    if (member) {
+      bm::plan::Flight group = f;
+      group.startFrame = 30;
+      group.atModel = true;
+      group.staging.t = {20, -60, 0};
+      f.staging.t = f.staging.t - group.staging.t;
+      f.parent = 1, f.depth = 1;
+      f.waypoints = {f.staging, bm::Xform{}}, f.at = {0, 1};
+      group.waypoints = {group.staging, bm::Xform{}}, group.at = {0, 1};
+      t.flights = {f, group};
+    } else {
+      f.waypoints = {f.staging, bm::Xform{}}, f.at = {0, 1};
+      t.flights = {f};
+    }
+    bmapp::swingStaging(model, t, 90);
+    return t;
+  };
+  const auto loose = timeline(false), joined = timeline(true);
+  const bm::Vec3 want = bm::plan::motionAt(loose, 0, 0).t, got = bm::plan::motionAt(joined, 0, 0).t;
+  CHECK(bm::length(want - got) < 1e-9);  // it waits where any other piece there would
+  CHECK(bm::length(bm::plan::motionAt(joined, 1, 0).t - bm::Vec3{20, -60, 0}) < 1e-9);
+}

@@ -143,6 +143,11 @@ impl Viewport {
         Camera::from_raw(unsafe { sys::bm_viewport_camera(self.raw) })
     }
 
+    /// The shot without the moves the Intro and the Hero lay on it.
+    pub fn shot_camera(&self) -> Camera {
+        Camera::from_raw(unsafe { sys::bm_viewport_shot_camera(self.raw) })
+    }
+
     pub fn selection_center(&mut self) -> Vec3 {
         Vec3::from_raw(unsafe { sys::bm_viewport_selection_center(self.raw) })
     }
@@ -261,6 +266,19 @@ impl Viewport {
 
     pub fn end_waiting_drag(&mut self) -> Vec3 {
         Vec3::from_raw(unsafe { sys::bm_viewport_end_waiting_drag(self.raw) })
+    }
+
+    pub fn assembly_planes(&self) -> crate::settings::AssemblyPlanesState {
+        crate::settings::AssemblyPlanesState::take_raw(unsafe { sys::bm_viewport_assembly_planes(self.raw) })
+    }
+
+    pub fn floor_point(&self, x: f64, y: f64, level_y: f64) -> Option<Vec3> {
+        let mut out = sys::BmVec3 { x: 0.0, y: 0.0, z: 0.0 };
+        if unsafe { sys::bm_viewport_floor_point(self.raw, x, y, level_y, &mut out) } {
+            Some(Vec3::from_raw(out))
+        } else {
+            None
+        }
     }
 
     pub fn write_snap_track(&mut self, file: &std::path::Path, recordings: &std::path::Path) -> Result<(), String> {

@@ -79,6 +79,9 @@ struct WorldMaterial {
 struct WorldMesh {
   std::vector<WorldVertex> vertices;
   std::vector<uint32_t> indices;
+  /// Optional previous-frame local positions (3 floats per vertex) for per-vertex motion vectors on
+  /// deforming/fluid meshes. Empty for static meshes.
+  std::vector<float> prevPositions;
   int material = 0;
   bm::Box bounds;
 };
@@ -113,6 +116,7 @@ struct WorldFrameOptions {
   bool clay = false;       ///< Architectural clay / white-model GI + RT shadow mode
   bool studioRig = false;  ///< White studio 4-softbox rig instead of outdoor sun + HDRI/physical sky
   bool floor = false;      ///< Infinite studio shadow-catcher floor under bounds.min.y
+  bool debugMotionVectors = false;  ///< Visualize per-pixel screen-space motion vectors (color wheel)
   float sunDir[3] = {0.22f, 0.82f, 0.52f};  ///< Unit vector toward the sun (+Y up)
   float sunIntensity = 7.2f;
   float sunAngularRadius = 0.011f;  ///< Crisp physical solar disk half-angle (radians)
@@ -131,6 +135,15 @@ class WorldRenderer {
 
   /// Loads an equirectangular Radiance .hdr environment map for realistic skybox & IBL reflections.
   bool loadEnvironmentHdr(const std::filesystem::path& hdrPath);
+
+  /// Streams a new frame of changing-topology mesh geometry (e.g. baked fluid simulation) into an
+  /// existing mesh slot, rebuilding its PreferFastBuild BLAS and updating the TLAS. Optional
+  /// `prevPositions` (3 floats per vertex in mesh-local space) drives per-vertex motion vectors in
+  /// SVGF & TAAU without discarding temporal history.
+  bool updateDynamicMesh(uint32_t meshIndex, const std::vector<WorldVertex>& vertices,
+                         const std::vector<uint32_t>& indices,
+                         const std::vector<float>* prevPositions = nullptr,
+                         double* bvhBuildMs = nullptr);
 
   void resize(int width, int height);
   FrameStats draw(const Camera& camera, const WorldFrameOptions& options = {}, void* drawable = nullptr);

@@ -343,6 +343,11 @@ pub struct ViewAngles {
     pub pitch_deg: f64,
     pub fov_deg: f64,
     pub orthographic: bool,
+    /// Filmed from `distance` before `target` (the user's own zoom and pan), rather than framed
+    /// for the output shape.
+    pub framed: bool,
+    pub target: [f64; 3],
+    pub distance: f64,
 }
 
 impl ViewAngles {
@@ -353,6 +358,9 @@ impl ViewAngles {
             pitch_deg: self.pitch_deg,
             fov_deg: self.fov_deg,
             orthographic: self.orthographic,
+            framed: self.framed,
+            target: self.target,
+            distance: self.distance,
         }
     }
 }
@@ -365,6 +373,33 @@ pub fn view_angles(camera: Camera) -> ViewAngles {
         pitch_deg: a.pitch_deg,
         fov_deg: a.fov_deg,
         orthographic: a.orthographic,
+        framed: a.framed,
+        target: a.target,
+        distance: a.distance,
+    }
+}
+
+/// The export camera a viewport looks through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilmCamera {
+    Director,
+    Track,
+    Angle,
+    Saved,
+    Turntable,
+    Still,
+}
+
+impl crate::Viewport {
+    /// Looks through an export's camera framed for `aspect`; the output frame is the middle
+    /// `share` of the view's height. Until `end_film`, which puts the view back.
+    pub fn film(&mut self, camera: FilmCamera, aspect: f64, share: f64, a: ViewAngles, scene_camera: &str) {
+        let mut keep = Keep::default();
+        unsafe { sys::bm_viewport_film(self.raw, camera as i32, aspect, share, a.to_raw(), keep.add(scene_camera)) }
+    }
+
+    pub fn end_film(&mut self) {
+        unsafe { sys::bm_viewport_end_film(self.raw) }
     }
 }
 

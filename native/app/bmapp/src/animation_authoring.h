@@ -19,6 +19,7 @@ struct AnimationAuthoring {
   bm::plan::Constraints constraints;
   std::vector<Motion> motion;
   std::vector<double> holds;
+  std::vector<bool> noPause;  ///< steps whose planned pause after them was taken out
   std::vector<std::pair<uint32_t, double>> waitingTurns;
   /// Waiting spots dragged across the floor (assembly.floorShift), by piece, LDU.
   std::vector<std::pair<uint32_t, bm::Vec3>> waitingShifts;

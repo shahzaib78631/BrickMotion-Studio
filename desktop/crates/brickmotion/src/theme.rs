@@ -4,6 +4,11 @@ use std::sync::{Arc, OnceLock};
 
 use egui::{Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle};
 
+/// What the output frame leaves out, and its line and name: over the picture, so the same in both
+/// appearances.
+pub const OUTPUT_SHADE: Color32 = Color32::from_black_alpha(110);
+pub const OUTPUT_LINE: Color32 = Color32::from_rgba_premultiplied(220, 220, 220, 220);
+
 #[derive(Clone, Copy, Debug)]
 pub struct Theme {
     pub bg0: Color32,

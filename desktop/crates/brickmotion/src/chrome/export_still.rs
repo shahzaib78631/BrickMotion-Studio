@@ -54,7 +54,7 @@ pub fn toggle(app: &mut BrickMotionApp) {
         app.still.open = false;
         return;
     }
-    let angles = app.doc.viewport().map(|vp| bm::export::view_angles(vp.camera())).unwrap_or_default();
+    let angles = app.doc.viewport().map(|vp| app.output_frame.angles(vp)).unwrap_or_default();
     let title = crate::export_files::display_name(&app.doc.session().title());
     let show_logo = crate::logo::stamp(&app.support, &app.prefs).is_some();
     let s = &mut app.still;
@@ -63,7 +63,8 @@ pub fn toggle(app: &mut BrickMotionApp) {
     s.camera = if angles.present { StillCamera::Viewport } else { StillCamera::Automatic };
     s.show_logo = show_logo;
     s.error = None;
-    s.open = true;
+    app.close_floating_editors();
+    app.still.open = true;
     app.panels.unfold(PanelKind::Still);
 }
 
@@ -184,6 +185,9 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
         "Vertical, portrait and square shapes make covers for social posts."
     };
     footnote(ui, &t, note);
+    if app.still.camera == StillCamera::Viewport {
+        crate::output_frame::OutputFrame::reframe_row(ui, &t, &mut app.still.angles);
+    }
     if let Some(e) = &app.still.error {
         footnote(ui, &t, e);
     }

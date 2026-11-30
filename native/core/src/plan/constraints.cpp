@@ -1,5 +1,6 @@
 #include "bm/plan/constraints.h"
 
+#include <algorithm>
 #include <cmath>
 #include <unordered_map>
 
@@ -47,13 +48,21 @@ Constraints readConstraints(const io::PlanDoc& doc, const Model& model) {
   for (const auto& step : doc.json["steps"]) {
     if (!step.is_object() || !step.contains("pieces") || !step["pieces"].is_array()) continue;
     std::vector<uint32_t> listed;
+    std::vector<uint8_t> isRoot;
+    bool anyRoot = false;
     for (const auto& item : step["pieces"]) {
       if (!item.is_object() || !item.contains("part") || !item.contains("id")) continue;
       const uint32_t piece = find(item["id"]);
       if (piece == UINT32_MAX) continue;
       listed.push_back(piece);
+      isRoot.push_back(0);
       if (!item.contains("assembly") || !item["assembly"].is_object()) continue;
       const auto& hints = item["assembly"];
+      if (hints.contains("root") && hints["root"].is_boolean() && hints["root"].get<bool>()) {
+        isRoot.back() = 1;
+        anyRoot = true;
+        out.forced.push_back(piece);
+      }
       if (hints.contains("after") && hints["after"].is_array())
         for (const auto& id : hints["after"])
           if (const uint32_t first = find(id); first != UINT32_MAX && first != piece) out.after.emplace_back(first, piece);
@@ -79,8 +88,31 @@ Constraints readConstraints(const io::PlanDoc& doc, const Model& model) {
         if (flight.size() >= 2) out.flight[piece] = std::move(flight);
       }
     }
-    if (step.contains("pinOrder") && step["pinOrder"].is_boolean() && step["pinOrder"].get<bool>() && listed.size() > 1) out.pinned.push_back(std::move(listed));
+    const bool pinStep = step.contains("pinOrder") && step["pinOrder"].is_boolean() && step["pinOrder"].get<bool>();
+    if (pinStep) {
+      if (listed.size() > 1) out.pinned.push_back(std::move(listed));
+    } else if (anyRoot && listed.size() > 1) {
+      // Each pinned piece locks its slot in the step: siblings before it build before it,
+      // siblings after it build after it, while contiguous unpinned siblings stay free among themselves.
+      std::vector<std::vector<uint32_t>> buckets;
+      std::vector<uint32_t> unpinned;
+      for (size_t k = 0; k < listed.size(); ++k) {
+        if (isRoot[k]) {
+          if (!unpinned.empty()) {
+            buckets.push_back(std::move(unpinned));
+            unpinned.clear();
+          }
+          buckets.push_back({listed[k]});
+        } else {
+          unpinned.push_back(listed[k]);
+        }
+      }
+      if (!unpinned.empty()) buckets.push_back(std::move(unpinned));
+      if (buckets.size() > 1) out.ordered.push_back(std::move(buckets));
+    }
   }
+  std::sort(out.forced.begin(), out.forced.end());
+  out.forced.erase(std::unique(out.forced.begin(), out.forced.end()), out.forced.end());
   return out;
 }
 

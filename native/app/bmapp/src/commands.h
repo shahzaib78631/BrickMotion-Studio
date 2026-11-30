@@ -60,6 +60,8 @@ struct Command {
   size_t stepIndex = 0;               ///< a step-fields edit: which step, so typing can grow it
   // An open drag: continuing moves and turns of the same pieces grow it.
   bool open = false;
+  bool replanAssemblySpot = false;
+  uint64_t assemblyItem = 0;
   std::vector<uint32_t> pieces;
   bm::Vec3 total, axis, pivot;
   double degrees = 0;
@@ -109,9 +111,15 @@ Changed moveStepCommand(Session::Impl& s, const std::string& def, size_t from, s
 Changed splitStepCommand(Session::Impl& s, const std::string& def, size_t at, const std::vector<uint32_t>& pieces);
 Changed splitStepAtCommand(Session::Impl& s, const std::string& def, size_t step, size_t firstItem);
 Changed mergeStepsCommand(Session::Impl& s, const std::string& def, size_t first);
+/// How long the build waits after step `at`: 0 not at all; negative as the planner has it.
+Changed setStepPauseCommand(Session::Impl& s, const std::string& def, size_t at, double seconds);
 Changed setStepFieldsCommand(Session::Impl& s, const std::string& def, size_t at, const StepFields& fields, bool continuing);
 MotionFields motionFieldsOf(const Session::Impl& s, MotionScope scope, size_t step, const PieceList& pieces);
 Changed setMotionFieldsCommand(Session::Impl& s, MotionScope scope, size_t step, const PieceList& pieces, const MotionFields& fields);
+bool sequenceMoveOf(const Session::Impl& s, SequenceSegment segment);
+Changed setSequenceMoveCommand(Session::Impl& s, SequenceSegment segment, bool on);
+HeroSettings heroSettingsOf(const Session::Impl& s);
+Changed setHeroSettingsCommand(Session::Impl& s, HeroSettings hero);
 Changed setSequenceDurationCommand(Session::Impl& s, SequenceSegment segment, double seconds);
 StagingSettings stagingSettingsOf(const Session::Impl& s);
 Changed setStagingSettingsCommand(Session::Impl& s, const StagingSettings& settings);
@@ -125,6 +133,8 @@ Changed putBackWaitingPartsCommand(Session::Impl& s);
 /// Build Staging's Apply: the layout, the turn and (optionally) straightening the waiting parts,
 /// as one undo step named for what changed.
 Changed applyStagingCommand(Session::Impl& s, const StagingSettings& settings, double turn, bool straighten);
+Changed setAssemblySpotCommand(Session::Impl& s, uint64_t item, const AssemblySpot* spot, bool continuing = false);
+Changed setAssemblySpotOptionsCommand(Session::Impl& s, bool loosePiecesFollow, bool showModelAtSpot);
 /// The focused model's Camera track for a clock (the web's cameraTracks[model].build or
 /// .timeline), and setting it (one undo step; the other clock and models are kept). An edit
 /// with a `group` (a key's or a move's fields) stays open: one right after it with the same name
@@ -152,6 +162,7 @@ RenderLook renderLookOf(const Session::Impl& s);
 Changed setRenderLookCommand(Session::Impl& s, const RenderLook& look);
 BuildSettings buildSettingsOf(const Session::Impl& s);
 Changed setBuildSettingsCommand(Session::Impl& s, const BuildSettings& settings);
+Changed setJoinCommand(Session::Impl& s, const PieceList& pieces, bool fromFile, JoinMode mode);
 Changed setInsertionDirectionCommand(Session::Impl& s, const PieceList& pieces, bm::Vec3 direction);
 bm::Vec3 insertionDirectionOf(const Session::Impl& s, uint32_t piece);
 Changed scaleCommand(Session::Impl& s, const PieceList& pieces, bm::Vec3 factor, bm::Mat3 axes, bm::Vec3 pivot, bool continuing);
@@ -168,9 +179,11 @@ Changed moveKeyCommand(Session::Impl& s, uint32_t piece, KeyChannel channel, int
 Changed moveKeysCommand(Session::Impl& s, uint32_t piece, const KeyList& keys, int offset, bool submodel = false);
 Changed editKeyRowsCommand(Session::Impl& s, const KeyRowPicks& picks, bool remove, int offset);
 Changed moveToStepCommand(Session::Impl& s, const std::string& def, const std::vector<uint32_t>& pieces, size_t step, bool insert = false);
-Changed moveArrivalCommand(Session::Impl& s, const PieceList& pieces, size_t step, size_t before, bool force);
-Changed setArrivalPinnedCommand(Session::Impl& s, const PieceList& pieces, bool pinned);
+Changed moveArrivalCommand(Session::Impl& s, const PieceList& pieces, size_t step, size_t before, bool force,
+                           const PieceList& order = {});
+Changed setArrivalPinnedCommand(Session::Impl& s, const PieceList& pieces, bool pinned, const PieceList& order = {});
 Changed reorderInStepCommand(Session::Impl& s, const std::string& def, size_t step, size_t from, size_t to, bool pin = false);
+Changed reorderArrivalInOrderCommand(Session::Impl& s, size_t step, size_t from, size_t to, const PieceList& order);
 Changed regenerateStepsCommand(Session::Impl& s, const PieceList& buildOrder);
 
 // Submodels, inside def `def` (the model being edited).

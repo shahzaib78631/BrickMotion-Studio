@@ -10,6 +10,7 @@
 #include "bmr/image.h"
 #include "bmr/renderer.h"
 #include "bmr/tolerances.h"
+#include "bmr/world_renderer.h"
 #include "gpu_rig.h"
 #include "helpers.h"
 
@@ -691,4 +692,204 @@ TEST_CASE("real-time path tracing eliminates phantom floor shadows in one frame 
   centerLumAfter1 /= centerCnt;
   // Floor must snap cleanly to white in 1 frame (zero lingering phantom shadow!).
   REQUIRE(centerLumAfter1 > 246.0);
+}
+
+TEST_CASE("real-time path tracing keeps static bricks, floor shadows, and glass rock-solid during live animation without ghost trails", "[gpu][frame][rtpt]") {
+  NEED_GPU();
+  // Left side (x=-90..-30): static glossy black + red tower + trans-dark-blue brick casting a floor shadow.
+  // Right side (x=+120): a yellow brick flying downward step-by-step across consecutive frames at Retina TAAU size.
+  std::string text;
+  text += piece("3001.dat", -80, 0, 0, 0);     // piece 0: glossy black base
+  text += piece("3001.dat", -80, -24, 0, 0);   // piece 1: glossy black upper
+  text += piece("3005.dat", -50, -48, 0, 4);   // piece 2: red brick
+  text += piece("3005.dat", -100, -48, 0, 33); // piece 3: trans-dark-blue glass brick
+  text += piece("3001.dat", -80, -72, 0, 0);   // piece 4: glossy black crown
+  text += piece("3005.dat", 120, 0, 0, 14);    // piece 5: animated flying yellow brick
+  bmtest::GpuRig rig(text, 1280, 960);         // > 1.1M px -> exercises Retina TAAU + direct-hit static super-res!
+  REQUIRE(rig.renderer);
+
+  OrbitCamera view = OrbitCamera::framing(rig.renderer->scene().bounds, 0.55, 1280.0 / 960.0);
+  view.target = {20, -40, 0};
+  view.distance = 420;
+  view.elevation = 0.32;
+  view.azimuth = 0.25;
+  const Camera cam = view.camera(1280.0 / 960.0, rig.renderer->scene().bounds);
+
+  FrameOptions rtpt;
+  rtpt.realtimePathTrace = true;
+  rtpt.pathMaxSamples = 32;
+
+  bm::plan::Plan emptyPlan;
+  bm::plan::Timeline emptyTimeline;
+  auto moveFlying = [&](double y) {
+    bm::Xform xf;
+    xf.t = {120.0, y, 0.0};
+    rig.renderer->setFrame(emptyPlan, emptyTimeline, 0.0, {PiecePose{5u, xf, false}});
+  };
+
+  // Warm up 6 still frames so static bricks & floor reach clean Retina convergence.
+  moveFlying(-180.0);
+  for (int i = 0; i < 6; i++) REQUIRE(rig.renderer->draw(cam, rtpt).submitted);
+
+  // Animate piece 5 descending 24 LDU per frame for 8 consecutive frames on a fixed camera.
+  Image prevImg;
+  double maxStaticRms = 0.0;
+  double maxFloorRms = 0.0;
+  double minVacatedSkyLum = 255.0;
+  std::pair<int, int> prevFlyingPx{-1, -1};
+  for (int step = 1; step <= 8; step++) {
+    const double yNow = -180.0 + step * 22.0;
+    moveFlying(yNow);
+    const FrameStats st = rig.renderer->draw(cam, rtpt);
+    REQUIRE(st.submitted);
+    const Image curImg = rig.renderer->readback();
+    REQUIRE(curImg.width == 1280);
+    REQUIRE(curImg.height == 960);
+
+    // Check that the sky pixel vacated by the flying brick 1 frame ago snaps cleanly to white (zero ghost trail!).
+    if (prevFlyingPx.first >= 0 && step >= 2) {
+      const int vx = std::clamp(prevFlyingPx.first, 2, curImg.width - 3);
+      const int vy = std::clamp(prevFlyingPx.second, 2, curImg.height - 3);
+      minVacatedSkyLum = std::min(minVacatedSkyLum, luminance(curImg.at(vx, vy)));
+    }
+    prevFlyingPx = rig.pixel({120.0, yNow, 0.0});
+
+    if (step >= 3) {
+      // Left 42% of screen (static black/red/glass tower + its floor shadow) must stay rock-solid across frames!
+      double sqAll = 0.0, sqFloor = 0.0;
+      int cntAll = 0, cntFloor = 0;
+      for (int y = 260; y < 840; y += 2) {
+        for (int x = 100; x < 540; x += 2) {
+          const uint8_t* a = prevImg.at(x, y);
+          const uint8_t* b = curImg.at(x, y);
+          const double d2 = ((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) +
+                             (a[2] - b[2]) * (a[2] - b[2])) / 3.0;
+          sqAll += d2;
+          cntAll++;
+          if (y >= 640) {
+            sqFloor += d2;
+            cntFloor++;
+          }
+        }
+      }
+      maxStaticRms = std::max(maxStaticRms, std::sqrt(sqAll / std::max(cntAll, 1)));
+      maxFloorRms = std::max(maxFloorRms, std::sqrt(sqFloor / std::max(cntFloor, 1)));
+    }
+    prevImg = curImg;
+  }
+
+  INFO("maxStaticRms=" << maxStaticRms << " maxFloorRms=" << maxFloorRms << " minVacatedSkyLum=" << minVacatedSkyLum);
+  REQUIRE(maxStaticRms < 1.8);
+  REQUIRE(maxFloorRms < 1.2);
+  REQUIRE(minVacatedSkyLum > 246.0);
+}
+
+TEST_CASE("WorldRenderer batches instanced draws, traces nested dielectrics, and streams dynamic meshes with per-vertex motion vectors", "[gpu][frame][world]") {
+  NEED_GPU();
+  auto makeBox = [](float cx, float cy, float cz, float hx, float hy, float hz, int mat) {
+    WorldMesh m;
+    m.material = mat;
+    const float dirs[6][3] = {{0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
+    const float us[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 0, -1}, {0, 0, 1}, {1, 0, 0}, {1, 0, 0}};
+    const float vs[6][3] = {{0, 1, 0}, {0, 1, 0}, {0, 1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}};
+    for (int f = 0; f < 6; f++) {
+      const uint32_t base = static_cast<uint32_t>(m.vertices.size());
+      const float signs[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+      for (int k = 0; k < 4; k++) {
+        WorldVertex v{};
+        v.p[0] = cx + dirs[f][0] * hx + us[f][0] * signs[k][0] * hx + vs[f][0] * signs[k][1] * hx;
+        v.p[1] = cy + dirs[f][1] * hy + us[f][1] * signs[k][0] * hy + vs[f][1] * signs[k][1] * hy;
+        v.p[2] = cz + dirs[f][2] * hz + us[f][2] * signs[k][0] * hz + vs[f][2] * signs[k][1] * hz;
+        v.n[0] = dirs[f][0]; v.n[1] = dirs[f][1]; v.n[2] = dirs[f][2];
+        v.t[0] = us[f][0]; v.t[1] = us[f][1]; v.t[2] = us[f][2]; v.t[3] = 1.0f;
+        m.vertices.push_back(v);
+      }
+      m.indices.push_back(base + 0); m.indices.push_back(base + 1); m.indices.push_back(base + 2);
+      m.indices.push_back(base + 0); m.indices.push_back(base + 2); m.indices.push_back(base + 3);
+    }
+    m.bounds = {{cx - hx, cy - hy, cz - hz}, {cx + hx, cy + hy, cz + hz}};
+    return m;
+  };
+
+  WorldAsset asset;
+  // 0: glossy table, 1: outer water volume (IOR 1.333), 2: inner air bubble (IOR 1.0)
+  WorldMaterial tableMat;
+  tableMat.baseColor[0] = 0.2f; tableMat.baseColor[1] = 0.25f; tableMat.baseColor[2] = 0.3f;
+  tableMat.roughness = 0.08f; tableMat.metallic = 0.2f;
+  WorldMaterial waterMat;
+  waterMat.transmission = 1.0f; waterMat.ior = 1.333f; waterMat.roughness = 0.04f;
+  waterMat.attenuationColor[0] = 0.94f; waterMat.attenuationColor[1] = 0.985f; waterMat.attenuationColor[2] = 1.0f;
+  waterMat.attenuationDistance = 4.0f;
+  WorldMaterial airMat;
+  airMat.transmission = 1.0f; airMat.ior = 1.0f; airMat.roughness = 0.04f;
+  asset.materials = {tableMat, waterMat, airMat};
+
+  asset.meshes.push_back(makeBox(0, -0.55f, 0, 4.0f, 0.05f, 4.0f, 0));  // mesh 0: static glossy table
+  asset.meshes.push_back(makeBox(0, 0.0f, 0, 0.5f, 0.5f, 0.5f, 1));     // mesh 1: dynamic water volume
+  asset.meshes.push_back(makeBox(0, 0.0f, 0, 0.08f, 0.08f, 0.08f, 2));  // mesh 2: instanced air bubbles
+  asset.bounds = {{-4.0, -0.6, -4.0}, {4.0, 0.6, 4.0}};
+
+  asset.instances.push_back({0});
+  asset.instances.push_back({1});
+  for (int i = 0; i < 16; i++) {
+    WorldInstance inst;
+    inst.mesh = 2;
+    inst.model[12] = -0.3f + 0.2f * (i % 4);
+    inst.model[13] = -0.3f + 0.2f * (i / 4);
+    inst.model[14] = 0.0f;
+    asset.instances.push_back(inst);
+  }
+
+  std::string err;
+  auto wr = WorldRenderer::create(asset, &err);
+  REQUIRE(wr);
+  wr->resize(256, 144);
+
+  Camera cam;
+  cam.eye = {0.0, 0.25, 2.4};
+  cam.target = {0.0, 0.0, 0.0};
+  cam.up = {0.0, 1.0, 0.0};
+  cam.aspect = 256.0 / 144.0;
+  cam.fovY = 35.0 * M_PI / 180.0;
+
+  WorldFrameOptions opt;
+  opt.studioRig = true;
+  FrameStats s0 = wr->draw(cam, opt);
+  REQUIRE(s0.submitted);
+  // 18 instances across 3 unique meshes must batch into 3 hardware-instanced draw calls!
+  REQUIRE(s0.drawCalls == 3);
+  REQUIRE(s0.instances == 18);
+
+  // Move dynamic water mesh downward and provide per-vertex prevPositions.
+  auto movedV = asset.meshes[1].vertices;
+  std::vector<float> prevPos(movedV.size() * 3u);
+  for (size_t i = 0; i < movedV.size(); i++) {
+    prevPos[i * 3 + 0] = movedV[i].p[0];
+    prevPos[i * 3 + 1] = movedV[i].p[1];
+    prevPos[i * 3 + 2] = movedV[i].p[2];
+    movedV[i].p[1] -= 0.08f;
+  }
+  double bvhMs = -1.0;
+  REQUIRE(wr->updateDynamicMesh(1, movedV, asset.meshes[1].indices, &prevPos, &bvhMs));
+  REQUIRE(bvhMs >= 0.0);
+
+  // Render regular frame + motion debug view and confirm non-zero motion pixels on the moving cube.
+  REQUIRE(wr->draw(cam, opt).submitted);
+  const Image lit = wr->readback();
+  REQUIRE(lit.width == 256);
+  REQUIRE(luminance(lit.at(128, 72)) > 40.0);  // clean bright glass, never black or electric-blue cutoff
+
+  WorldFrameOptions dbg = opt;
+  dbg.debugMotionVectors = true;
+  REQUIRE(wr->draw(cam, dbg).submitted);
+  const Image mvImg = wr->readback();
+  int activeMvPixels = 0;
+  for (int y = 0; y < mvImg.height; y++) {
+    for (int x = 0; x < mvImg.width; x++) {
+      if (luminance(mvImg.at(x, y)) > 20.0) activeMvPixels++;
+    }
+  }
+  REQUIRE(activeMvPixels > 200);
+  // Static background corner has zero motion.
+  REQUIRE(luminance(mvImg.at(4, 4)) < 1.0);
 }

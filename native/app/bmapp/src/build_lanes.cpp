@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -72,6 +73,10 @@ std::vector<LaneSubmodel> submodelsOf(const BuildTimeline& t, const Session* ses
     clip.end = row.end;
     clip.path = row.path;
     clip.pieces = row.pieces;
+    clip.name = row.name.empty() && !row.path.empty() ? row.path.back() : row.name;
+    clip.reason = row.reason;
+    clip.fromFile = row.fromFile, clip.adjustable = row.adjustable, clip.needed = row.needed;
+    clip.choice = row.choice, clip.joined = row.joined;
     clips.push_back(std::move(clip));
   }
   if (!session) return clips;
@@ -104,6 +109,7 @@ std::vector<LaneSubmodel> submodelsOf(const BuildTimeline& t, const Session* ses
       clip.start = start;
       clip.end = end;
       clip.path = {item.name};
+      clip.name = item.name;
       clip.pieces = item.pieces;
       clips.push_back(std::move(clip));
     }
@@ -190,23 +196,41 @@ ArrivalTarget arrivalTarget(const BuildLanes& lanes, const BuildTimeline& timeli
       break;
     }
   }
+  // Map each step item to its slot in the timeline's arrival order for this step so `target.before`
+  // matches what the user sees on the Parts lane even before the step is aligned to timeline order.
+  std::vector<size_t> firstFlight(items.size(), timeline.flights.size());
+  if (clip) {
+    for (size_t index : clip->flights) {
+      const auto found = itemOf.find(timeline.flights[index].piece);
+      if (found != itemOf.end()) firstFlight[found->second] = std::min(firstFlight[found->second], index);
+    }
+  }
+  std::vector<size_t> order(items.size());
+  std::iota(order.begin(), order.end(), size_t{0});
+  std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return firstFlight[a] < firstFlight[b]; });
+  std::vector<size_t> alignedOf(items.size(), 0);
+  for (size_t pos = 0; pos < order.size(); ++pos) alignedOf[order[pos]] = pos;
+
   target.ok = true;
   target.step = run.step;
   bool hasLast = false;
   size_t lastInRun = 0;
+  std::vector<uint8_t> seenItem(items.size(), 0);
   if (clip) {
     for (size_t index : clip->flights) {
       const BuildFlightRow& f = timeline.flights[index];
       if (f.start < run.start || f.start > run.end) continue;
       if (skip.count(f.piece)) continue;
       auto item = itemOf.find(f.piece);
-      if (item == itemOf.end()) continue;
+      if (item == itemOf.end() || seenItem[item->second]) continue;
+      seenItem[item->second] = 1;
+      const size_t pos = alignedOf[item->second];
       if (f.start >= time) {
-        target.before = item->second;
+        target.before = pos;
         target.time = f.start;
         return target;
       }
-      lastInRun = item->second;
+      lastInRun = pos;
       hasLast = true;
     }
   }

@@ -1,5 +1,6 @@
 #include "bmapp/session.h"
 #include "animation_keys.h"
+#include "assembly_planes.h"
 #include "flight_bake_impl.h"
 #include "inventory_import_impl.h"
 #include "bmapp/part_catalog.h"
@@ -462,12 +463,17 @@ Changed Session::mergeSteps(size_t first) { BM_EDIT(mergeStepsCommand(*impl_, fo
 Changed Session::setStepFields(size_t at, const StepFields& fields, bool continuing) {
   BM_EDIT(setStepFieldsCommand(*impl_, focusedDef(*impl_), at, fields, continuing));
 }
+Changed Session::setStepPause(size_t at, double seconds) { BM_EDIT(setStepPauseCommand(*impl_, focusedDef(*impl_), at, seconds)); }
 MotionFields Session::motionFields(MotionScope scope, size_t step, const PieceList& pieces) const {
   return motionFieldsOf(*impl_, scope, step, pieces);
 }
 Changed Session::setMotionFields(MotionScope scope, size_t step, const PieceList& pieces, const MotionFields& fields) {
   BM_EDIT(setMotionFieldsCommand(*impl_, scope, step, pieces, fields));
 }
+bool Session::sequenceMove(SequenceSegment segment) const { return sequenceMoveOf(*impl_, segment); }
+Changed Session::setSequenceMove(SequenceSegment segment, bool on) { BM_EDIT(setSequenceMoveCommand(*impl_, segment, on)); }
+HeroSettings Session::heroSettings() const { return heroSettingsOf(*impl_); }
+Changed Session::setHeroSettings(const HeroSettings& hero) { BM_EDIT(setHeroSettingsCommand(*impl_, hero)); }
 Changed Session::setSequenceDuration(SequenceSegment segment, double seconds) {
   BM_EDIT(setSequenceDurationCommand(*impl_, segment, seconds));
 }
@@ -585,7 +591,16 @@ Changed Session::clearCameraTrack(CameraClock clock) {
   auto empty = track;
   empty["keys"] = camtrack::Json::array();
   empty["transitions"] = camtrack::Json::array();
+  empty.erase("style");
   BM_EDIT(setCameraTrackCommand(*impl_, clock, std::move(empty), "Clear Camera Track"));
+}
+
+Changed Session::stopAutoDirect(CameraClock clock) {
+  auto track = cameraTrackOf(*impl_, clock);
+  if (!track.is_object()) {
+    BM_EDIT(unchanged(*impl_));
+  }
+  BM_EDIT(setCameraTrackCommand(*impl_, clock, camtrack::withoutDirector(std::move(track)), "Turn Off Auto-Direct"));
 }
 
 Changed Session::autoDirectCamera(CameraClock clock, const CameraDirectorInput& input, const std::string& style, double lensMm) {
@@ -639,6 +654,7 @@ RenderLook Session::renderLook() const { return renderLookOf(*impl_); }
 Changed Session::setRenderLook(const RenderLook& look) { BM_EDIT(setRenderLookCommand(*impl_, look)); }
 ScenePresets Session::scenes() { return scenePresets(); }
 BuildSettings Session::buildSettings() const { return buildSettingsOf(*impl_); }
+Changed Session::setJoin(const PieceList& pieces, bool fromFile, JoinMode mode) { BM_EDIT(setJoinCommand(*impl_, pieces, fromFile, mode)); }
 Changed Session::setBuildSettings(const BuildSettings& settings) { BM_EDIT(setBuildSettingsCommand(*impl_, settings)); }
 SnapMix Session::snapMix() const { return snapMixOf(*impl_); }
 Changed Session::setSnapMix(const SnapMix& mix) { BM_EDIT(setSnapMixCommand(*impl_, mix)); }
@@ -731,12 +747,29 @@ Changed Session::moveToNewStep(const PieceList& pieces, size_t index) { BM_EDIT(
 Changed Session::moveArrival(const PieceList& pieces, size_t step, size_t destination, bool force) {
   BM_EDIT(moveArrivalCommand(*impl_, pieces, step, destination, force));
 }
+Changed Session::moveArrivalInOrder(const PieceList& pieces, size_t step, size_t destination, bool force,
+                                    const PieceList& order) {
+  BM_EDIT(moveArrivalCommand(*impl_, pieces, step, destination, force, order));
+}
 Changed Session::setArrivalPinned(const PieceList& pieces, bool pinned) {
   BM_EDIT(setArrivalPinnedCommand(*impl_, pieces, pinned));
 }
+Changed Session::setArrivalPinnedInOrder(const PieceList& pieces, bool pinned, const PieceList& order) {
+  BM_EDIT(setArrivalPinnedCommand(*impl_, pieces, pinned, order));
+}
 Changed Session::reorderInStep(size_t step, size_t from, size_t to) { BM_EDIT(reorderInStepCommand(*impl_, focusedDef(*impl_), step, from, to)); }
 Changed Session::reorderArrival(size_t step, size_t from, size_t to) { BM_EDIT(reorderInStepCommand(*impl_, focusedDef(*impl_), step, from, to, true)); }
+Changed Session::reorderArrivalInOrder(size_t step, size_t from, size_t to, const PieceList& order) {
+  BM_EDIT(reorderArrivalInOrderCommand(*impl_, step, from, to, order));
+}
 Changed Session::regenerateSteps(const PieceList& buildOrder) { BM_EDIT(regenerateStepsCommand(*impl_, buildOrder)); }
+AssemblyPlanesState Session::assemblyPlanes() const { return assemblyPlanesOf(*impl_); }
+Changed Session::setAssemblySpot(uint64_t item, const AssemblySpot* spot, bool continuing) {
+  BM_EDIT(setAssemblySpotCommand(*impl_, item, spot, continuing));
+}
+Changed Session::setAssemblySpotOptions(bool loosePiecesFollow, bool showModelAtSpot) {
+  BM_EDIT(setAssemblySpotOptionsCommand(*impl_, loosePiecesFollow, showModelAtSpot));
+}
 Changed Session::focus(const StringList& path) { BM_EDIT(focusCommand(*impl_, path)); }
 StringList Session::focusPath() const { return impl_->focus; }
 std::string Session::focused() const { return focusedDef(*impl_); }

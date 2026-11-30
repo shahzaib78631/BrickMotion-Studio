@@ -33,6 +33,10 @@ struct ViewAngles {
   bool present = false;
   double yawDeg = 0, pitchDeg = 0, fovDeg = 0;
   bool orthographic = false;
+  /// The user's own zoom and pan: filmed from `distance` before `target`, not framed for the shape.
+  bool framed = false;
+  Vec3 target{};
+  double distance = 0;
 };
 ViewAngles viewAngles(const CameraState& camera);
 

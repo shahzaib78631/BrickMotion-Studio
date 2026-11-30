@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <string>
+#include <unordered_map>
 #include <nlohmann/json.hpp>
 #include "bm/connect/connectors.h"
 #include "bm/connect/graph.h"
@@ -28,6 +30,13 @@ bool parse(const std::string& name, FlightShape& out);  ///< "auto", "web" or "a
 /// slot evidence.
 enum class Planner : uint8_t { Native, Legacy };
 bool parse(const std::string& name, Planner& out);  ///< "native" or "legacy"
+
+/// Floor position in studs (x, z) and facing in degrees about the vertical axis (+Y down).
+struct AssemblySpot {
+  double x = 0;      ///< studs (1 stud = 20 LDU)
+  double z = 0;      ///< studs (1 stud = 20 LDU)
+  double angle = 0;  ///< degrees about vertical axis
+};
 
 struct Style {
   Planner planner = Planner::Native;
@@ -56,6 +65,27 @@ struct Style {
   double landing = 0.25;       ///< share of a flight spent on the last leg, into the seat
   double hover = 0.1;          ///< share spent holding still at the start of that leg
   double corner = 20;          ///< LDU: the largest radius its own corners in open air are rounded to (under kExitMargin)
+  /// Stage and animate flagged moves (Blocked, NoDirection, NoExit, Budget, AuthoredCrossing)
+  /// using a fallback approach into their seat instead of popping them into place with 0 frames.
+  bool animateFlagged = false;
+  /// Where groups are joined when their own choice (`joins`) does not say: beside the model, or
+  /// (joinAtModel) just in front of their way in.
+  bool joinAtModel = false;
+  std::vector<JoinChoice> joins;
+  /// Groups found to have no clear room at the model (buildTimeline sets it for itself).
+  std::vector<std::vector<uint32_t>> noRoom;
+  /// Optional main-model assembly plane (studs + degrees) and whether loose floor pieces follow it.
+  bool hasAssemblySpot = false;
+  AssemblySpot assemblySpot;
+  bool loosePiecesFollow = true;
+  /// Unmoved floor layout override when `!loosePiecesFollow` plans on a spot-shifted model copy.
+  bool hasFloorLayoutOverride = false;
+  staging::Footprint floorLayoutOverride;
+  /// Inverse of the seat shift when `!loosePiecesFollow`, so submodel `buildSpots` stay unmoved.
+  Xform spotInverse;
+  /// Per-submodel-use build spots (keyed by instance-key prefix or SubItem id), in the main model's
+  /// unmoved frame (studs + degrees).
+  std::unordered_map<std::string, AssemblySpot> buildSpots;
 };
 
 /// One unit's flight. Every pose is a motion from the unit's seat, as in Move::path.
@@ -109,6 +139,8 @@ struct Flight {
   bool fallback = false;  ///< no way through the air was found clear: it flies above everything
   int fallbackAt = 0;     ///< why: 1 no join with clear air above it, 2 no clear way across
   bool exitsBelow = false;  ///< the plan's way out ends going down: it goes in from below
+  bool atModel = false;     ///< a group joined just in front of its way in, not on a spot beside the model
+  bool keptAside = false;   ///< it was to be joined at the model, but there was no clear room there
   bool direct = false;      ///< carried straight to its way in, turning on the way, without lifting
   /// The staging area turned about the model (the web's stagingTurns): degrees about the
   /// vertical through `swingAbout`. It waits swung, and the swing eases out by the start of the
@@ -146,7 +178,15 @@ struct Timeline {
   std::vector<Flight> flights;  ///< in the order played: one per move, a unit's own build before it
   std::vector<CameraKey> camera;  ///< one per second
   int frames = 0;
+  /// Rigid world transform of the whole scene (when `assemblySpot` is set with `loosePiecesFollow`).
+  Xform sceneTransform;
+  /// Right-side transform mapping unmoved model coordinates into seated coordinates (when
+  /// `assemblySpot` is set with `!loosePiecesFollow`).
+  Xform seatTransform;
 };
+
+/// Rigid Y-rotation + XZ floor translation placing `box`'s footprint centre at `spot` (studs, deg).
+Xform assemblySpotTransform(const AssemblySpot& spot, const Box& box);
 
 /// Staging is the web app's floor: bands round the model, each unit built on a spot of its own
 /// beside it with bands of its own. A piece waits turned as it is drawn (its part's own way up);

@@ -94,7 +94,7 @@ const SECONDS: [i32; 5] = [4, 6, 8, 12, 16];
 
 /// Opens the panel for the project (`targets` empty) or for submodel videos, as Swift's `show`.
 pub fn open(app: &mut BrickMotionApp, targets: Vec<VideoTarget>) {
-    let angles = app.doc.viewport().map(|vp| bm::export::view_angles(vp.camera())).unwrap_or_default();
+    let angles = app.doc.viewport().map(|vp| app.output_frame.angles(vp)).unwrap_or_default();
     let s = app.doc.session();
     let batch = !targets.is_empty();
     let scene = s.scene_cameras();
@@ -106,13 +106,14 @@ pub fn open(app: &mut BrickMotionApp, targets: Vec<VideoTarget>) {
         _ => CameraPick::Director,
     };
     let keyframes = !batch && app.transport.clock() == crate::transport::Clock::Keyframes;
+    let standard_preview = app.transport.standard_preview() || s.build_settings().standard_planner;
     let m = &mut app.movie;
     m.title = crate::export_files::display_name(&s.title());
     m.saved = scene.cameras.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
     m.has_build_track = !s.camera_keys(bm::camera::CameraClock::Build).is_empty();
     m.has_timeline_track = !s.camera_keys(bm::camera::CameraClock::Timeline).is_empty();
     m.prefers_track = s.export_camera() == "track" && default_saved.is_none();
-    m.standard_preview = app.transport.standard_preview() || s.build_settings().standard_planner;
+    m.standard_preview = standard_preview;
     m.source = if keyframes { MovieSource::Keyframes } else { MovieSource::Build };
     m.include_snap_audio = s.snap_mix().enabled;
     m.camera = default_saved.map_or(project, CameraPick::Saved);
@@ -120,7 +121,9 @@ pub fn open(app: &mut BrickMotionApp, targets: Vec<VideoTarget>) {
     m.targets = targets;
     m.job = None;
     m.error = None;
-    m.open = true;
+    // The panel needs the whole right edge: other editors would push its buttons off the view.
+    app.close_floating_editors();
+    app.movie.open = true;
     app.panels.unfold(PanelKind::Movie);
     fix_camera(app);
 }
@@ -473,7 +476,7 @@ fn description(app: &BrickMotionApp) -> String {
     let m = &app.movie;
     match (&m.camera, m.source) {
         (_, MovieSource::Turntable) => "Show the assembled model in one full orbit.".into(),
-        (CameraPick::Viewport, _) => "Keep your viewing angle and frame the model for the output shape.".into(),
+        (CameraPick::Viewport, _) => "Keep your viewing angle. Turn, zoom or pan the view to choose what the frame holds.".into(),
         (CameraPick::Track, s) => {
             format!("Film the {} with your camera keys and moves.", if s == MovieSource::Keyframes { "timeline" } else { "build" })
         }
@@ -588,6 +591,9 @@ fn settings(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme) {
         });
     }
     footnote(ui, t, &description(app));
+    if app.movie.camera == CameraPick::Viewport && app.movie.targets.is_empty() {
+        crate::output_frame::OutputFrame::reframe_row(ui, t, &mut app.movie.angles);
+    }
     ui.add_space(8.0);
 }
 

@@ -139,7 +139,9 @@ Timeline buildLegacyTimeline(const Model& model, ldraw::PartCache& parts, connec
   }
   if (all.empty()) return out;
   const double ground = all.max.y;  // the floor: the model's lowest bottom (-y is up)
-  const staging::Footprint layout{all.min.x, all.min.z, all.max.x, all.max.z};
+  const staging::Footprint layout = style.hasFloorLayoutOverride
+      ? style.floorLayoutOverride
+      : staging::Footprint{all.min.x, all.min.z, all.max.x, all.max.z};
 
   auto padArea = [&](const std::vector<uint32_t>& set) {
     double sum = 0;
@@ -377,6 +379,9 @@ Timeline buildLegacyTimeline(const Model& model, ldraw::PartCache& parts, connec
   out.frames = 0;
   for (const Flight& f : out.flights) out.frames = std::max(out.frames, f.startFrame + f.frames);
 
+  if (style.hasAssemblySpot && style.loosePiecesFollow)
+    out.sceneTransform = assemblySpotTransform(style.assemblySpot, all);
+
   // --- H: camera, one key a second, looking at what is being placed ----------
   const double radius = 0.5 * length(all.max - all.min);
   const Vec3 centre = (all.min + all.max) * 0.5;
@@ -386,7 +391,8 @@ Timeline buildLegacyTimeline(const Model& model, ldraw::PartCache& parts, connec
     while (fi + 1 < out.flights.size() && out.flights[fi].startFrame + out.flights[fi].frames < t) fi++;
     Box seat;
     for (uint32_t p : out.flights[fi].pieces) seat.merge(boxes[p]);
-    const Vec3 target = seat.empty() ? centre : centre * 0.7 + (seat.min + seat.max) * 0.15;
+    const Vec3 rawTarget = seat.empty() ? centre : centre * 0.7 + (seat.min + seat.max) * 0.15;
+    const Vec3 target = out.sceneTransform.apply(rawTarget);
     const double progress = out.frames > 0 ? static_cast<double>(t) / out.frames : 0;
     out.camera.push_back({t, target, 2.4 * radius + 100, 0.7854 + 1.5708 * progress, 0.4363});
   }

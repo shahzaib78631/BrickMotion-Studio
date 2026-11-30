@@ -9,6 +9,7 @@
 int main(int argc, char** argv) {
   const char* file = nullptr;
   bool play = false, raytracedGlass = false, rtpt = false, noPlan = false, correct = false, cleanGrown = false;
+  int animateFlagged = -1;
   bm::plan::Order order = bm::plan::Order::Reverse;
   bm::plan::FlightShape flight = bm::plan::FlightShape::Auto;
   bm::plan::Planner planner = bm::plan::Planner::Native;
@@ -22,6 +23,8 @@ int main(int argc, char** argv) {
     else if (std::strcmp(argv[i], "--correct") == 0) correct = true;
     else if (std::strcmp(argv[i], "--clean-grown") == 0) cleanGrown = true;
     else if (std::strcmp(argv[i], "--no-clean-grown") == 0) cleanGrown = false;
+    else if (std::strcmp(argv[i], "--animate-flagged") == 0) animateFlagged = 1;
+    else if (std::strcmp(argv[i], "--no-animate-flagged") == 0) animateFlagged = 0;
     else if (std::strcmp(argv[i], "--clay") == 0) wl.clay = true;
     else if (std::strcmp(argv[i], "--studio-rig") == 0) wl.studioRig = true;
     else if (std::strcmp(argv[i], "--floor") == 0) wl.floor = true, wl.floorExplicit = true;
@@ -49,7 +52,7 @@ int main(int argc, char** argv) {
   @autoreleasepool {
     NSApplication* app = NSApplication.sharedApplication;
     app.activationPolicy = NSApplicationActivationPolicyRegular;
-    AppDelegate* delegate = [[AppDelegate alloc] initWithFile:[NSString stringWithUTF8String:file] play:play raytracedGlass:raytracedGlass rtpt:rtpt noPlan:noPlan correct:correct cleanGrown:cleanGrown order:order flight:flight planner:planner worldLaunch:wl];
+    AppDelegate* delegate = [[AppDelegate alloc] initWithFile:[NSString stringWithUTF8String:file] play:play raytracedGlass:raytracedGlass rtpt:rtpt noPlan:noPlan correct:correct cleanGrown:cleanGrown animateFlagged:animateFlagged order:order flight:flight planner:planner worldLaunch:wl];
     app.delegate = delegate;
     [app run];
   }

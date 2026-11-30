@@ -1,4 +1,5 @@
 //! The window around the viewport: title bar, ribbon, floating panels and the timeline.
+pub mod assembly_planes;
 pub mod browser;
 pub mod build_settings;
 pub mod camera_lane;
@@ -38,6 +39,7 @@ pub mod sound;
 pub mod staging;
 pub mod steps;
 pub mod swatches;
+pub mod side_builds;
 pub mod timeline;
 pub mod titlebar;
 pub mod transform;
@@ -68,11 +70,17 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
                 key_submodel: app.keys.target().filter(|id| id.1).map(|id| id.0),
             }
         });
+        let timeline = if app.workspace == crate::Workspace::Animate { app.timeline.height } else { 0.0 };
+        let view = crate::output_frame::sync(ui, app, rect, timeline);
         let path = crate::flight_path::handle_pointer(ui, app);
-        app.viewport.block_primary = path || joints::handle_pointer(ui, app);
+        let plane = assembly_planes::handle_pointer(ui, app);
+        app.viewport.block_primary = path || plane || joints::handle_pointer(ui, app);
         app.viewport.suppress_rotate_gizmo = joints::owns_rotate_gizmo(app);
-        app.viewport.suppress_auto_plan = app.joints.dragging();
-        app.viewport.show(ui, &mut app.doc, &mut app.edit, &t, app.prefs.auto_plan, playing, planning);
+        app.viewport.suppress_auto_plan = app.joints.dragging() || app.assembly_planes.dragging();
+        ui.scope_builder(egui::UiBuilder::new().max_rect(view), |ui| {
+            ui.set_clip_rect(view);
+            app.viewport.show(ui, &mut app.doc, &mut app.edit, &t, app.prefs.auto_plan, playing, planning);
+        });
         if let Some(resp) = app.viewport.response.take() {
             context_menu::show(app, &resp);
         }
@@ -100,8 +108,10 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
                 }
             }
         }
+        crate::output_frame::paint(ui, app, rect);
         crate::flight_path::show(ui, app);
         joints::show(ui, app);
+        assembly_planes::show_overlay(ui, app);
         // The ribbon floats over the top of the view; the other panels start below it.
         ribbon::show(ui, app, rect);
         submodel_breadcrumb(ui, app, rect);
@@ -119,6 +129,9 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
         // Floating editors take the top right under the navigator; Properties steps aside while one is open,
         // except when an explicit Properties settings page (Build Settings, Staging, Snap Sound) is active.
         let mut next_top = below.top() + navigator::CLEARANCE;
+        if app.panels.take_opened() {
+            app.properties_page = properties::Page::Inspector;
+        }
         let editing = !app.properties_page.is_settings()
             && (app.camera_selection.is_some()
                 || app.panels.camera

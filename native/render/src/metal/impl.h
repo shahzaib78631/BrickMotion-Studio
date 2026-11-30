@@ -225,6 +225,9 @@ struct Renderer::Impl {
   WorldGiUniforms worldGiUniforms{};
   uint64_t worldGiEpoch = 1, worldGiBuiltEpoch = 0;
   bool worldGiBuilt = false;
+  std::unique_ptr<WorldGiCache> worldGiCache;  ///< while a movie is written
+  bm::Vec3 worldGiCacheOrigin;                 ///< the Scene::origin it is local to
+  bm::Vec3 worldGiOrigin, worldGiPendingOrigin;  ///< Scene::origin each volume is local to
   std::array<float, 17> worldGiLightKey{};
   std::future<WorldGiVolume> worldGiJob;
   bool worldGiPending = false;
@@ -232,7 +235,7 @@ struct Renderer::Impl {
   std::array<float, 17> worldGiPendingKey{};
   id<MTLTexture> worldGiFallback = nil;
   bool uploadWorldGi(const WorldGiVolume& result, uint64_t epoch, const std::array<float, 17>& key);
-  bool prepareWorldGi(const LightRig& rig, float worldStrength, bool interactive, bool synchronous);
+  bool prepareWorldGi(const LightRig& rig, float worldStrength, bool interactive, bool synchronous, bool keepLast, bool movie);
 
   // Persistent progressive hardware-RT path-tracing state (exact bmexport quality live in viewport).
   std::unique_ptr<PathScene> ptScene;
@@ -292,6 +295,12 @@ struct Renderer::Impl {
   dispatch_semaphore_t inFlight = nil;
   std::atomic<double> gpuMs{0};  // written when a frame finishes, on Metal's thread
   bool drewOffscreen = false;
+  struct Kept {
+    id<MTLBuffer> pixels = nil;
+    id<MTLCommandBuffer> commands = nil;
+    int width = 0, height = 0;
+  };
+  std::array<Kept, 2> kept;  ///< FrameOptions::keepAs
 
   FrameStats draw(const Camera& camera, const FrameOptions& options, id<CAMetalDrawable> drawable);
 };

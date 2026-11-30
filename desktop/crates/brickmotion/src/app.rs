@@ -194,6 +194,7 @@ pub struct BrickMotionApp {
     pub queue_panel: chrome::queue_panel::QueuePanel,
     pub movie: chrome::export_movie::MoviePanel,
     pub still: chrome::export_still::StillPanel,
+    pub output_frame: crate::output_frame::OutputFrame,
     /// Model Checks floating panel and last refused edit.
     pub checks: chrome::checks_panel::ChecksPanel,
     pub loose: chrome::loose_panel::LoosePanel,
@@ -225,6 +226,8 @@ pub struct BrickMotionApp {
     fit_key: Option<FitKey>,
     /// Draft state for the Build Settings page.
     pub build_settings: chrome::build_settings::BuildSettingsState,
+    /// UI and viewport floor-marker state for the Assembly Planes page.
+    pub assembly_planes: chrome::assembly_planes::AssemblyPlanesState,
     /// Draft state for the Build Staging page.
     pub staging: chrome::staging::StagingState,
     /// Draft state for the Snap Sound page.
@@ -332,6 +335,7 @@ impl BrickMotionApp {
             queue_panel: Default::default(),
             movie: Default::default(),
             still: Default::default(),
+            output_frame: Default::default(),
             checks: Default::default(),
             loose: Default::default(),
             fits: Default::default(),
@@ -349,6 +353,7 @@ impl BrickMotionApp {
             fit_job: Default::default(),
             fit_key: None,
             build_settings: chrome::build_settings::BuildSettingsState::default(),
+            assembly_planes: chrome::assembly_planes::AssemblyPlanesState::default(),
             staging: chrome::staging::StagingState::default(),
             sound_page: chrome::sound::SoundPageState::default(),
             sound: crate::sound::SnapSound::default(),
@@ -582,6 +587,7 @@ impl BrickMotionApp {
         self.timeline.parts_lane.clear();
         self.properties_page = chrome::properties::Page::Inspector;
         self.build_settings.reset();
+        self.assembly_planes.reset();
         self.staging.reset();
         self.sound_page.reset();
         self.sound.reset();
@@ -1227,11 +1233,17 @@ impl BrickMotionApp {
                     self.edited(c);
                 }
             }
-            "model.build_settings" => {
+            "model.build_settings" | "video.build_settings" => {
                 self.close_floating_editors();
                 self.properties.hidden = false;
                 self.properties.collapsed = false;
                 self.properties_page = chrome::properties::Page::BuildSettings;
+            }
+            "model.assembly_planes" | "video.assembly_planes" => {
+                self.close_floating_editors();
+                self.properties.hidden = false;
+                self.properties.collapsed = false;
+                self.properties_page = chrome::properties::Page::AssemblyPlanes;
             }
             "video.flights" => {
                 self.close_floating_editors();
@@ -1465,6 +1477,7 @@ impl BrickMotionApp {
         self.timeline.parts_lane.clear();
         self.properties_page = chrome::properties::Page::Inspector;
         self.build_settings.reset();
+        self.assembly_planes.reset();
         self.staging.reset();
         self.sound_page.reset();
         self.sound.reset();
@@ -1809,6 +1822,7 @@ impl eframe::App for BrickMotionApp {
             self.poll_fit_together();
             crate::flight_path::delete_key(self, ui.ctx());
             chrome::keys_track::delete_key(self, ui.ctx());
+            chrome::timeline::delete_key(self, ui.ctx());
         }
         chrome::camera_panel::escape(self, ui.ctx());
         crate::shortcuts::handle(self, ui.ctx());

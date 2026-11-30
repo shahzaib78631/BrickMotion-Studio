@@ -1336,4 +1336,15 @@ Json mergeAuto(const Json& existing, const Json& autoTrack, double duration) {
   return finish(std::move(out), std::move(keys), moves);
 }
 
+Json withoutDirector(Json track) {
+  track = trackOrEmpty(track);
+  Json keys = Json::array(), moves = Json::array();
+  for (const auto& k : track["keys"])
+    if (text(k, "origin") != "auto") keys.push_back(k);
+  for (const auto& m : track["transitions"])
+    if (text(m, "origin") != "auto") moves.push_back(m);
+  track.erase("style");
+  return finish(std::move(track), std::move(keys), moves);
+}
+
 }  // namespace bmapp::camtrack

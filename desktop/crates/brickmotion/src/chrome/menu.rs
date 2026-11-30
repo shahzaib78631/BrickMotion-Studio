@@ -29,7 +29,13 @@ pub fn prepare_width(ui: &mut Ui, width: f32) {
 }
 
 fn row_width(ui: &Ui) -> f32 {
-    ui.max_rect().width().clamp(MIN_W, MAX_W)
+    let w = ui.available_width().min(ui.max_rect().width());
+    if w >= 120.0 { w.min(MAX_W) } else { DEFAULT_W }
+}
+
+/// Bounded height for scrollable submenus and dropdown lists so long lists never overflow the window.
+pub fn max_list_height(ui: &Ui) -> f32 {
+    (ui.ctx().content_rect().height() * 0.55).clamp(160.0, 360.0)
 }
 
 /// A compact header at the top of a context menu (e.g. part number + step summary).
@@ -210,7 +216,16 @@ pub fn submenu(ui: &mut Ui, t: &Theme, icon: Option<Icon>, label: &str, add_cont
     });
     SubMenu::new().show(ui, &resp, |ui| {
         prepare(ui);
-        add_contents(ui);
+        let max_h = max_list_height(ui);
+        egui::ScrollArea::vertical()
+            .id_salt(sub_id.with("scroll"))
+            .max_height(max_h)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                ui.spacing_mut().menu_spacing = 4.0;
+                add_contents(ui);
+            });
     });
 }
 

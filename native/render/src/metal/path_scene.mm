@@ -93,81 +93,137 @@ void PathScene::Impl::buildParts(const std::vector<std::string>& parts, MeshLibr
   stats.partStructuresBuilt += static_cast<uint32_t>(fresh.size());
 }
 
-void PathScene::prepare(const Scene& scene, MeshLibrary& meshes) {
-  Impl& s = *impl_;
+void PathScene::Impl::prepareInto(const Scene& scene, MeshLibrary& meshes, id<MTLCommandBuffer> commands, int slot, bool fastBuild) {
+  const int ring = ((slot % kRingSlots) + kRingSlots) % kRingSlots;
   const PathInstances all = pathInstances(scene);
-  s.buildParts(all.parts, meshes);
+  buildParts(all.parts, meshes);
   const auto start = std::chrono::steady_clock::now();
-  s.traced.clear();
-  s.tracedStructure.clear();
+  traced.clear();
+  tracedStructure.clear();
+  traced.reserve(all.instances.size());
+  tracedStructure.reserve(all.instances.size());
   for (const PathInstance& in : all.instances) {
-    const uint32_t structure = s.structureOf.at(all.parts[in.mesh]);
+    const uint32_t structure = structureOf.at(all.parts[in.mesh]);
     if (structure == UINT32_MAX) continue;
-    s.traced.push_back(in);
-    s.tracedStructure.push_back(structure);
+    traced.push_back(in);
+    tracedStructure.push_back(structure);
   }
-  s.stats.instances = static_cast<uint32_t>(s.traced.size());
-  s.origin = scene.origin;
-  s.floorY = static_cast<float>((scene.bounds.empty() ? 0.0 : scene.bounds.max.y - scene.origin.y) + kFloorLift);
-  std::vector<PtMaterialGpu> materials;
-  for (const Group& g : scene.groups) {
-    const Material& m = g.material;
-    const float kind = g.placeholder ? 2.0f : m.transparent() ? 1.0f : 0.0f;
-    materials.push_back({simd_make_float4(m.base[0], m.base[1], m.base[2], m.alpha), simd_make_float4(m.roughness, m.metalness, m.clearcoat, kind)});
+  stats.instances = static_cast<uint32_t>(traced.size());
+  origin = scene.origin;
+  floorY = static_cast<float>((scene.bounds.empty() ? 0.0 : scene.bounds.max.y - scene.origin.y) + kFloorLift);
+
+  id<MTLDevice> dev = device->device;
+  auto ensureBuf = [&](id<MTLBuffer> __strong& buf, size_t needBytes, MTLResourceOptions opts) -> id<MTLBuffer> {
+    if (needBytes == 0) return nil;
+    if (!buf || buf.length < needBytes) {
+      const size_t grown = std::max<size_t>(needBytes + needBytes / 4, 256);
+      buf = [dev newBufferWithLength:grown options:opts];
+    }
+    return buf;
+  };
+
+  if (scene.groups.empty()) {
+    materialTable = nil;
+  } else {
+    const size_t matBytes = scene.groups.size() * sizeof(PtMaterialGpu);
+    materialTable = ensureBuf(materialTableRing[ring], matBytes, MTLResourceStorageModeShared);
+    auto* dst = static_cast<PtMaterialGpu*>(materialTable.contents);
+    for (size_t gi = 0; gi < scene.groups.size(); gi++) {
+      const Group& g = scene.groups[gi];
+      const Material& m = g.material;
+      const float kind = g.placeholder ? 2.0f : m.transparent() ? 1.0f : 0.0f;
+      dst[gi] = {simd_make_float4(m.base[0], m.base[1], m.base[2], m.alpha),
+                 simd_make_float4(m.roughness, m.metalness, m.clearcoat, kind)};
+    }
   }
-  s.materialTable = materials.empty() ? nil : [s.device->device newBufferWithBytes:materials.data() length:materials.size() * sizeof(PtMaterialGpu) options:MTLResourceStorageModeShared];
-  std::vector<PtMeshGpu> refs;
-  for (const PartStructure& p : s.structures) refs.push_back({p.vertices.gpuAddress, p.indices.gpuAddress});
-  s.meshTable = refs.empty() ? nil : [s.device->device newBufferWithBytes:refs.data() length:refs.size() * sizeof(PtMeshGpu) options:MTLResourceStorageModeShared];
-  std::vector<PtInstanceGpu> table;
-  for (size_t i = 0; i < s.traced.size(); i++) {
-    const float* m = s.traced[i].model;
-    // Columns of the 3x3 part: their cross products are the cofactor's columns, which carry normals.
-    const simd_float3 c0 = simd_make_float3(m[0], m[4], m[8]), c1 = simd_make_float3(m[1], m[5], m[9]), c2 = simd_make_float3(m[2], m[6], m[10]);
-    const float sign = simd_dot(c0, simd_cross(c1, c2)) < 0 ? -1.0f : 1.0f;
-    PtInstanceGpu g{};
-    for (int r = 0; r < 3; r++) g.row[r] = simd_make_float4(m[4 * r], m[4 * r + 1], m[4 * r + 2], m[4 * r + 3]);
-    g.ncol[0] = simd_make_float4(simd_cross(c1, c2) * sign, 0);
-    g.ncol[1] = simd_make_float4(simd_cross(c2, c0) * sign, 0);
-    g.ncol[2] = simd_make_float4(simd_cross(c0, c1) * sign, 0);
-    g.structure = s.tracedStructure[i];
-    g.material = s.traced[i].material;
-    table.push_back(g);
+
+  if (structures.empty()) {
+    meshTable = nil;
+  } else {
+    if (!meshTableRing[ring] || meshTableCount[ring] != structures.size()) {
+      const size_t meshBytes = structures.size() * sizeof(PtMeshGpu);
+      meshTableRing[ring] = ensureBuf(meshTableRing[ring], meshBytes, MTLResourceStorageModeShared);
+      auto* dst = static_cast<PtMeshGpu*>(meshTableRing[ring].contents);
+      for (size_t i = 0; i < structures.size(); i++) {
+        dst[i] = {structures[i].vertices.gpuAddress, structures[i].indices.gpuAddress};
+      }
+      meshTableCount[ring] = structures.size();
+    }
+    meshTable = meshTableRing[ring];
   }
-  s.instanceTable = table.empty() ? nil : [s.device->device newBufferWithBytes:table.data() length:table.size() * sizeof(PtInstanceGpu) options:MTLResourceStorageModeShared];
-  s.instances = nil;
-  s.instanceDescriptors = nil;
-  if (!s.traced.empty()) {
-    s.instanceDescriptors = [s.device->device newBufferWithLength:s.traced.size() * sizeof(MTLAccelerationStructureInstanceDescriptor) options:MTLResourceStorageModeShared];
-    auto* out = static_cast<MTLAccelerationStructureInstanceDescriptor*>(s.instanceDescriptors.contents);
-    for (size_t i = 0; i < s.traced.size(); i++) {
-      const float* m = s.traced[i].model;
+
+  if (traced.empty()) {
+    instanceTable = nil;
+    instanceDescriptors = nil;
+    instances = nil;
+  } else {
+    const size_t tableBytes = traced.size() * sizeof(PtInstanceGpu);
+    instanceTable = ensureBuf(instanceTableRing[ring], tableBytes, MTLResourceStorageModeShared);
+    auto* tableDst = static_cast<PtInstanceGpu*>(instanceTable.contents);
+
+    const size_t descBytes = traced.size() * sizeof(MTLAccelerationStructureInstanceDescriptor);
+    instanceDescriptors = ensureBuf(instanceDescRing[ring], descBytes, MTLResourceStorageModeShared);
+    auto* descDst = static_cast<MTLAccelerationStructureInstanceDescriptor*>(instanceDescriptors.contents);
+
+    for (size_t i = 0; i < traced.size(); i++) {
+      const float* m = traced[i].model;
+      const simd_float3 c0 = simd_make_float3(m[0], m[4], m[8]);
+      const simd_float3 c1 = simd_make_float3(m[1], m[5], m[9]);
+      const simd_float3 c2 = simd_make_float3(m[2], m[6], m[10]);
+      const float sign = simd_dot(c0, simd_cross(c1, c2)) < 0 ? -1.0f : 1.0f;
+      PtInstanceGpu& g = tableDst[i];
+      for (int r = 0; r < 3; r++) g.row[r] = simd_make_float4(m[4 * r], m[4 * r + 1], m[4 * r + 2], m[4 * r + 3]);
+      g.ncol[0] = simd_make_float4(simd_cross(c1, c2) * sign, 0);
+      g.ncol[1] = simd_make_float4(simd_cross(c2, c0) * sign, 0);
+      g.ncol[2] = simd_make_float4(simd_cross(c0, c1) * sign, 0);
+      g.structure = tracedStructure[i];
+      g.material = traced[i].material;
+      g.pad[0] = g.pad[1] = 0;
+
       MTLAccelerationStructureInstanceDescriptor d{};
       for (int c = 0; c < 4; c++) d.transformationMatrix.columns[c] = MTLPackedFloat3Make(m[c], m[4 + c], m[8 + c]);
       d.options = MTLAccelerationStructureInstanceOptionOpaque;
       d.mask = 0xFF;
       d.intersectionFunctionTableOffset = 0;
-      d.accelerationStructureIndex = s.tracedStructure[i];
-      out[i] = d;
+      d.accelerationStructureIndex = tracedStructure[i];
+      descDst[i] = d;
     }
-    NSMutableArray<id<MTLAccelerationStructure>>* parts = [NSMutableArray arrayWithCapacity:s.structures.size()];
-    for (const PartStructure& p : s.structures) [parts addObject:p.structure];
+
+    NSMutableArray<id<MTLAccelerationStructure>>* partsArr = [NSMutableArray arrayWithCapacity:structures.size()];
+    for (const PartStructure& p : structures) [partsArr addObject:p.structure];
     auto descriptor = [MTLInstanceAccelerationStructureDescriptor descriptor];
-    descriptor.instancedAccelerationStructures = parts;
-    descriptor.instanceCount = s.traced.size();
-    descriptor.instanceDescriptorBuffer = s.instanceDescriptors;
+    descriptor.instancedAccelerationStructures = partsArr;
+    descriptor.instanceCount = traced.size();
+    descriptor.instanceDescriptorBuffer = instanceDescriptors;
     descriptor.instanceDescriptorType = MTLAccelerationStructureInstanceDescriptorTypeDefault;
-    const MTLAccelerationStructureSizes need = [s.device->device accelerationStructureSizesWithDescriptor:descriptor];
-    s.instances = [s.device->device newAccelerationStructureWithSize:need.accelerationStructureSize];
-    id<MTLBuffer> scratch = [s.device->device newBufferWithLength:std::max<NSUInteger>(need.buildScratchBufferSize, 16) options:MTLResourceStorageModePrivate];
-    id<MTLCommandBuffer> commands = [s.device->queue commandBuffer];
-    id<MTLAccelerationStructureCommandEncoder> encoder = [commands accelerationStructureCommandEncoder];
-    [encoder buildAccelerationStructure:s.instances descriptor:descriptor scratchBuffer:scratch scratchBufferOffset:0];
-    [encoder endEncoding];
-    [commands commit];
-    [commands waitUntilCompleted];
+    descriptor.usage = fastBuild ? MTLAccelerationStructureUsagePreferFastBuild : MTLAccelerationStructureUsageNone;
+    const MTLAccelerationStructureSizes need = [dev accelerationStructureSizesWithDescriptor:descriptor];
+    if (!tlasRing[ring] || tlasCap[ring] < need.accelerationStructureSize) {
+      const NSUInteger grown = std::max<NSUInteger>(need.accelerationStructureSize + need.accelerationStructureSize / 4, 256);
+      tlasRing[ring] = [dev newAccelerationStructureWithSize:grown];
+      tlasCap[ring] = grown;
+    }
+    instances = tlasRing[ring];
+    id<MTLBuffer> scratch = ensureBuf(tlasScratchRing[ring], std::max<size_t>(need.buildScratchBufferSize, 16), MTLResourceStorageModePrivate);
+
+    if (commands != nil) {
+      id<MTLAccelerationStructureCommandEncoder> encoder = [commands accelerationStructureCommandEncoder];
+      [encoder buildAccelerationStructure:instances descriptor:descriptor scratchBuffer:scratch scratchBufferOffset:0];
+      [encoder endEncoding];
+    } else {
+      id<MTLCommandBuffer> syncCmd = [device->queue commandBuffer];
+      id<MTLAccelerationStructureCommandEncoder> encoder = [syncCmd accelerationStructureCommandEncoder];
+      [encoder buildAccelerationStructure:instances descriptor:descriptor scratchBuffer:scratch scratchBufferOffset:0];
+      [encoder endEncoding];
+      [syncCmd commit];
+      [syncCmd waitUntilCompleted];
+    }
   }
-  s.stats.instanceBuildMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+  stats.instanceBuildMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+void PathScene::prepare(const Scene& scene, MeshLibrary& meshes) {
+  impl_->prepareInto(scene, meshes, nil, 0, false);
 }
 
 }  // namespace bmr

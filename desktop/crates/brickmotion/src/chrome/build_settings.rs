@@ -292,6 +292,24 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                 }
             });
 
+            inset_group(ui, |ui| {
+                Frame::NONE.inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 7.0;
+                    ui.label(RichText::new("Join parts").size(12.5).color(t.text1));
+                    let mut at = usize::from(draft.join_at_model);
+                    if segmented(ui, &t, "bs-join", &["At the Side", "At the Model"], &mut at, !draft.standard_planner) {
+                        draft.join_at_model = at == 1;
+                        commit_settings = Some(*draft);
+                    }
+                    let help = if draft.join_at_model {
+                        "Parts that go in together are joined just in front of their place."
+                    } else {
+                        "Parts that go in together are joined on the floor beside the model."
+                    };
+                    ui.label(RichText::new(help).size(11.0).color(t.text3));
+                });
+            });
+
             // 4. Advanced (folded)
             disclosure(ui, &t, "bs-advanced", "Advanced", "Planner, clearance, grown units", false, |ui| {
                 inset_group(ui, |ui| {
@@ -347,6 +365,11 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                     if switch_row(ui, &t, "Split grown units", &mut draft.clean_grown_units, native_now) {
                         commit_settings = Some(*draft);
                     }
+                    hairline(ui);
+
+                    if switch_row(ui, &t, "Animate flagged parts", &mut draft.animate_flagged, native_now) {
+                        commit_settings = Some(*draft);
+                    }
                 });
             });
 
@@ -369,7 +392,9 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                 && app.build_settings.draft.standard_planner == defaults.standard_planner
                 && (app.build_settings.draft.clearance - defaults.clearance).abs() < 1e-4
                 && (app.build_settings.draft.corner - defaults.corner).abs() < 1e-4
-                && app.build_settings.draft.clean_grown_units == defaults.clean_grown_units;
+                && app.build_settings.draft.clean_grown_units == defaults.clean_grown_units
+                && app.build_settings.draft.animate_flagged == defaults.animate_flagged
+                && app.build_settings.draft.join_at_model == defaults.join_at_model;
             if secondary_button(ui, &t, "Restore Defaults", !is_default).clicked() {
                 app.build_settings.draft = defaults;
                 commit_settings = Some(defaults);

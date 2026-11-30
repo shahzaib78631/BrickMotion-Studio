@@ -166,6 +166,8 @@ BMFFI_API BmMat3 bm_session_axes_of(const BmSession* s, uint32_t piece);
 BMFFI_API BmString bm_session_copy(const BmSession* s, const uint32_t* pieces, size_t n);
 BMFFI_API BmChange bm_session_paste(BmSession* s, const char* ldraw_text, BmVec3 offset);
 BMFFI_API BmCamera bm_viewport_camera(const BmViewport* v);
+/// The shot without the moves the Intro and the Hero lay on it.
+BMFFI_API BmCamera bm_viewport_shot_camera(const BmViewport* v);
 BMFFI_API BmVec3 bm_viewport_selection_center(BmViewport* v);
 BMFFI_API BmVec3 bm_arrow_axis(BmCamera camera, BmArrow arrow);
 
@@ -299,6 +301,8 @@ BMFFI_API BmChange bm_session_delete_step(BmSession* s, size_t at);
 BMFFI_API BmChange bm_session_move_step(BmSession* s, size_t from, size_t to);
 BMFFI_API BmChange bm_session_split_step(BmSession* s, size_t at, const uint32_t* pieces, size_t n);
 BMFFI_API BmChange bm_session_merge_steps(BmSession* s, size_t first);
+/// How long the build waits after step `at`: 0 not at all; negative as the planner has it.
+BMFFI_API BmChange bm_session_set_step_pause(BmSession* s, size_t at, double seconds);
 BMFFI_API BmChange bm_session_set_step_fields(BmSession* s, size_t at, const char* title, const char* notes,
                                               double pause_after, bool pin_order, bool continuing);
 BMFFI_API BmChange bm_session_move_to_step(BmSession* s, const uint32_t* pieces, size_t n, size_t step);
@@ -386,8 +390,14 @@ typedef struct {
   int32_t depth;
   double start, end, attach;
   bool has_attach;
-  const char* name;  ///< the last element of its path
+  const char* name;
   size_t pieces;
+  const char* reason;  ///< why its pieces are joined first ("" when they are not)
+  uint8_t choice;      ///< where the author wants it joined: 0 automatic, 1 side, 2 model, 3 one by one
+  uint8_t joined;      ///< where it is joined; 0: its pieces fly straight into the model
+  bool from_file;      ///< a submodel of the file, not a group the planner made
+  bool adjustable;
+  bool needed;         ///< one of its pieces has no way in alone
 } BmLaneSubmodel;
 
 /// `s` may be NULL (submodel uses are then not resolved).
@@ -427,9 +437,25 @@ BMFFI_API double bm_tick_interval(double duration, double width);
 // ---- Arrivals, sequence and step order ----
 BMFFI_API BmChange bm_session_move_arrival(BmSession* s, const uint32_t* pieces, size_t n, size_t step, size_t before,
                                            bool force);
+BMFFI_API BmChange bm_session_move_arrival_in_order(BmSession* s, const uint32_t* pieces, size_t n, size_t step,
+                                                    size_t before, bool force, const uint32_t* order, size_t order_n);
 BMFFI_API BmChange bm_session_reorder_arrival(BmSession* s, size_t step, size_t from, size_t to);
+BMFFI_API BmChange bm_session_reorder_arrival_in_order(BmSession* s, size_t step, size_t from, size_t to,
+                                                       const uint32_t* order, size_t order_n);
 BMFFI_API BmChange bm_session_set_arrival_pinned(BmSession* s, const uint32_t* pieces, size_t n, bool pinned);
+BMFFI_API BmChange bm_session_set_arrival_pinned_in_order(BmSession* s, const uint32_t* pieces, size_t n, bool pinned,
+                                                          const uint32_t* order, size_t order_n);
 BMFFI_API size_t bm_session_arrival_pins(const BmSession* s, uint32_t* out, size_t cap);
+typedef struct {
+  bool move, turn_model, frame;
+  double degrees, elevation, margin;
+} BmHeroSettings;
+
+BMFFI_API BmHeroSettings bm_session_hero_settings(const BmSession* s);
+BMFFI_API BmChange bm_session_set_hero_settings(BmSession* s, BmHeroSettings hero);
+/// Whether a still camera moves in over the Intro, or orbits over the Hero.
+BMFFI_API bool bm_session_sequence_move(const BmSession* s, BmSegment segment);
+BMFFI_API BmChange bm_session_set_sequence_move(BmSession* s, BmSegment segment, bool on);
 BMFFI_API BmChange bm_session_set_sequence_duration(BmSession* s, BmSegment segment, double seconds);
 BMFFI_API BmChange bm_session_regenerate_steps(BmSession* s, const uint32_t* order, size_t n);
 BMFFI_API BmChange bm_session_move_to_new_step(BmSession* s, const uint32_t* pieces, size_t n, size_t index);
@@ -445,10 +471,14 @@ typedef struct {
   BmBuildOrder order;
   BmFlightShape flight;
   bool clean_grown_units;
+  bool animate_flagged;
   double pieces_per_second, gap, step_pause, clearance, corner, video_seconds;
+  bool join_at_model;
 } BmBuildSettings;
 
 BMFFI_API BmBuildSettings bm_session_build_settings(const BmSession* s);
+/// Where a group (a lane submodel's pieces) is joined: 0 automatic, 1 side, 2 model, 3 one by one.
+BMFFI_API BmChange bm_session_set_join(BmSession* s, const uint32_t* pieces, size_t n, bool from_file, uint8_t mode);
 BMFFI_API BmChange bm_session_set_build_settings(BmSession* s, BmBuildSettings settings);
 
 /// Returned strings point into thread-local storage valid until the next staging read; copy at once.
@@ -473,6 +503,40 @@ BMFFI_API BmVec3 bm_viewport_drag_waiting_part(BmViewport* v, double x, double y
 BMFFI_API BmVec3 bm_viewport_end_waiting_drag(BmViewport* v);
 BMFFI_API BmChange bm_session_shift_waiting_part(BmSession* s, uint32_t piece, BmVec3 delta);
 BMFFI_API BmVec3 bm_session_waiting_shift(const BmSession* s, uint32_t piece);
+
+typedef struct BmAssemblyPlanes BmAssemblyPlanes;
+
+typedef struct {
+  double x, z, angle;
+} BmAssemblySpot;
+
+/// Strings live until `bm_assembly_planes_free`.
+typedef struct {
+  uint64_t item;
+  const char *model, *item_id, *submodel, *path, *label;
+  int32_t depth;
+  bool main, placed;
+  BmAssemblySpot spot, display;
+  bool has_display;
+  BmVec3 raw_min, raw_max;
+  double floor_y;
+  const char* warning;
+} BmAssemblyPlaneRow;
+
+BMFFI_API BmAssemblyPlanes* bm_session_assembly_planes(const BmSession* s);
+BMFFI_API BmAssemblyPlanes* bm_viewport_assembly_planes(const BmViewport* v);
+BMFFI_API bool bm_assembly_planes_loose_pieces_follow(const BmAssemblyPlanes* p);
+BMFFI_API bool bm_assembly_planes_show_model_at_spot(const BmAssemblyPlanes* p);
+BMFFI_API bool bm_assembly_planes_focused_is_root(const BmAssemblyPlanes* p);
+BMFFI_API size_t bm_assembly_planes_len(const BmAssemblyPlanes* p);
+BMFFI_API BmAssemblyPlaneRow bm_assembly_planes_at(const BmAssemblyPlanes* p, size_t i);
+BMFFI_API void bm_assembly_planes_free(BmAssemblyPlanes* p);
+/// `spot == NULL` resets the plane to automatic placement.
+BMFFI_API BmChange bm_session_set_assembly_spot(BmSession* s, uint64_t item, const BmAssemblySpot* spot,
+                                                bool continuing);
+BMFFI_API BmChange bm_session_set_assembly_spot_options(BmSession* s, bool loose_pieces_follow,
+                                                        bool show_model_at_spot);
+BMFFI_API bool bm_viewport_floor_point(const BmViewport* v, double x, double y, double level_y, BmVec3* out);
 
 typedef enum { BM_SNAP_PHYSICAL, BM_SNAP_RECORDED, BM_SNAP_SYNTHESISED } BmSnapSource;
 typedef enum { BM_SNAP_ALL, BM_SNAP_FREESOUND, BM_SNAP_OPENGAMEART } BmSnapLibrary;
@@ -671,6 +735,8 @@ BMFFI_API BmChange bm_session_set_camera_key(BmSession* s, int32_t clock, BmCame
 BMFFI_API BmChange bm_session_set_camera_move(BmSession* s, int32_t clock, BmCameraMove move, bool continuing);
 BMFFI_API BmChange bm_session_choose_camera_preset(BmSession* s, int32_t clock, const char* from, const char* preset,
                                                    double distance);
+/// Takes Auto-Direct's keys and moves off the track; those made by hand stay.
+BMFFI_API BmChange bm_session_stop_auto_direct(BmSession* s, int32_t clock);
 BMFFI_API BmChange bm_session_clear_camera_track(BmSession* s, int32_t clock);
 /// "track", "automatic" or "buildView".
 BMFFI_API BmString bm_session_export_camera(const BmSession* s);
@@ -814,6 +880,8 @@ typedef struct {
   bool present;
   double yaw_deg, pitch_deg, fov_deg;
   bool orthographic;
+  bool framed;  ///< filmed from `distance` before `target`, rather than framed for the shape
+  double target[3], distance;
 } BmViewAngles;
 /// Enums as bmapp's, in order: source Build/Keyframes/Turntable; shape Landscape/Vertical/Portrait/
 /// Square; resolution Small/Standard/Large; quality Compact/Standard/High; camera Director/Track/
@@ -855,6 +923,11 @@ BMFFI_API BmFrameSize bm_movie_size(int32_t shape, int32_t resolution);
 BMFFI_API BmFrameSize bm_still_size(int32_t shape, bool large);
 BMFFI_API int32_t bm_movie_bit_rate(int32_t width, int32_t height, int32_t fps, int32_t quality);
 BMFFI_API BmViewAngles bm_view_angles(BmCamera camera);
+/// Looks through an export's camera framed for `aspect`; the output frame is the middle `share` of
+/// the view's height. camera: 0 director, 1 track, 2 viewport angle, 3 saved, 4 turntable, 5 still.
+BMFFI_API void bm_viewport_film(BmViewport* v, int32_t camera, double aspect, double share, BmViewAngles angles,
+                                const char* scene_camera_id);
+BMFFI_API void bm_viewport_end_film(BmViewport* v);
 BMFFI_API BmStrings* bm_movie_arguments(BmMovieChoice choice);
 BMFFI_API BmString bm_movie_summary(BmMovieChoice choice);
 BMFFI_API BmStrings* bm_still_arguments(BmStillChoice choice, BmRenderLook look);

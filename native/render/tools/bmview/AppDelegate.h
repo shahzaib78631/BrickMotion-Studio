@@ -18,5 +18,5 @@ struct BmViewWorldLaunch {
 
 /// Opens one model in one window; the app ends when the window closes.
 @interface AppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
-- (instancetype)initWithFile:(NSString*)path play:(BOOL)play raytracedGlass:(BOOL)raytracedGlass rtpt:(BOOL)rtpt noPlan:(BOOL)noPlan correct:(BOOL)correct cleanGrown:(BOOL)cleanGrown order:(bm::plan::Order)order flight:(bm::plan::FlightShape)flight planner:(bm::plan::Planner)planner worldLaunch:(BmViewWorldLaunch)worldLaunch;
+- (instancetype)initWithFile:(NSString*)path play:(BOOL)play raytracedGlass:(BOOL)raytracedGlass rtpt:(BOOL)rtpt noPlan:(BOOL)noPlan correct:(BOOL)correct cleanGrown:(BOOL)cleanGrown animateFlagged:(int)animateFlagged order:(bm::plan::Order)order flight:(bm::plan::FlightShape)flight planner:(bm::plan::Planner)planner worldLaunch:(BmViewWorldLaunch)worldLaunch;
 @end

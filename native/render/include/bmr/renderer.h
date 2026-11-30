@@ -30,6 +30,17 @@ struct FrameOptions {
   /// noise-free glass-only instanced RT (150+ FPS, no path tracing).
   bool studioLook = false;
   bool worldGi = false;
+  /// An interactive view: the studio light volume is baked on a worker while the last one is
+  /// still shown. Off, every frame waits for its own (stills, movies). Needed because a viewer may
+  /// also draw offscreen.
+  bool liveWorldGi = false;
+  /// A movie: every frame's light volume is baked for it, on one lattice and from the last frame's
+  /// (see WorldGiCache).
+  bool movieWorldGi = false;
+  /// Offscreen, raster only: draw without waiting, and keep the picture for Renderer::kept(keepAs - 1).
+  /// 0: wait for it, for readback(). 1 or 2: two frames may be in hand, so that the CPU prepares
+  /// one while the GPU draws the other.
+  int keepAs = 0;
   bool worldGiOcclusion = true;  ///< allow A/B of baked studio visibility without rebaking
   bool plasticMatch = false;
   /// Real-time physically-decoupled Metal Neural Shader: 3D multi-ring horizon/bent-normal feature
@@ -111,6 +122,8 @@ class Renderer {
   FrameStats draw(const Camera& camera, const FrameOptions& options = {}, void* drawable = nullptr);
   /// The last frame drawn without a drawable. Empty if there is none.
   Image readback();
+  /// Waits for the frame drawn with FrameOptions::keepAs == slot + 1. Empty if there is none.
+  Image kept(int slot);
   /// The GPU time of the most recent frame that has finished (frames drawn into a drawable finish later).
   double lastGpuMs() const;
 

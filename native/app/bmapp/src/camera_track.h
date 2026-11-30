@@ -131,5 +131,7 @@ Json autoDirect(const DirectorBuild& build, const DirectorOptions& options);
 /// autoDirect.ts mergeAuto: the fresh automatic track with the hand-made keys (kept, held
 /// inside the video) and moves of `existing`; automatic keys within 0.4 s of one make way.
 Json mergeAuto(const Json& existing, const Json& autoTrack, double duration);
+/// The track without its automatic keys and moves; those made by hand stay.
+Json withoutDirector(Json track);
 
 }  // namespace bmapp::camtrack

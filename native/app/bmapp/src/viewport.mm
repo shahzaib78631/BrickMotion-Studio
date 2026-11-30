@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include "animation_authoring.h"
 #include "animation_keys.h"
+#include "assembly_planes.h"
 #include "camera_track.h"
 #include "bm/jobs.h"
 #include "bm/plan/timeline.h"
@@ -110,7 +111,7 @@ std::pair<double, double> addSequenceClips(bm::plan::Timeline& timeline, const b
   if (timeline.flights.empty()) return {};
   for (auto& flight : timeline.flights) {
     flight.startFrame += intro;
-    if (flight.appearFrame > 0 || !bm::plan::flown(flight.flag)) flight.appearFrame += intro;
+    if (flight.appearFrame > 0 || flight.frames <= 0) flight.appearFrame += intro;
   }
   const int buildEnd = timeline.frames + intro;
   timeline.frames = buildEnd + hero;
@@ -134,7 +135,7 @@ std::pair<double, double> addSequenceClips(bm::plan::Timeline& timeline, const b
 }
 
 BuildTimeline describe(const bm::Model& model, const bm::plan::Plan& plan, const bm::plan::Timeline& timeline, double fps, uint64_t version,
-                       std::pair<double, double> build) {
+                       std::pair<double, double> build, const bm::plan::Style& style, bool standard) {
   BuildTimeline out;
   out.version = version;
   out.framesPerSecond = fps;
@@ -172,6 +173,30 @@ BuildTimeline describe(const bm::Model& model, const bm::plan::Plan& plan, const
   }
   std::stable_sort(out.flights.begin(), out.flights.end(),
                    [](const BuildFlightRow& a, const BuildFlightRow& b) { return a.start < b.start; });
+  const auto partName = [&](uint32_t piece) {
+    std::string name = piece < model.pieces().size() ? model.pieces()[piece].part : std::string{};
+    if (name.size() > 4 && name.compare(name.size() - 4, 4, ".dat") == 0) name.resize(name.size() - 4);
+    return name;
+  };
+  const auto groupName = [&](const std::vector<uint32_t>& pieces) {
+    std::string name = partName(pieces.front());
+    if (pieces.size() == 2) name += " + " + partName(pieces[1]);
+    else if (pieces.size() > 2) name += " + " + std::to_string(pieces.size() - 1) + " more";
+    return name;
+  };
+  const auto modeOf = [](bm::plan::Join join) {
+    return join == bm::plan::Join::Model ? JoinMode::Model : join == bm::plan::Join::Apart ? JoinMode::OneByOne : JoinMode::Side;
+  };
+  // The planner's own move for a group, however deep.
+  std::function<const bm::plan::Move*(const bm::plan::Plan&, const bm::plan::Move&, const std::vector<uint32_t>&)> moveOf =
+      [&](const bm::plan::Plan& owner, const bm::plan::Move& move, const std::vector<uint32_t>& pieces) -> const bm::plan::Move* {
+    if (move.unit.pieces == pieces) return &move;
+    if (move.sub < 0 || static_cast<size_t>(move.sub) >= owner.subs.size()) return nullptr;
+    const auto& sub = owner.subs[static_cast<size_t>(move.sub)];
+    for (const auto& inner : sub.moves)
+      if (const auto* found = moveOf(sub, inner, pieces)) return found;
+    return nullptr;
+  };
   std::vector<int> firstChild(timeline.flights.size(), INT_MAX);
   for (const auto& flight : timeline.flights) {
     int parent = flight.parent;
@@ -186,10 +211,71 @@ BuildTimeline describe(const bm::Model& model, const bm::plan::Plan& plan, const
     const auto& pieces = bm::plan::piecesOf(flight, plan);
     if (pieces.empty()) continue;
     const auto& path = model.pieces()[pieces.front()].path;
-    if (path.size() <= static_cast<size_t>(flight.depth)) continue;
-    out.submodels.push_back({static_cast<int>(index), flight.depth, firstChild[index] / fps, flight.startFrame / fps,
-                            (flight.startFrame + flight.frames) / fps,
-                            {path.begin(), path.begin() + flight.depth + 1}, pieces});
+    const bm::plan::Move* move = standard || flight.move >= plan.moves.size() ? nullptr : moveOf(plan, plan.moves[flight.move], pieces);
+    const bool fromFile = move ? move->source == bm::plan::UnitSource::Authored : path.size() > static_cast<size_t>(flight.depth);
+    if (!fromFile && !move) continue;
+    BuildSubmodelRow row;
+    row.flight = static_cast<int>(index), row.depth = flight.depth;
+    row.start = firstChild[index] / fps, row.attach = flight.startFrame / fps, row.end = (flight.startFrame + flight.frames) / fps;
+    row.pieces = pieces;
+    row.fromFile = fromFile;
+    if (fromFile) {  // the deepest submodel all its pieces are in
+      size_t shared = path.size();
+      for (uint32_t piece : pieces) {
+        const auto& other = model.pieces()[piece].path;
+        size_t k = 0;
+        while (k < shared && k < other.size() && other[k] == path[k]) ++k;
+        shared = k;
+      }
+      row.path.assign(path.begin(), path.begin() + static_cast<std::ptrdiff_t>(move ? shared : static_cast<size_t>(flight.depth) + 1));
+    }
+    row.name = row.path.empty() ? groupName(pieces) : row.path.back();
+    row.joined = flight.atModel ? JoinMode::Model : JoinMode::Side;
+    if (move) {
+      row.adjustable = true;
+      if (const auto* choice = bm::plan::joinChoice(style.joins, model, pieces, move->source)) row.choice = modeOf(choice->join);
+      const std::string stuck = partName(move->stuck), by = partName(move->stuckBy);
+      row.needed = !stuck.empty();
+      if (fromFile) row.reason = "A submodel of the file, joined before it goes in.";
+      else if (stuck.empty()) row.reason = "Joined first: its pieces only go in together.";
+      else if (move->stuckWhy == bm::plan::Flag::NoDirection) row.reason = "Joined first: " + stuck + " holds on to its neighbours in more than one direction, so it cannot go in alone.";
+      else if (by.empty() || move->stuckBy == move->stuck) row.reason = "Joined first: " + stuck + " has no way in alone.";
+      else row.reason = "Joined first: alone, " + stuck + " cannot get in past " + (by == stuck ? "another " : "") + by + ".";
+      if (flight.keptAside) row.reason += " There is no clear room at the model, so it is joined at the side.";
+      if (flight.keptAside && row.choice == JoinMode::Model) out.notes.push_back(row.name + " is joined at the side: there is no clear room for it at the model.");
+    }
+    out.submodels.push_back(std::move(row));
+  }
+  // Groups the author has taken apart: still on the lane, so they can be joined again.
+  for (const auto& choice : style.joins) {
+    if (standard || choice.join != bm::plan::Join::Apart || choice.pieces.size() < 2) continue;
+    BuildSubmodelRow row;
+    row.start = std::numeric_limits<double>::infinity();
+    for (uint32_t piece : choice.pieces) {
+      if (piece >= owners.size() || owners[piece] < 0) continue;
+      const auto& flight = timeline.flights[owners[piece]];
+      row.start = std::min(row.start, flight.startFrame / fps);
+      row.end = std::max(row.end, (flight.startFrame + flight.frames) / fps);
+      row.depth = std::max(row.depth, flight.depth);
+      row.needed = row.needed || (!bm::plan::flown(flight.flag));
+    }
+    if (!(row.end >= row.start)) continue;
+    row.attach = -1;
+    row.flight = -2 - static_cast<int>(out.submodels.size());  // no flight of its own
+    row.pieces = choice.pieces;
+    row.fromFile = choice.use;
+    if (choice.use) row.path = model.pieces()[choice.pieces.front()].path;
+    for (uint32_t piece : choice.pieces) {
+      const auto& other = model.pieces()[piece].path;
+      size_t k = 0;
+      while (k < row.path.size() && k < other.size() && other[k] == row.path[k]) ++k;
+      row.path.resize(k);
+    }
+    row.name = row.path.empty() ? groupName(choice.pieces) : row.path.back();
+    row.adjustable = true;
+    row.choice = row.joined = JoinMode::OneByOne;
+    row.reason = row.needed ? "Built one by one: a piece passes through another on its way in." : "Built one by one, straight into the model.";
+    out.submodels.push_back(std::move(row));
   }
   return out;
 }
@@ -274,10 +360,106 @@ struct Viewport::Impl {
   bool placementShowsMove = false;
 
   bm::Model* model() const { return session->impl().model.get(); }
-  double aspect() const { return height > 0 ? double(width) / height : 1.0; }
+  double viewAspect() const { return height > 0 ? double(width) / height : 1.0; }
+  /// The shape cameras frame for: the output's while filming, else the view's.
+  double aspect() const { return film ? film->aspect : viewAspect(); }
+  /// While an export panel is open the view looks through the export's camera. The output frame
+  /// takes `share` of the view's height, in its middle; around it is more of the same shot.
+  struct Film {
+    FilmCamera camera = FilmCamera::Director;
+    double aspect = 1, share = 1;
+    bmr::OrbitCamera keepOrbit;
+    bool keepOrthographic = false, keepDirector = false, keepTrackOff = false;
+  };
+  std::optional<Film> film;
+  double shownFov() const { return film ? 2 * std::atan(std::tan(orbit.fovY / 2) / film->share) : orbit.fovY; }
+  bool introMove = true;
+  HeroSettings hero;
+  /// How far (radians) the Hero has turned by now, whichever turns: the web's heroAround.
+  double heroTurn() const {
+    const double at = frame / fps(), end = presentation.buildEnd;
+    if (!hero.move || frame < 0 || keyframes || !planned || end <= 0 || at <= end) return 0;
+    if (film && (film->camera == FilmCamera::Still || film->camera == FilmCamera::Turntable)) return 0;
+    const double u = std::clamp((at - end) / std::max(1e-6, presentation.duration - end), 0.0, 1.0);
+    const double k = std::clamp((at - end) / 0.6, 0.0, 1.0);
+    return hero.degrees * kPi / 180 * u * k * k * (3 - 2 * k);
+  }
+  bm::Box finishedBox() const {
+    return renderer->scene().bounds.transformed(authoredTimeline.sceneTransform * authoredTimeline.seatTransform);
+  }
+  /// The finished model turned as the Hero has it, about its own upright axis: what a camera
+  /// orbiting the other way would see.
+  bm::Xform heroSpin() const {
+    bm::Xform out;
+    const double a = hero.turnModel ? heroTurn() : 0;
+    if (a == 0) return out;
+    const double c = std::cos(a), s = std::sin(a);
+    const bm::Box box = finishedBox();
+    const bm::Vec3 mid = (box.min + box.max) * 0.5;
+    out.r.m[0] = c, out.r.m[2] = -s, out.r.m[6] = s, out.r.m[8] = c;
+    const bm::Vec3 axis{mid.x, 0, mid.z};
+    out.t = axis - out.r * axis;
+    return out;
+  }
+  bool steady = false;  ///< the camera as it stands, without the Intro's and Hero's moves
+  /// The camera as drawn: a still camera (the view, a saved camera) moves in over the Build's Intro
+  /// and orbits over its Hero, always around its own shot. `orbit` stays that shot, so moving the
+  /// view meanwhile moves the shot and nothing has to be put back. A Camera track moves so only where
+  /// it has no keys: before its first (in the Intro), after its last (in the Hero). The director
+  /// plans these moves itself.
+  bmr::OrbitCamera shownOrbit() const {
+    bmr::OrbitCamera out = orbit;
+    if (steady || frame < 0 || keyframes || !planned) return out;
+    if (film && (film->camera == FilmCamera::Still || film->camera == FilmCamera::Turntable)) return out;
+    if (director && !onTrackShot()) return out;
+    const auto ease = [](double u) { u = std::clamp(u, 0.0, 1.0); return u * u * (3 - 2 * u); };
+    const double at = frame / fps(), start = presentation.buildStart, end = presentation.buildEnd;
+    if (director)
+      for (const auto& key : camtrack::keysOf(trackState.track)) {
+        const double t = key.seconds;
+        if ((at < start && t < start - 1e-3) || (at > end && t > end + 1e-3)) return out;
+      }
+    if (introMove && at < start) {
+      // From further out and a little to the side; a short intro moves less.
+      const double far = (1 - ease(at / start)) * std::min(1.0, start);
+      out.distance *= 1 + 0.25 * far;
+      out.azimuth -= kPi / 12 * far;
+    } else if (end > 0 && at > end) {
+      const double from = out.azimuth;
+      if (!hero.turnModel) out.azimuth += heroTurn();
+      if (hero.frame && renderer && !renderer->scene().bounds.empty()) {
+        // Close in over the web's 0.8 s, on a distance that holds the model through the whole turn.
+        const bm::Box box = finishedBox();
+        const double turn = hero.move ? hero.degrees * kPi / 180 : 0, up = hero.elevation * kPi / 180;
+        bmr::OrbitCamera close = bmr::OrbitCamera::fitted(box, out.fovY, aspect(), from, up);
+        for (int i = 1; i <= 12; ++i)
+          close.distance = std::max(close.distance, bmr::OrbitCamera::fitted(box, out.fovY, aspect(), from + turn * i / 12, up).distance);
+        close.distance *= hero.margin;
+        const double k = ease((at - end) / std::clamp((presentation.duration - end) / 2, 0.1, 0.8));
+        out.target = out.target + (close.target - out.target) * k;
+        out.distance *= std::pow(close.distance / out.distance, k);
+        out.elevation += (close.elevation - out.elevation) * k;
+      }
+    }
+    return out;
+  }
+  /// Before the user moves the view off a Camera track's shot: from where it is seen.
+  void takeShown() {
+    if (director && onTrackShot()) orbit = shownOrbit();
+  }
+  /// Pans the shot as the picture is seen.
+  void panShown(double dx, double dy, double viewHeight) {
+    takeShown();
+    const bmr::OrbitCamera before = shownOrbit();
+    bmr::OrbitCamera after = before;
+    after.pan(dx, dy, viewHeight);
+    orbit.target = orbit.target + (after.target - before.target);
+  }
   bmr::Camera camera(const bm::Box& bounds) const {
-    auto out = orbit.camera(aspect(), bounds);
-    if (orthographic) out.orthoHalfHeight = orbit.distance * std::tan(orbit.fovY * 0.5);
+    const bmr::OrbitCamera shown = shownOrbit();
+    auto out = shown.camera(viewAspect(), bounds);
+    out.fovY = shownFov();
+    if (orthographic) out.orthoHalfHeight = shown.distance * std::tan(out.fovY * 0.5);
     if (const auto* shot = onTrackShot()) out.up = camtrack::upLdu(*shot);
     return out;
   }
@@ -303,6 +485,20 @@ struct Viewport::Impl {
     const double at = frame;
     frame = -1;
     if (at >= 0) showFrame(at);
+  }
+
+  /// Displays the model at rest, or positioned at its assembly planes when `showModelAtSpot` is on.
+  void applyRestDisplay() {
+    if (!renderer || !model()) return;
+    const auto poses = assemblySpotRestPoses(session->impl(), restBoxes());
+    if (poses.empty()) {
+      renderer->setRest();
+    } else {
+      static const bm::plan::Plan emptyPlan;
+      static const bm::plan::Timeline emptyTimeline;
+      renderer->setFrame(emptyPlan, emptyTimeline, 0, poses);
+    }
+    dirty = true;
   }
 
   /// The Camera track's last shot, while the camera still stands where it put it: its roll and
@@ -435,6 +631,7 @@ struct Viewport::Impl {
     directorJob.reset();
     directedCamera.reset();
     directedLenses.clear();
+    film.reset();
     authoredTimeline = {};
     ++timelineRevision;
     owners.clear();
@@ -450,6 +647,7 @@ struct Viewport::Impl {
       renderer = bmr::Renderer::create(*pinned->model, *pinned->full, *pinned->low, roundingOf(renderLookOf(session->impl())));
     ok = renderer != nullptr;
     if (ok && width > 0 && height > 0) renderer->resize(width, height);
+    if (ok) applyRestDisplay();
     seen = session->version();
     interactionEnds = 0;
     seenSelection = seenHidden = UINT64_MAX;
@@ -468,6 +666,9 @@ struct Viewport::Impl {
   }
 
   void applyLook() {
+    introMove = sequenceMoveOf(session->impl(), SequenceSegment::Intro);
+    const HeroSettings was = std::exchange(hero, heroSettingsOf(session->impl()));
+    if (hero != was && planned && frame >= 0 && !keyframes && frame < authoredTimeline.frames + 1) poseFrame(frame), dirty = true;
     look = renderLookOf(session->impl());
     lookSeen = session->version();
     if (renderer) renderer->setRounding(roundingOf(look));  // a no-op unless it changed
@@ -499,6 +700,7 @@ struct Viewport::Impl {
     const uint64_t now = session->version();
     if (now != lookSeen) applyLook();
     if (now != seen) {
+
       const auto& log = session->impl().changes;
       const bool presentationOnly = !log.empty() && log.front().version <= seen + 1 && log.back().version == now &&
           std::all_of(log.begin(), log.end(), [&](const Changed& change) {
@@ -514,6 +716,9 @@ struct Viewport::Impl {
         const bool spotsMoved = std::any_of(log.begin(), log.end(), [&](const Changed& change) {
           return change.version > seen && change.waitingSpot;
         });
+        const bool spotChanged = std::any_of(log.begin(), log.end(), [&](const Changed& change) {
+          return change.version > seen && change.assemblySpot;
+        });
         seen = now;
         if (planned) plannedVersion = presentation.version = now;
         if (handKeys && keyframes) readKeys();
@@ -522,9 +727,23 @@ struct Viewport::Impl {
           shiftWaitingParts(planned->plan, authoredTimeline, animationAuthoring(*session).waitingShifts, model()->pieces().size());
           ++timelineRevision;
         }
+        if (spotChanged) {
+          if (planned) {
+            const auto mainSpot = mainAssemblySpotOf(session->impl());
+            const bool follow = loosePiecesFollowOf(session->impl());
+            authoredTimeline.sceneTransform =
+                (mainSpot && follow && session->impl().focus.empty())
+                    ? bm::plan::assemblySpotTransform({mainSpot->x, mainSpot->z, mainSpot->angle}, modelBoundsOf(session->impl()))
+                    : bm::Xform{};
+            ++timelineRevision;
+          }
+          if (frame < 0 && !arranged) applyRestDisplay();
+        }
         // shown again: hand keys and dragged spots move pieces; an edited Camera track aims the
         // camera anew (its roll and lens with it) where the director is following it
-        if ((handKeys && keyframes) || (spotsMoved && planned) || (trackEdited && director && !userMoved)) reshow();
+        if ((handKeys && keyframes) || ((spotsMoved || spotChanged) && planned && frame >= 0) ||
+            (trackEdited && director && !userMoved))
+          reshow();
         syncView();
         return;
       }
@@ -540,10 +759,13 @@ struct Viewport::Impl {
       directedCamera.reset();
       directedLenses.clear();
       const bool wasPreviewing = planned || arranged || (keyframes && frame >= 0);
+      const bool spotEdited = std::any_of(log.begin(), log.end(), [&](const Changed& change) {
+        return change.version > seen && change.assemblySpot;
+      });
       planned.reset();
       arranged = false;
       catchUp(now);
-      if (wasPreviewing) renderer->setRest();
+      if (wasPreviewing || spotEdited) applyRestDisplay();
       seen = now;
       frame = -1;
       playing = wantPlay = false;
@@ -672,8 +894,23 @@ struct Viewport::Impl {
         }
         size_t reused = planned ? planned->plan.moves.size() : 0;
         if (!planned && !workspace->connectors) workspace->connectors.emplace(*library, ldraw);
+        // When a main assembly plane is set with loosePiecesFollow OFF, plan and route against the
+        // shifted model while keeping waiting floor bands around the unmoved model footprint.
+        auto planningModel = copy;
+        bm::Xform seatXf;
+        const bool fixedFloorSpot = style.hasAssemblySpot && !style.loosePiecesFollow;
+        if (fixedFloorSpot) {
+          const bm::Box unmovedAll = copy->bounds(*full);
+          if (!unmovedAll.empty()) {
+            seatXf = bm::plan::assemblySpotTransform(style.assemblySpot, unmovedAll);
+            planningModel = std::make_shared<bm::Model>(transformedModel(*copy, seatXf));
+            style.hasFloorLayoutOverride = true;
+            style.floorLayoutOverride = {unmovedAll.min.x, unmovedAll.min.z, unmovedAll.max.x, unmovedAll.max.z};
+            style.spotInverse = seatXf.inverse();
+          }
+        }
         // The local repair re-runs the take-apart sequencer around one piece; other settings plan whole.
-        const bool repairable = options.order == bm::plan::Order::Reverse && !options.cleanGrownUnits;
+        const bool repairable = options.order == bm::plan::Order::Reverse && !options.cleanGrownUnits && !fixedFloorSpot;
         if (!useStandard && !planned && rewind && earlier && repairable) {
           if (auto local = replanMove(*earlier, *copy, moved, *rewind, *full, *workspace->connectors,
                                       workspace->shapes, style, options, workspace->flightChecks)) {
@@ -685,16 +922,17 @@ struct Viewport::Impl {
           auto result = std::make_shared<bmtools::Planned>();
           auto& sources = *workspace->connectors;
           if (useStandard) {
-            result->graph = bm::connect::buildGraph(*copy, sources.connectors, &sources.gears);
+            result->graph = bm::connect::buildGraph(*planningModel, sources.connectors, &sources.gears);
           } else {
-            result->plan = bm::plan::planModel(*copy, result->graph, sources.connectors, &sources.gears, *full, workspace->shapes, options);
+            result->plan = bm::plan::planModel(*planningModel, result->graph, sources.connectors, &sources.gears, *full, workspace->shapes, options);
             j->stage.store(PlanStage::CheckingFlights, std::memory_order_relaxed);
           }
           if (!j->cancel.cancelled()) {
             auto* connectors = useStandard ? &sources.connectors : nullptr;
-            result->timeline = bm::plan::buildTimeline(*copy, *full, result->plan, style, options.down,
+            result->timeline = bm::plan::buildTimeline(*planningModel, *full, result->plan, style, options.down,
                                                        connectors, &result->graph, &workspace->shapes, &j->cancel,
                                                        &workspace->flightChecks, options.travelCache);
+            if (fixedFloorSpot) result->timeline.seatTransform = seatXf;
           }
           planned = std::move(result);
         }
@@ -707,13 +945,19 @@ struct Viewport::Impl {
             if (recent.size() > 3) recent.pop_back();
           }
           timeline = planned->timeline;
-          retimeAnimation(*copy, planned->plan, timeline, *authored);
+          const bm::Xform savedScene = timeline.sceneTransform;
+          const bm::Xform savedSeat = timeline.seatTransform;
+          timeline.sceneTransform = {};
+          timeline.seatTransform = {};
+          retimeAnimation(*planningModel, planned->plan, timeline, *authored);
           std::vector<std::string> waitingNotes;
-          orientWaitingParts(*copy, planned->plan, timeline, *authored, *full, workspace->shapes, waitingNotes, j->cancel);
-          swingStaging(*copy, timeline, authored->stagingTurn);
+          orientWaitingParts(*planningModel, planned->plan, timeline, *authored, *full, workspace->shapes, waitingNotes, j->cancel);
+          swingStaging(*planningModel, timeline, authored->stagingTurn);
           shiftWaitingParts(planned->plan, timeline, authored->waitingShifts, copy->pieces().size());
+          timeline.sceneTransform = savedScene;
+          timeline.seatTransform = savedSeat;
           const auto build = addSequenceClips(timeline, style);
-          presentation = describe(*copy, planned->plan, timeline, style.fps, j->version, build);
+          presentation = describe(*copy, planned->plan, timeline, style.fps, j->version, build, style, useStandard);
           presentation.notes.insert(presentation.notes.end(), waitingNotes.begin(), waitingNotes.end());
           presentation.planningMilliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
           presentation.reusedMoves = reused;
@@ -865,7 +1109,8 @@ struct Viewport::Impl {
       for (uint32_t p : bm::plan::piecesOf(flight, planned->plan))
         if (p < boxes.size()) rest.merge(boxes[p]);
       if (rest.empty()) continue;
-      if (flight.parent < 0) out.model.merge(rest);
+      if (flight.parent < 0)
+        out.model.merge(rest.transformed(authoredTimeline.sceneTransform * authoredTimeline.seatTransform));
       const int end = flight.startFrame + flight.frames;
       // where it lands: on its seat, or on its unit's spot while that still waits on the floor
       const bm::Box landed = rest.transformed(bm::plan::motionAt(authoredTimeline, i, static_cast<double>(end)));
@@ -964,11 +1209,19 @@ struct Viewport::Impl {
     }
   }
 
+  /// The Build's pieces at a frame, the finished model turned as the Hero has it.
+  void poseFrame(double f) {
+    const bm::Xform still = authoredTimeline.sceneTransform;
+    authoredTimeline.sceneTransform = heroSpin() * still;
+    renderer->setFrame(planned->plan, authoredTimeline, f);
+    authoredTimeline.sceneTransform = still;
+  }
+
   void showFrame(double f) {
     if (!canShowTime()) return;
     f = std::clamp(f, 0.0, endFrame());
     if (f == frame) return;
-    const bool enteringBuild = frame < 0 && !keyframes && !editorOrbit && !director;
+    const bool enteringBuild = frame < 0 && !keyframes && !editorOrbit && !director && !film;
     if (enteringBuild) editorOrbit = orbit;
     frame = f;
     arranged = false;
@@ -983,7 +1236,7 @@ struct Viewport::Impl {
       if (keyScene.buildLinked && planned) renderer->setFrame(planned->plan, authoredTimeline, buildFrame, keyed);
       else renderer->setFrame(emptyPlan, emptyTimeline, 0, keyed);
     } else {
-      renderer->setFrame(planned->plan, authoredTimeline, f);
+      poseFrame(f);
     }
     if (enteringBuild && !renderer->visibleBounds().empty()) {
       orbit = bmr::OrbitCamera::fitted(renderer->visibleBounds(), orbit.fovY, aspect(), orbit.azimuth, orbit.elevation);
@@ -1070,10 +1323,10 @@ void Viewport::resize(int pixelsWide, int pixelsHigh, double backingScale) {
 
 bool Viewport::draw(void* metalDrawable) {
   bool submitted = false;
-  return drawFrame(metalDrawable, submitted);
+  return drawFrame(metalDrawable, submitted, true);
 }
 
-bool Viewport::drawFrame(void* metalDrawable, bool& submitted) {
+bool Viewport::drawFrame(void* metalDrawable, bool& submitted, bool live) {
   Impl& v = *impl_;
   if (v.session->impl().generation != v.generation) v.reopen();
   if (!v.ok) return false;
@@ -1091,6 +1344,7 @@ bool Viewport::drawFrame(void* metalDrawable, bool& submitted) {
   const bool interactive = v.model()->pieces().size() >= 1500 && gesture;
   bmr::FrameOptions paint = v.options;
   paint.interactive = interactive;
+  paint.liveWorldGi = live;
   if (interactive && v.model()->pieces().size() >= 8000) {
     // Contact shading and glass transport return when the large model comes to rest.
     paint.shadows = paint.ambientOcclusion = false;
@@ -1127,7 +1381,7 @@ bool Picture::copyRGBA(uint8_t* destination, size_t count) const {
 
 Picture Viewport::capture() {
   bool submitted = false;
-  drawFrame(nullptr, submitted);
+  drawFrame(nullptr, submitted, false);  // a picture to keep: its lighting complete
   if (!submitted) return {};
   impl_->dirty = true;
   return readback();
@@ -1191,6 +1445,7 @@ std::string Viewport::exportMovie(const MovieSettings& settings, const std::stri
       const int frames = std::max(1, static_cast<int>(std::ceil(std::nextafter(samples, 0.0))) + (usingKeys ? 1 : 0));
       const auto turntableStart = [&] {
         auto orbit = bmr::OrbitCamera::framing(v.renderer->scene().bounds, v.orbit.fovY, v.aspect());
+        if (settings.framed) orbit.target = {settings.target[0], settings.target[1], settings.target[2]}, orbit.distance = settings.distance;
         orbit.azimuth = v.orbit.azimuth;
         orbit.elevation = v.orbit.elevation;
         return orbit;
@@ -1200,6 +1455,7 @@ std::string Viewport::exportMovie(const MovieSettings& settings, const std::stri
         v.showFrame(0);
         bounds.merge(v.renderer->visibleBounds());
         v.orbit = bmr::OrbitCamera::fitted(bounds, v.orbit.fovY, v.aspect(), v.orbit.azimuth, v.orbit.elevation);
+        if (settings.framed) v.orbit.target = {settings.target[0], settings.target[1], settings.target[2]}, v.orbit.distance = settings.distance;
       }
       if (!settings.snapWave.empty()) {
         if (settings.source != MovieSource::Build || settings.standardPreview || v.session->buildSettings().standardPlanner)
@@ -1207,6 +1463,7 @@ std::string Viewport::exportMovie(const MovieSettings& settings, const std::stri
         const auto& scene = v.renderer->scene();
         const auto boxes = v.restBoxes();
         const auto fixed = v.orbit;
+        v.steady = true;
         const auto screenX = [&](int frame, bm::Vec3 point) {
           if (v.director) v.cameraAt(frame);
           const auto camera = v.camera(scene.bounds);
@@ -1217,6 +1474,7 @@ std::string Viewport::exportMovie(const MovieSettings& settings, const std::stri
         };
         auto snaps = bms::snapEvents(*v.model(), v.planned->graph, v.planned->plan, v.authoredTimeline, boxes, screenX);
         v.orbit = fixed;
+        v.steady = false;
         bms::Mixer mixer(std::move(snaps), v.authoredTimeline.frames, v.fps(),
                          snapOptions(v.session->snapMix(), settings.snapRecordings));
         if (!bms::writeWav(mixer, settings.snapWave)) return "The snap audio could not be written.";
@@ -1227,7 +1485,8 @@ std::string Viewport::exportMovie(const MovieSettings& settings, const std::stri
         logo = loadMovieLogo(settings.logo, settings.width, settings.height, settings.logoCorner, failure);
         if (!logo) return failure;
       }
-      bmtools::encodeMovie(destination, settings.width, settings.height, settings.fps, frames, [&](int index) {
+      // One frame's camera, pose and draw; with `keepAs` it is not waited for.
+      const auto drawn = [&](int index, int keepAs) {
         if (turntable) {
           v.orbit = turntableStart;
           v.orbit.azimuth += 2 * kPi * index / frames;
@@ -1240,10 +1499,12 @@ std::string Viewport::exportMovie(const MovieSettings& settings, const std::stri
           camera.far = savedCamera->farClip;
         }
         bmr::FrameOptions frameOptions = v.withLens(v.options, camera);
+        frameOptions.movieWorldGi = true;
+        frameOptions.keepAs = keepAs;
         frameOptions.exportOneSpp = v.options.realtimePathTrace;
-        auto drawn = v.renderer->draw(camera, frameOptions);
-        if (!drawn.submitted) throw std::runtime_error("Metal could not draw a video frame.");
-        if ((v.options.pathTraced || v.options.realtimePathTrace) && drawn.pathSamples == 0)
+        auto stats = v.renderer->draw(camera, frameOptions);
+        if (!stats.submitted) throw std::runtime_error("Metal could not draw a video frame.");
+        if ((v.options.pathTraced || v.options.realtimePathTrace) && stats.pathSamples == 0)
           throw std::runtime_error("Path tracing is not available on this Mac. Choose another shading in View → Look.");
         // Live Path Traced (v5 Instant-1SPP): single native-res frame is already converged & ghost-free (8x faster export!).
         // Offline Path Traced: accumulate full pathMaxSamples per frame.
@@ -1251,11 +1512,18 @@ std::string Viewport::exportMovie(const MovieSettings& settings, const std::stri
                                            ? 1u
                                            : static_cast<uint32_t>(v.options.pathMaxSamples);
         for (uint32_t before = 0; (v.options.pathTraced || v.options.realtimePathTrace) &&
-                                  drawn.pathSamples > before && drawn.pathSamples < targetSamples;) {
-          before = drawn.pathSamples;
-          drawn = v.renderer->draw(camera, frameOptions);
+                                  stats.pathSamples > before && stats.pathSamples < targetSamples;) {
+          before = stats.pathSamples;
+          stats = v.renderer->draw(camera, frameOptions);
         }
-        auto picture = v.renderer->readback();
+      };
+      // Path tracing and traced glass build scenes on the CPU that the GPU may still be reading.
+      const bool ahead = !v.options.pathTraced && !v.options.realtimePathTrace && !v.options.refractiveGlass;
+      int next = 0;  // the first frame not drawn yet
+      bmtools::encodeMovie(destination, settings.width, settings.height, settings.fps, frames, [&](int index) {
+        if (!ahead) drawn(index, 0);
+        else for (; next < frames && next <= index + 1; ++next) drawn(next, 1 + next % 2);
+        auto picture = ahead ? v.renderer->kept(index % 2) : v.renderer->readback();
         if (logo) composite(picture, *logo);
         return picture;
       }, settings.bitRate);
@@ -1367,18 +1635,20 @@ void Viewport::previewFit(uint32_t piece, const PartPose& pose) {
 void Viewport::clearPlacementPreview() { impl_->clearPlacement(); }
 
 void Viewport::orbit(double dxPoints, double dyPoints) {
+  impl_->takeShown();
   impl_->orbit.drag(dxPoints, dyPoints);
   impl_->moved();
 }
 
 void Viewport::pan(double dxPoints, double dyPoints) {
   Impl& v = *impl_;
-  v.orbit.pan(dxPoints * v.scale, dyPoints * v.scale, v.height);
+  v.panShown(dxPoints * v.scale, dyPoints * v.scale, v.height * (v.film ? v.film->share : 1));
   v.moved();
 }
 
 void Viewport::zoom(double factor) {
   if (!(factor > 0) || !std::isfinite(factor)) return;
+  impl_->takeShown();
   impl_->orbit.zoom(1 / factor);
   impl_->moved();
 }
@@ -1388,12 +1658,13 @@ void Viewport::zoomToward(double factor, double xPoints, double yPoints) {
   if (!(factor > 0) || !std::isfinite(factor) || v.height <= 0) return;
   const double f = 1 / factor;  // the distance's multiplier
   const double ox = xPoints * v.scale - v.width / 2.0, oy = yPoints * v.scale - v.height / 2.0;  // pixels from the middle, down positive
-  v.orbit.pan(-(1 - f) * ox, -(1 - f) * oy, v.height);
+  v.panShown(-(1 - f) * ox, -(1 - f) * oy, v.height * (v.film ? v.film->share : 1));
   v.orbit.zoom(f);
   v.moved();
 }
 
 void Viewport::rotateGesture(double degrees) {
+  impl_->takeShown();
   impl_->orbit.orbit(degrees * kPi / 180, 0);
   impl_->moved();
 }
@@ -1415,13 +1686,21 @@ void Viewport::view(ViewPreset preset) {
   v.fit(az, el);
 }
 
+CameraState Viewport::shotCamera() const {
+  Impl& v = *impl_;
+  const bool was = std::exchange(v.steady, true);
+  const CameraState out = camera();
+  v.steady = was;
+  return out;
+}
+
 CameraState Viewport::camera() const {
-  const bmr::OrbitCamera& o = impl_->orbit;
+  const bmr::OrbitCamera o = impl_->shownOrbit();
   CameraState c;
   c.yaw = o.azimuth, c.pitch = o.elevation, c.distance = o.distance;
   c.target = {o.target.x, o.target.y, o.target.z};
   c.orthographic = impl_->orthographic;
-  c.verticalFOV = o.fovY;
+  c.verticalFOV = impl_->shownFov();
   return c;
 }
 
@@ -1431,7 +1710,7 @@ SceneCamera Viewport::captureSceneCamera() const {
   SceneCamera saved;
   saved.position = {camera.eye.x, camera.eye.y, camera.eye.z};
   saved.target = {camera.target.x, camera.target.y, camera.target.z};
-  saved.fieldOfView = camera.fovY * 180 / kPi;
+  saved.fieldOfView = v.orbit.fovY * 180 / kPi;  // without the room around an output frame
   saved.orthographic = v.orthographic;
   return saved;
 }
@@ -1447,7 +1726,9 @@ SceneCamera Viewport::cameraTrackView(double seconds) {
   if (!v.renderer || !v.followsTrack() || !std::isfinite(seconds)) return captureSceneCamera();
   const auto keep = v.orbit;
   v.trackShotAt(std::clamp(seconds, 0.0, v.endFrame() / v.fps()));
+  v.steady = true;
   const auto view = captureSceneCamera();
+  v.steady = false;
   v.orbit = keep;
   return view;
 }
@@ -1594,6 +1875,106 @@ void Viewport::setDirectorPreview(bool directed) {
     if (v.planned) v.cameraAt(std::max(0.0, v.frame));
     v.requestDirector();
   }
+  v.dirty = true;
+}
+
+void Viewport::endFilm() {
+  auto& v = *impl_;
+  if (!v.film) return;
+  const Impl::Film film = *v.film;
+  v.film.reset();
+  v.orthographic = film.keepOrthographic;
+  v.trackOff = film.keepTrackOff;
+  v.directorJob.reset();
+  v.directedCamera.reset();
+  v.directedLenses.clear();
+  v.orbit = film.keepOrbit;
+  setDirectorPreview(film.keepDirector);
+}
+
+void Viewport::film(FilmCamera camera, double outputAspect, double share, const FilmAngles& angles, const std::string& id) {
+  auto& v = *impl_;
+  if (v.session->impl().generation != v.generation) v.reopen();
+  if (!v.ok || !(outputAspect > 0) || !(share > 0)) return;
+  v.follow();
+  if (!v.film) {
+    v.film.emplace();
+    v.film->keepOrbit = v.orbit;
+    v.film->keepOrthographic = v.orthographic;
+    v.film->keepDirector = v.director;
+    v.film->keepTrackOff = v.trackOff;
+  }
+  if (v.film->aspect != outputAspect) {
+    // Filmed for another shape.
+    v.directorJob.reset();
+    v.directedCamera.reset();
+    v.directedLenses.clear();
+  }
+  v.film->camera = camera, v.film->aspect = outputAspect, v.film->share = std::min(share, 1.0);
+  const bmr::OrbitCamera plain;
+  v.director = camera == FilmCamera::Director || camera == FilmCamera::Track;
+  v.trackOff = camera != FilmCamera::Track;
+  v.orthographic = false;
+  v.userMoved = false;
+  // As exportMovie and `bmexport still` place each camera.
+  const auto fitTo = [&](const bm::Box& box) {
+    if (box.empty()) return;
+    const double fov = angles.present ? angles.fov : plain.fovY;
+    v.orbit = bmr::OrbitCamera::fitted(box, fov, outputAspect, angles.present ? angles.yaw : plain.azimuth,
+                                       angles.present ? angles.pitch : plain.elevation);
+    v.orthographic = angles.present && angles.orthographic;
+  };
+  switch (camera) {
+    case FilmCamera::Director:
+    case FilmCamera::Track: {
+      v.orbit.fovY = plain.fovY;
+      const double at = std::max(0.0, v.frame);
+      if (v.keyframes ? !v.trackShotAt(at / v.fps()) : true)
+        if (v.planned && (!v.keyframes || v.keyScene.buildLinked)) v.cameraAt(at);
+      v.requestDirector();
+      break;
+    }
+    case FilmCamera::Angle: {
+      bm::Box box = v.renderer->scene().bounds;
+      if (v.planned && !v.keyframes) {
+        // Where the pieces wait before the build belongs in the picture too.
+        const auto keepFrame = v.frame;
+        const auto keepOrbit = v.orbit;
+        v.showFrame(0);
+        box.merge(v.renderer->visibleBounds());
+        if (keepFrame < 0) {
+          v.frame = -1;
+          v.renderer->setRest();
+        } else {
+          v.showFrame(keepFrame);
+        }
+        v.orbit = keepOrbit;
+      }
+      fitTo(box);
+      break;
+    }
+    case FilmCamera::Saved: {
+      const auto cameras = v.session->sceneCameras();
+      for (const auto& saved : cameras.cameras)
+        if (saved.id == id) v.orbit = orbitFor(saved), v.orthographic = saved.orthographic;
+      break;
+    }
+    case FilmCamera::Turntable: {
+      v.orbit = bmr::OrbitCamera::framing(v.renderer->scene().bounds, angles.present ? angles.fov : plain.fovY, outputAspect);
+      v.orbit.azimuth = angles.present ? angles.yaw : plain.azimuth;
+      v.orbit.elevation = angles.present ? angles.pitch : plain.elevation;
+      v.orthographic = angles.present && angles.orthographic;
+      break;
+    }
+    case FilmCamera::Still:
+      // bmexport fits with its plain angle of view, then films with the one given.
+      v.orbit = bmr::OrbitCamera::fitted(v.renderer->scene().bounds, plain.fovY, outputAspect, angles.present ? angles.yaw : plain.azimuth,
+                                         angles.present ? angles.pitch : plain.elevation);
+      if (angles.present) v.orbit.fovY = angles.fov;
+      break;
+  }
+  if (angles.present && angles.framed && (camera == FilmCamera::Angle || camera == FilmCamera::Turntable || camera == FilmCamera::Still))
+    v.orbit.target = {angles.target.x, angles.target.y, angles.target.z}, v.orbit.distance = angles.distance;
   v.dirty = true;
 }
 
@@ -1746,6 +2127,23 @@ PieceList Viewport::buildOrder() const {
   return out;
 }
 
+AssemblyPlanesState Viewport::assemblyPlanes() const {
+  const auto& v = *impl_;
+  AssemblyPlanesState state = v.session->assemblyPlanes();
+  if (v.planned && v.renderer && v.model() && v.session->impl().focus.empty()) {
+    enrichAssemblyPlanesFromTimeline(state, *v.model(), v.planned->plan, v.authoredTimeline, v.restBoxes());
+  }
+  return state;
+}
+
+bool Viewport::floorPoint(double x, double y, double levelY, Vec3* out) const {
+  if (!out) return false;
+  const auto hit = impl_->onLevel(x, y, levelY);
+  if (!hit) return false;
+  *out = {hit->x, hit->y, hit->z};
+  return true;
+}
+
 bool Viewport::canTurnWaitingPart(uint32_t piece) const {
   const auto& v = *impl_;
   if (!v.planned || v.keyframes || v.playing || v.plannedVersion != v.session->version() ||
@@ -1815,12 +2213,12 @@ void Viewport::showRest() {
   v.restoreTime.reset();
   v.frame = -1;
   v.arranged = false;
-  if (v.editorOrbit) {
+  if (v.editorOrbit && !v.film) {
     v.orbit = *v.editorOrbit;
     v.fittedDistance = v.orbit.distance;
     v.editorOrbit.reset();
   }
-  if (v.renderer) v.renderer->setRest();
+  v.applyRestDisplay();
   v.dirty = true;
 }
 double Viewport::seconds() const { return impl_->canShowTime() ? std::max(0.0, impl_->frame) / impl_->fps() : 0; }

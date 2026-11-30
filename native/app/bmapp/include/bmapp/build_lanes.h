@@ -40,6 +40,10 @@ struct LaneSubmodel {
   double attach = -1;  ///< < 0: none
   StringList path;
   PieceList pieces;
+  std::string name, reason;
+  bool fromFile = true, adjustable = false, needed = false;
+  JoinMode choice = JoinMode::Automatic;
+  JoinMode joined = JoinMode::Automatic;  ///< Automatic: not joined anywhere first (its pieces fly into the model)
 };
 
 struct BuildLanes {

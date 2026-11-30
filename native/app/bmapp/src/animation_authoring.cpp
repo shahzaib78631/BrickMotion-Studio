@@ -2,6 +2,7 @@
 
 #include <map>
 #include <optional>
+#include "assembly_planes.h"
 #include "commands.h"
 #include "session_impl.h"
 
@@ -68,6 +69,7 @@ AnimationAuthoring animationAuthoring(const Session& session) {
   const auto& current = session.impl();
   const auto& source = current.source;
   AnimationAuthoring out;
+  out.style.heroOrbit = sequenceMoveOf(current, SequenceSegment::Hero);
   if (current.base) {
     const auto& video = object(object(current.base->json, "settings"), "video");
     const auto staging = session.stagingSettings();
@@ -80,7 +82,6 @@ AnimationAuthoring animationAuthoring(const Session& session) {
     out.style.introSeconds = bounded(video, "introSeconds", -1, 0, 120);
     out.style.outroSeconds = bounded(video, "outroSeconds", -1, 0, 120);
     out.style.buildSeconds = bounded(video, "buildSeconds", -1, 0, 60 * 60);
-    out.style.heroOrbit = video.contains("heroOrbit") && video["heroOrbit"].is_boolean() && video["heroOrbit"].get<bool>();
   }
   const BuildSettings build = buildSettingsOf(current);
   out.order = build.order == BuildOrder::BottomUp ? bm::plan::Order::Forward : bm::plan::Order::Reverse;
@@ -94,12 +95,24 @@ AnimationAuthoring animationAuthoring(const Session& session) {
   out.style.stepPause = build.stepPause;
   out.style.clearance = build.clearance;
   out.style.corner = build.corner;
+  out.style.animateFlagged = build.animateFlagged;
+  out.style.joinAtModel = build.joinAtModel;
+  out.style.loosePiecesFollow = loosePiecesFollowOf(current);
+  if (focusedDef(current).empty()) {
+    if (const auto mainSpot = mainAssemblySpotOf(current)) {
+      out.style.hasAssemblySpot = true;
+      out.style.assemblySpot = {mainSpot->x, mainSpot->z, mainSpot->angle};
+    }
+  }
   if (!current.model) return out;
   const auto& model = *current.model;
   const auto* visible = source.def(focusedDef(current));
   if (visible)
-    for (const auto& step : visible->steps)
+    for (const auto& step : visible->steps) {
       out.holds.push_back(bounded(step.extra, "pauseAfter", -1, 0, 10));
+      const auto none = step.extra.is_object() ? step.extra.find("noPause") : step.extra.end();
+      out.noPause.push_back(step.extra.is_object() && none != step.extra.end() && none->is_boolean() && none->get<bool>());
+    }
   AnimationAuthoring::Motion root;
   applyMotion(root, object(source.extra, "motion"));
 
@@ -120,19 +133,66 @@ AnimationAuthoring animationAuthoring(const Session& session) {
       qualified.emplace(std::make_pair(std::move(path), id->get<std::string>()), model.pieces()[i].id);
   }
   std::map<Scope, Json> groups;
+  std::map<Scope, const bm::doc::Step*> scopeStep;
+  std::map<Scope, std::unordered_map<bm::doc::ItemId, std::vector<uint32_t>>> scopeItems;
+  std::map<std::pair<bool, std::string>, bm::plan::JoinChoice> joins;
+  const auto joinOf = [](const Json& assembly) -> std::optional<bm::plan::Join> {
+    const auto it = assembly.find("join");
+    if (it == assembly.end() || !it->is_string()) return std::nullopt;
+    const auto name = it->get<std::string>();
+    if (name == "side") return bm::plan::Join::Side;
+    if (name == "model") return bm::plan::Join::Model;
+    if (name == "apart") return bm::plan::Join::Apart;
+    return std::nullopt;
+  };
   out.motion.reserve(current.refs.size());
   for (size_t i = 0; i < current.refs.size(); ++i) {
     auto motion = root;
     Chain path;
     bm::Xform parent;
     const auto& ref = current.refs[i].chain;
-    for (bm::doc::ItemId id : ref) {
+    for (size_t seg = 0; seg < ref.size(); ++seg) {
+      const bm::doc::ItemId id = ref[seg];
       const auto& location = byItem.at(id);
       const auto& item = *location.item;
       const auto& step = location.step->extra;
+      const Scope scope{path, location.stepIndex};
+      scopeStep.try_emplace(scope, location.step);
+      scopeItems[scope][id].push_back(static_cast<uint32_t>(i));
       applyMotion(motion, object(step, "motion"));
       const auto& assembly = object(item.extra, "assembly");
       applyMotion(motion, object(assembly, "motion"));
+      if (const auto join = joinOf(assembly)) {
+        std::string key;
+        if (item.submodel) {
+          for (const bm::doc::ItemId use : path) key += std::to_string(use) + "/";
+          key += std::to_string(id);
+        } else if (const auto group = assembly.find("joinGroup"); group != assembly.end() && group->is_string()) {
+          key = group->get<std::string>();
+        }
+        if (!key.empty()) {
+          auto& choice = joins[{item.submodel, key}];
+          choice.join = *join, choice.use = item.submodel;
+          choice.pieces.push_back(static_cast<uint32_t>(i));
+        }
+      }
+      if (item.submodel) {
+        if (const auto sp = buildSpotOf(item)) {
+          const std::string& pid = model.pieces()[i].id;
+          size_t pos = 0;
+          bool foundSlash = true;
+          for (size_t k = 0; k <= seg; ++k) {
+            const size_t slash = pid.find('/', pos);
+            if (slash == std::string::npos) {
+              foundSlash = false;
+              break;
+            }
+            pos = slash + 1;
+          }
+          if (foundSlash && pos > 1)
+            out.style.buildSpots.try_emplace(pid.substr(0, pos - 1), bm::plan::AssemblySpot{sp->x, sp->z, sp->angle});
+        }
+      }
       if (!item.submodel) {
         Json hints = assembly;
         hints.erase("floorShift");  // where it waits is laid on after planning: a drag never replans
@@ -148,7 +208,7 @@ AnimationAuthoring animationAuthoring(const Session& session) {
         if (hints.contains("attachTo")) qualify(hints["attachTo"]);
         if (hints.contains("after") && hints["after"].is_array())
           for (auto& prior : hints["after"]) qualify(prior);
-        auto& group = groups[{path, location.stepIndex}];
+        auto& group = groups[scope];
         if (step.is_object() && step.contains("pinOrder") && step["pinOrder"].is_boolean()) group["pinOrder"] = step["pinOrder"];
         group["pieces"].push_back({{"part", item.name}, {"id", model.pieces()[i].id}, {"assembly", std::move(hints)}});
       }
@@ -163,6 +223,48 @@ AnimationAuthoring animationAuthoring(const Session& session) {
   authored.json = {{"steps", Json::array()}};
   for (auto& [scope, step] : groups) authored.json["steps"].push_back(std::move(step));
   out.constraints = bm::plan::readConstraints(authored, model);
+  for (auto& [key, choice] : joins)
+    if (choice.pieces.size() > 1) out.style.joins.push_back(std::move(choice));
+  out.constraints.joins = out.style.joins;
+  // Steps containing submodel uses omit those uses from `groups` above; capture their item-level
+  // pinning (both whole-step `pinOrder` and individual `assembly.root`) as ordered buckets.
+  auto itemPinned = [](const bm::doc::Item& item) {
+    const auto& assembly = object(item.extra, "assembly");
+    const auto root = assembly.find("root");
+    return root != assembly.end() && root->is_boolean() && root->get<bool>();
+  };
+  for (const auto& [scope, stepPtr] : scopeStep) {
+    if (!stepPtr) continue;
+    const bool hasSubmodel = std::any_of(stepPtr->items.begin(), stepPtr->items.end(),
+                                         [](const bm::doc::Item& item) { return item.submodel; });
+    if (!hasSubmodel) continue;
+    const bool pinStep = stepPtr->extra.is_object() && stepPtr->extra.contains("pinOrder") &&
+                         stepPtr->extra["pinOrder"].is_boolean() && stepPtr->extra["pinOrder"].get<bool>();
+    const bool anyRoot = std::any_of(stepPtr->items.begin(), stepPtr->items.end(), itemPinned);
+    if (!pinStep && !anyRoot) continue;
+    const auto& byId = scopeItems[scope];
+    std::vector<std::vector<uint32_t>> buckets;
+    std::vector<uint32_t> unpinned;
+    for (const bm::doc::Item& item : stepPtr->items) {
+      const auto found = byId.find(item.id);
+      if (found == byId.end() || found->second.empty()) continue;
+      const bool pinned = itemPinned(item);
+      if (pinned || pinStep) out.constraints.forced.insert(out.constraints.forced.end(), found->second.begin(), found->second.end());
+      if (pinStep || pinned) {
+        if (!unpinned.empty()) {
+          buckets.push_back(std::move(unpinned));
+          unpinned.clear();
+        }
+        buckets.push_back(found->second);
+      } else {
+        unpinned.insert(unpinned.end(), found->second.begin(), found->second.end());
+      }
+    }
+    if (!unpinned.empty()) buckets.push_back(std::move(unpinned));
+    if (buckets.size() > 1) out.constraints.ordered.push_back(std::move(buckets));
+  }
+  std::sort(out.constraints.forced.begin(), out.constraints.forced.end());
+  out.constraints.forced.erase(std::unique(out.constraints.forced.begin(), out.constraints.forced.end()), out.constraints.forced.end());
   return out;
 }
 
@@ -313,9 +415,16 @@ void swingStaging(const bm::Model& model, bm::plan::Timeline& timeline, double d
   }
   const bm::Vec3 middle{(minX + maxX) / 2, 0, (minZ + maxZ) / 2};
   for (auto& flight : timeline.flights) {
-    if (flight.parent >= 0 || flight.frames <= 0) continue;  // a unit's own build is carried by its flight
+    // A unit's own build is carried by its flight, but one joined at the model waits nowhere:
+    // its pieces are the ones waiting on the floor, in its frame.
+    if (flight.atModel || flight.frames <= 0) continue;
+    bm::Vec3 about = middle;
+    int up = flight.parent;
+    for (; up >= 0 && timeline.flights[static_cast<size_t>(up)].atModel; up = timeline.flights[static_cast<size_t>(up)].parent)
+      about = about - timeline.flights[static_cast<size_t>(up)].staging.t;
+    if (up >= 0) continue;
     flight.swing = degrees;
-    flight.swingAbout = middle;
+    flight.swingAbout = about;
   }
 }
 
@@ -378,6 +487,8 @@ void retimeAnimation(const bm::Model& model, const bm::plan::Plan& plan, bm::pla
   std::map<int, int> clock;
   clock.emplace(0, 0);
   int previousSourceEnd = 0, previousEnd = 0, delay = 0;
+  const int betweenFlights = static_cast<int>(std::lround(authored.style.gap * authored.style.fps));
+  bool skipPause = false;
   for (size_t i = 0; i < count; ++i) {
     auto& flight = timeline.flights[i];
     const int sourceStart = flight.startFrame;
@@ -387,16 +498,21 @@ void retimeAnimation(const bm::Model& model, const bm::plan::Plan& plan, bm::pla
     const size_t piece = unit.empty() ? authored.motion.size() : unit.front();
     const auto motion = piece < authored.motion.size() ? authored.motion[piece] : AnimationAuthoring::Motion{};
     const auto frames = flight.frames > 0 ? std::max(1, static_cast<int>(std::lround(flight.frames * motion.time))) : 0;
-    flight.startFrame = previousEnd + std::max(0, sourceStart - previousSourceEnd) + delay;
+    int wait = std::max(0, sourceStart - previousSourceEnd);
+    // The pause chosen for the step is the whole of it.
+    if (skipPause) wait = delay > 0 ? 0 : std::min(wait, betweenFlights);
+    flight.startFrame = previousEnd + wait + delay;
     retimeFlight(flight, frames, motion);
     previousSourceEnd = sourceEnd;
     previousEnd = flight.startFrame + flight.frames;
     clock[sourceStart] = flight.startFrame;
     if (sourceEnd > sourceStart) clock[sourceEnd] = previousEnd;
     delay = 0;
+    skipPause = false;
     const size_t step = piece < model.pieces().size() ? static_cast<size_t>(model.pieces()[piece].step) : last.size();
     if (step < last.size() && last[step] == i && authored.holds[step] >= 0)
       delay = static_cast<int>(std::lround(authored.style.fps * authored.holds[step]));
+    if (step < last.size() && last[step] == i && authored.noPause[step]) skipPause = true;
   }
   const auto remap = [&](int frame) {
     if (frame <= 0) return 0;

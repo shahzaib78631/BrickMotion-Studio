@@ -129,6 +129,12 @@ BmCamera bm_viewport_camera(const BmViewport* v) {
   return guard(empty, [&] { return from_camera(v->v->camera()); });
 }
 
+BmCamera bm_viewport_shot_camera(const BmViewport* v) {
+  BmCamera empty{0, 0, 0, {0, 0, 0}, false, 0.6};
+  if (!v) return empty;
+  return guard(empty, [&] { return from_camera(v->v->shotCamera()); });
+}
+
 BmVec3 bm_viewport_selection_center(BmViewport* v) {
   BmVec3 zero{0, 0, 0};
   if (!v) return zero;
