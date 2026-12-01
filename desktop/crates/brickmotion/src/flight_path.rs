@@ -251,7 +251,15 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
             i.pointer.primary_down(),
             i.pointer.latest_pos(),
             i.pointer.button_double_clicked(egui::PointerButton::Primary),
-            i.modifiers,
+            // The button's own modifiers: a key let go in the same frame still counts.
+            i.events
+                .iter()
+                .rev()
+                .find_map(|e| match e {
+                    egui::Event::PointerButton { button: egui::PointerButton::Primary, modifiers, .. } => Some(*modifiers),
+                    _ => None,
+                })
+                .unwrap_or(i.modifiers),
         )
     });
     let local = |p: Pos2| (f64::from(p.x - rect.left()), f64::from(p.y - rect.top()));
