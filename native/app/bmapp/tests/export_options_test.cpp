@@ -50,6 +50,8 @@ TEST_CASE("bit rate", "[export]") {
   CHECK(bmapp::movieBitRate(320, 180, 24, MovieQuality::Compact) == 480'000);
   CHECK(bmapp::movieBitRate(3840, 2160, 60, MovieQuality::High) == 159'252'480);
   CHECK(bmapp::movieBitRate(7680, 4320, 60, MovieQuality::High) == 240'000'000);
+  CHECK(bmapp::movieBitRate(1920, 1080, 30, MovieQuality::HighHevc) == 0);
+  CHECK(bmapp::movieBitRate(1920, 1080, 30, MovieQuality::MasterHevc) == 0);
 }
 
 TEST_CASE("movie arguments order", "[export]") {
@@ -68,6 +70,16 @@ TEST_CASE("movie arguments order", "[export]") {
   CHECK(joined(bmapp::movieArguments(choice)) ==
         "--size 1920x1080 --fps 30 --source build --bitrate 19906560 --snap-audio --logo /tmp/l.png --logo-corner tl "
         "--model sub.ldr --azimuth 45 --elevation 30 --fov 34.5 --orthographic");
+}
+
+TEST_CASE("H.265 qualities name a codec, never a bit rate", "[export]") {
+  bmapp::MovieChoice choice;
+  choice.quality = bmapp::MovieQuality::HighHevc;
+  CHECK(joined(bmapp::movieArguments(choice)) == "--size 1920x1080 --fps 30 --source build --codec hevc");
+  CHECK(bmapp::movieSummary(choice) == "Build · 1920 × 1080 · 30 fps · High H.265");
+  choice.quality = bmapp::MovieQuality::MasterHevc;
+  CHECK(joined(bmapp::movieArguments(choice)) == "--size 1920x1080 --fps 30 --source build --codec hevc-master");
+  CHECK(bmapp::movieSummary(choice) == "Build · 1920 × 1080 · 30 fps · Master H.265");
 }
 
 TEST_CASE("turntable adds duration", "[export]") {
@@ -236,6 +248,7 @@ TEST_CASE("editor movie refuses bad arguments", "[export]") {
   CHECK(bmapp::runEditorMovie({project}) == 1);                               // no destination
   CHECK(bmapp::runEditorMovie({project, "--out", "/tmp/x.mp4", "--size", "12"}) == 1);
   CHECK(bmapp::runEditorMovie({project, "--out", "/tmp/x.mp4", "--bitrate", "5"}) == 1);
+  CHECK(bmapp::runEditorMovie({project, "--out", "/tmp/x.mp4", "--codec", "vp9"}) == 1);
   CHECK(bmapp::runEditorMovie({project, "--out", "/tmp/x.mp4", "--logo-corner", "middle"}) == 1);
   CHECK(bmapp::runEditorMovie({project, "--out", "/tmp/x.mp4", "--wobble", "1"}) == 1);
   CHECK(bmapp::runEditorMovie({project, "--out"}) == 1);

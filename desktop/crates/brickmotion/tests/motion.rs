@@ -190,10 +190,7 @@ fn path_point_drag_is_one_undo_step() {
     }
     let mut h = planned();
     path_room(&mut h);
-    bake(&mut h, PIECE);
-    set_clock(&mut h, Clock::Keyframes);
-    select(&mut h, &[PIECE]);
-    h.run_steps(2);
+    path_open(&mut h);
     let dots = h.state().flights.dots.clone();
     assert!(dots.len() >= 2, "path dots {dots:?}");
     let (lo, hi) = (dots.iter().map(|d| d.0).min().unwrap(), dots.iter().map(|d| d.0).max().unwrap());
@@ -259,6 +256,30 @@ fn path_open(h: &mut Harness<'static, BrickMotionApp>) {
     set_clock(h, Clock::Keyframes);
     select(h, &[PIECE]);
     h.run_steps(2);
+    path_in_view(h);
+}
+
+/// Brings the whole path into the open part of the view.
+fn path_in_view(h: &mut Harness<'static, BrickMotionApp>) {
+    use brickmotion::viewport::ViewOp;
+    let vp = h.state().viewport.last_rect().unwrap();
+    let room = egui::Rect::from_min_max(egui::pos2(340.0, 190.0), egui::pos2(1060.0, 560.0));
+    for _ in 0..60 {
+        let pts: Vec<Pos2> = h.state().flights.samples.iter().flatten().map(|s| s.1).collect();
+        let r = egui::Rect::from_points(&pts);
+        let off = room.center() - r.center();
+        if room.contains_rect(r) && off.length() < 60.0 {
+            return;
+        }
+        if r.width() > room.width() * 0.9 || r.height() > room.height() * 0.9 {
+            let c = vp.center() - vp.min;
+            h.state_mut().viewport.queue(ViewOp::ZoomToward(0.85, f64::from(c.x), f64::from(c.y)));
+        }
+        h.state_mut().viewport.queue(ViewOp::Pan(f64::from(off.x) * 0.5, f64::from(off.y) * 0.5));
+        h.run_steps(2);
+    }
+    let pts: Vec<Pos2> = h.state().flights.samples.iter().flatten().map(|s| s.1).collect();
+    panic!("the path never came into view: {:?}", egui::Rect::from_points(&pts));
 }
 
 /// Two clicks 20 ms apart (kittest's clock stands still unless set).
@@ -300,7 +321,7 @@ fn picked_path_point_deletes() {
     let &(frame, at) = dots.iter().find(|(f, p)| *f != lo && *f != hi && open_view(&h, *p)).expect("a middle dot in view");
     click(&mut h, at);
     h.run_steps(2);
-    assert_eq!(h.state().flights.picked(), Some((PIECE, frame)));
+    assert_eq!(h.state().flights.picked(), vec![frame]);
     let depth = h.state().session().undo_depth();
     for pressed in [true, false] {
         h.event(egui::Event::Key { key: egui::Key::Backspace, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE });
@@ -319,30 +340,264 @@ fn double_click_line_adds_point() {
     let mut h = planned();
     path_room(&mut h);
     path_open(&mut h);
-    // A bake keys every flight frame, so free a frame first: delete a middle dot clear of its
-    // neighbours, then double-click the line where it was.
+    // Every flight frame is keyed, so the line already has a key here: it becomes a point, and the
+    // flight itself does not change.
     let dots = h.state().flights.dots.clone();
     let (lo, hi) = (dots.iter().map(|d| d.0).min().unwrap(), dots.iter().map(|d| d.0).max().unwrap());
-    let clear = |p: Pos2, frame: i32| dots.iter().filter(|d| d.0 != frame).all(|d| d.1.distance(p) > 12.0);
-    let &(frame, at) = dots
+    let &(frame, at) = h
+        .state()
+        .flights
+        .samples
         .iter()
-        .find(|(f, p)| *f != lo && *f != hi && open_view(&h, *p) && clear(*p, *f))
-        .expect("a middle dot clear of the others");
-    click(&mut h, at);
-    h.run_steps(2);
-    for pressed in [true, false] {
-        h.event(egui::Event::Key { key: egui::Key::Backspace, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE });
-    }
-    h.run_steps(3);
-    assert_eq!(h.state().flights.dots.len(), dots.len() - 1, "the dot went");
-    let (_, line_at) = *h.state().flights.samples.iter().flatten().find(|(f, _)| *f == frame).expect("the line still runs there");
+        .flatten()
+        .find(|(f, p)| *f > lo && *f < hi && open_view(&h, *p) && dots.iter().all(|d| d.1.distance(*p) > 12.0))
+        .expect("a stretch of line clear of the dots");
     let depth = h.state().session().undo_depth();
-    double_click(&mut h, line_at);
+    double_click(&mut h, at);
     h.run_steps(3);
-    assert_eq!(h.state().session().undo_depth(), depth + 1, "one point added");
-    assert_eq!(h.state().flights.dots.len(), dots.len());
-    assert!(h.state().flights.dots.iter().any(|d| d.0 == frame), "back at frame {frame}");
+    assert_eq!(h.state().session().undo_depth(), depth);
+    assert_eq!(h.state().flights.dots.len(), dots.len() + 1);
+    let picked = h.state().flights.picked();
+    assert!(picked.len() == 1 && (picked[0] - frame).abs() <= 1, "{picked:?} near {frame}");
     assert_eq!(h.state().session().selection(), vec![PIECE], "the selection stays");
+}
+
+/// Adds points along the open line until `n` dots can be clicked; returns them in frame order.
+fn open_dots(h: &mut Harness<'static, BrickMotionApp>, n: usize) -> Vec<(i32, Pos2)> {
+    for _ in 0..12 {
+        let dots = h.state().flights.dots.clone();
+        let hi = dots.iter().map(|d| d.0).max().unwrap();
+        let ready: Vec<_> = dots.iter().copied().filter(|(f, p)| *f != hi && open_view(h, *p)).collect();
+        if ready.len() >= n {
+            return ready;
+        }
+        let lo = dots.iter().map(|d| d.0).min().unwrap();
+        let at = h
+            .state()
+            .flights
+            .samples
+            .iter()
+            .flatten()
+            .find(|(f, p)| *f > lo && *f < hi && open_view(h, *p) && dots.iter().all(|d| d.1.distance(*p) > 20.0))
+            .expect("room for a point")
+            .1;
+        double_click(h, at);
+        h.run_steps(3);
+    }
+    panic!("not enough dots in view");
+}
+
+fn click_with(h: &mut Harness<'static, BrickMotionApp>, at: Pos2, modifiers: egui::Modifiers) {
+    h.event(egui::Event::PointerMoved(at));
+    h.event_modifiers(egui::Event::PointerMoved(at), modifiers);
+    h.step();
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers });
+        h.step();
+    }
+    h.event_modifiers(egui::Event::PointerMoved(at), egui::Modifiers::NONE);
+    h.step();
+}
+
+fn drag(h: &mut Harness<'static, BrickMotionApp>, a: Pos2, b: Pos2) {
+    h.event(egui::Event::PointerMoved(a));
+    h.step();
+    press(h, a, egui::PointerButton::Primary, true);
+    for i in 1..=4 {
+        h.event(egui::Event::PointerMoved(a + (b - a) * (i as f32 / 4.0)));
+        h.step();
+    }
+    press(h, b, egui::PointerButton::Primary, false);
+    h.run_steps(3);
+}
+
+fn position(h: &Harness<'static, BrickMotionApp>, frame: i32) -> [f64; 3] {
+    use bm::keys::KeyChannel as C;
+    [C::PositionX, C::PositionY, C::PositionZ].map(|c| h.state().session().key_value(PIECE, c, f64::from(frame), false))
+}
+
+fn moved(a: [f64; 3], b: [f64; 3]) -> f64 {
+    (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt()
+}
+
+fn path_harness() -> Harness<'static, BrickMotionApp> {
+    let mut h = planned();
+    path_room(&mut h);
+    path_open(&mut h);
+    h
+}
+
+#[test]
+fn a_dense_flight_shows_few_points() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = path_harness();
+    let i = brickmotion::flight_path::info(h.state_mut()).expect("an open path");
+    let keyed = object_keys(&h, PIECE).iter().filter(|k| k.channel == bm::keys::KeyChannel::PositionX).count();
+    println!("{} points over {keyed} keys", i.points);
+    assert!(i.points >= 3 && i.points * 2 < keyed, "{} points over {keyed} keys", i.points);
+}
+
+#[test]
+fn several_points_move_together_in_one_step() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = path_harness();
+    let d = open_dots(&mut h, 2);
+    let (a, b) = (d[d.len() - 2], d[d.len() - 1]);
+    click(&mut h, a.1);
+    click_with(&mut h, b.1, egui::Modifiers::SHIFT);
+    assert_eq!(h.state().flights.picked(), vec![a.0, b.0]);
+    let depth = h.state().session().undo_depth();
+    let last = object_keys(&h, PIECE).iter().map(|k| k.frame).max().unwrap();
+    let before = [position(&h, a.0), position(&h, b.0), position(&h, last)];
+    drag(&mut h, b.1, b.1 + vec2(30.0, 25.0));
+    let after = [position(&h, a.0), position(&h, b.0), position(&h, last)];
+    assert_eq!(h.state().session().undo_depth(), depth + 1);
+    assert!(moved(before[0], after[0]) > 0.1);
+    for i in 0..3 {
+        let (x, y) = (after[0][i] - before[0][i], after[1][i] - before[1][i]);
+        assert!((x - y).abs() < 1e-3, "both moved alike");
+    }
+    assert_eq!(before[2], after[2], "the seat stays");
+    // A drag keeps the pick, and a plain click on one of several picks just that one.
+    assert_eq!(h.state().flights.picked(), vec![a.0, b.0]);
+    let at = h.state().flights.dots.iter().find(|d| d.0 == a.0).unwrap().1;
+    click(&mut h, at);
+    assert_eq!(h.state().flights.picked(), vec![a.0]);
+    assert!(run(h.state_mut(), "edit.undo"));
+    h.run_steps(3);
+    assert!(moved(before[0], position(&h, a.0)) < 1e-6);
+}
+
+#[test]
+fn shift_click_takes_a_point_back_out() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = path_harness();
+    let d = open_dots(&mut h, 2);
+    click(&mut h, d[0].1);
+    click_with(&mut h, d[1].1, egui::Modifiers::SHIFT);
+    click_with(&mut h, d[0].1, egui::Modifiers::SHIFT);
+    assert_eq!(h.state().flights.picked(), vec![d[1].0]);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().flights.picked().is_empty());
+    assert_eq!(h.state().session().selection(), vec![PIECE], "Esc leaves the part selected");
+}
+
+#[test]
+fn a_box_picks_points() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = path_harness();
+    let d = open_dots(&mut h, 2);
+    let r = egui::Rect::from_two_pos(d[0].1, d[1].1).expand(14.0);
+    let corners = [(r.left_top(), r.right_bottom()), (r.right_bottom(), r.left_top()), (r.left_bottom(), r.right_top()), (r.right_top(), r.left_bottom())];
+    let vp = h.state().viewport.last_rect().unwrap();
+    let (a, b) = *corners
+        .iter()
+        .find(|(a, _)| {
+            let empty = h.state_mut().doc.viewport().unwrap().pick(f64::from(a.x - vp.left()), f64::from(a.y - vp.top())).is_none();
+            empty && open_view(&h, *a)
+        })
+        .expect("a corner on empty space");
+    drag(&mut h, a, b);
+    let picked = h.state().flights.picked();
+    assert!(picked.contains(&d[0].0) && picked.contains(&d[1].0), "{picked:?}");
+    assert_eq!(h.state().session().selection(), vec![PIECE]);
+}
+
+#[test]
+fn shape_tools_are_one_step_each_and_keep_the_seat() {
+    if !bm::metal_available() {
+        return;
+    }
+    use brickmotion::flight_path as path;
+    use brickmotion::flight_points::Speed;
+    let mut h = path_harness();
+    // A bake leaves out keys that change nothing, so compare the frames and not the key count.
+    let frames_of = |h: &Harness<'static, BrickMotionApp>| object_keys(h, PIECE).iter().map(|k| k.frame).collect::<std::collections::BTreeSet<_>>();
+    let frames = frames_of(&h);
+    let (first, last) = (*frames.iter().min().unwrap(), *frames.iter().max().unwrap());
+    let ends = [position(&h, first), position(&h, last)];
+    let tools: [(&str, fn(&mut BrickMotionApp)); 4] = [
+        ("even", |a| path::retime(a, Speed::Even)),
+        ("ease", |a| path::retime(a, Speed::Ease)),
+        ("soften", path::soften),
+        ("straighten", path::straighten),
+    ];
+    for (name, tool) in tools {
+        path::select_all(h.state_mut());
+        let depth = h.state().session().undo_depth();
+        tool(h.state_mut());
+        assert_eq!(h.state().session().undo_depth(), depth + 1, "{name}");
+        h.run_steps(2);
+        assert!(moved(ends[0], position(&h, first)) < 1e-4 && moved(ends[1], position(&h, last)) < 1e-4, "{name} keeps the ends");
+        assert_eq!(frames_of(&h), frames, "{name} keeps the frames");
+        assert!(run(h.state_mut(), "edit.undo"));
+        h.run_steps(2);
+    }
+}
+
+#[test]
+fn even_speed_still_flies_in_build() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = path_harness();
+    brickmotion::flight_path::retime(h.state_mut(), brickmotion::flight_points::Speed::Even);
+    h.run_steps(2);
+    brickmotion::flights::use_edited_flight(h.state_mut(), PIECE);
+    h.run_steps(2);
+    assert_eq!(h.state().transport.clock(), Clock::Build);
+}
+
+#[test]
+fn the_panel_moves_the_pick_by_numbers() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = path_harness();
+    let d = open_dots(&mut h, 2);
+    click(&mut h, d[1].1);
+    h.run_steps(2);
+    assert!(h.query_by_label("Point X").is_some() && h.query_by_label("Select All").is_some());
+    let before = position(&h, d[1].0);
+    brickmotion::flight_path::nudge(h.state_mut(), bm::Vec3::new(2.0, 0.0, 0.0));
+    h.run_steps(2);
+    let after = position(&h, d[1].0);
+    assert!((after[0] - before[0] - 2.0).abs() < 1e-4 && (after[1] - before[1]).abs() < 1e-4);
+}
+
+#[test]
+fn an_arrow_moves_along_its_axis_only() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = path_harness();
+    let d = open_dots(&mut h, 2);
+    click(&mut h, d[1].1);
+    h.run_steps(2);
+    let rect = h.state().viewport.last_rect().unwrap();
+    let k = {
+        let (p, frame) = (h.state_mut().doc.viewport().unwrap().flight_path(PIECE).unwrap(), d[1].0);
+        p.keys.iter().find(|k| k.frame == frame).unwrap().at
+    };
+    let cam = h.state_mut().doc.viewport().unwrap().camera();
+    let view = bm::Vec2::new(f64::from(rect.width()), f64::from(rect.height()));
+    let shape = bm::gizmo::GizmoShape::new(&cam, view, k, bm::Mat3::IDENTITY, bm::gizmo::GizmoKind::Move);
+    let (a, b, _) = *shape.lines.iter().find(|l| l.2 == bm::gizmo::Handle::Y).unwrap();
+    let on = |t: f64| egui::pos2(rect.left() + (a.x + (b.x - a.x) * t) as f32, rect.top() + (a.y + (b.y - a.y) * t) as f32);
+    let before = position(&h, d[1].0);
+    drag(&mut h, on(0.85), on(1.6));
+    let after = position(&h, d[1].0);
+    assert!((after[1] - before[1]).abs() > 0.1, "moved up or down");
+    assert!((after[0] - before[0]).abs() < 1e-3 && (after[2] - before[2]).abs() < 1e-3, "and nowhere else");
 }
 
 #[test]
@@ -601,7 +856,7 @@ fn dope_sheet_pick_takes_delete_from_path_point() {
     let &(frame, at) = dots.iter().find(|(f, p)| *f != lo && *f != hi && open_view(&h, *p)).expect("a middle dot in view");
     click(&mut h, at);
     h.run_steps(2);
-    assert_eq!(h.state().flights.picked(), Some((PIECE, frame)));
+    assert_eq!(h.state().flights.picked(), vec![frame]);
     // Now pick a different key in the dope sheet (baked keys sit a frame apart, so aim well clear).
     let target = dots
         .iter()

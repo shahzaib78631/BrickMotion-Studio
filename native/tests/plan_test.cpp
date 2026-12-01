@@ -499,6 +499,77 @@ TEST_CASE("pinned order and the author's own flight are kept", "[plan][constrain
   REQUIRE(bad.authoredFlight);
   REQUIRE(bad.path.size() == 3);
   REQUIRE(bad.flag == Flag::AuthoredCrossing);
+  // Even a flagged authored crossing still flies along the author's route rather than popping in with 0 frames.
+  const Timeline badTl = buildTimeline(*s.model, s.parts, crossing);
+  const auto badOwners = owners(badTl, crossing, s.model->pieces().size());
+  REQUIRE(badOwners[mid] >= 0);
+  const Flight& badFlight = badTl.flights[static_cast<size_t>(badOwners[mid])];
+  CHECK(badFlight.authored);
+  CHECK(badFlight.frames > 0);
+  CHECK(badFlight.waypoints.size() == 3);
+}
+
+TEST_CASE("dense rotating authored flight onto a mated stud stays clear and plays its edited route", "[plan][constraints]") {
+  Scene s;
+  const uint32_t base = s.add(0, 0, 0);
+  const uint32_t top = s.add(0, -24, 0);
+  s.stud(base, top);
+  s.finish();
+  // Dense 41-pose rotating arc from a waiting spot on the floor (y=0 -> offset +24 in y),
+  // arcing high up (-120 in y), turning 90 deg around its pivot, and sliding the last 8 LDU
+  // straight down onto the mated stud with multiple samples inside the 4 LDU engagement zone.
+  const Box topBox = s.model->mesh(s.model->pieces()[top].part, s.parts)->bounds.transformed(s.model->pieces()[top].world);
+  const Vec3 pivot = (topBox.min + topBox.max) * 0.5;
+  Constraints authored;
+  authored.flight.resize(2);
+  constexpr int kSamples = 41;
+  for (int i = 0; i < kSamples; ++i) {
+    const double u = static_cast<double>(i) / (kSamples - 1);
+    Vec3 offset{};
+    double angle = 0;
+    if (u < 0.75) {
+      const double t = u / 0.75;
+      offset = {120.0 * (1.0 - t), 24.0 * (1.0 - t) - 120.0 * std::sin(M_PI * t) - 10.0 * t, 40.0 * std::sin(M_PI * t)};
+      angle = (1.0 - t) * (M_PI * 0.5);
+    } else {
+      const double t = (u - 0.75) / 0.25;
+      offset = {0.0, -10.0 * (1.0 - t), 0.0};
+      angle = 0.0;
+    }
+    const double c = std::cos(angle), sn = std::sin(angle);
+    Mat3 r{{c, 0, sn, 0, 1, 0, -sn, 0, c}};
+    Xform xf{r, pivot + offset - r * pivot};
+    authored.flight[top].push_back(xf);
+  }
+  authored.flight[top].back() = Xform{};
+  Options options;
+  options.authored = &authored;
+  const Plan p = s.plan(options);
+  const std::vector<uint32_t> built = order(p);
+  const auto it = std::find(built.begin(), built.end(), top);
+  REQUIRE(it != built.end());
+  const Move& m = p.moves[static_cast<size_t>(it - built.begin())];
+  REQUIRE(m.authoredFlight);
+  REQUIRE(m.flag == Flag::None);
+  REQUIRE(m.path.size() == static_cast<size_t>(kSamples));
+
+  const Timeline tl = buildTimeline(*s.model, s.parts, p);
+  const auto own = owners(tl, p, s.model->pieces().size());
+  REQUIRE(own[top] >= 0);
+  const Flight& f = tl.flights[static_cast<size_t>(own[top])];
+  CHECK(f.authored);
+  CHECK(f.frames > 0);
+  CHECK(f.flag == Flag::None);
+  CHECK(f.appearFrame <= f.startFrame);  // starts on the floor: staged cleanly
+  // Starts at the authored waiting spot, passes through the authored arc at mid-flight, and seats at Identity.
+  const Vec3 startPos = poseAt(f, f.startFrame).apply(pivot);
+  CHECK_THAT(startPos.x - pivot.x, WithinAbs(120.0, 1e-4));
+  CHECK_THAT(startPos.y - pivot.y, WithinAbs(24.0, 1e-4));
+  const Vec3 midPos = poseAt(f, f.startFrame + f.frames * 0.375).apply(pivot);
+  CHECK(midPos.y < pivot.y - 80.0);  // high on the authored arc, not rerouted or squished
+  CHECK_THAT(midPos.z - pivot.z, WithinAbs(40.0, 2.0));
+  const Vec3 endPos = poseAt(f, f.startFrame + f.frames).apply(pivot);
+  CHECK_THAT(length(endPos - pivot), WithinAbs(0.0, 1e-6));
 }
 
 TEST_CASE("individual arrival pins read into ordered buckets and forced roots", "[plan][constraints]") {

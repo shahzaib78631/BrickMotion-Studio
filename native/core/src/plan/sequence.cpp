@@ -2092,7 +2092,54 @@ Plan planInternal(const Model& model, const connect::Graph& graph, const World& 
   // What the author set stands. An axis is marked; a flight replaces the planner's path, and is
   // flagged if it passes through something already built.
   if (options.authored) {
+    struct Quat {
+      double w = 1, x = 0, y = 0, z = 0;
+    };
+    auto quatOf = [](const Mat3& r) -> Quat {
+      const double* m = r.m;
+      Quat q;
+      const double tr = m[0] + m[4] + m[8];
+      if (tr > 0) {
+        const double s = std::sqrt(tr + 1) * 2;
+        q = {0.25 * s, (m[7] - m[5]) / s, (m[2] - m[6]) / s, (m[3] - m[1]) / s};
+      } else if (m[0] > m[4] && m[0] > m[8]) {
+        const double s = std::sqrt(1 + m[0] - m[4] - m[8]) * 2;
+        q = {(m[7] - m[5]) / s, 0.25 * s, (m[1] + m[3]) / s, (m[2] + m[6]) / s};
+      } else if (m[4] > m[8]) {
+        const double s = std::sqrt(1 + m[4] - m[0] - m[8]) * 2;
+        q = {(m[2] - m[6]) / s, (m[1] + m[3]) / s, 0.25 * s, (m[5] + m[7]) / s};
+      } else {
+        const double s = std::sqrt(1 + m[8] - m[0] - m[4]) * 2;
+        q = {(m[3] - m[1]) / s, (m[2] + m[6]) / s, (m[5] + m[7]) / s, 0.25 * s};
+      }
+      const double l = std::sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
+      return l > 0 ? Quat{q.w / l, q.x / l, q.y / l, q.z / l} : Quat{};
+    };
+    auto matOf = [](Quat q) -> Mat3 {
+      const double w = q.w, x = q.x, y = q.y, z = q.z;
+      return Mat3{{1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
+                   2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
+                   2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)}};
+    };
+    auto slerp = [](Quat a, Quat b, double u) -> Quat {
+      double d = a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z;
+      if (d < 0) b = {-b.w, -b.x, -b.y, -b.z}, d = -d;
+      if (d > 0.9995) {
+        Quat q{a.w + (b.w - a.w) * u, a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.z + (b.z - a.z) * u};
+        const double l = std::sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
+        return l > 0 ? Quat{q.w / l, q.x / l, q.y / l, q.z / l} : Quat{};
+      }
+      const double th = std::acos(std::clamp(d, -1.0, 1.0)), s = std::sin(th);
+      const double ka = std::sin((1 - u) * th) / s, kb = std::sin(u * th) / s;
+      return {ka * a.w + kb * b.w, ka * a.x + kb * b.x, ka * a.y + kb * b.y, ka * a.z + kb * b.z};
+    };
+    auto sameMat = [](const Mat3& a, const Mat3& b) {
+      for (int i = 0; i < 9; ++i)
+        if (std::abs(a.m[i] - b.m[i]) > 1e-6) return false;
+      return true;
+    };
     World::Present placed(n, 0);
+    std::vector<uint32_t> nearPieces;
     for (Move& m : out.moves) {
       if (m.unit.pieces.size() == 1) {
         const uint32_t p = m.unit.pieces[0];
@@ -2102,12 +2149,101 @@ Plan planInternal(const Model& model, const connect::Graph& graph, const World& 
           m.path.assign(flight.rbegin(), flight.rend());  // seat first
           m.authoredFlight = true;
           m.flag = Flag::None;
-          const Vec3 in = m.path[0].t - m.path[1].t;
-          if (length(in) > 0) m.insertion = normalized(in);
-          for (size_t leg = m.path.size(); leg-- > 2 && m.flag == Flag::None;) {  // the seat leg is the certifier's to judge
-            const Vec3 step = m.path[leg - 1].t - m.path[leg].t;
+          m.blocker = UINT32_MAX;
+          const Box pBox = world.box(p);
+          const Vec3 pivot = pBox.empty() ? Vec3{} : (pBox.min + pBox.max) * 0.5;
+          const double radius = pBox.empty() ? 0.0 : 0.5 * length(pBox.max - pBox.min);
+          Vec3 in{};
+          for (size_t k = 1; k < m.path.size(); ++k) {
+            const Vec3 delta = pivot - m.path[k].apply(pivot);
+            const double d = length(delta);
+            if (d > 1e-6) {
+              in = delta * (1.0 / d);
+              break;
+            }
+          }
+          if (length(in) > 0) m.insertion = in;
+          // Exempt the piece's own mate zones with already-placed neighbors near its seat so
+          // densely sampled seating legs sliding onto mating studs/pins are not falsely flagged.
+          std::vector<collide::Zone> mateZones;
+          double seatReach = 0;
+          const Vec3 outDir = length(in) > 0 ? -in : Vec3{};
+          for (uint32_t ci : ctx.connectionsOf[p]) {
+            const Connection& c = graph.connections[ci];
+            const uint32_t other = c.a == p ? c.b : c.a;
+            if (other >= placed.size() || !placed[other]) continue;
+            for (uint32_t k = 0; k < c.zoneCount; ++k) {
+              const size_t at = static_cast<size_t>(c.firstZone) + k;
+              if (at >= graph.releases.size() || at >= graph.zones.size()) break;
+              if (graph.releases[at].kind != connect::ReleaseKind::Any)
+                seatReach = std::max(seatReach, graph.releases[at].travel);
+            }
+          }
+          const double mateMargin = seatReach + kClearMargin;
+          for (uint32_t ci : ctx.connectionsOf[p]) {
+            const Connection& c = graph.connections[ci];
+            const uint32_t other = c.a == p ? c.b : c.a;
+            if (other >= placed.size() || !placed[other]) continue;
+            for (uint32_t k = 0; k < c.zoneCount; ++k) {
+              const size_t at = static_cast<size_t>(c.firstZone) + k;
+              if (at >= graph.releases.size() || at >= graph.zones.size()) break;
+              const connect::MateZone& z = graph.zones[at];
+              const double stride = std::max(1.0, z.radius);
+              const double carried = length(outDir) > 0 && carriesZone(graph.releases[at], outDir) ? mateMargin + stride : 0;
+              for (double s = 0; s <= carried; s += stride)
+                mateZones.push_back({z.a + outDir * s, z.b + outDir * s, z.radius, p, other});
+            }
+          }
+          // For sparse paths (<= 3 poses), skip leg 1 (the seat leg, the certifier's to judge).
+          // For dense paths (> 3 poses), check all legs with mate zones exempt near the seat,
+          // and sweep rotating legs around the piece's pivot rather than shifting by raw Xform::t.
+          const size_t minLeg = m.path.size() > 3 ? 1 : 2;
+          const std::vector<collide::Zone> noZones;
+          const auto& shape = world.shape(p);
+          const Xform& restPose = world.pose(p);
+          for (size_t leg = m.path.size(); leg-- > minLeg && m.flag == Flag::None;) {
+            const Xform& a = m.path[leg];
+            const Xform& b = m.path[leg - 1];
+            const Vec3 pa = a.apply(pivot), pb = b.apply(pivot);
+            const Vec3 step = pb - pa;
             const double len = length(step);
-            if (len > 0 && world.clearTravel(m.unit.pieces, step * (1 / len), len, &placed, {}, &m.blocker, m.path[leg]) < len - kTravelTol) m.flag = Flag::AuthoredCrossing;
+            const bool nearSeat = leg == 1 || length(pa - pivot) <= mateMargin + kTravelTol ||
+                                  length(pb - pivot) <= mateMargin + kTravelTol;
+            const auto& zones = nearSeat ? mateZones : noZones;
+            if (sameMat(a.r, b.r)) {
+              if (len > 0 && world.clearTravel(m.unit.pieces, step * (1 / len), len, &placed, zones, &m.blocker, a) < len - kTravelTol)
+                m.flag = Flag::AuthoredCrossing;
+            } else if (!shape.nodes.empty()) {
+              const Quat qa = quatOf(a.r), qb = quatOf(b.r);
+              const double dotQ = std::clamp(std::abs(qa.w * qb.w + qa.x * qb.x + qa.y * qb.y + qa.z * qb.z), 0.0, 1.0);
+              const double arc = radius * 2 * std::acos(dotQ);
+              const int steps = std::clamp(static_cast<int>(std::ceil((len + arc) / collide::kSweepStep)), 1, 64);
+              Box swept;
+              const Vec3 pad{radius + 1.0, radius + 1.0, radius + 1.0};
+              swept.grow(pa - pad), swept.grow(pa + pad), swept.grow(pb - pad), swept.grow(pb + pad);
+              nearPieces.clear();
+              world.near(swept, &placed, nearPieces);
+              for (int si = 0; si <= steps && m.flag == Flag::None; ++si) {
+                if (leg == 1 && si == steps) continue;  // seated rest overlap is not this flight's crossing
+                const double u = static_cast<double>(si) / steps;
+                const Mat3 r = matOf(slerp(qa, qb, u));
+                const Vec3 c = pa + step * u;
+                const Xform pose = Xform{r, c - r * pivot} * restPose;
+                const Box curBox = shape.bounds.transformed(pose);
+                for (uint32_t q : nearPieces) {
+                  if (q == p) continue;
+                  const Box& qbBox = world.box(q);
+                  if (qbBox.min.x > curBox.max.x || curBox.min.x > qbBox.max.x ||
+                      qbBox.min.y > curBox.max.y || curBox.min.y > qbBox.max.y ||
+                      qbBox.min.z > curBox.max.z || curBox.min.z > qbBox.max.z) continue;
+                  if (collide::overlap(shape, pose, world.shape(q), world.pose(q), zones)) {
+                    m.flag = Flag::AuthoredCrossing;
+                    m.blocker = q;
+                    break;
+                  }
+                }
+              }
+            }
           }
         }
       }

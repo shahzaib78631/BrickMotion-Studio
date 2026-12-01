@@ -386,15 +386,40 @@ impl BrickMotionApp {
         }
     }
 
-    /// Closes right-hand floating editors so Properties (or a Settings page) can take focus cleanly.
+    /// Shows a settings page in Properties. An open export waits behind it with its frame and
+    /// settings: Back, Close or the export's own command brings it forward again.
+    fn show_page(&mut self, page: chrome::properties::Page) {
+        self.close_editors_but_exports();
+        self.properties.hidden = false;
+        self.properties.collapsed = false;
+        self.properties_page = page;
+    }
+
+    /// Whether an open export is behind a settings page or Look.
+    pub(crate) fn export_waits(&self) -> bool {
+        self.properties_page.is_settings() || self.look.open
+    }
+
+    /// Brings an export that waits behind a settings page or Look forward again.
+    pub(crate) fn show_waiting_export(&mut self, kind: chrome::float_panel::PanelKind) {
+        self.look.open = false;
+        self.properties_page = chrome::properties::Page::Inspector;
+        self.panels.unfold(kind);
+    }
+
+    /// Closes right-hand floating editors so another one can take the edge cleanly.
     pub fn close_floating_editors(&mut self) {
+        self.close_editors_but_exports();
+        self.movie.open = false;
+        self.still.open = false;
+    }
+
+    fn close_editors_but_exports(&mut self) {
         self.look.open = false;
         self.checks.open = false;
         self.loose.open = false;
         self.fits.open = false;
         self.queue_panel.open = false;
-        self.movie.open = false;
-        self.still.open = false;
         self.panels.camera = false;
         self.panels.camera_focus = None;
         self.camera_selection = None;
@@ -1088,11 +1113,17 @@ impl BrickMotionApp {
             "file.export_ldraw" => self.export_bytes(crate::FileExport::Ldraw, None),
             "file.export_plan" => self.export_bytes(crate::FileExport::Plan, None),
             "edit.copy_viewport" => self.copy_viewport_image(),
-            "model.look" | "view.look" => {
+            "model.look" | "view.look" | "look.renderer" | "look.scene" => {
+                use chrome::look_panel::Section;
+                let section = match id {
+                    "look.renderer" => Section::Renderer,
+                    "look.scene" => Section::Scene,
+                    _ => Section::All,
+                };
                 if !self.look.open {
                     self.properties_page = chrome::properties::Page::Inspector;
                 }
-                chrome::look_panel::toggle(self);
+                chrome::look_panel::toggle(self, section);
             }
             "inspect.model_checks" => {
                 if !self.checks.open {
@@ -1114,6 +1145,14 @@ impl BrickMotionApp {
             }
             "model.inventory" | "file.import_inventory" => self.open_inventory_dialog(),
             "output.render_queue" => chrome::queue_panel::toggle(self),
+            "output.export_still" | "file.export_still" if self.still.open && self.export_waits() => {
+                self.show_waiting_export(chrome::float_panel::PanelKind::Still);
+            }
+            "output.export_movie" | "file.export_movie"
+                if self.movie.open && self.movie.targets.is_empty() && self.export_waits() =>
+            {
+                self.show_waiting_export(chrome::float_panel::PanelKind::Movie);
+            }
             "output.export_still" => chrome::export_still::toggle(self),
             "file.export_movie" => chrome::export_movie::open(self, Vec::new()),
             "file.export_still" => {
@@ -1233,30 +1272,18 @@ impl BrickMotionApp {
                     self.edited(c);
                 }
             }
-            "model.build_settings" | "video.build_settings" => {
-                self.close_floating_editors();
-                self.properties.hidden = false;
-                self.properties.collapsed = false;
-                self.properties_page = chrome::properties::Page::BuildSettings;
+            "model.build_settings" => {
+                self.show_page(chrome::properties::Page::BuildSettings);
             }
             "model.assembly_planes" | "video.assembly_planes" => {
-                self.close_floating_editors();
-                self.properties.hidden = false;
-                self.properties.collapsed = false;
-                self.properties_page = chrome::properties::Page::AssemblyPlanes;
+                self.show_page(chrome::properties::Page::AssemblyPlanes);
             }
             "video.flights" => {
-                self.close_floating_editors();
-                self.properties.hidden = false;
-                self.properties.collapsed = false;
-                self.properties_page = chrome::properties::Page::BuildSettings;
+                self.show_page(chrome::properties::Page::BuildSettings);
                 self.build_settings.scroll_to_flights = true;
             }
             "video.staging" => {
-                self.close_floating_editors();
-                self.properties.hidden = false;
-                self.properties.collapsed = false;
-                self.properties_page = chrome::properties::Page::Staging;
+                self.show_page(chrome::properties::Page::Staging);
             }
             "video.straighten" => {
                 let c = s.put_back_waiting_parts();
@@ -1264,10 +1291,7 @@ impl BrickMotionApp {
                 self.staging.straighten = false;
             }
             "video.snap_sound" => {
-                self.close_floating_editors();
-                self.properties.hidden = false;
-                self.properties.collapsed = false;
-                self.properties_page = chrome::properties::Page::SnapSound;
+                self.show_page(chrome::properties::Page::SnapSound);
             }
             _ => return false,
         }
@@ -1820,7 +1844,7 @@ impl eframe::App for BrickMotionApp {
             chrome::loose_panel::sync(self, ui.ctx());
             chrome::fits_panel::sync(self, ui.ctx());
             self.poll_fit_together();
-            crate::flight_path::delete_key(self, ui.ctx());
+            crate::flight_path::keyboard(self, ui.ctx());
             chrome::keys_track::delete_key(self, ui.ctx());
             chrome::timeline::delete_key(self, ui.ctx());
         }

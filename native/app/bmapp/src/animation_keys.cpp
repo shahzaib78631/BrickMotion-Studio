@@ -367,15 +367,38 @@ FlightPoseList flightRouteFromKeys(const KeyTrack& track, const bmr::Scene& geom
   if (!track.baked || track.members.size() != 1 || track.object >= model.pieces().size()) return {};
   const uint32_t piece = track.object;
   std::set<int> frames;
-  for (const auto& key : track.keys)
+  for (const auto& key : track.keys) {
     if (key.channel < KeyChannel::ScaleX && sampleKeys(track, KeyChannel::Visibility, key.frame) >= 0.5)
       frames.insert(key.frame);
+    else if (key.channel == KeyChannel::Visibility && key.value >= 0.5)
+      frames.insert(key.frame);
+  }
   if (frames.size() < 2) return {};
-  const int first = *frames.begin(), last = *frames.rbegin();
   const auto& seat = model.pieces()[piece].world;
   const auto back = seat.inverse();
   const auto box = partBox(geometry, piece).transformed(seat);
   const bm::Vec3 pivot = box.empty() ? seat.t : (box.min + box.max) * 0.5;
+  const auto localAt = [&](double frame) { return back * offset(track, frame, pivot) * seat; };
+  const auto samePose = [](const bm::Xform& a, const bm::Xform& b) {
+    if (bm::length(a.t - b.t) > 1e-5) return false;
+    for (int i = 0; i < 9; ++i)
+      if (std::abs(a.r.m[i] - b.r.m[i]) > 1e-6) return false;
+    return true;
+  };
+  const auto stationarySpan = [&](int a, int b) {
+    const bm::Xform ref = localAt(static_cast<double>(a));
+    for (const double frac : {0.25, 0.5, 0.75, 1.0})
+      if (!samePose(ref, localAt(std::lerp(static_cast<double>(a), static_cast<double>(b), frac)))) return false;
+    return true;
+  };
+  // Trim motionless floor-waiting and post-landing holds (e.g. appear..start and end..scene.last)
+  // so sampling focuses on the active flight instead of stepping over it or padding seated poses.
+  const std::vector<int> keyFrames(frames.begin(), frames.end());
+  size_t lo = 0, hi = keyFrames.size() - 1;
+  while (lo + 1 < hi && stationarySpan(keyFrames[lo], keyFrames[lo + 1])) ++lo;
+  while (hi > lo + 1 && stationarySpan(keyFrames[hi - 1], keyFrames[hi])) --hi;
+  const int first = keyFrames[lo], last = keyFrames[hi];
+  if (last <= first) return {};
   const int count = std::clamp(1 + (last - first) * 4, 2, 128);
   FlightPoseList route;
   route.reserve(count);
@@ -384,7 +407,7 @@ FlightPoseList flightRouteFromKeys(const KeyTrack& track, const bmr::Scene& geom
     const double frame = std::lerp(static_cast<double>(first), static_cast<double>(last), i / static_cast<double>(count - 1));
     for (auto channel : {KeyChannel::ScaleX, KeyChannel::ScaleY, KeyChannel::ScaleZ})
       if (std::abs(sampleKeys(track, channel, frame) - 1) > 1e-6) return {};
-    const auto local = back * offset(track, frame, pivot) * seat;
+    const auto local = localAt(frame);
     const double* m = local.r.m;
     const simd_double3x3 rotation{{simd_make_double3(m[0], m[3], m[6]), simd_make_double3(m[1], m[4], m[7]),
                                     simd_make_double3(m[2], m[5], m[8])}};

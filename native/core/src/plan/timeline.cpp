@@ -381,6 +381,7 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
         if (p < n) inAlone[p] = 1;
   auto shouldFly = [&](const Move& m, const Box& box) {
     if (box.empty()) return false;
+    if (m.authoredFlight && m.path.size() >= 2) return true;
     if (flown(m.flag) && !m.path.empty()) return true;
     if (std::any_of(m.unit.pieces.begin(), m.unit.pieces.end(), [&](uint32_t p) { return inAlone[p] != 0; })) return true;
     return style.animateFlagged;
@@ -584,7 +585,13 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
       if (lastAtDepth.size() <= static_cast<size_t>(level)) lastAtDepth.resize(static_cast<size_t>(level) + 1, -1);
       lastAtDepth[static_cast<size_t>(level)] = self;
     } else if (flies) {
-      nodes[static_cast<size_t>(self)].staged = true;
+      bool stageOnFloor = true;
+      if (m.authoredFlight && m.path.size() >= 2) {
+        Box startBox;
+        for (uint32_t q : m.unit.pieces) startBox.merge(local[q].transformed(m.path.back() * pieces[q].world));
+        stageOnFloor = !startBox.empty() && std::abs(startBox.max.y - ground) <= 24.0;
+      }
+      nodes[static_cast<size_t>(self)].staged = stageOnFloor;
     }
     nodes[static_cast<size_t>(self)].order = counter++;
   };
@@ -621,6 +628,7 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
   // How a staged node waits: turned to its part's own way up (one piece), as built (several).
   auto floorTurn = [&](const Node& nd) {
     const Move& m = nd.plan->moves[nd.mi];
+    if (m.authoredFlight && m.path.size() >= 2) return m.path.back().r;
     for (const Xform& x : m.path)
       if (!isIdentity(x.r)) return Mat3{};  // a path that turns: flown as the plan has it
     if (m.unit.pieces.size() != 1) return Mat3{};
@@ -719,6 +727,8 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
           turnAbout.t = Vec3{cx, 0, cz} - turnAbout.r * Vec3{cx, 0, cz};
           floor = turnAbout * floor;
         }
+        const Move& nm = nd.plan->moves[nd.mi];
+        if (nm.authoredFlight && nm.path.size() >= 2) floor = nm.path.back();
         nd.floorWorld = floor;
         nd.f.staging = nd.carry.inverse() * floor;
         Box fb;
@@ -818,7 +828,42 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
     if (tempDirty) rebuildTemp(i);
     const Box unitBox = boxOf(unit);
     const bool flies = shouldFly(m, unitBox);
-    if (flies) {
+    if (flies && m.authoredFlight && m.path.size() >= 2) {
+      // Play the author's edited flight directly from its start pose to its seat without
+      // prepending a planner lift/cruise detour or squishing it into the last 20% of the flight.
+      const Xform back = nd.carry.inverse();
+      f.authored = true;
+      f.pivot = (unitBox.min + unitBox.max) * 0.5;
+      f.waypoints.clear();
+      f.waypoints.reserve(m.path.size());
+      for (size_t k = m.path.size(); k-- > 0;) f.waypoints.push_back(back * m.path[k]);
+      f.waypoints.back() = Xform{};
+      f.staging = f.waypoints.front();
+      const size_t nw = f.waypoints.size();
+      f.at.resize(nw);
+      for (size_t k = 0; k < nw; ++k) f.at[k] = static_cast<double>(k) / static_cast<double>(nw - 1);
+      f.ease = style.ease;
+      f.frames = std::max(1, static_cast<int>(std::ceil(flightSeconds * std::max(0.01, style.time) * fps - 1e-9)));
+      const Vec3 startPivot = f.waypoints.front().apply(f.pivot);
+      const double liftDist = std::max(4.0, 0.5 * std::hypot(unitBox.max.x - unitBox.min.x, unitBox.max.z - unitBox.min.z));
+      f.liftAt = 0.25 * f.frames;
+      for (size_t k = 1; k < nw; ++k) {
+        if (length(f.waypoints[k].apply(f.pivot) - startPivot) >= liftDist) {
+          f.liftAt = f.at[k] * f.frames;
+          break;
+        }
+      }
+      f.pathAt = f.liftAt;
+      const double seatDist = std::max(f.seatTravel, 4.0) + 8.0;
+      f.seatAt = (nw >= 2 ? f.at[nw - 2] : 0.8) * f.frames;
+      for (size_t k = nw - 1; k-- > 0;) {
+        if (length(f.waypoints[k].apply(f.pivot) - f.pivot) >= seatDist) {
+          f.seatAt = f.at[k] * f.frames;
+          break;
+        }
+      }
+      f.seatFrames = f.frames - f.seatAt;
+    } else if (flies) {
       const std::vector<Xform> synth = m.path.empty() ? fallbackPath(m, unitBox) : std::vector<Xform>{};
       const std::vector<Xform>& path = m.path.empty() ? synth : m.path;
       if (m.path.empty() && path.size() >= 2) f.insertion = normalized(path[0].t - path[1].t);
@@ -1778,12 +1823,20 @@ Xform flightPose(const Flight& f, double frame) {
   for (size_t k = 0; k + 1 < f.waypoints.size() && k + 1 < f.at.size(); k++) {
     if (u > f.at[k + 1]) continue;
     const double spanU = f.at[k + 1] - f.at[k];
-    const double v = eased(f.ease, spanU > 0 ? (u - f.at[k]) / spanU : 1);  // each leg from rest to rest, as the web's
+    const double frac = spanU > 0 ? std::clamp((u - f.at[k]) / spanU, 0.0, 1.0) : 1.0;
+    const double v = (f.authored && f.waypoints.size() > 2) ? frac : eased(f.ease, frac);  // dense authored samples carry their own easing
     Xform x = f.waypoints[k + 1];
-    x.t = f.waypoints[k].t + (f.waypoints[k + 1].t - f.waypoints[k].t) * v;
     // and turning on the way from one leg's pose to the next (the short way), not at its start
     const Mat3 rel = f.waypoints[k].r * transposed(f.waypoints[k + 1].r);
     if (v < 1 && !isIdentity(rel)) x.r = matOf(towardsNone(quatOf(rel), v)) * f.waypoints[k + 1].r;
+    if (f.authored) {
+      const Vec3 pa = f.waypoints[k].apply(f.pivot);
+      const Vec3 pb = f.waypoints[k + 1].apply(f.pivot);
+      const Vec3 c = pa + (pb - pa) * v;
+      x.t = c - x.r * f.pivot;
+    } else {
+      x.t = f.waypoints[k].t + (f.waypoints[k + 1].t - f.waypoints[k].t) * v;
+    }
     return x;
   }
   return f.waypoints.back();

@@ -179,6 +179,23 @@ fn export_movie_queues_build_job() {
 }
 
 #[test]
+fn quality_menu_offers_the_h265_options() {
+    let mut h = app();
+    let dir = temp("movie-hevc");
+    script_queue(&mut h, &dir, ARGS);
+    assert!(run(h.state_mut(), "output.export_movie"));
+    h.run_steps(3);
+    for (title, codec) in [("High H.265", "hevc"), ("Master H.265", "hevc-master")] {
+        click_label(&mut h, "Quality");
+        click_label(&mut h, title);
+        assert_eq!(h.state().movie.quality.title(), title);
+        let args = movie_arguments(&export_movie::choice(h.state(), &[]));
+        assert!(args.windows(2).any(|w| w == ["--codec", codec]), "{args:?}");
+        assert!(!args.iter().any(|a| a == "--bitrate"));
+    }
+}
+
+#[test]
 fn camera_choice_is_remembered() {
     if !bm::metal_available() {
         return;
@@ -921,4 +938,140 @@ fn zooming_the_output_frame_stays_and_is_what_the_movie_films() {
     h.state_mut().movie.shape = bm::export::FrameShape::ALL[1];
     h.run_steps(5);
     assert!(!h.state().movie.angles.framed);
+}
+
+// ---- Settings pages over an open export ----
+
+const SETTINGS_PAGES: [&str; 4] = ["model.build_settings", "video.staging", "video.snap_sound", "model.assembly_planes"];
+
+#[test]
+fn a_settings_page_keeps_the_export_frame_and_settings() {
+    if !bm::metal_available() {
+        return;
+    }
+    for workspace in [brickmotion::Workspace::Build, brickmotion::Workspace::Animate] {
+        for page in SETTINGS_PAGES {
+            let mut h = app();
+            h.state_mut().set_workspace(workspace);
+            h.run_steps(3);
+            assert!(run(h.state_mut(), "file.export_movie"));
+            h.run_steps(3);
+            {
+                let m = &mut h.state_mut().movie;
+                m.source = MovieSource::Turntable;
+                m.shape = bm::export::FrameShape::Vertical;
+                m.quality = MovieQuality::MasterHevc;
+                m.fps = 60;
+                m.camera = CameraPick::Viewport;
+                m.include_snap_audio = false;
+                m.angles.yaw_deg += 25.0;
+            }
+            h.run_steps(5);
+            let before = export_movie::choice(h.state(), &[]);
+            let frame = h.state().output_frame.rect().expect("a frame");
+            assert!(run(h.state_mut(), page));
+            h.run_steps(5);
+            assert!(h.query_by_label("Back to Properties").is_some(), "{page} is shown");
+            assert!(h.query_by_label("Export Video panel").is_none(), "{page} has the right edge to itself");
+            assert_eq!(h.state().output_frame.rect(), Some(frame), "{page} keeps the frame");
+            h.get_by_label("Back to Properties").click();
+            h.run_steps(5);
+            assert!(h.query_by_label("Export Video panel").is_some(), "Back from {page} returns to the export");
+            assert_eq!(export_movie::choice(h.state(), &[]), before, "{page}");
+        }
+    }
+}
+
+#[test]
+fn a_settings_page_keeps_the_still_export() {
+    if !bm::metal_available() {
+        return;
+    }
+    for page in SETTINGS_PAGES {
+        let mut h = app();
+        assert!(run(h.state_mut(), "file.export_still"));
+        h.run_steps(3);
+        h.state_mut().still.shape = bm::export::FrameShape::Square;
+        h.state_mut().still.large = true;
+        h.run_steps(5);
+        let before = brickmotion::chrome::export_still::choice(h.state());
+        assert!(run(h.state_mut(), page));
+        h.run_steps(5);
+        assert!(h.state().output_frame.rect().is_some(), "{page} keeps the frame");
+        // The export command brings the waiting panel back rather than closing or resetting it.
+        assert!(run(h.state_mut(), "output.export_still"));
+        h.run_steps(5);
+        assert!(h.query_by_label("Export Still panel").is_some(), "{page}");
+        assert_eq!(brickmotion::chrome::export_still::choice(h.state()), before, "{page}");
+    }
+}
+
+#[test]
+fn look_steps_in_front_of_an_export_and_gives_it_back() {
+    if !bm::metal_available() {
+        return;
+    }
+    for look in ["look.renderer", "look.scene", "view.look"] {
+        let mut h = app();
+        assert!(run(h.state_mut(), "file.export_movie"));
+        h.state_mut().movie.shape = bm::export::FrameShape::Square;
+        h.state_mut().movie.fps = 50;
+        h.run_steps(5);
+        let before = export_movie::choice(h.state(), &[]);
+        assert!(run(h.state_mut(), look));
+        h.run_steps(5);
+        assert!(h.query_by_label("Look panel").is_some() && h.query_by_label("Export Video panel").is_none(), "{look}");
+        assert!(h.state().output_frame.rect().is_some(), "{look} keeps the frame");
+        assert!(run(h.state_mut(), "output.export_movie"));
+        h.run_steps(5);
+        assert!(h.query_by_label("Export Video panel").is_some() && h.query_by_label("Look panel").is_none(), "{look}");
+        assert_eq!(export_movie::choice(h.state(), &[]), before, "{look}");
+    }
+}
+
+#[test]
+fn applying_staging_behind_an_export_keeps_its_settings() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = app();
+    assert!(run(h.state_mut(), "file.export_movie"));
+    h.state_mut().movie.camera = CameraPick::Viewport;
+    h.state_mut().movie.shape = bm::export::FrameShape::Vertical;
+    h.run_steps(5);
+    let before = export_movie::choice(h.state(), &[]);
+    assert!(run(h.state_mut(), "video.staging"));
+    h.run_steps(3);
+    let other = bm::settings::LAYOUTS.into_iter().find(|id| *id != h.state().staging.draft.layout).unwrap().to_string();
+    h.state_mut().staging.draft.layout = other.clone();
+    h.run_steps(2);
+    h.get_by_label("Apply").click();
+    h.run_steps(3);
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(3) {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(h.state().session().staging_settings().layout, other);
+    assert!(run(h.state_mut(), "output.export_movie"));
+    h.run_steps(3);
+    assert!(h.query_by_label("Export Video panel").is_some());
+    assert_eq!(export_movie::choice(h.state(), &[]), before);
+}
+
+/// What Build Settings decides reaches the export that was waiting behind it.
+#[test]
+fn a_waiting_export_follows_the_planner() {
+    let mut h = app();
+    assert!(run(h.state_mut(), "file.export_movie"));
+    h.run_steps(3);
+    assert!(!export_movie::choice(h.state(), &[]).standard_preview);
+    assert!(run(h.state_mut(), "model.build_settings"));
+    h.run_steps(3);
+    let mut b = h.state().session().build_settings();
+    b.standard_planner = true;
+    let _ = h.state().session().set_build_settings(&b);
+    assert!(run(h.state_mut(), "output.export_movie"));
+    h.run_steps(3);
+    assert!(export_movie::choice(h.state(), &[]).standard_preview);
 }

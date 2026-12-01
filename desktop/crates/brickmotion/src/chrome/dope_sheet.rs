@@ -158,7 +158,7 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect, obj
     }
     // The newest pick takes ⌫: a dope-sheet pick drops the picked path point.
     if !app.keys.picks.is_empty() && app.keys.picks != picks_before {
-        app.flights.picked = None;
+        app.flights.picked.clear();
     }
 }
 

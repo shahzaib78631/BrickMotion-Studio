@@ -162,6 +162,10 @@ void Renderer::Impl::groupsChanged(bool castersChanged) {
     lastList.clear();
     idsReady = false;
     glassRevision = UINT64_MAX;
+    if (castersChanged) {
+      rtptFloorPlateValid = false;
+      rtptPieceMask.clear();
+    }
   }
   if (castersChanged) updateLiveBounds();
 }
@@ -346,7 +350,7 @@ void Renderer::Impl::drawIds() {
 void Renderer::Impl::makeTargets() {
   colorMs = depthMs = accumMs = revealMs = ambientMs = color = accum = reveal = ambient = depth = final = mask = aoRaw = aoSoft = giRaw = giSoft = ssrRaw = ssrSoft = glassFront = glassMat = glassBackNear = glassBackFar = glassDepthTex = glassResolved = nil;
   giHist[0] = giHist[1] = ssrHist[0] = ssrHist[1] = rtDepthHist[0] = rtDepthHist[1] = nil;
-  rtptDepth = rtptMat = rtptMotion = rtptGiQuarter = rtptDiffRaw = rtptSpecRaw = rtptDiffPing = rtptSpecPing = rtptDiffPong = rtptSpecPong = rtptVisPing = rtptVisPong = nil;
+  rtptDepth = rtptMat = rtptMotion = rtptGiQuarter = rtptDiffRaw = rtptSpecRaw = rtptDiffPing = rtptSpecPing = rtptDiffPong = rtptSpecPong = rtptVisPing = rtptVisPong = rtptFloorDelta = nil;
   rtptGlassTiles = rtptOpaqueTiles = rtptFloorTiles = rtptSpecTiles = nil;
   for (int i = 0; i < 2; i++) {
     rtptPosId[i] = rtptNorm[i] = rtptDi[i] = rtptDiffHist[i] = rtptSpecHist[i] = rtptMoments[i] = rtptHLen[i] = rtptTaa[i] = nil;

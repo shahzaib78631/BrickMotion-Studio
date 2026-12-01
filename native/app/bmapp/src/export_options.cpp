@@ -39,6 +39,8 @@ const char* qualityTitle(MovieQuality quality) {
     case MovieQuality::Compact: return "Compact";
     case MovieQuality::Standard: return "Standard";
     case MovieQuality::High: return "High";
+    case MovieQuality::HighHevc: return "High H.265";
+    case MovieQuality::MasterHevc: return "Master H.265";
   }
   return "Standard";
 }
@@ -48,6 +50,8 @@ double qualityFactor(MovieQuality quality) {
     case MovieQuality::Compact: return 0.6;
     case MovieQuality::Standard: return 1;
     case MovieQuality::High: return 1.6;
+    case MovieQuality::HighHevc:
+    case MovieQuality::MasterHevc: return 0;
   }
   return 1;
 }
@@ -200,7 +204,9 @@ StringList movieArguments(const MovieChoice& choice) {
                        : choice.source == MovieSource::Keyframes ? "keyframes"
                                                                  : "turntable";
   StringList out{"--size", sizeText(size), "--fps", std::to_string(choice.fps), "--source", source};
-  if (choice.quality != MovieQuality::Standard)
+  if (choice.quality == MovieQuality::HighHevc) out.insert(out.end(), {"--codec", "hevc"});
+  else if (choice.quality == MovieQuality::MasterHevc) out.insert(out.end(), {"--codec", "hevc-master"});
+  else if (choice.quality != MovieQuality::Standard)
     out.insert(out.end(), {"--bitrate", std::to_string(movieBitRate(size.width, size.height, choice.fps, choice.quality))});
   if (choice.source == MovieSource::Turntable) out.insert(out.end(), {"--duration", std::to_string(choice.turntableSeconds)});
   if (choice.standardPreview) out.push_back("--standard-preview");

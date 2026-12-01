@@ -414,6 +414,82 @@ TEST_CASE("edited flight poses hand back to Build and preserve the installed sea
   CHECK(model.keyTracks().front().baked);
 }
 
+TEST_CASE("baking, editing, and sending a flight back to Build replays the edited arc on a long timeline", "[bmapp][animation][viewport]") {
+  bmapp::Session model;
+  blankWithParts(model);
+  bmapp::Viewport viewport(model);
+  if (!viewport.ok()) SKIP("no Metal device");
+  viewport.resize(200, 150, 1);
+  viewport.setPreferences({});
+  viewport.requestPlan();
+  finishPlan(viewport);
+
+  // Use the top piece (mated onto piece 0) and extend the key scene far past the build end so
+  // baked keys include long motionless waiting/post-landing spans, matching a full movie timeline.
+  const uint32_t piece = 1;
+  auto scene = model.keyScene();
+  scene.buildLinked = true;
+  scene.buildStart = scene.first;
+  scene.last = scene.first + 1800;
+  const auto keys = viewport.bakeFlightInScene(piece, scene);
+  REQUIRE_FALSE(keys.empty());
+  REQUIRE(model.editBuildFlight(piece, keys, scene).keyframesOnly);
+
+  // Find the active flight's midpoint and reshape it distinctly higher & sideways.
+  const auto origRoute = viewport.editedFlightRoute(piece);
+  REQUIRE(origRoute.size() >= 10);
+  const auto track = model.keyTracks().front();
+  int firstMove = -1, lastMove = -1;
+  double startX = bmapp::sampleKeys(track, bmapp::KeyChannel::PositionX, scene.first);
+  double startY = bmapp::sampleKeys(track, bmapp::KeyChannel::PositionY, scene.first);
+  double startZ = bmapp::sampleKeys(track, bmapp::KeyChannel::PositionZ, scene.first);
+  for (int f = scene.first; f <= scene.last; ++f) {
+    if (bmapp::sampleKeys(track, bmapp::KeyChannel::Visibility, f) < 0.5) continue;
+    const double dx = bmapp::sampleKeys(track, bmapp::KeyChannel::PositionX, f) - startX;
+    const double dy = bmapp::sampleKeys(track, bmapp::KeyChannel::PositionY, f) - startY;
+    const double dz = bmapp::sampleKeys(track, bmapp::KeyChannel::PositionZ, f) - startZ;
+    if (firstMove < 0 && std::hypot(dx, std::hypot(dy, dz)) > 1e-3) firstMove = f;
+    if (std::hypot(bmapp::sampleKeys(track, bmapp::KeyChannel::PositionX, f),
+                   std::hypot(bmapp::sampleKeys(track, bmapp::KeyChannel::PositionY, f),
+                              bmapp::sampleKeys(track, bmapp::KeyChannel::PositionZ, f))) > 1e-3)
+      lastMove = f;
+  }
+  REQUIRE(firstMove > 0);
+  REQUIRE(lastMove > firstMove);
+  const int midFrame = (firstMove + lastMove) / 2;
+  REQUIRE(model.addFlightPathPoint(piece, midFrame).refused.empty());
+  REQUIRE(model.setFlightPathPoint(piece, midFrame, {2.5, 6.0, -3.0}, false).refused.empty());
+
+  const auto edited = viewport.editedFlightRoute(piece);
+  REQUIRE(edited.size() >= 10);
+  // The extracted route must preserve the reshaped high mid-flight pose (not step over it due to scene.last).
+  double peakUp = 0;
+  for (const auto& pose : edited) peakUp = std::max(peakUp, -pose.position.y);
+  CHECK(peakUp > 100.0);  // 6 studs = 120 LDU up
+
+  REQUIRE(model.useFlightInBuild(piece, edited).refused.empty());
+  CHECK(model.keyTracks().empty());
+
+  viewport.requestPlan();
+  finishPlan(viewport);
+  const auto tl = viewport.buildTimeline();
+  const auto row = std::find_if(tl.flights.begin(), tl.flights.end(), [&](const auto& f) { return f.piece == piece; });
+  REQUIRE(row != tl.flights.end());
+  CHECK(row->end > row->start + 0.1);  // did not collapse to 0-frame pop-in
+  CHECK(row->flag.empty());            // not falsely flagged as authored-crossing
+
+  // Scrubbing from before start -> mid-flight -> end renders three distinct frames (waiting -> flying -> seated).
+  viewport.seek(std::max(0.0, row->start - 0.1));
+  const auto before = viewport.capture();
+  viewport.seek(0.5 * (row->start + row->end));
+  const auto mid = viewport.capture();
+  viewport.seek(row->end + 0.05);
+  const auto after = viewport.capture();
+  CHECK(before.rgba != mid.rgba);
+  CHECK(mid.rgba != after.rgba);
+  CHECK(before.rgba != after.rgba);
+}
+
 TEST_CASE("waiting orientation round-trips without changing the seated transform", "[bmapp][animation]") {
   bmapp::Session session;
   blankWithParts(session);

@@ -2,11 +2,14 @@
 //! flights sent back to Build, and Check Motion (`AnimationWorkspace.runBake` / `editFlight` /
 //! `checkMotion`, `KeyframeTracks.bake` / `useEditedFlight`). The slow halves run on the `bm-anim`
 //! worker; a result made from an older document is dropped.
+use std::collections::BTreeSet;
+
 use bm::keys::{FlightPath, flight_keys_start};
 use bm::motion::{BakeResult, FlightBake, MotionContact, MotionReport};
 use egui::Pos2;
 
 use crate::BrickMotionApp;
+use crate::flight_points::Point;
 use crate::notices::Notice;
 use crate::transport::Clock;
 use crate::viewport::ViewOp;
@@ -52,19 +55,45 @@ pub struct CheckResult {
     pub key: DocKey,
 }
 
-/// A flight-path dot being dragged.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct PathDrag {
-    pub piece: u32,
-    pub frame: i32,
-    /// The key's position at the frame, in studs.
-    pub origin: bm::Vec3,
-    /// The dot's point on the path.
+/// What a press on the path started.
+pub(crate) enum PathDrag {
+    /// Moving the picked points.
+    Points(Box<PointDrag>),
+    /// A box on empty space, from here.
+    Marquee(Pos2),
+    /// A press on the line (a double-click adds a point).
+    Line,
+    /// A click that has done its work.
+    Held,
+}
+
+/// Picked control points being dragged.
+pub(crate) struct PointDrag {
+    pub edit: PathEdit,
+    /// How much of the move each control point takes.
+    pub weights: Vec<f64>,
+    /// The point on the path under the pointer.
     pub through: bm::Vec3,
+    /// The gizmo arrow or square dragged; None for a dot.
+    pub handle: Option<bm::gizmo::Handle>,
     /// Where the press was, from the view's top left.
     pub start: (f64, f64),
     /// A step is open (later moves continue it).
     pub moved: bool,
+    /// A press without a move on one of several picked dots picks just that one.
+    pub single: Option<i32>,
+}
+
+/// The path as it was when an edit began: later moves start again from here.
+#[derive(Clone)]
+pub(crate) struct PathEdit {
+    pub piece: u32,
+    pub keys: Vec<bm::keys::FlightPathPoint>,
+    pub points: Vec<Point>,
+    /// Each key's position, in studs.
+    pub studs: Vec<bm::Vec3>,
+    /// Each key's interpolation on X, Y and Z.
+    pub curves: Vec<[bm::keys::Interpolation; 3]>,
 }
 
 #[derive(Default)]
@@ -79,19 +108,25 @@ pub struct Flights {
     pub dots: Vec<(i32, Pos2)>,
     /// The path's line on screen: (frame, point), with breaks where it leaves the view.
     pub samples: Vec<Vec<(i32, Pos2)>>,
-    /// The dot ⌫ deletes: (piece, frame).
-    pub(crate) picked: Option<(u32, i32)>,
+    /// The picked control points, by frame.
+    pub(crate) picked: BTreeSet<i32>,
+    /// The frames of the path's control points.
+    pub(crate) control: BTreeSet<i32>,
+    /// The part the control points belong to, and the document they were last right for.
+    pub(crate) control_key: Option<(u32, DocKey)>,
+    /// How many points to either side follow a moved one.
+    pub reach: usize,
     pub(crate) drag: Option<PathDrag>,
-    /// A press on the line is held (the viewport does not see it).
-    pub(crate) line_press: bool,
+    /// The edit a press would start, read once per document version.
+    pub(crate) edit: Option<((u32, DocKey), PathEdit)>,
     /// Cached local piece set for `(generation, version)` so UI panels don't scan steps every frame.
     local_cache: Option<(DocKey, std::collections::HashSet<u32>)>,
 }
 
 impl Flights {
-    /// The dot ⌫ deletes: (piece, frame).
-    pub fn picked(&self) -> Option<(u32, i32)> {
-        self.picked
+    /// The picked path points, by frame.
+    pub fn picked(&self) -> Vec<i32> {
+        self.picked.iter().copied().collect()
     }
 
     pub fn reset(&mut self) {

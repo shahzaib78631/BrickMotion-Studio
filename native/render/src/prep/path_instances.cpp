@@ -19,6 +19,7 @@ PathInstances pathInstances(const Scene& scene) {
       std::copy(std::begin(in.model), std::end(in.model), std::begin(p.model));
       p.mesh = at->second;
       p.material = g;
+      p.piece = in.piece;
       p.mirrored = (in.flags & kMirrored) != 0;
       out.instances.push_back(p);
     }

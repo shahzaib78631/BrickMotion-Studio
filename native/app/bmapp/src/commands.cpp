@@ -2722,7 +2722,7 @@ Changed updateFlightCommand(Session::Impl& s, uint32_t piece, const FlightPoseLi
   if (custom) setFieldObject(after.extra, "assembly", assembly);
 
   const auto id = nested ? qualifiedKeyTarget(animationItemIds(s.source), chain) : text(before.extra, "id");
-  const std::string legacyId = nested ? s.model->pieces()[piece].id : "";
+  const std::string legacyId = s.model->pieces()[piece].id;
   Json next = editableAnimation(s);
   auto& tracks = next["tracks"];
   const auto track = std::find_if(tracks.begin(), tracks.end(), [&](const auto& row) {

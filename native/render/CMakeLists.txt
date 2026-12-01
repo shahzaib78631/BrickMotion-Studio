@@ -55,7 +55,7 @@ add_library(bmmovie STATIC tools/bmexport/movie_encoder.mm)
 target_compile_options(bmmovie PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 target_include_directories(bmmovie PUBLIC tools/bmexport PRIVATE include)
 target_link_libraries(bmmovie PRIVATE bm_warnings
-  "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework Accelerate")
+  "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework VideoToolbox" "-framework Accelerate")
 
 # bmexport: stills, the snap track and a generated build film.
 add_executable(bmexport tools/bmexport/main.mm tools/bmexport/build_video.cpp tools/common/shot_options.cpp)

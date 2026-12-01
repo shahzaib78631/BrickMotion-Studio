@@ -37,6 +37,16 @@ struct RtptUniforms {
   uint4 outSize;       // x: displayWidth, y: displayHeight, z: taauActive, w: modeBits (1=clay, 2=instant1spp, 4=giChecker, 8=camStill, 16=fullDynamic)
   float4 movedMin;     // xyz: scene-local AABB min of moved/toggled pieces (prev+cur), w: valid (>0.5)
   float4 movedMax;     // xyz: scene-local AABB max of moved/toggled pieces (prev+cur), w: unused
+  float4 plateInner;   // xy: minXZ, zw: invSpanXZ
+  float4 plateOuter;   // xy: minXZ, zw: invSpanXZ
+  float4 moverMin;     // xyz: active movers (0x01) AABB min, w: hasMovers (>0.5)
+  float4 moverMax;     // xyz: active movers (0x01) AABB max, w: plateFullReset (>0.5)
+  float4 dirtyMin;     // xyz: lifted (invalidated settled) AABB min, w: hasLifted (>0.5)
+  float4 dirtyMax;     // xyz: lifted (invalidated settled) AABB max, w: hasSeating (>0.5)
+  float4 seatMin;      // xyz: seating (0x04) AABB min, w: unused
+  float4 seatMax;      // xyz: seating (0x04) AABB max, w: unused
+  uint4 plateParams;   // x: innerRes, y: outerRes, z: settledMask (0x02 or 0x06), w: plateFrameIdx
+  uint4 plateRect;     // xy: dispatch origin (texels), z: tier (0=inner, 1=outer), w: mode (0=full, 1=dirty, 2=refine)
 };
 
 struct RtptPrevPose {
@@ -400,9 +410,9 @@ inline float rtptRayOffset(float3 p, float3 eye) {
   return max(kPtEps * 2.5f, 0.0005f * length(p - eye));
 }
 
-inline PtHit rtptTrace(float3 origin, float3 dir, constant RtptUniforms& u,
-                       metal::raytracing::instance_acceleration_structure scene,
-                       device const PtInstance* instances, device const PtMesh* meshes) {
+inline PtHit rtptTraceMask(float3 origin, float3 dir, uint rayMask, constant RtptUniforms& u,
+                           metal::raytracing::instance_acceleration_structure scene,
+                           device const PtInstance* instances, device const PtMesh* meshes) {
   PtHit out;
   out.hit = false;
   if (u.flags.x == 0u) return out;
@@ -410,7 +420,7 @@ inline PtHit rtptTrace(float3 origin, float3 dir, constant RtptUniforms& u,
   isect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
   isect.force_opacity(metal::raytracing::forced_opacity::opaque);
   metal::raytracing::ray r(origin, dir, 1e-3f, INFINITY);
-  auto res = isect.intersect(r, scene, 0xFFu);
+  auto res = isect.intersect(r, scene, rayMask);
   if (res.type != metal::raytracing::intersection_type::triangle) return out;
   const device PtInstance& in = instances[res.instance_id];
   const device PtMesh& mesh = meshes[in.structure];
@@ -434,6 +444,12 @@ inline PtHit rtptTrace(float3 origin, float3 dir, constant RtptUniforms& u,
   return out;
 }
 
+inline PtHit rtptTrace(float3 origin, float3 dir, constant RtptUniforms& u,
+                       metal::raytracing::instance_acceleration_structure scene,
+                       device const PtInstance* instances, device const PtMesh* meshes) {
+  return rtptTraceMask(origin, dir, 0xFFu, u, scene, instances, meshes);
+}
+
 inline bool rtptRayHitsBox(float3 origin, float3 dir, float3 bmin, float3 bmax) {
   float3 invD = 1.0f / select(dir, copysign(float3(1e-8f), dir), abs(dir) < 1e-8f);
   float3 t0 = (bmin - origin) * invD;
@@ -445,24 +461,25 @@ inline bool rtptRayHitsBox(float3 origin, float3 dir, float3 bmin, float3 bmax) 
   return tmax >= tmin;
 }
 
-inline float rtptShadowFast(float3 origin, float3 dir, constant RtptUniforms& u,
-                            metal::raytracing::instance_acceleration_structure scene,
-                            device const PtInstance* instances, device const PtMesh* meshes,
-                            device const PtMaterial* materials) {
-  if (u.flags.x == 0u) return 1.0f;
-  if (!rtptRayHitsBox(origin, dir, u.sceneMin.xyz, u.sceneMax.xyz)) return 1.0f;
+inline float rtptShadowFastMask(float3 origin, float3 dir, uint rayMask, float3 boxMin, float3 boxMax,
+                                constant RtptUniforms& u,
+                                metal::raytracing::instance_acceleration_structure scene,
+                                device const PtInstance* instances, device const PtMesh* meshes,
+                                device const PtMaterial* materials) {
+  if (u.flags.x == 0u || rayMask == 0u) return 1.0f;
+  if (!rtptRayHitsBox(origin, dir, boxMin, boxMax)) return 1.0f;
   if (u.flags.w == 0u) {
     metal::raytracing::intersector<metal::raytracing::triangle_data, metal::raytracing::instancing> isect;
     isect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
     isect.force_opacity(metal::raytracing::forced_opacity::opaque);
     isect.accept_any_intersection(true);
     metal::raytracing::ray r(origin, dir, 1e-3f, INFINITY);
-    auto res = isect.intersect(r, scene, 0xFFu);
+    auto res = isect.intersect(r, scene, rayMask);
     return res.type == metal::raytracing::intersection_type::triangle ? 0.0f : 1.0f;
   }
   float through = 1.0f;
   for (int i = 0; i < 16; i++) {
-    PtHit h = rtptTrace(origin, dir, u, scene, instances, meshes);
+    PtHit h = rtptTraceMask(origin, dir, rayMask, u, scene, instances, meshes);
     if (!h.hit) return through;
     PtMaterial m = materials[h.material];
     if (m.surface.w < 1.5f) return 0.0f;
@@ -471,6 +488,26 @@ inline float rtptShadowFast(float3 origin, float3 dir, constant RtptUniforms& u,
     origin = origin + dir * (h.t + kPtEps);
   }
   return 0.0f;
+}
+
+inline float rtptShadowFast(float3 origin, float3 dir, constant RtptUniforms& u,
+                            metal::raytracing::instance_acceleration_structure scene,
+                            device const PtInstance* instances, device const PtMesh* meshes,
+                            device const PtMaterial* materials) {
+  return rtptShadowFastMask(origin, dir, 0xFFu, u.sceneMin.xyz, u.sceneMax.xyz, u, scene, instances, meshes, materials);
+}
+
+inline bool rtptFloorPointCovered(float3 floorPos, uint rayMask, constant RtptUniforms& u,
+                                  metal::raytracing::instance_acceleration_structure scene) {
+  if (u.flags.x == 0u || rayMask == 0u) return false;
+  metal::raytracing::intersector<metal::raytracing::triangle_data, metal::raytracing::instancing> isect;
+  isect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
+  isect.force_opacity(metal::raytracing::forced_opacity::opaque);
+  isect.accept_any_intersection(true);
+  // Upward probe (LDraw Y-down -> up = (0,-1,0)) detects texels sitting strictly underneath a brick resting on the floor.
+  metal::raytracing::ray r(floorPos + float3(0.0f, -0.004f, 0.0f), float3(0.0f, -1.0f, 0.0f), 0.001f, 0.25f);
+  auto res = isect.intersect(r, scene, rayMask);
+  return res.type == metal::raytracing::intersection_type::triangle;
 }
 
 inline float rtptDiskRadiance(float3 dir, constant RtptUniforms& u) {
@@ -1108,9 +1145,256 @@ inline float3 rtptTraceThroughGlass(
   return float3(0.0f);
 }
 
-// PASS 4a: Indirect Tile-Compacted Adaptive Control-Variate Floor Shadow Catcher.
-// Traces 100% full-resolution within 24 LDU of the model for razor-sharp contact creases,
-// and alternating 50% checkerboard across broad outer 45-deg softbox penumbrae (zero quality drop!).
+// ============================================================================
+// PASS 3b + 4a: Dual-Tier World-Space Settled Floor Plate + Exact Mover Delta
+// ============================================================================
+// Solves L_floor = P(settled 0x06) + D(movers 0x01), where:
+//   - P accumulates monotonically in world space across frames & camera orbits (0 resets!)
+//   - D = -V_settled * (1 - V_movers): literally ZERO with ZERO variance for every ray missing movers!
+
+inline float2 rtptSamplePlateMasked(texture2d<float, access::read> plate, float2 uv, uint res) {
+  float2 fpos = uv * float2(res) - 0.5f;
+  int2 b = int2(floor(fpos));
+  float2 f = fract(fpos);
+  int maxC = int(res) - 1;
+  float2 sum = float2(0.0f);
+  float wSum = 0.0f;
+  float2 fallSum = float2(0.0f);
+  float fallW = 0.0f;
+  for (int k = 0; k < 4; k++) {
+    int2 c = clamp(b + int2(k & 1, k >> 1), int2(0), int2(maxC));
+    float bw = ((k & 1) ? f.x : (1.0f - f.x)) * ((k >> 1) ? f.y : (1.0f - f.y));
+    float4 t = plate.read(uint2(c));
+    fallSum += t.rg * bw;
+    fallW += bw;
+    if (t.a < 0.5f) {
+      sum += t.rg * bw;
+      wSum += bw;
+    }
+  }
+  return (wSum > 1e-4f) ? (sum / wSum) : (fallSum / max(fallW, 1e-4f));
+}
+
+inline float2 rtptSampleDualFloorPlate(float2 xz, constant RtptUniforms& u,
+                                       texture2d<float, access::read> innerPlate,
+                                       texture2d<float, access::read> outerPlate) {
+  float2 uvIn = (xz - u.plateInner.xy) * u.plateInner.zw;
+  float2 uvOut = (xz - u.plateOuter.xy) * u.plateOuter.zw;
+  float edgeDist = min(min(uvIn.x, 1.0f - uvIn.x), min(uvIn.y, 1.0f - uvIn.y));
+  if (edgeDist >= 0.05f) {
+    return rtptSamplePlateMasked(innerPlate, uvIn, u.plateParams.x);
+  }
+  if (all(uvOut >= 0.0f) && all(uvOut <= 1.0f)) {
+    float2 vOut = rtptSamplePlateMasked(outerPlate, uvOut, u.plateParams.y);
+    if (edgeDist <= 0.0f) return vOut;
+    float2 vIn = rtptSamplePlateMasked(innerPlate, saturate(uvIn), u.plateParams.x);
+    return mix(vOut, vIn, smoothstep(0.0f, 0.05f, edgeDist));
+  }
+  return float2(1.0f, 1.0f);
+}
+
+inline bool rtptInBoxFloorReach(float3 p, float3 bmin, float3 bmax) {
+  float hTop = max(p.y - bmin.y, 0.0f);
+  float mHoriz = max(length(bmax.xz - bmin.xz), 16.0f);
+  float reach = clamp(hTop * 1.8f + mHoriz * 1.2f + 40.0f, 48.0f, 220.0f);
+  float2 dXZ = max(max(bmin.xz - p.xz, p.xz - bmax.xz), float2(0.0f));
+  return dot(dXZ, dXZ) <= reach * reach;
+}
+
+// PASS 3b-1: Absorb newly seated bricks (mask 0x04) cleanly into World-Space Floor Plate via exact delta
+//   P_new = P_old - E[ V_{0x02} * (1 - V_{0x04}) ]  (ZERO pop on landing, ZERO touch outside seatBox!).
+kernel void rtptFloorPlateAbsorb(
+    constant RtptUniforms& u [[buffer(0)]],
+    metal::raytracing::instance_acceleration_structure scene [[buffer(1)]],
+    device const PtInstance* instances [[buffer(2)]],
+    device const PtMesh* meshes [[buffer(3)]],
+    device const PtMaterial* materials [[buffer(4)]],
+    texture2d<float, access::read_write> plate [[texture(0)]],
+    uint2 tid [[thread_position_in_grid]]) {
+  uint res = (u.plateRect.z == 0u) ? u.plateParams.x : u.plateParams.y;
+  uint2 tex = u.plateRect.xy + tid;
+  if (tex.x >= res || tex.y >= res) return;
+
+  float4 rect = (u.plateRect.z == 0u) ? u.plateInner : u.plateOuter;
+  float2 uv = (float2(tex) + 0.5f) / float2(res);
+  float2 xz = rect.xy + uv / rect.zw;
+  float3 p = float3(xz.x, u.floorPlane.x, xz.y);
+  if (!rtptInBoxFloorReach(p, u.seatMin.xyz, u.seatMax.xyz)) return;
+
+  float4 cur = plate.read(tex);
+  float3 up = float3(0.0f, -1.0f, 0.0f);
+  float3 fOrigin = p + up * kPtEps;
+  float bn = rtptBlueNoise(tex, u.plateParams.w + 17u);
+
+  // Update covered bit if the newly seated brick rests directly on this floor texel.
+  bool seatCovers = rtptFloorPointCovered(p, 0x04u, u, scene);
+  if (seatCovers) cur.a = 1.0f;
+
+  // 12 stratified cosine sky rays against seating mask 0x04 only (fast box pre-cull -> 0 BVH on misses!).
+  const uint skySamples = 12u;
+  float deltaSkySum = 0.0f;
+  for (uint s = 0u; s < skySamples; s++) {
+    float2 rSky = rtptR2(u.plateParams.w * 12u + s + 101u, tex);
+    float uRad = (float(s) + fract(rSky.x + bn)) / float(skySamples);
+    float uPhi = fract(rSky.y + (float(s) + bn) / float(skySamples));
+    float3 d = ptCosine(up, uRad, uPhi);
+    float visSeat = rtptShadowFastMask(fOrigin, d, 0x04u, u.seatMin.xyz, u.seatMax.xyz, u, scene, instances, meshes, materials);
+    if (visSeat < 0.999f) {
+      float visOld = rtptShadowFastMask(fOrigin, d, 0x02u, u.sceneMin.xyz, u.sceneMax.xyz, u, scene, instances, meshes, materials);
+      deltaSkySum -= visOld * (1.0f - visSeat);
+    }
+  }
+  float deltaSky = deltaSkySum / float(skySamples);
+
+  // 8 stratified disk rays (2 per softbox) against seating mask 0x04 only.
+  float deltaLights = 0.0f;
+  if (u.rig.w > 0.5f) {
+    float deltaNum = 0.0f;
+    float weightDen = 0.0f;
+    for (int i = 0; i < 4; i++) {
+      float wBase = u.lights[i].w * (i == 0 ? u.floorPlane.z : 1.0f);
+      for (uint s = 0u; s < 2u; s++) {
+        float2 rD = rtptR2(u.plateParams.w * 8u + uint(i) * 2u + s + 211u, tex);
+        float u1 = (float(s) + fract(rD.x + bn)) * 0.5f;
+        float u2 = fract(rD.y + (float(i) * 0.25f) + float(s) * 0.5f);
+        float3 l = ptAround(u.lights[i].xyz, 1.0f - u1 * (1.0f - u.rig.z), 2.0f * kPtPi * u2);
+        float c = dot(l, up);
+        if (c > 0.0f) {
+          float wC = wBase * c;
+          weightDen += wC;
+          float visSeat = rtptShadowFastMask(fOrigin, l, 0x04u, u.seatMin.xyz, u.seatMax.xyz, u, scene, instances, meshes, materials);
+          if (visSeat < 0.999f) {
+            float visOld = rtptShadowFastMask(fOrigin, l, 0x02u, u.sceneMin.xyz, u.sceneMax.xyz, u, scene, instances, meshes, materials);
+            deltaNum -= wC * visOld * (1.0f - visSeat);
+          }
+        }
+      }
+    }
+    if (weightDen > 1e-6f) deltaLights = deltaNum / weightDen;
+  }
+
+  if (deltaLights < -1e-5f || deltaSky < -1e-5f || seatCovers) {
+    cur.r = saturate(cur.r + deltaLights);
+    cur.g = saturate(cur.g + deltaSky);
+    // Keep weight high enough to prevent noise while allowing gentle refinement to polish toward 128 SPP.
+    cur.b = min(cur.b, 32.0f);
+    plate.write(cur, tex);
+  }
+}
+
+// PASS 3b-2: World-Space Floor Plate Baker & Progressive Refiner (Settled Scene mask 0x06 ONLY).
+//   mode 0 = full cold bake (8 sky + 8 disk)
+//   mode 1 = dirty lift-off sub-rect rebake (16 sky + 8 disk -> crisp in 1 frame!)
+//   mode 2 = 1/8th strided background refinement (2 sky + 2 disk; 0 rays once weight >= 128!)
+kernel void rtptFloorPlateBake(
+    constant RtptUniforms& u [[buffer(0)]],
+    metal::raytracing::instance_acceleration_structure scene [[buffer(1)]],
+    device const PtInstance* instances [[buffer(2)]],
+    device const PtMesh* meshes [[buffer(3)]],
+    device const PtMaterial* materials [[buffer(4)]],
+    texture2d<float, access::read_write> plate [[texture(0)]],
+    uint2 tid [[thread_position_in_grid]]) {
+  uint res = (u.plateRect.z == 0u) ? u.plateParams.x : u.plateParams.y;
+  uint mode = u.plateRect.w;
+  uint2 tex;
+  if (mode == 2u) {
+    uint phase = u.plateParams.w & 7u;
+    tex = uint2(tid.x * 4u + (phase & 3u), tid.y * 2u + ((phase >> 2u) & 1u));
+  } else {
+    tex = u.plateRect.xy + tid;
+  }
+  if (tex.x >= res || tex.y >= res) return;
+
+  float4 rect = (u.plateRect.z == 0u) ? u.plateInner : u.plateOuter;
+  float2 uv = (float2(tex) + 0.5f) / float2(res);
+  float2 xz = rect.xy + uv / rect.zw;
+  float3 p = float3(xz.x, u.floorPlane.x, xz.y);
+
+  // Skip outer floor beyond model shadow reach with 0 rays!
+  float3 bmin = u.sceneMin.xyz, bmax = u.sceneMax.xyz;
+  float modelH = max(u.floorCentre.z, 1.0f);
+  float reach = clamp(modelH * 3.2f + 40.0f, 80.0f, max(modelH * 3.8f, 360.0f));
+  float2 dBox = max(max(bmin.xz - xz, xz - bmax.xz), float2(0.0f));
+  if (dot(dBox, dBox) > reach * reach) {
+    if (mode != 2u) plate.write(float4(1.0f, 1.0f, 128.0f, 0.0f), tex);
+    return;
+  }
+
+  if (mode == 1u && !rtptInBoxFloorReach(p, u.dirtyMin.xyz, u.dirtyMax.xyz)) return;
+
+  float4 prev = (mode == 2u) ? plate.read(tex) : float4(1.0f, 1.0f, 0.0f, 0.0f);
+  if (mode == 2u && prev.b >= 128.0f) return;
+
+  // Outer tier only needs to bake outside the inner tier's comfortable interior (skip 100% covered inner core on outer tier!).
+  if (u.plateRect.z == 1u) {
+    float2 uvIn = (xz - u.plateInner.xy) * u.plateInner.zw;
+    float edgeDist = min(min(uvIn.x, 1.0f - uvIn.x), min(uvIn.y, 1.0f - uvIn.y));
+    if (edgeDist > 0.08f) {
+      if (mode != 2u) plate.write(float4(1.0f, 1.0f, 128.0f, 0.0f), tex);
+      return;
+    }
+  }
+
+  uint settledMask = u.plateParams.z;
+  float3 up = float3(0.0f, -1.0f, 0.0f);
+  float3 fOrigin = p + up * kPtEps;
+  bool covered = (mode == 2u) ? (prev.a > 0.5f) : rtptFloorPointCovered(p, settledMask, u, scene);
+  if (mode == 2u && covered) {
+    prev.b = 128.0f;
+    plate.write(prev, tex);
+    return;
+  }
+
+  uint skySamples = (mode == 1u) ? 16u : ((mode == 0u) ? 8u : 2u);
+  uint diskPerLight = (mode == 2u) ? 1u : 2u;
+  uint sampleSeed = (mode == 2u) ? (uint(prev.b) + u.plateParams.w * 4u) : (u.plateParams.w * 16u + mode * 53u);
+  float bn = rtptBlueNoise(tex, sampleSeed);
+
+  float skySum = 0.0f;
+  for (uint s = 0u; s < skySamples; s++) {
+    float2 rSky = rtptR2(sampleSeed * 4u + s, tex);
+    float uRad = (float(s) + fract(rSky.x + bn)) / float(skySamples);
+    float uPhi = fract(rSky.y + (float(s) + bn) / float(skySamples));
+    skySum += rtptShadowFastMask(fOrigin, ptCosine(up, uRad, uPhi), settledMask, bmin, bmax, u, scene, instances, meshes, materials);
+  }
+  float skyVis = skySum / float(skySamples);
+
+  float lightsVis = 1.0f;
+  if (u.rig.w > 0.5f) {
+    float visNum = 0.0f;
+    float weightDen = 0.0f;
+    for (int i = 0; i < 4; i++) {
+      float wBase = u.lights[i].w * (i == 0 ? u.floorPlane.z : 1.0f);
+      for (uint s = 0u; s < diskPerLight; s++) {
+        float2 rD = rtptR2(sampleSeed * 4u + uint(i) * 2u + s + 31u, tex);
+        float u1 = (float(s) + fract(rD.x + bn)) / float(diskPerLight);
+        float u2 = fract(rD.y + float(i) * 0.25f + float(s) * 0.5f);
+        float3 l = ptAround(u.lights[i].xyz, 1.0f - u1 * (1.0f - u.rig.z), 2.0f * kPtPi * u2);
+        float c = dot(l, up);
+        if (c > 0.0f) {
+          float wC = wBase * c;
+          visNum += wC * rtptShadowFastMask(fOrigin, l, settledMask, bmin, bmax, u, scene, instances, meshes, materials);
+          weightDen += wC;
+        }
+      }
+    }
+    lightsVis = (weightDen > 1e-6f) ? saturate(visNum / weightDen) : 1.0f;
+  }
+
+  float addW = float(skySamples);
+  if (mode == 2u && prev.b > 0.5f) {
+    float newW = min(prev.b + addW, 128.0f);
+    float a = addW / newW;
+    plate.write(float4(mix(prev.r, lightsVis, a), mix(prev.g, skyVis, a), newW, covered ? 1.0f : 0.0f), tex);
+  } else {
+    plate.write(float4(lightsVis, skyVis, addW, covered ? 1.0f : 0.0f), tex);
+  }
+}
+
+// PASS 4a: Screen-Space Floor Reader (Masked Dual-Tier Plate P) + Exact Mover-Only (0x01) Correlated Delta D!
+//   - Outside mover shadow footprint (~85-95% of floor): 0 rays, 0.000 temporal variance!
+//   - Inside mover shadow footprint: 8 stratified sky + 8 stratified disk rays against mask 0x01 only
+//     (testing settled mask 0x06 ONLY on rays that actually hit a flying brick!).
 kernel void rtptTraceFloor(
     constant RtptUniforms& u [[buffer(0)]],
     metal::raytracing::instance_acceleration_structure scene [[buffer(1)]],
@@ -1119,10 +1403,10 @@ kernel void rtptTraceFloor(
     device const PtMaterial* materials [[buffer(4)]],
     device const uint* floorTiles [[buffer(5)]],
     texture2d<float, access::read> gPosId [[texture(0)]],
-    texture2d<float, access::read> gMotion [[texture(1)]],
-    texture2d<float, access::read> prevPosId [[texture(2)]],
-    texture2d<float, access::read> diffHistPrev [[texture(3)]],
-    texture2d<float, access::write> diffOut [[texture(4)]],
+    texture2d<float, access::read> plateInner [[texture(1)]],
+    texture2d<float, access::read> plateOuter [[texture(2)]],
+    texture2d<float, access::write> diffOut [[texture(3)]],
+    texture2d<float, access::write> deltaOut [[texture(4)]],
     uint2 lid [[thread_position_in_threadgroup]],
     uint2 tgid [[threadgroup_position_in_grid]]) {
   uint packedTile = floorTiles[tgid.x];
@@ -1139,112 +1423,71 @@ kernel void rtptTraceFloor(
   float2 dBox = max(max(bmin.xz - p.xz, p.xz - bmax.xz), float2(0.0f));
   float dBoxLen = length(dBox);
   if (dBoxLen > reach) {
-    // Open floor outside shadow reach: 0 rays, marked open (b = 0).
     diffOut.write(float4(1.0f, 1.0f, 0.0f, 1.0f), gid);
+    deltaOut.write(float4(0.0f, 0.0f, 0.0f, 0.0f), gid);
     return;
   }
   float edgeFade = smoothstep(reach * 0.65f, reach, dBoxLen);
 
-  // Reproject previous frame's smoothed floor visibility ONLY for settled static outer checkerboard reuse.
-  float2 prevFloor = float2(1.0f);
-  bool hasReproj = false;
-  if (u.flags.y != 0u) {
-    float2 mv = gMotion.read(gid).xy;
-    float2 prevUv = (float2(gid) + 0.5f) / float2(u.size.xy) + mv;
-    if (all(prevUv >= 0.0f) && all(prevUv < 1.0f)) {
-      uint2 prevPx = uint2(clamp(int2(prevUv * float2(u.size.xy)), int2(0), int2(u.size.xy) - 1));
-      float4 pPosId = prevPosId.read(prevPx);
-      if (rtptUnpackKind(pPosId.w) == 3u) {
-        float viewDist = max(length(p - u.eye.xyz), 1.0f);
-        if (length(pPosId.xyz - p) < 0.08f * viewDist) {
-          prevFloor = saturate(diffHistPrev.read(prevPx).rg);
-          hasReproj = true;
-        }
+  // 1. Read rock-solid converged settled floor plate P (0.000 temporal variance, camera-orbit invariant!).
+  float2 plateVis = rtptSampleDualFloorPlate(p.xz, u, plateInner, plateOuter);
+  float plateLights = mix(plateVis.x, 1.0f, edgeFade);
+  float plateSky = mix(plateVis.y, 1.0f, edgeFade);
+
+  // 2. Exact correlated mover-only delta D = -V_settled * (1 - V_movers), ZERO rays outside mover reach!
+  float deltaLights = 0.0f;
+  float deltaSky = 0.0f;
+  float deltaActive = 0.0f;
+  if (u.moverMin.w > 0.5f && rtptInBoxFloorReach(p, u.moverMin.xyz, u.moverMax.xyz)) {
+    deltaActive = 1.0f;
+    float3 fOrigin = p + up * kPtEps;
+    float bn = rtptBlueNoise(gid, u.size.z);
+    uint settledMask = u.plateParams.z;
+    float3 mMin = u.moverMin.xyz, mMax = u.moverMax.xyz;
+
+    const uint skySamples = 8u;
+    float dSkySum = 0.0f;
+    for (uint s = 0u; s < skySamples; s++) {
+      float2 rSky = rtptR2(u.size.z * 8u + s, gid);
+      float uRad = (float(s) + fract(rSky.x + bn)) / float(skySamples);
+      float uPhi = fract(rSky.y + (float(s) + bn) / float(skySamples));
+      float3 d = ptCosine(up, uRad, uPhi);
+      float visMov = rtptShadowFastMask(fOrigin, d, 0x01u, mMin, mMax, u, scene, instances, meshes, materials);
+      if (visMov < 0.999f) {
+        float visSet = rtptShadowFastMask(fOrigin, d, settledMask, bmin, bmax, u, scene, instances, meshes, materials);
+        dSkySum -= visSet * (1.0f - visMov);
       }
     }
-  }
+    deltaSky = (dSkySum / float(skySamples)) * (1.0f - edgeFade);
 
-  // Zero-ghost rule: NEVER skip floor pixels via checkerboard inside the moving-brick shadow footprint,
-  // timeline scrubs, Frame 1, disocclusions, or offscreen export!
-  // Floor pixels OUTSIDE moving-brick shadow reach stay in ultra-fast static-world mode (1 sky + 1 CV light + checkerboard).
-  bool coldOrExport = (u.flags.y == 0u) || !hasReproj || (((u.outSize.w & 2u) != 0u) && u.size.w <= 1u);
-  bool movingFloor = rtptInMovedInfluence(p, u);
-  bool nearModel = (max(dBox.x, dBox.y) < 20.0f);
-  if (!nearModel && !movingFloor && !coldOrExport && (((gid.x ^ gid.y ^ u.size.z) & 1u) != 0u)) {
-    diffOut.write(float4(mix(prevFloor.r, 1.0f, edgeFade), mix(prevFloor.g, 1.0f, edgeFade), 1.0f, 0.5f), gid);
-    return;
-  }
-
-  float3 fOrigin = p + up * kPtEps;
-  float bn = rtptBlueNoise(gid, u.size.z);
-
-  // Stratified Blue-Noise Cosine Hemisphere Sky Occlusion:
-  // - Frame 1 / scrub / export: 4 quadrant-stratified rays -> 16x lower variance on Frame 1!
-  // - Active moving-brick shadow footprint: 2 antithetic stratified rays (18 rays per 3x3 box -> sigma ~ 0.07)!
-  // - Static floor outside moved shadow footprint & pure camera orbits: 1 blue-noise ray -> maximum FPS!
-  uint skySamples = coldOrExport ? 4u : (movingFloor ? 2u : 1u);
-  float skySum = 0.0f;
-  for (uint s = 0u; s < skySamples; s++) {
-    float2 rSky = rtptR2(u.size.z * 4u + s, gid);
-    float uRad = (float(s) + fract(rSky.x + bn)) / float(skySamples);
-    float uPhi = fract(rSky.y + (float(s) + bn) / float(skySamples));
-    skySum += rtptShadowFast(fOrigin, ptCosine(up, uRad, uPhi), u, scene, instances, meshes, materials);
-  }
-  float skyVis = skySum / float(skySamples);
-
-  // Exact All-4-Softbox Analytical Stratified Floor Visibility (ZERO light-selection variance & ZERO stale-history lag!):
-  float lightsVis = 1.0f;
-  if (u.rig.w > 0.5f) {
-    float coneScale = u.rig.y / max(2.0f * (1.0f - u.rig.z), 1e-6f);
-    float diskE[4];
-    float sumE = 0.0f;
-    for (int i = 0; i < 4; i++) {
-      float w = u.lights[i].w * (i == 0 ? u.floorPlane.z : 1.0f);
-      diskE[i] = w * rtptDiskLight(dot(u.lights[i].xyz, up), u.rig.y) * coneScale;
-      sumE += diskE[i];
-    }
-    if (sumE > 1e-6f) {
-      if (coldOrExport || movingFloor) {
-        float visNum = 0.0f;
-        float weightDen = 0.0f;
-        for (int i = 0; i < 4; i++) {
-          if (diskE[i] <= 1e-6f) continue;
-          float2 rD = rtptR2(u.size.z * 4u + uint(i) + 16u, gid);
-          float u1 = fract(rD.x + bn);
-          float u2 = fract(rD.y + float(i) * 0.25f);
+    if (u.rig.w > 0.5f) {
+      float dNum = 0.0f;
+      float wDen = 0.0f;
+      for (int i = 0; i < 4; i++) {
+        float wBase = u.lights[i].w * (i == 0 ? u.floorPlane.z : 1.0f);
+        for (uint s = 0u; s < 2u; s++) {
+          float2 rD = rtptR2(u.size.z * 8u + uint(i) * 2u + s + 16u, gid);
+          float u1 = (float(s) + fract(rD.x + bn)) * 0.5f;
+          float u2 = fract(rD.y + float(i) * 0.25f + float(s) * 0.5f);
           float3 l = ptAround(u.lights[i].xyz, 1.0f - u1 * (1.0f - u.rig.z), 2.0f * kPtPi * u2);
           float c = dot(l, up);
           if (c > 0.0f) {
-            float wC = u.lights[i].w * (i == 0 ? u.floorPlane.z : 1.0f) * c;
-            visNum += wC * rtptShadowFast(fOrigin, l, u, scene, instances, meshes, materials);
-            weightDen += wC;
+            float wC = wBase * c;
+            wDen += wC;
+            float visMov = rtptShadowFastMask(fOrigin, l, 0x01u, mMin, mMax, u, scene, instances, meshes, materials);
+            if (visMov < 0.999f) {
+              float visSet = rtptShadowFastMask(fOrigin, l, settledMask, bmin, bmax, u, scene, instances, meshes, materials);
+              dNum -= wC * visSet * (1.0f - visMov);
+            }
           }
         }
-        lightsVis = (weightDen > 1e-6f) ? saturate(visNum / weightDen) : 1.0f;
-      } else {
-        // Static / pure camera orbit (!movingGeo && hasReproj): floor shadows are static in world space,
-        // so unbiased cosine Adaptive Control Variate (without premature [0,1] clamping!) gives 0.0000 variance
-        // on open floor & zero Jensen darkening bias in softbox penumbrae!
-        float alphaFloor = prevFloor.r;
-        float pick = bn * sumE;
-        int dIdx = 0;
-        while (dIdx < 3 && pick >= diskE[dIdx]) {
-          pick -= diskE[dIdx];
-          dIdx++;
-        }
-        float2 rD = rtptR2(u.size.z * 2u + 16u, gid);
-        float3 l = ptAround(u.lights[dIdx].xyz, 1.0f - rD.x * (1.0f - u.rig.z), 2.0f * kPtPi * rD.y);
-        float c = max(dot(l, up), 0.0f);
-        float vis = (c > 0.0f) ? rtptShadowFast(fOrigin, l, u, scene, instances, meshes, materials) : 0.0f;
-        float wExact = u.lights[dIdx].w * (dIdx == 0 ? u.floorPlane.z : 1.0f) * c;
-        lightsVis = clamp(alphaFloor + (vis - alphaFloor) * (wExact / max(diskE[dIdx], 1e-6f)), -0.35f, 1.35f);
       }
+      if (wDen > 1e-6f) deltaLights = (dNum / wDen) * (1.0f - edgeFade);
     }
   }
 
-  lightsVis = mix(lightsVis, 1.0f, edgeFade);
-  skyVis = mix(skyVis, 1.0f, edgeFade);
-  diffOut.write(float4(lightsVis, skyVis, 1.0f, 1.0f), gid);
+  diffOut.write(float4(plateLights, plateSky, deltaActive, 1.0f), gid);
+  deltaOut.write(float4(deltaLights, deltaSky, 0.0f, 0.0f), gid);
 }
 
 inline float3 rtptTraceSpecLobe(
@@ -1941,6 +2184,7 @@ kernel void rtptSvgfTemporal(
     texture2d<float, access::write> hLenOut [[texture(14)]],
     texture2d<float, access::read> diIn [[texture(15)]],
     texture2d<float, access::write> visOut [[texture(16)]],
+    texture2d<float, access::read> floorDeltaIn [[texture(17)]],
     uint2 gid [[thread_position_in_grid]]) {
   if (gid.x >= u.size.x || gid.y >= u.size.y) return;
 
@@ -1957,6 +2201,26 @@ kernel void rtptSvgfTemporal(
       }
     }
     hLenOut.write(float4(skyVacated ? -1.0f : 4.0f, 4.0f, 0.0f, 0.0f), gid);
+    return;
+  }
+
+  // Floor (kind == 3u): settled Plate P lives directly in diffRaw.rg (already converged in world space!),
+  // and mover-only delta D lives in floorDeltaIn.rg -> routed into visOut for delta-ONLY spatial filtering!
+  if (kind == 3u) {
+    float4 flPlate = diffRaw.read(gid);
+    float2 flDelta = (flPlate.b > 0.5f) ? floorDeltaIn.read(gid).rg : float2(0.0f);
+    bool vacatedByBrick = false;
+    if (u.flags.y != 0u && u.flags.z != 0u) {
+      float4 prevP = prevPosId.read(gid);
+      if (rtptUnpackKind(prevP.w) != 3u && rtptUnpackKind(prevP.w) != 0u && rtptInMovedBox(prevP.xyz, u, 6.0f)) {
+        vacatedByBrick = true;
+      }
+    }
+    diffHistOut.write(float4(flPlate.r, flPlate.g, flPlate.b, -1.0f), gid);
+    specHistOut.write(float4(0.0f), gid);
+    momentsOut.write(float4(0.0f), gid);
+    visOut.write(float4(flDelta.x, flDelta.y, 0.0f, 0.0f), gid);
+    hLenOut.write(float4(vacatedByBrick ? -1.0f : (flPlate.b > 0.5f ? 2.0f : 64.0f), 64.0f, 0.0f, 0.0f), gid);
     return;
   }
 
@@ -2385,22 +2649,18 @@ kernel void rtptSvgfAtrous(
   float4 dCenter = diffIn.read(gid);
   float filterScaleD = saturate(12.0f / max(hLen.x, 1.0f));
 
-  // Full 3x3 (9-tap) zero-gPosId Gaussian contact-sharp floor filter at step 1!
+  // Floor (kind == 3u): pass settled Plate P (diffIn.rg) through 100% UNTOUCHED (razor-sharp contact creases!),
+  // and filter ONLY the mover-only shadow delta D (visIn.rg) strictly inside mover reach (dCenter.b > 0.5)!
   if (kind == 3u) {
-    visOut.write(float4(1.0f, 0.0f, 0.0f, 0.0f), gid);
-    if (dCenter.b < 0.01f && dCenter.r > 0.998f && dCenter.g > 0.998f) {
-      diffOut.write(float4(dCenter.rgb, -1.0f), gid);
+    diffOut.write(float4(dCenter.rgb, -1.0f), gid);
+    if (dCenter.b < 0.5f) {
+      visOut.write(float4(0.0f), gid);
       return;
     }
-    float4 mom = momentsIn.read(gid);
-    float diffVar = max(mom.y - mom.x * mom.x, 0.0f);
-    float conf = saturate((hLen.x - 1.5f) / 4.5f);
-    float coldBoost = mix(0.20f, 0.018f, conf);
-    float sigmaLights = max(3.6f * sqrt(diffVar + 1e-4f) * filterScaleD, coldBoost);
-    float contactTight = mix(0.85f, mix(0.32f, 1.0f, saturate((dCenter.g - 0.18f) / 0.65f)), conf);
-    float sigmaSky = max(2.8f * sqrt(diffVar + 1e-4f) * filterScaleD * contactTight, coldBoost * contactTight);
-    float lSum = dCenter.r * 0.25f, lW = 0.25f;
-    float sSum = dCenter.g * 0.25f, sW = 0.25f;
+    float2 vC = visIn.read(gid).rg;
+    float2 dSum = vC * 0.25f;
+    float wSum = 0.25f;
+    const float sigmaDelta = 0.24f;
     for (int dy = -1; dy <= 1; dy++) {
       for (int dx = -1; dx <= 1; dx++) {
         if (dx == 0 && dy == 0) continue;
@@ -2408,16 +2668,14 @@ kernel void rtptSvgfAtrous(
         if (qpx.x < 0 || qpx.y < 0 || qpx.x >= int(u.size.x) || qpx.y >= int(u.size.y)) continue;
         float4 dq = diffIn.read(uint2(qpx));
         if (dq.a > -0.5f || dq.a < -1.5f) continue;
+        float2 vq = (dq.b > 0.5f) ? visIn.read(uint2(qpx)).rg : float2(0.0f);
         float kw = (dx == 0 || dy == 0) ? 0.125f : 0.0625f;
-        float wl = kw * exp(-abs(dCenter.r - dq.r) / sigmaLights);
-        float ws = kw * exp(-abs(dCenter.g - dq.g) / sigmaSky);
-        lSum += dq.r * wl;
-        lW += wl;
-        sSum += dq.g * ws;
-        sW += ws;
+        float w = kw * exp(-(abs(vC.x - vq.x) + abs(vC.y - vq.y)) / sigmaDelta);
+        dSum += vq * w;
+        wSum += w;
       }
     }
-    diffOut.write(float4(lSum / max(lW, 1e-6f), sSum / max(sW, 1e-6f), dCenter.b, -1.0f), gid);
+    visOut.write(float4(dSum / max(wSum, 1e-6f), 0.0f, 0.0f), gid);
     return;
   }
 
@@ -2541,59 +2799,35 @@ kernel void rtptSvgfAtrousDiff(
   float filterScaleD = saturate(12.0f / max(hLen.x, 1.0f));
 
   if (isFloor) {
-    visOut.write(float4(1.0f, 0.0f, 0.0f, 0.0f), gid);
+    diffOut.write(dCenter, gid);
     if (doSpecPass) specOut.write(specIn.read(gid), gid);
-    // Converged static floor shadows skip wide steps (eliminates step-8 clouding & cuts DRAM bandwidth!).
-    if ((u.size.w >= 16u || hLen.x >= 8.0f) && step >= 8) { diffOut.write(dCenter, gid); return; }
-    if ((u.size.w >= 32u || hLen.x >= 18.0f) && step >= 4) { diffOut.write(dCenter, gid); return; }
-  }
-
-  float4 mom = momentsIn.read(gid);
-  float diffVar = max(mom.y - mom.x * mom.x, 0.0f);
-  const int2 crossOffs[4] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1)};
-  const int2 diagOffs[4] = {int2(1, 1), int2(-1, 1), int2(1, -1), int2(-1, -1)};
-
-  if (isFloor) {
-    float conf = saturate((hLen.x - 1.5f) / 4.5f);
-    float coldBoost = mix(0.20f, 0.018f, conf);
-    float sigmaLights = max(3.6f * sqrt(diffVar + 1e-4f) * filterScaleD, coldBoost);
-    float contactTight = mix(0.85f, mix(0.32f, 1.0f, saturate((dCenter.g - 0.18f) / 0.65f)), conf);
-    float sigmaSky = max(2.8f * sqrt(diffVar + 1e-4f) * filterScaleD * contactTight, coldBoost * contactTight);
-    // Full 3x3 Gaussian at step <= 2 AND on cold step 4 (eliminates 4-tap diagonal blotches on fresh floor shadows!).
-    if (step <= 2 || (step == 4 && hLen.x < 6.0f)) {
-      float lSum = dCenter.r * 0.25f, lW = 0.25f;
-      float sSum = dCenter.g * 0.25f, sW = 0.25f;
-      for (int dy = -1; dy <= 1; dy++) {
-        for (int dx = -1; dx <= 1; dx++) {
-          if (dx == 0 && dy == 0) continue;
-          int2 qpx = int2(gid) + int2(dx, dy) * step;
-          if (qpx.x < 0 || qpx.y < 0 || qpx.x >= int(u.size.x) || qpx.y >= int(u.size.y)) continue;
-          float4 dq = diffIn.read(uint2(qpx));
-          if (dq.a > -0.5f || dq.a < -1.5f) continue;
-          float kw = (dx == 0 || dy == 0) ? 0.125f : 0.0625f;
-          float wl = kw * exp(-abs(dCenter.r - dq.r) / sigmaLights);
-          float ws = kw * exp(-abs(dCenter.g - dq.g) / sigmaSky);
-          lSum += dq.r * wl; lW += wl;
-          sSum += dq.g * ws; sW += ws;
-        }
-      }
-      diffOut.write(float4(lSum / max(lW, 1e-6f), sSum / max(sW, 1e-6f), dCenter.b, -1.0f), gid);
-    } else {
-      float lSum = dCenter.r * 0.36f, lW = 0.36f;
-      float sSum = dCenter.g * 0.36f, sW = 0.36f;
-      for (int i = 0; i < 4; i++) {
-        int2 o = ((passIdx & 1u) == 0u) ? crossOffs[i] : diagOffs[i];
-        int2 qpx = int2(gid) + o * step;
+    if (dCenter.b < 0.5f) {
+      visOut.write(float4(0.0f), gid);
+      return;
+    }
+    float2 vC = visIn.read(gid).rg;
+    if (step >= 8) {
+      visOut.write(float4(vC, 0.0f, 0.0f), gid);
+      return;
+    }
+    float2 dSum = vC * 0.25f;
+    float wSum = 0.25f;
+    const float sigmaDelta = 0.24f;
+    for (int dy = -1; dy <= 1; dy++) {
+      for (int dx = -1; dx <= 1; dx++) {
+        if (dx == 0 && dy == 0) continue;
+        int2 qpx = int2(gid) + int2(dx, dy) * step;
         if (qpx.x < 0 || qpx.y < 0 || qpx.x >= int(u.size.x) || qpx.y >= int(u.size.y)) continue;
         float4 dq = diffIn.read(uint2(qpx));
         if (dq.a > -0.5f || dq.a < -1.5f) continue;
-        float wl = 0.16f * exp(-abs(dCenter.r - dq.r) / sigmaLights);
-        float ws = 0.16f * exp(-abs(dCenter.g - dq.g) / sigmaSky);
-        lSum += dq.r * wl; lW += wl;
-        sSum += dq.g * ws; sW += ws;
+        float2 vq = (dq.b > 0.5f) ? visIn.read(uint2(qpx)).rg : float2(0.0f);
+        float kw = (dx == 0 || dy == 0) ? 0.125f : 0.0625f;
+        float w = kw * exp(-(abs(vC.x - vq.x) + abs(vC.y - vq.y)) / sigmaDelta);
+        dSum += vq * w;
+        wSum += w;
       }
-      diffOut.write(float4(lSum / max(lW, 1e-6f), sSum / max(sW, 1e-6f), dCenter.b, -1.0f), gid);
     }
+    visOut.write(float4(dSum / max(wSum, 1e-6f), 0.0f, 0.0f), gid);
     return;
   }
 
@@ -2731,7 +2965,10 @@ inline float3 rtptReModulate(uint2 at, constant RtptUniforms& u,
   if (kind == 0u) return u.background.rgb;
   if (kind == 3u) {
     float4 df = diffFilt.read(at);
-    float ratio = saturate(df.r) * pow(saturate(df.g), u.background.w);
+    float2 flDelta = (df.b > 0.5f) ? visFilt.read(at).rg : float2(0.0f);
+    float lightsVis = saturate(df.r + flDelta.x);
+    float skyVis = saturate(df.g + flDelta.y);
+    float ratio = lightsVis * pow(skyVis, u.background.w);
     return u.background.rgb * ratio;
   }
   if (kind == 2u || kind == 4u) return max(specFilt.read(at).rgb, float3(0.0f));
@@ -2817,6 +3054,23 @@ kernel void rtptResolveTaa(
   bool shocked = (u.flags.z != 0u) && (hLenX < 0.0f);
   bool camStill = ((u.outSize.w & 8u) != 0u);
   float outConf = (kind == 0u && !shocked) ? 4.0f : 0.5f;
+
+  // Pure interior floor pixels (3x3 all floor): World-Space Floor Plate P + filtered mover delta D is already
+  // noise-free and ghost-free -> bypass temporal blending completely (0.000 boiling & 0.000 shadow lag!).
+  if (kind == 3u) {
+    bool allFloor = true;
+    for (int dy = -1; dy <= 1 && allFloor; dy++) {
+      for (int dx = -1; dx <= 1 && allFloor; dx++) {
+        if (dx == 0 && dy == 0) continue;
+        int2 nb = clamp(int2(gid) + int2(dx, dy), int2(0), sizeI - 1);
+        if (rtptUnpackKind(gPosId.read(uint2(nb)).w) != 3u) allFloor = false;
+      }
+    }
+    if (allFloor) {
+      taaOut.write(float4(max(cur, float3(0.0f)), 4.0f), gid);
+      return;
+    }
+  }
 
   if (u.flags.y != 0u && !shocked) {
     float2 mv = gMotion.read(gid).xy;
@@ -2971,6 +3225,7 @@ kernel void rtptResolveTaau(
   float2 bestMv = gMotion.read(uint2(tNear)).xy;
   float bestMvLen2 = dot(bestMv, bestMv);
   bool allSky = (nearKind == 0u);
+  bool allFloor = (nearKind == 3u);
   bool anyShocked = nearShocked;
   bool anyMoved = nearMoved;
 
@@ -2981,6 +3236,7 @@ kernel void rtptResolveTaau(
       float4 tap = colorTrace.read(uint2(tidx));
       uint tBits = uint(round(max(tap.a, 0.0f)));
       if ((tBits & 7u) != 0u) allSky = false;
+      if ((tBits & 7u) != 3u) allFloor = false;
       if ((tBits & 16u) != 0u) anyShocked = true;
       if ((tBits & 32u) != 0u) anyMoved = true;
       cMin = min(cMin, tap.rgb);
@@ -2999,6 +3255,11 @@ kernel void rtptResolveTaau(
 
   if (allSky) {
     taaOut.write(float4(u.background.rgb, 4.0f), gid);
+    return;
+  }
+  if (allFloor) {
+    float3 curFloor = clamp(rtptSampleCatmullRom5(colorTrace, tPosJit / traceSizeF, traceSizeF), cMin, cMax);
+    taaOut.write(float4(max(curFloor, float3(0.0f)), 4.0f), gid);
     return;
   }
 

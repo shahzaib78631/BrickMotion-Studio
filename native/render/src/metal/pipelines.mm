@@ -140,6 +140,8 @@ Pipelines makePipelines(Device& device, std::string& error) {
   p.neuralInfer = makeCompute(@"neuralInferKernel");
   p.rtptSharcResolve = makeCompute(@"rtptSharcResolve");
   p.rtptDirectPass = makeCompute(@"rtptDirectPass");
+  p.rtptFloorPlateBake = makeCompute(@"rtptFloorPlateBake");
+  p.rtptFloorPlateAbsorb = makeCompute(@"rtptFloorPlateAbsorb");
   p.rtptTraceFloor = makeCompute(@"rtptTraceFloor");
   p.rtptTraceGiQuarter = makeCompute(@"rtptTraceGiQuarter");
   p.rtptUpsampleGi = makeCompute(@"rtptUpsampleGi");

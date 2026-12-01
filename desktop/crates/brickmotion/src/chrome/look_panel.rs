@@ -14,9 +14,20 @@ use crate::BrickMotionApp;
 use crate::icons::Icon;
 use crate::theme::Theme;
 
+/// Which part of Look the panel shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Section {
+    #[default]
+    All,
+    Scene,
+    /// Shading, path tracing, detail and bricks.
+    Renderer,
+}
+
 #[derive(Default)]
 pub struct LookPanel {
     pub open: bool,
+    pub section: Section,
     /// `set_render_look` calls made (tests read it).
     pub commits: usize,
     /// The web scenes, read once.
@@ -27,6 +38,12 @@ pub struct LookPanel {
     synced_scene: Option<String>,
 }
 
+impl LookPanel {
+    pub fn shows(&self, section: Section) -> bool {
+        self.open && self.section == section
+    }
+}
+
 const COLLECTIONS: [SceneCollection; 3] = [SceneCollection::Photo, SceneCollection::Render, SceneCollection::Classic];
 const COLLECTION_LABELS: [&str; 3] = ["Photo", "Render", "Classic"];
 const EDITOR_HINT: &str = "The editor's own backdrop, which follows Light and Dark appearance";
@@ -34,8 +51,10 @@ const EDITOR_HINT: &str = "The editor's own backdrop, which follows Light and Da
 /// One Detail switch's field of the look.
 type Field = fn(&mut RenderLook) -> &mut bool;
 
-pub fn toggle(app: &mut BrickMotionApp) {
-    app.look.open = !app.look.open;
+/// Opens Look at `section`, turns an open one to it, or closes it when it is already there.
+pub fn toggle(app: &mut BrickMotionApp, section: Section) {
+    app.look.open = !app.look.shows(section);
+    app.look.section = section;
     if app.look.open {
         app.panels.unfold(PanelKind::Look);
     }
@@ -82,13 +101,19 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect, next_top: &mut f3
     if app.look.scenes.is_empty() {
         app.look.scenes = scenes();
     }
+    let (icon, title) = match app.look.section {
+        Section::All => (Icon::Sun, ""),
+        Section::Scene => (Icon::Sun, "Scene"),
+        Section::Renderer => (Icon::Layers, "Renderer"),
+    };
+    let head = Head { icon, title, subtitle: "Project" };
     let out = float_panel::show(
         ui,
         app,
         area,
         next_top,
         PanelKind::Look,
-        Head { icon: Icon::Sun, title: "", subtitle: "Project" },
+        head,
         body,
     );
     if out.close {
@@ -198,7 +223,22 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
         ui.label(RichText::new("Saved with the project and used by every video.").size(11.0).color(t.text3));
     });
 
-    // ---- Scene ----
+    if app.look.section != Section::Renderer {
+        scene(ui, app, &t, &look, &mut pending);
+    }
+    if app.look.section != Section::Scene {
+        renderer(ui, &t, &look, &mut pending);
+    }
+
+    // Commit once at the end of the frame so the panel never collapses or drops sections mid-frame.
+    if let Some(committed) = pending {
+        commit(app, &committed);
+        ui.ctx().request_repaint();
+    }
+}
+
+fn scene(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, look: &RenderLook, pending: &mut Option<RenderLook>) {
+    let t = *t;
     let current = app.look.scenes.iter().find(|s| s.id == look.scene).cloned();
     group_heading(ui, &t, "Scene", current.as_ref().map_or("Editor", |s| s.label.as_str()));
 
@@ -325,9 +365,13 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
     });
     app.look.tab = tab;
     if let Some(scene) = chosen_scene {
-        pending = Some(RenderLook { scene, ..look.clone() });
+        *pending = Some(RenderLook { scene, ..look.clone() });
     }
 
+}
+
+fn renderer(ui: &mut Ui, t: &Theme, look: &RenderLook, pending: &mut Option<RenderLook>) {
+    let t = *t;
     // ---- Shading ----
     group_heading(ui, &t, "Shading", shading_title(look.shading));
     let mut chosen_shading = None;
@@ -376,7 +420,7 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
         }
     });
     if let Some(s) = chosen_shading {
-        pending = Some(RenderLook { shading: s, ..look.clone() });
+        *pending = Some(RenderLook { shading: s, ..look.clone() });
     }
 
     if look.shading == Shading::Studio {
@@ -384,7 +428,7 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
         look_card(ui, &t, |ui| {
             let mut on = look.world_gi_occlusion;
             if switch_row(ui, &t, "Baked studio visibility", &mut on, true) {
-                pending = Some(RenderLook { world_gi_occlusion: on, ..look.clone() });
+                *pending = Some(RenderLook { world_gi_occlusion: on, ..look.clone() });
             }
         });
     }
@@ -405,7 +449,7 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
                 true,
             );
             if let SliderEvent::Committed(x) = ev {
-                pending = Some(RenderLook { path_samples: x.round() as i32, ..look.clone() });
+                *pending = Some(RenderLook { path_samples: x.round() as i32, ..look.clone() });
             }
         });
         footnote(ui, &t, "Samples a pixel: the viewport refines to this many while still; every video frame is drawn with them.");
@@ -438,17 +482,11 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
         }
     });
     if detail_changed {
-        pending = Some(next);
+        *pending = Some(next);
     }
 
     // ---- Bricks ----
-    if let Some(rounded) = super::rounding::section(ui, &t, &look) {
-        pending = Some(rounded);
-    }
-
-    // Commit once at the end of the frame so the panel never collapses or drops sections mid-frame.
-    if let Some(committed) = pending {
-        commit(app, &committed);
-        ui.ctx().request_repaint();
+    if let Some(rounded) = super::rounding::section(ui, &t, look) {
+        *pending = Some(rounded);
     }
 }

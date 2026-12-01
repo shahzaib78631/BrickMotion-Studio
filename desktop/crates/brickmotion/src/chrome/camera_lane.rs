@@ -85,7 +85,7 @@ pub fn add_key_from_view(app: &mut BrickMotionApp) {
         set_director(app, true);
     }
     app.camera_selection = Some((clock, CameraPick::Key(id)));
-    app.flights.picked = None;
+    app.flights.picked.clear();
 }
 
 /// Writes the clock's track in `style`, keeping hand-made keys; Follow Camera turns on.
@@ -227,7 +227,7 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64, clock: Clo
         let resp = resp.on_hover_text(format!("{label} · Click to edit the move"));
         if resp.clicked() {
             app.camera_selection = Some((cam, CameraPick::Move(from.id.clone())));
-            app.flights.picked = None;
+            app.flights.picked.clear();
         }
         resp.context_menu(|ui| preset_picker(ui, app, cam, &from.id, &from.preset));
     }
@@ -259,12 +259,12 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64, clock: Clo
         let resp = resp.on_hover_text(format!("Camera key at {when}{auto} · {} · Drag to move", aim_label(&k.target)));
         if resp.clicked() {
             app.camera_selection = Some((cam, CameraPick::Key(k.id.clone())));
-            app.flights.picked = None;
+            app.flights.picked.clear();
             seek(app, k.seconds);
         }
         if resp.drag_started() {
             app.camera_selection = Some((cam, CameraPick::Key(k.id.clone())));
-            app.flights.picked = None;
+            app.flights.picked.clear();
             let start_x = ui.input(|i| i.pointer.press_origin()).map_or(kx, |p| p.x);
             app.timeline.drag =
                 Some(TimelineDrag::CameraKey { clock: cam, id: k.id.clone(), start_x, original: k.seconds, seconds: k.seconds });

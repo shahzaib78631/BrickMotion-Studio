@@ -142,6 +142,7 @@ struct Flight {
   bool atModel = false;     ///< a group joined just in front of its way in, not on a spot beside the model
   bool keptAside = false;   ///< it was to be joined at the model, but there was no clear room there
   bool direct = false;      ///< carried straight to its way in, turning on the way, without lifting
+  bool authored = false;    ///< follows the author's own edited flight waypoints directly (not planner-rerouted)
   /// The staging area turned about the model (the web's stagingTurns): degrees about the
   /// vertical through `swingAbout`. It waits swung, and the swing eases out by the start of the
   /// leg into the seat, so it lands as planned. Applied after planning; poseAt plays it.

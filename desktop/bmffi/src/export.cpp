@@ -64,7 +64,7 @@ bmapp::MovieChoice toMovie(const BmMovieChoice& c) {
   out.source = pick(c.source, 3, bmapp::MovieSource::Build);
   out.shape = pick(c.shape, 4, bmapp::FrameShape::Landscape);
   out.resolution = pick(c.resolution, 3, bmapp::MovieResolution::Standard);
-  out.quality = pick(c.quality, 3, bmapp::MovieQuality::Standard);
+  out.quality = pick(c.quality, 5, bmapp::MovieQuality::Standard);
   out.fps = c.fps;
   out.turntableSeconds = c.turntable_seconds;
   out.camera = pick(c.camera, 4, bmapp::MovieCamera::Director);
@@ -151,7 +151,7 @@ BmFrameSize bm_still_size(int32_t shape, bool large) {
   return BmFrameSize{size.width, size.height};
 }
 int32_t bm_movie_bit_rate(int32_t width, int32_t height, int32_t fps, int32_t quality) {
-  return bmapp::movieBitRate(width, height, fps, pick(quality, 3, bmapp::MovieQuality::Standard));
+  return bmapp::movieBitRate(width, height, fps, pick(quality, 5, bmapp::MovieQuality::Standard));
 }
 BmViewAngles bm_view_angles(BmCamera camera) {
   const auto a = bmapp::viewAngles(bmffi::to_camera(camera));

@@ -7,6 +7,7 @@ pub mod document;
 pub mod edit;
 pub mod export_files;
 pub mod flight_path;
+pub mod flight_points;
 pub mod flights;
 pub mod gizmo;
 pub mod history;

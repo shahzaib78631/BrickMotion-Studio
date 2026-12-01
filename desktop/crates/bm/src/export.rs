@@ -244,7 +244,10 @@ ordinal_enum!(
     FrameShape { Landscape, Vertical, Portrait, Square } default Landscape
 );
 ordinal_enum!(MovieResolution { Small, Standard, Large } default Standard);
-ordinal_enum!(MovieQuality { Compact, Standard, High } default Standard);
+ordinal_enum!(
+    /// H.264 at three bit rates, then 10-bit H.265 at two constant qualities.
+    MovieQuality { Compact, Standard, High, HighHevc, MasterHevc } default Standard
+);
 ordinal_enum!(
     /// Who films a video: the automatic camera, the Camera track, the viewport's heading or a
     /// saved scene camera.
@@ -287,6 +290,8 @@ impl MovieQuality {
             Self::Compact => "Compact",
             Self::Standard => "Standard",
             Self::High => "High",
+            Self::HighHevc => "High H.265",
+            Self::MasterHevc => "Master H.265",
         }
     }
 }

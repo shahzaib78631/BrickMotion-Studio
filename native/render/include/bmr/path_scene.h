@@ -17,6 +17,7 @@ struct PathInstance {
   float model[12];    ///< Instance::model: part space to world less Scene::origin, rows of 3x4
   uint32_t mesh;      ///< index into PathInstances::parts
   uint32_t material;  ///< index into Scene::groups
+  uint32_t piece;     ///< index into Model::pieces() (for hardware TLAS mover/settled instance masks)
   bool mirrored;      ///< Instance::flags has kMirrored
 };
 

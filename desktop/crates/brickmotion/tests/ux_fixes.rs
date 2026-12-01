@@ -486,7 +486,7 @@ fn animate_view_bar_and_chip_sit_above_the_timeline() {
 fn every_ribbon_tab_has_tools() {
     for w in [Workspace::Build, Workspace::Animate] {
         for &tab in brickmotion::commands::tabs(w) {
-            let n = brickmotion::commands::registry().iter().filter(|c| c.workspace == w && c.tab == tab).count();
+            let n = brickmotion::commands::ribbon(w, tab).count();
             assert!(n > 0, "{w:?} › {tab} has no tools");
         }
     }
@@ -574,13 +574,17 @@ fn animate_ribbon_shows_build_settings_and_assembly_planes() {
     h.state_mut().set_workspace(Workspace::Animate);
     h.run_steps(3);
 
-    // Build Settings must be reachable directly from the Animate top ribbon.
+    // Build Settings is on the shared Settings tab.
+    h.get_by_role_and_label(Role::Button, "Settings").click();
+    h.run_steps(3);
     h.get_by_role_and_label(Role::Button, "Build Settings").click();
     h.run_steps(3);
     assert_eq!(h.state().properties_page, Page::BuildSettings);
     assert!(h.query_by_label("Back to Properties").is_some());
 
     // Assembly Planes must also be reachable directly from the Animate top ribbon.
+    h.get_by_role_and_label(Role::Button, "Build Video").click();
+    h.run_steps(3);
     h.get_by_role_and_label(Role::Button, "Assembly Planes").click();
     h.run_steps(3);
     assert_eq!(h.state().properties_page, Page::AssemblyPlanes);
@@ -717,4 +721,45 @@ fn assembly_planes_panel_places_warns_and_undoes() {
     assert!(run(h.state_mut(), "edit.undo"));
     h.run_steps(2);
     assert!(h.state().session().assembly_planes().rows[0].placed);
+}
+
+/// The Look and Settings tabs are the same in both workspaces.
+#[test]
+fn look_and_settings_tabs_are_shared() {
+    use brickmotion::chrome::properties::Page;
+    use egui::accesskit::Role;
+    for w in [Workspace::Build, Workspace::Animate] {
+        let mut h = build_heli();
+        h.state_mut().set_workspace(w);
+        h.run_steps(3);
+        let open = |h: &mut Harness<'static, BrickMotionApp>, tab: &str| {
+            h.get_by_role_and_label(Role::Button, tab).click();
+            h.run_steps(3);
+            assert_eq!(h.state().ribbon_tab, tab);
+        };
+        let ids = |tab| brickmotion::commands::ribbon(w, tab).map(|c| c.id).collect::<Vec<_>>();
+        assert_eq!(ids("Look"), ["video.staging", "video.straighten", "look.renderer", "look.scene"], "{w:?}");
+        assert_eq!(ids("Settings"), ["model.build_settings", "app.settings"], "{w:?}");
+
+        open(&mut h, "Settings");
+        h.get_by_role_and_label(Role::Button, "Build Settings").click();
+        h.run_steps(3);
+        assert_eq!(h.state().properties_page, Page::BuildSettings);
+        open(&mut h, "Look");
+        h.get_by_role_and_label(Role::Button, "Staging").click();
+        h.run_steps(3);
+        assert_eq!(h.state().properties_page, Page::Staging);
+
+        // Renderer and Scene each show their part of Look; a second click closes it.
+        h.get_by_role_and_label(Role::Button, "Renderer").click();
+        h.run_steps(3);
+        assert!(h.query_by_label("Path Traced").is_some() && h.query_by_label("Editor").is_none());
+        h.get_by_role_and_label(Role::Button, "Scene").click();
+        h.run_steps(3);
+        assert!(h.query_by_label("Editor").is_some() && h.query_by_label("Path Traced").is_none());
+        h.get_by_role_and_label(Role::Button, "Scene").click();
+        h.run_steps(3);
+        assert!(h.query_by_label("Look panel").is_none());
+        assert_eq!(h.state().workspace, w, "a shared tab stays in its workspace");
+    }
 }

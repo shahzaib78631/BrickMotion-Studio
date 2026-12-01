@@ -51,6 +51,7 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp, object: &KeyObject, frame: i32) {
         1 => "1 channel".into(),
         n => format!("{n} channels"),
     };
+    super::path_group::show(ui, app);
     group_heading(ui, &t, &format!("Key at frame {frame}"), &note);
     inset_group(ui, |ui| {
         let mut channels: Vec<KeyChannel> = vec![KeyChannel::PositionX, KeyChannel::PositionY, KeyChannel::PositionZ];
@@ -318,7 +319,7 @@ fn check_group(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme) {
 
 /// A number typed in `rect`, committed on Return; shows `shown` while not being edited. Focusing
 /// it selects the text, so typing replaces it.
-fn number_field(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, label: &str, rect: Rect, shown: &str) -> Option<f64> {
+pub(super) fn number_field(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, label: &str, rect: Rect, shown: &str) -> Option<f64> {
     let id = ui.make_persistent_id(salt);
     let draft_id = id.with("draft");
     let focused = ui.memory(|m| m.has_focus(id));

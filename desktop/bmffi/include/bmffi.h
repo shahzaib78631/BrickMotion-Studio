@@ -884,7 +884,7 @@ typedef struct {
   double target[3], distance;
 } BmViewAngles;
 /// Enums as bmapp's, in order: source Build/Keyframes/Turntable; shape Landscape/Vertical/Portrait/
-/// Square; resolution Small/Standard/Large; quality Compact/Standard/High; camera Director/Track/
+/// Square; resolution Small/Standard/Large; quality Compact/Standard/High/High H.265/Master H.265; camera Director/Track/
 /// Viewport/Saved; logo_corner TL/TR/BL/BR. NULL strings are empty.
 typedef struct {
   int32_t source, shape, resolution, quality, fps, turntable_seconds, camera;

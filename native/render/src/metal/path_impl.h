@@ -63,7 +63,9 @@ struct PathScene::Impl {
   void buildParts(const std::vector<std::string>& parts, MeshLibrary& meshes);
   /// Rebuilds instance tables and TLAS into `commands` (or synchronously when `commands == nil`)
   /// using ring slot `slot` (0..kRingSlots-1), reusing grown GPU allocations across frames.
-  void prepareInto(const Scene& scene, MeshLibrary& meshes, id<MTLCommandBuffer> commands, int slot, bool fastBuild);
+  /// When `pieceMasks` is non-null, each instance gets mask `(*pieceMasks)[piece]` (default 0x02 settled).
+  void prepareInto(const Scene& scene, MeshLibrary& meshes, id<MTLCommandBuffer> commands, int slot, bool fastBuild,
+                   const std::vector<uint8_t>* pieceMasks = nullptr);
 };
 
 }  // namespace bmr

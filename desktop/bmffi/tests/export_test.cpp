@@ -106,6 +106,9 @@ TEST_CASE("export options match bmapp", "[export]") {
   CHECK(joined(bm_movie_arguments(movie)) ==
         "--size 1920x1080 --fps 30 --source build --snap-audio --camera-track --logo /tmp/l.png --logo-corner tl --model sub.ldr");
   CHECK(take(bm_movie_summary(movie)) == "Build · 1920 × 1080 · 30 fps · Logo");
+  movie.quality = 4;
+  CHECK(take(bm_movie_summary(movie)) == "Build · 1920 × 1080 · 30 fps · Master H.265 · Logo");
+  movie.quality = 1;
   BmStillChoice still{0, false, 128, false, {}};
   BmRenderLook look{};
   look.scene = "";

@@ -50,6 +50,8 @@ pub struct MoviePanel {
     has_timeline_track: bool,
     prefers_track: bool,
     standard_preview: bool,
+    /// The project version and preview mode the project's facts above were read at.
+    read_at: Option<(u64, bool)>,
     /// The logo preview, decoded once per file.
     /// The preview of the logo file it was made from; None when that file would not decode.
     logo_texture: Option<(PathBuf, Option<egui::TextureHandle>)>,
@@ -82,6 +84,7 @@ impl Default for MoviePanel {
             has_timeline_track: false,
             prefers_track: false,
             standard_preview: false,
+            read_at: None,
             logo_texture: None,
             logo_reads: 0,
             logo_job: None,
@@ -106,14 +109,10 @@ pub fn open(app: &mut BrickMotionApp, targets: Vec<VideoTarget>) {
         _ => CameraPick::Director,
     };
     let keyframes = !batch && app.transport.clock() == crate::transport::Clock::Keyframes;
-    let standard_preview = app.transport.standard_preview() || s.build_settings().standard_planner;
     let m = &mut app.movie;
     m.title = crate::export_files::display_name(&s.title());
-    m.saved = scene.cameras.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
-    m.has_build_track = !s.camera_keys(bm::camera::CameraClock::Build).is_empty();
-    m.has_timeline_track = !s.camera_keys(bm::camera::CameraClock::Timeline).is_empty();
     m.prefers_track = s.export_camera() == "track" && default_saved.is_none();
-    m.standard_preview = standard_preview;
+    m.read_at = None;
     m.source = if keyframes { MovieSource::Keyframes } else { MovieSource::Build };
     m.include_snap_audio = s.snap_mix().enabled;
     m.camera = default_saved.map_or(project, CameraPick::Saved);
@@ -125,7 +124,31 @@ pub fn open(app: &mut BrickMotionApp, targets: Vec<VideoTarget>) {
     app.close_floating_editors();
     app.movie.open = true;
     app.panels.unfold(PanelKind::Movie);
+    read_project(app);
     fix_camera(app);
+}
+
+/// What the project offers and how it is planned. Read again when the project changed while the
+/// panel was open, as behind Build Settings; the user's own choices stay.
+fn read_project(app: &mut BrickMotionApp) {
+    let preview = app.transport.standard_preview();
+    let s = app.doc.session();
+    let at = Some((s.version(), preview));
+    if app.movie.read_at == at {
+        return;
+    }
+    let saved: Vec<_> = s.scene_cameras().cameras.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
+    let m = &mut app.movie;
+    m.has_build_track = !s.camera_keys(bm::camera::CameraClock::Build).is_empty();
+    m.has_timeline_track = !s.camera_keys(bm::camera::CameraClock::Timeline).is_empty();
+    m.standard_preview = preview || s.build_settings().standard_planner;
+    if let CameraPick::Saved(id) = &m.camera
+        && !saved.iter().any(|(known, _)| known == id)
+    {
+        m.camera = CameraPick::Director;
+    }
+    m.saved = saved;
+    m.read_at = at;
 }
 
 pub fn is_open(app: &BrickMotionApp) -> bool {
@@ -360,6 +383,7 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: egui::Rect, next_top: &
     if !app.movie.open {
         return;
     }
+    read_project(app);
     let subtitle = match app.movie.targets.len() {
         0 => app.movie.title.clone(),
         1 => app.movie.targets[0].title.clone(),

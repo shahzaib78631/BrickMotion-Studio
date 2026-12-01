@@ -1526,7 +1526,7 @@ std::string Viewport::exportMovie(const MovieSettings& settings, const std::stri
         auto picture = ahead ? v.renderer->kept(index % 2) : v.renderer->readback();
         if (logo) composite(picture, *logo);
         return picture;
-      }, settings.bitRate);
+      }, {static_cast<bmtools::MovieCodec>(settings.format), settings.bitRate});
     } catch (const std::exception& error) {
       return error.what();
     }
@@ -2158,7 +2158,7 @@ bool Viewport::canMoveWaitingPart(uint32_t piece) const {
   if (!v.planned || v.keyframes || v.playing || v.plannedVersion != v.session->version() ||
       piece >= v.owners.size() || v.owners[piece] < 0) return false;
   const auto& flight = v.authoredTimeline.flights[static_cast<size_t>(v.owners[piece])];
-  return v.frame >= flight.appearFrame && v.frame < flight.startFrame && bm::plan::piecesOf(flight, v.planned->plan).size() == 1;
+  return !flight.authored && v.frame >= flight.appearFrame && v.frame < flight.startFrame && bm::plan::piecesOf(flight, v.planned->plan).size() == 1;
 }
 
 bool Viewport::beginWaitingDrag(uint32_t piece, double x, double y) {

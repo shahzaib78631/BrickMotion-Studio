@@ -255,9 +255,17 @@ pub fn find(id: &str) -> Option<&'static Command> {
 /// The ribbon tabs of each workspace, in order.
 pub fn tabs(w: Workspace) -> &'static [&'static str] {
     match w {
-        Workspace::Build => &["Model", "Parts", "Steps", "Inspect", "Suggest", "View"],
-        Workspace::Animate => &["Build Video", "Keyframes", "Camera", "Motion", "Sound", "Output"],
+        Workspace::Build => &["Model", "Parts", "Steps", "Inspect", "Suggest", "View", "Look", "Settings"],
+        Workspace::Animate => &["Build Video", "Keyframes", "Camera", "Motion", "Sound", "Output", "Look", "Settings"],
     }
+}
+
+/// Tabs that hold the same tools in both workspaces, whichever one a command names.
+const SHARED_TABS: [&str; 2] = ["Look", "Settings"];
+
+/// The commands on a ribbon tab, in order.
+pub fn ribbon(w: Workspace, tab: &str) -> impl Iterator<Item = &'static Command> {
+    REGISTRY.iter().filter(move |c| c.tab == tab && (c.workspace == w || SHARED_TABS.contains(&tab)))
 }
 
 static REGISTRY: &[Command] = &[
@@ -285,7 +293,7 @@ static REGISTRY: &[Command] = &[
     Command { id: "view.top", title: "Top", icon: Icon::ViewTop, keys: None, tip: "Look at the model from the top.", workspace: Workspace::Build, tab: "View", group: "Views", when: When::Document, menu: Menu::View },
     Command { id: "view.bottom", title: "Bottom", icon: Icon::ViewBottom, keys: None, tip: "Look at the model from the bottom.", workspace: Workspace::Build, tab: "View", group: "Views", when: When::Document, menu: Menu::View },
     Command { id: "view.orthographic", title: "Orthographic", icon: Icon::Ortho, keys: None, tip: "Switch between perspective and orthographic projection.", workspace: Workspace::Build, tab: "View", group: "Projection", when: When::Document, menu: Menu::View },
-    Command { id: "model.look", title: "Look", icon: Icon::Sun, keys: None, tip: "Open Look: the scene, shading and detail every video is drawn with.", workspace: Workspace::Build, tab: "View", group: "Display", when: When::Document, menu: Menu::None },
+    Command { id: "model.look", title: "Look", icon: Icon::Sun, keys: None, tip: "Open Look: the scene, shading and detail every video is drawn with.", workspace: Workspace::Build, tab: "", group: "View", when: When::Document, menu: Menu::None },
     Command { id: "model.import", title: "Import", icon: Icon::Import, keys: None, tip: "Open an LDraw or BrickMotion model.", workspace: Workspace::Build, tab: "Model", group: "Insert", when: When::Always, menu: Menu::None },
     Command { id: "model.move", title: "Move", icon: Icon::Move, keys: Some("M"), tip: "Drag the selection along the arrows; it snaps to studs and holes.", workspace: Workspace::Build, tab: "Model", group: "Modify", when: When::Document, menu: Menu::None },
     Command { id: "model.rotate", title: "Turn", icon: Icon::Rotate, keys: Some("R"), tip: "Turn the selection 90° clockwise around its centre.", workspace: Workspace::Build, tab: "Model", group: "Modify", when: When::Selection, menu: Menu::Edit },
@@ -297,16 +305,17 @@ static REGISTRY: &[Command] = &[
     Command { id: "inspect.model_checks", title: "Model Checks", icon: Icon::Checks, keys: None, tip: "Check the model for overlaps, unsupported parts, tipping groups and missing definitions.", workspace: Workspace::Build, tab: "Inspect", group: "Checks", when: When::Document, menu: Menu::Model },
     Command { id: "model.seat_loose", title: "Seat Loose", icon: Icon::Seat, keys: None, tip: "Find pieces placed a little off their connectors and seat them in one undo step.", workspace: Workspace::Build, tab: "Inspect", group: "Checks", when: When::SeveralPieces, menu: Menu::Model },
     Command { id: "model.what_fits", title: "What Fits", icon: Icon::Search, keys: None, tip: "Show what BrickNet builders attach here and parts that fit a free connection.", workspace: Workspace::Build, tab: "Suggest", group: "Compatible", when: When::OnePiece, menu: Menu::Model },
-    Command { id: "model.build_settings", title: "Build Settings", icon: Icon::Sliders, keys: None, tip: "Open Build Settings to adjust pacing, build order and flight paths.", workspace: Workspace::Build, tab: "Model", group: "Configure", when: When::Document, menu: Menu::Model },
+    Command { id: "model.build_settings", title: "Build Settings", icon: Icon::Sliders, keys: None, tip: "Open Build Settings to adjust pacing, build order and flight paths.", workspace: Workspace::Build, tab: "Settings", group: "Project", when: When::Document, menu: Menu::Model },
     Command { id: "model.assembly_planes", title: "Assembly Planes", icon: Icon::Target, keys: None, tip: "Place floor build locations and facing angles for the main model and submodels.", workspace: Workspace::Build, tab: "Model", group: "Configure", when: When::Document, menu: Menu::Model },
     Command { id: "video.plan_build", title: "Plan Build", icon: Icon::Plan, keys: None, tip: "Work out the build order and flights for the video.", workspace: Workspace::Animate, tab: "Build Video", group: "Plan", when: When::Pieces, menu: Menu::None },
     Command { id: "video.regenerate", title: "Rebuild", icon: Icon::Regen, keys: None, tip: "Discard the current plan and plan the build again.", workspace: Workspace::Animate, tab: "Build Video", group: "Plan", when: When::Pieces, menu: Menu::None },
     Command { id: "video.order", title: "Regenerate Build Steps", icon: Icon::Step, keys: None, tip: "Reorder the model's steps to follow the planned build order.", workspace: Workspace::Animate, tab: "Build Video", group: "Plan", when: When::Pieces, menu: Menu::None },
-    Command { id: "video.build_settings", title: "Build Settings", icon: Icon::Sliders, keys: None, tip: "Open Build Settings to adjust pacing, build order and flight paths.", workspace: Workspace::Animate, tab: "Build Video", group: "Plan", when: When::Document, menu: Menu::None },
-    Command { id: "video.staging", title: "Staging", icon: Icon::Stage, keys: None, tip: "Open Build Staging to arrange waiting parts on the floor.", workspace: Workspace::Animate, tab: "Build Video", group: "Staging", when: When::Document, menu: Menu::None },
-    Command { id: "video.assembly_planes", title: "Assembly Planes", icon: Icon::Target, keys: None, tip: "Place floor build locations and facing angles for the main model and submodels.", workspace: Workspace::Animate, tab: "Build Video", group: "Staging", when: When::Document, menu: Menu::None },
-    Command { id: "video.straighten", title: "Straighten", icon: Icon::Rotate, keys: None, tip: "Put back waiting parts that were moved or turned by hand.", workspace: Workspace::Animate, tab: "Build Video", group: "Staging", when: When::Pieces, menu: Menu::None },
-    Command { id: "video.flights", title: "Flights", icon: Icon::Fly, keys: None, tip: "Open Build Settings at the flight path options.", workspace: Workspace::Animate, tab: "Build Video", group: "Staging", when: When::Document, menu: Menu::None },
+    Command { id: "video.staging", title: "Staging", icon: Icon::Stage, keys: None, tip: "Open Build Staging to arrange waiting parts on the floor.", workspace: Workspace::Animate, tab: "Look", group: "Staging", when: When::Document, menu: Menu::None },
+    Command { id: "video.assembly_planes", title: "Assembly Planes", icon: Icon::Target, keys: None, tip: "Place floor build locations and facing angles for the main model and submodels.", workspace: Workspace::Animate, tab: "Build Video", group: "Configure", when: When::Document, menu: Menu::None },
+    Command { id: "video.straighten", title: "Straighten", icon: Icon::Rotate, keys: None, tip: "Put back waiting parts that were moved or turned by hand.", workspace: Workspace::Animate, tab: "Look", group: "Staging", when: When::Pieces, menu: Menu::None },
+    Command { id: "look.renderer", title: "Renderer", icon: Icon::Layers, keys: None, tip: "Choose the shading, path tracing and detail every video is drawn with.", workspace: Workspace::Animate, tab: "Look", group: "Render", when: When::Document, menu: Menu::None },
+    Command { id: "look.scene", title: "Scene", icon: Icon::Sun, keys: None, tip: "Choose the backdrop and light every video is drawn in.", workspace: Workspace::Animate, tab: "Look", group: "Render", when: When::Document, menu: Menu::None },
+    Command { id: "video.flights", title: "Flights", icon: Icon::Fly, keys: None, tip: "Open Build Settings at the flight path options.", workspace: Workspace::Animate, tab: "Build Video", group: "Configure", when: When::Document, menu: Menu::None },
     Command { id: "video.add_key", title: "Insert Key", icon: Icon::Keys, keys: None, tip: "Key the chosen object's property at the playhead, with the value it has there.", workspace: Workspace::Animate, tab: "Keyframes", group: "Keys", when: When::Document, menu: Menu::None },
     Command { id: "video.bake_flight", title: "Bake Flight", icon: Icon::Fly, keys: None, tip: "Bake the chosen parts' planned flights into keys you can edit on the Keyframes clock.", workspace: Workspace::Animate, tab: "Build Video", group: "Keys", when: When::Document, menu: Menu::None },
     Command { id: "video.group", title: "Group", icon: Icon::Group, keys: None, tip: "Picking a key frame on one Keys row picks it on every row, so the rows move together.", workspace: Workspace::Animate, tab: "Keyframes", group: "Keys", when: When::Document, menu: Menu::None },
@@ -322,7 +331,7 @@ static REGISTRY: &[Command] = &[
     Command { id: "output.export_movie", title: "Export Movie", icon: Icon::Vid, keys: None, tip: "Render a video of the build, the keyframes or a turntable with the current look.", workspace: Workspace::Animate, tab: "Output", group: "Output", when: When::Pieces, menu: Menu::None },
     Command { id: "output.export_still", title: "Export Still", icon: Icon::Cam, keys: None, tip: "Path trace a picture of the model in a video frame shape.", workspace: Workspace::Animate, tab: "Output", group: "Output", when: When::Pieces, menu: Menu::None },
     Command { id: "output.render_queue", title: "Render Queue", icon: Icon::Queue, keys: None, tip: "Show the exports waiting, rendering and finished.", workspace: Workspace::Animate, tab: "Output", group: "Output", when: When::Always, menu: Menu::Window },
-    Command { id: "view.look", title: "Look…", icon: Icon::Sun, keys: None, tip: "Open Look: the scene, shading and detail every video is drawn with.", workspace: Workspace::Animate, tab: "Output", group: "View", when: When::Document, menu: Menu::View },
+    Command { id: "view.look", title: "Look…", icon: Icon::Sun, keys: None, tip: "Open Look: the scene, shading and detail every video is drawn with.", workspace: Workspace::Animate, tab: "", group: "View", when: When::Document, menu: Menu::View },
     Command { id: "file.export_ldraw", title: "Export LDraw…", icon: Icon::Up, keys: Some("⇧⌘E"), tip: "Export the model as an LDraw MPD, with its submodels and steps.", workspace: Workspace::Build, tab: "", group: "File", when: When::Document, menu: Menu::File },
     Command { id: "file.export_movie", title: "Export Movie…", icon: Icon::Vid, keys: None, tip: "Render a video of the build, the keyframes or a turntable with the current look.", workspace: Workspace::Build, tab: "", group: "File", when: When::Pieces, menu: Menu::File },
     Command { id: "file.export_still", title: "Export Still…", icon: Icon::Cam, keys: None, tip: "Path trace a picture of the model in a video frame shape.", workspace: Workspace::Build, tab: "", group: "File", when: When::Pieces, menu: Menu::File },
@@ -332,7 +341,7 @@ static REGISTRY: &[Command] = &[
     Command { id: "file.open", title: "Open…", icon: Icon::File, keys: Some("⌘O"), tip: "Open a BrickMotion project or an LDraw model.", workspace: Workspace::Build, tab: "", group: "File", when: When::Always, menu: Menu::File },
     Command { id: "file.import_inventory", title: "Import Parts Inventory…", icon: Icon::Inventory, keys: None, tip: "Import a Rebrickable CSV or Studio parts-bin file as pieces.", workspace: Workspace::Build, tab: "", group: "File", when: When::Document, menu: Menu::File },
     Command { id: "app.about", title: "About BrickMotion", icon: Icon::Help, keys: None, tip: "Versions of the app, engine and renderer.", workspace: Workspace::Build, tab: "", group: "App", when: When::Always, menu: Menu::App },
-    Command { id: "app.settings", title: "Settings…", icon: Icon::Gear, keys: Some("⌘,"), tip: "Theme, building defaults, autosave and more.", workspace: Workspace::Build, tab: "", group: "App", when: When::Always, menu: Menu::App },
+    Command { id: "app.settings", title: "Settings…", icon: Icon::Gear, keys: Some("⌘,"), tip: "Theme, building defaults, autosave and more.", workspace: Workspace::Build, tab: "Settings", group: "App", when: When::Always, menu: Menu::App },
     Command { id: "app.quit", title: "Quit BrickMotion", icon: Icon::Close, keys: Some("⌘Q"), tip: "Quit, asking to save an edited document first.", workspace: Workspace::Build, tab: "", group: "App", when: When::Always, menu: Menu::App },
     Command { id: "file.new", title: "New", icon: Icon::Plus, keys: Some("⌘N"), tip: "Start an empty project.", workspace: Workspace::Build, tab: "", group: "File", when: When::Always, menu: Menu::File },
     Command { id: "file.save", title: "Save", icon: Icon::Down, keys: Some("⌘S"), tip: "Save the project as a .brickmotion file.", workspace: Workspace::Build, tab: "", group: "File", when: When::Document, menu: Menu::File },

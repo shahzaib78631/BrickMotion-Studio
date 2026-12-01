@@ -347,7 +347,7 @@ void retimeFlight(bm::plan::Flight& flight, int frames, const AnimationAuthoring
   const int original = flight.frames;
   if (!original) return;
   flight.ease = motion.ease;
-  if (motion.landing < 0 && motion.hover < 0) {
+  if (flight.authored || (motion.landing < 0 && motion.hover < 0)) {
     flight.frames = frames;
     const double scale = static_cast<double>(frames) / original;
     for (auto& phase : flight.phases) {
@@ -417,7 +417,7 @@ void swingStaging(const bm::Model& model, bm::plan::Timeline& timeline, double d
   for (auto& flight : timeline.flights) {
     // A unit's own build is carried by its flight, but one joined at the model waits nowhere:
     // its pieces are the ones waiting on the floor, in its frame.
-    if (flight.atModel || flight.frames <= 0) continue;
+    if (flight.atModel || flight.authored || flight.frames <= 0) continue;
     bm::Vec3 about = middle;
     int up = flight.parent;
     for (; up >= 0 && timeline.flights[static_cast<size_t>(up)].atModel; up = timeline.flights[static_cast<size_t>(up)].parent)
@@ -437,7 +437,7 @@ void shiftWaitingParts(const bm::plan::Plan& plan, bm::plan::Timeline& timeline,
     const int owner = piece < owners.size() ? owners[piece] : -1;
     if (owner < 0) continue;
     auto& flight = timeline.flights[static_cast<size_t>(owner)];
-    if (bm::plan::piecesOf(flight, plan).size() == 1) flight.shift = shift;
+    if (!flight.authored && bm::plan::piecesOf(flight, plan).size() == 1) flight.shift = shift;
   }
 }
 

@@ -13,7 +13,8 @@ class Session;
 
 enum class FrameShape { Landscape, Vertical, Portrait, Square };  ///< 1920×1080, 1080×1920, 1080×1350, 1080×1080
 enum class MovieResolution { Small, Standard, Large };            ///< ×2/3, ×1, ×2
-enum class MovieQuality { Compact, Standard, High };              ///< bit-rate factor 0.6, 1, 1.6
+/// H.264 at a bit-rate factor of 0.6, 1, 1.6; then 10-bit H.265 at two constant qualities.
+enum class MovieQuality { Compact, Standard, High, HighHevc, MasterHevc };
 enum class StillQuality { Draft = 32, Standard = 128, Final = 512 };  ///< path-traced samples a pixel
 /// Who films a video: the automatic camera, the project's Camera track, the viewport's own
 /// heading, or one of the scene's saved cameras.
@@ -25,7 +26,7 @@ const char* frameName(FrameShape shape);   ///< "Landscape", "Vertical", "Portra
 const char* frameRatio(FrameShape shape);  ///< "16:9", "9:16", "4:5", "1:1"
 FrameSize movieSize(FrameShape shape, MovieResolution resolution);
 FrameSize stillSize(FrameShape shape, bool large);
-/// min(240 000 000, max(800 000, w·h·fps/5) · factor), bits a second.
+/// min(240 000 000, max(800 000, w·h·fps/5) · factor), bits a second. The H.265 qualities have none: 0.
 int movieBitRate(int width, int height, int fps, MovieQuality quality);
 
 /// The viewport's heading in degrees, as the helper's --azimuth/--elevation/--fov take it.

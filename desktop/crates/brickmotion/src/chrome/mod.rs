@@ -29,6 +29,7 @@ pub mod queue_panel;
 pub mod navigator;
 pub mod notices;
 pub mod parts;
+pub mod path_group;
 pub mod parts_lane;
 pub mod properties;
 pub mod replace;
@@ -150,8 +151,11 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
             loose_panel::show(ui, app, below, &mut next_top);
             fits_panel::show(ui, app, below, &mut next_top);
             joints::panel(ui, app, below, &mut next_top);
-            export_movie::show(ui, app, below, &mut next_top);
-            export_still::show(ui, app, below, &mut next_top);
+            // Look takes the edge from an export, which waits with its frame until Look closes.
+            if !look_panel::is_open(app) {
+                export_movie::show(ui, app, below, &mut next_top);
+                export_still::show(ui, app, below, &mut next_top);
+            }
             queue_panel::show(ui, app, below, &mut next_top);
             look_panel::show(ui, app, below, &mut next_top);
             motion_panel::show(ui, app, below, &mut next_top);

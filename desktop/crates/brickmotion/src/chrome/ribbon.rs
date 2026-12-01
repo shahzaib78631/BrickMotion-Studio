@@ -7,7 +7,7 @@ use egui::{
 };
 
 use super::{caption, float_frame, hover_card, text};
-use crate::commands::{Command, enabled, registry, tabs};
+use crate::commands::{Command, enabled, ribbon, tabs};
 use crate::icons::{self, Icon};
 use crate::{BrickMotionApp, Theme, Workspace};
 
@@ -115,7 +115,7 @@ fn tool_groups(ui: &mut Ui, app: &mut BrickMotionApp) {
     let t = app.theme;
     ui.add_space(4.0);
     let ctx = app.ctx();
-    let cmds: Vec<&Command> = registry().iter().filter(|c| c.workspace == app.workspace && c.tab == app.ribbon_tab).collect();
+    let cmds: Vec<&Command> = ribbon(app.workspace, app.ribbon_tab).collect();
     if cmds.is_empty() {
         ui.add_space(20.0);
         ui.horizontal(|ui| {
@@ -146,10 +146,11 @@ fn tool_groups(ui: &mut Ui, app: &mut BrickMotionApp) {
                         let active = (c.id == "model.move" && ctx.tool == crate::Tool::Move)
                             || (c.id == "model.rotate_tool" && ctx.tool == crate::Tool::Rotate)
                             || (c.id == "model.scale_tool" && ctx.tool == crate::Tool::Scale)
-                            || (c.id == "model.look" && app.look.open)
+                            || (c.id == "look.renderer" && app.look.shows(super::look_panel::Section::Renderer))
+                            || (c.id == "look.scene" && app.look.shows(super::look_panel::Section::Scene))
+                            || (c.id == "app.settings" && app.settings.open)
                             || (c.id == "view.orthographic" && ctx.orthographic)
-                            || (c.id == "view.look" && app.look.open)
-                            || ((c.id == "model.build_settings" || c.id == "video.build_settings") && app.properties_page == super::properties::Page::BuildSettings)
+                            || (c.id == "model.build_settings" && app.properties_page == super::properties::Page::BuildSettings)
                             || ((c.id == "model.assembly_planes" || c.id == "video.assembly_planes") && app.properties_page == super::properties::Page::AssemblyPlanes)
                             || (c.id == "video.staging" && app.properties_page == super::properties::Page::Staging)
                             || (c.id == "video.snap_sound" && app.properties_page == super::properties::Page::SnapSound)

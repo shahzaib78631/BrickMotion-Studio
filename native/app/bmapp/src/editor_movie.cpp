@@ -79,6 +79,11 @@ int runEditorMovie(const std::vector<std::string>& args) {
       } else if (option == "--bitrate") {
         if (!parseInt(value, spec.bitRate) || spec.bitRate < 100'000 || spec.bitRate > 240'000'000)
           return fail("The video bitrate is invalid.");
+      } else if (option == "--codec") {
+        if (value == "h264") spec.format = MovieFormat::H264;
+        else if (value == "hevc") spec.format = MovieFormat::Hevc;
+        else if (value == "hevc-master") spec.format = MovieFormat::HevcMaster;
+        else return fail("The video codec is invalid.");
       } else if (option == "--model") focus.push_back(value);
       else if (option == "--logo") spec.logo = value;
       else if (option == "--logo-corner") {

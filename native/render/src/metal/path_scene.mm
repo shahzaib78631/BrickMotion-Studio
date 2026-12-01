@@ -93,7 +93,8 @@ void PathScene::Impl::buildParts(const std::vector<std::string>& parts, MeshLibr
   stats.partStructuresBuilt += static_cast<uint32_t>(fresh.size());
 }
 
-void PathScene::Impl::prepareInto(const Scene& scene, MeshLibrary& meshes, id<MTLCommandBuffer> commands, int slot, bool fastBuild) {
+void PathScene::Impl::prepareInto(const Scene& scene, MeshLibrary& meshes, id<MTLCommandBuffer> commands, int slot, bool fastBuild,
+                                  const std::vector<uint8_t>* pieceMasks) {
   const int ring = ((slot % kRingSlots) + kRingSlots) % kRingSlots;
   const PathInstances all = pathInstances(scene);
   buildParts(all.parts, meshes);
@@ -183,7 +184,11 @@ void PathScene::Impl::prepareInto(const Scene& scene, MeshLibrary& meshes, id<MT
       MTLAccelerationStructureInstanceDescriptor d{};
       for (int c = 0; c < 4; c++) d.transformationMatrix.columns[c] = MTLPackedFloat3Make(m[c], m[4 + c], m[8 + c]);
       d.options = MTLAccelerationStructureInstanceOptionOpaque;
-      d.mask = 0xFF;
+      if (pieceMasks && !pieceMasks->empty()) {
+        d.mask = (traced[i].piece < pieceMasks->size()) ? (*pieceMasks)[traced[i].piece] : 0x02u;
+      } else {
+        d.mask = 0xFFu;
+      }
       d.intersectionFunctionTableOffset = 0;
       d.accelerationStructureIndex = tracedStructure[i];
       descDst[i] = d;

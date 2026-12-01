@@ -122,7 +122,7 @@ struct Pipelines {
   id<MTLRenderPipelineState> height = nil, brick = nil, glass = nil, glassDepth = nil, glassPreview = nil, transparent = nil, floor = nil, edges = nil, shadow = nil, composite = nil, mask = nil, ids = nil, ao = nil, aoBlur = nil, sspt = nil, ssptBlur = nil, rmidtFront = nil, rmidtBack = nil, rmidtResolve = nil, pathResolve = nil, lens = nil;
   id<MTLRenderPipelineState> rtptGbufOpaque = nil, rtptGbufGlass = nil, rtptGbufFloor = nil, rtptPresent = nil;
   id<MTLComputePipelineState> pathTrace = nil, hybridRtGlass = nil, hybridRtGiRefl = nil, hybridRtTemporal = nil, neuralFeatures = nil, neuralInfer = nil;
-  id<MTLComputePipelineState> rtptSharcResolve = nil, rtptDirectPass = nil, rtptTraceFloor = nil, rtptTraceGiQuarter = nil, rtptUpsampleGi = nil, rtptTraceSpec = nil, rtptTraceGlass = nil, rtptSvgfTemporal = nil, rtptSvgfAtrous = nil, rtptSvgfAtrousDiff = nil, rtptResolveTaa = nil, rtptReModulateTrace = nil, rtptResolveTaau = nil;
+  id<MTLComputePipelineState> rtptSharcResolve = nil, rtptDirectPass = nil, rtptFloorPlateBake = nil, rtptFloorPlateAbsorb = nil, rtptTraceFloor = nil, rtptTraceGiQuarter = nil, rtptUpsampleGi = nil, rtptTraceSpec = nil, rtptTraceGlass = nil, rtptSvgfTemporal = nil, rtptSvgfAtrous = nil, rtptSvgfAtrousDiff = nil, rtptResolveTaa = nil, rtptReModulateTrace = nil, rtptResolveTaau = nil;
   id<MTLDepthStencilState> depthWrite = nil, depthWriteLess = nil, depthRead = nil, depthNone = nil, shadowDepth = nil;
   id<MTLSamplerState> smooth = nil, shadowSampler = nil;
   bool ok = false;
@@ -260,8 +260,17 @@ struct Renderer::Impl {
   id<MTLTexture> rtptDiffHist[2] = {nil, nil}, rtptSpecHist[2] = {nil, nil};
   id<MTLTexture> rtptMoments[2] = {nil, nil}, rtptHLen[2] = {nil, nil};
   id<MTLTexture> rtptDiffPing = nil, rtptSpecPing = nil, rtptDiffPong = nil, rtptSpecPong = nil;
-  id<MTLTexture> rtptVisPing = nil, rtptVisPong = nil;
+  id<MTLTexture> rtptVisPing = nil, rtptVisPong = nil, rtptFloorDelta = nil;
   id<MTLTexture> rtptTaa[2] = {nil, nil};
+  // Dual-tier World-Space Floor Plate (settled scene only: r=lightsVis, g=skyVis, b=weight, a=covered).
+  id<MTLTexture> rtptFloorPlateInner = nil, rtptFloorPlateOuter = nil;
+  bool rtptFloorPlateValid = false;
+  uint32_t rtptFloorPlateFrame = 0;
+  float rtptPlateInnerMin[2] = {0, 0}, rtptPlateInnerMax[2] = {0, 0};
+  float rtptPlateOuterMin[2] = {0, 0}, rtptPlateOuterMax[2] = {0, 0};
+  float rtptPlateFloorY = 0.0f;
+  bm::Vec3 rtptPlateLights[4] = {};
+  std::vector<uint8_t> rtptPieceMask;  // 0x01=mover, 0x02=settled, 0x04=seating (absorbing into plate)
   id<MTLBuffer> rtptSharcAccum = nil, rtptSharcResolved = nil;
   id<MTLBuffer> rtptTileIndirect = nil, rtptTileIndirectZero = nil;
   id<MTLBuffer> rtptGlassTiles = nil, rtptOpaqueTiles = nil, rtptFloorTiles = nil, rtptSpecTiles = nil;

@@ -77,6 +77,11 @@ fn export_options_match_bmapp() {
         "--size 1920x1080 --fps 30 --source build --snap-audio --camera-track --logo /tmp/l.png --logo-corner tl --model sub.ldr"
     );
     assert_eq!(export::movie_summary(&movie), "Build · 1920 × 1080 · 30 fps · Logo");
+    for (quality, codec) in [(MovieQuality::HighHevc, "hevc"), (MovieQuality::MasterHevc, "hevc-master")] {
+        let choice = MovieChoice { quality, ..MovieChoice::default() };
+        assert_eq!(export::movie_arguments(&choice).join(" "), format!("--size 1920x1080 --fps 30 --source build --codec {codec}"));
+        assert!(export::movie_summary(&choice).ends_with(quality.title()));
+    }
     let turntable = MovieChoice { source: MovieSource::Turntable, ..MovieChoice::default() };
     assert!(export::movie_arguments(&turntable).join(" ").ends_with("--duration 8"));
     let still = StillChoice { quality: StillQuality::Draft, ..StillChoice::default() };
