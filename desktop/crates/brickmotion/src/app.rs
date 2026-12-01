@@ -811,6 +811,7 @@ impl BrickMotionApp {
             recording: self.recording(),
             submodels: self.submodel_count(),
             orthographic: self.doc.camera().is_some_and(|c| c.orthographic),
+            timeline_minimized: self.timeline.minimized,
         }
     }
 
@@ -888,6 +889,14 @@ impl BrickMotionApp {
             "view.right" => self.viewport.queue(ViewOp::Preset(bm::ViewPreset::Right)),
             "view.top" => self.viewport.queue(ViewOp::Preset(bm::ViewPreset::Top)),
             "view.bottom" => self.viewport.queue(ViewOp::Preset(bm::ViewPreset::Bottom)),
+            "view.timeline" => {
+                let on = !self.timeline.minimized;
+                self.timeline.set_minimized(on);
+                if on {
+                    self.keys.picks.clear();
+                    self.keys.row_picks.clear();
+                }
+            }
             "view.orthographic" => {
                 if let Some(vp) = self.doc.viewport() {
                     let on = vp.camera().orthographic;

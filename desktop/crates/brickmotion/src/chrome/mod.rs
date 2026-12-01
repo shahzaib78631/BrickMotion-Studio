@@ -71,7 +71,7 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
                 key_submodel: app.keys.target().filter(|id| id.1).map(|id| id.0),
             }
         });
-        let timeline = if app.workspace == crate::Workspace::Animate { app.timeline.height } else { 0.0 };
+        let timeline = if app.workspace == crate::Workspace::Animate { app.timeline.shown_height() } else { 0.0 };
         let view = crate::output_frame::sync(ui, app, rect, timeline);
         let path = crate::flight_path::handle_pointer(ui, app);
         let plane = assembly_planes::handle_pointer(ui, app);
@@ -117,7 +117,7 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
         ribbon::show(ui, app, rect);
         submodel_breadcrumb(ui, app, rect);
         let tl_clearance = if app.workspace == crate::Workspace::Animate {
-            app.timeline.height + 16.0
+            app.timeline.shown_height() + 16.0
         } else {
             0.0
         };

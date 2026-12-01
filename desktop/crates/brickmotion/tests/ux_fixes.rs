@@ -763,3 +763,37 @@ fn look_and_settings_tabs_are_shared() {
         assert_eq!(h.state().workspace, w, "a shared tab stays in its workspace");
     }
 }
+
+#[test]
+fn timeline_minimizes_to_its_header_and_comes_back() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = animate_heli();
+    let full = h.state().timeline.height;
+    let browser = h.get_by_label("Move Browser").rect();
+    assert!(h.state().timeline.last_lanes_rect.is_some());
+    h.get_by_label("Minimize Timeline").click();
+    h.run_steps(3);
+    assert!(h.state().timeline.minimized && h.state().timeline.last_lanes_rect.is_none());
+    assert!(h.state().timeline.shown_height() < 60.0);
+    assert!(h.query_by_label("Play").is_some(), "playback stays");
+    assert!(h.query_by_label("Zoom In").is_none() && h.query_by_label("Split").is_none(), "what works on the lanes goes");
+    assert_eq!(h.get_by_label("Move Browser").rect().min, browser.min);
+    let button = h.get_by_label("Expand Timeline").rect();
+    assert!(button.bottom() <= 900.0 && button.top() > 840.0, "the bar sits at the foot: {button:?}");
+    h.get_by_label("Expand Timeline").click();
+    h.run_steps(3);
+    assert!(h.state().timeline.last_lanes_rect.is_some());
+    assert_eq!(h.state().timeline.height, full, "back as it was");
+    // T does the same.
+    h.key_press(egui::Key::T);
+    h.run_steps(3);
+    assert!(h.state().timeline.minimized);
+    let cmd = brickmotion::commands::find("view.timeline").unwrap();
+    assert_eq!(brickmotion::commands::title(cmd, &h.state().ctx()), "Expand Timeline");
+    // Minimized, it still plays.
+    run(h.state_mut(), "transport.play");
+    h.run_steps(3);
+    assert!(h.state().transport.state.playing);
+}

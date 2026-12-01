@@ -94,6 +94,8 @@ pub(crate) struct PathEdit {
     pub studs: Vec<bm::Vec3>,
     /// Each key's interpolation on X, Y and Z.
     pub curves: Vec<[bm::keys::Interpolation; 3]>,
+    /// Keys with no value on some axis: a bake leaves out the axes that rest there.
+    pub partial: Vec<usize>,
 }
 
 #[derive(Default)]

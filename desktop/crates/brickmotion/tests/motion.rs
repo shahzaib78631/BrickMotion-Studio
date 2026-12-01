@@ -538,7 +538,12 @@ fn shape_tools_are_one_step_each_and_keep_the_seat() {
         assert_eq!(h.state().session().undo_depth(), depth + 1, "{name}");
         h.run_steps(2);
         assert!(moved(ends[0], position(&h, first)) < 1e-4 && moved(ends[1], position(&h, last)) < 1e-4, "{name} keeps the ends");
-        assert_eq!(frames_of(&h), frames, "{name} keeps the frames");
+        if name == "soften" {
+            // Straights are filled in so they can bend; no key goes.
+            assert!(frames_of(&h).is_superset(&frames));
+        } else {
+            assert_eq!(frames_of(&h), frames, "{name} keeps the frames");
+        }
         assert!(run(h.state_mut(), "edit.undo"));
         h.run_steps(2);
     }
@@ -959,4 +964,82 @@ fn stale_bake_confirm_is_dropped() {
     wait_idle(&mut h);
     assert_eq!(h.state().session().undo_depth(), depth, "stale bake must not apply");
     assert!(h.state().flights.note.as_deref().is_some_and(|n| n.contains("changed")));
+}
+
+#[test]
+fn smoothing_joins_the_keys_in_curves() {
+    if !bm::metal_available() {
+        return;
+    }
+    use bm::keys::{Interpolation, KeyChannel};
+    let mut h = path_harness();
+    let d = open_dots(&mut h, 2);
+    click(&mut h, d[1].1);
+    brickmotion::flight_path::soften(h.state_mut());
+    h.run_steps(2);
+    let keys = object_keys(&h, PIECE);
+    let at = keys.iter().find(|k| k.channel == KeyChannel::PositionX && k.frame == d[1].0).unwrap();
+    assert_eq!(at.interpolation, Interpolation::Smooth);
+    // No corner is left: the flight's velocity changes gradually, with no jump like the old bend's.
+    let sharpest = |f0: i32, f1: i32, h: &Harness<'static, BrickMotionApp>| {
+        (f0 + 1..f1).map(|f| { let (a, b, c) = (position(h, f - 1), position(h, f), position(h, f + 1)); (0..3).map(|i| (a[i] - 2.0 * b[i] + c[i]).powi(2)).sum::<f64>().sqrt() }).fold(0.0, f64::max)
+    };
+    let soft = sharpest(d[1].0 - 2, d[1].0 + 3, &h);
+    assert!(run(h.state_mut(), "edit.undo"));
+    h.run_steps(2);
+    let hard = sharpest(d[1].0 - 2, d[1].0 + 3, &h);
+    println!("sharpest change of velocity {hard:.2} -> {soft:.2}");
+    assert!(soft < hard * 0.7, "{hard} -> {soft}");
+}
+
+#[test]
+fn every_edit_leaves_the_rest_of_the_path_alone() {
+    if !bm::metal_available() {
+        return;
+    }
+    use brickmotion::flight_path as path;
+    use brickmotion::flight_points::Speed;
+    let mut h = path_harness();
+    // Where it lands, long before the last key: a bake keys only the axes that still change there.
+    let land = h.state().flights.dots.iter().map(|d| d.0).max().unwrap();
+    let leave = h.state().flights.dots.iter().map(|d| d.0).min().unwrap();
+    let d = open_dots(&mut h, 2);
+    let edits: [(&str, fn(&mut BrickMotionApp)); 5] = [
+        ("move", |a| path::nudge(a, bm::Vec3::new(3.0, 2.0, -4.0))),
+        ("soften", path::soften),
+        ("remove", path::delete_picked),
+        ("even", |a| path::retime(a, Speed::Even)),
+        ("straighten", path::straighten),
+    ];
+    let before = [position(&h, leave), position(&h, land), position(&h, land + 500)];
+    for (name, edit) in edits {
+        for p in &d[1..] {
+            let at = h.state().flights.dots.iter().find(|q| q.0 == p.0).expect("its dot").1;
+            click(&mut h, at);
+            h.run_steps(2);
+            edit(h.state_mut());
+            h.run_steps(2);
+            let after = [position(&h, leave), position(&h, land), position(&h, land + 500)];
+            for i in 0..3 {
+                assert!(moved(before[i], after[i]) < 1e-3, "{name} at {}: {:?} became {:?}", p.0, before[i], after[i]);
+            }
+            assert!(run(h.state_mut(), "edit.undo"));
+            h.run_steps(2);
+        }
+    }
+}
+
+#[test]
+fn smoothing_keeps_the_seating_approach() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = path_harness();
+    let dots = h.state().flights.dots.clone();
+    let land = dots.iter().map(|d| d.0).max().unwrap();
+    let before = position(&h, land - 1);
+    brickmotion::flight_path::select_all(h.state_mut());
+    brickmotion::flight_path::soften(h.state_mut());
+    h.run_steps(2);
+    assert!(moved(before, position(&h, land - 1)) < 1e-3, "it still comes straight onto its studs");
 }

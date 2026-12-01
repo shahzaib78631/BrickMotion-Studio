@@ -96,6 +96,8 @@ pub struct Ctx {
     /// Submodels that can be filmed on their own.
     pub submodels: usize,
     pub orthographic: bool,
+    /// The timeline shows only its header.
+    pub timeline_minimized: bool,
 }
 
 /// A key with its modifiers.
@@ -229,6 +231,7 @@ pub fn title(c: &Command, ctx: &Ctx) -> String {
         "view.joints" => if ctx.joints { "Hide Joint Markers" } else { "Show Joint Markers" }.to_owned(),
         "edit.smart_joints" => if ctx.smart_joints { "Smart Joints On" } else { "Smart Joints Off" }.to_owned(),
         "view.orthographic" => if ctx.orthographic { "Orthographic" } else { "Perspective" }.to_owned(),
+        "view.timeline" => if ctx.timeline_minimized { "Expand Timeline" } else { "Minimize Timeline" }.to_owned(),
         "view.record" => if ctx.recording { "Stop Recording Viewport" } else { "Record Viewport" }.to_owned(),
         _ => c.title.to_owned(),
     }
@@ -355,6 +358,7 @@ static REGISTRY: &[Command] = &[
     Command { id: "edit.select_none", title: "Select None", icon: Icon::Cursor, keys: Some("Esc"), tip: "Clear the selection.", workspace: Workspace::Build, tab: "", group: "Edit", when: When::Selection, menu: Menu::Edit },
     Command { id: "edit.hide", title: "Hide Selection", icon: Icon::EyeOff, keys: None, tip: "Hide the selected pieces until Show All.", workspace: Workspace::Build, tab: "", group: "Edit", when: When::Selection, menu: Menu::Edit },
     Command { id: "edit.show_all", title: "Show All", icon: Icon::Eye, keys: None, tip: "Show every hidden piece.", workspace: Workspace::Build, tab: "", group: "Edit", when: When::Pieces, menu: Menu::Edit },
+    Command { id: "view.timeline", title: "Minimize Timeline", icon: Icon::Down, keys: Some("T"), tip: "Fold the timeline down to its playback bar, or bring it back.", workspace: Workspace::Animate, tab: "", group: "View", when: When::Animate, menu: Menu::View },
     Command { id: "view.record", title: "Record Viewport", icon: Icon::Vid, keys: Some("⌥⇧⌘R"), tip: "Record what the viewport shows as a movie.", workspace: Workspace::Animate, tab: "Output", group: "View", when: When::Document, menu: Menu::View },
     Command { id: "view.palette", title: "Command Palette…", icon: Icon::Search, keys: Some("⌘K"), tip: "Find any command by name.", workspace: Workspace::Build, tab: "", group: "View", when: When::Always, menu: Menu::Help },
     Command { id: "tool.select", title: "Select Tool", icon: Icon::Cursor, keys: Some("V"), tip: "Pick pieces in the viewport.", workspace: Workspace::Build, tab: "", group: "Tools", when: When::Document, menu: Menu::None },

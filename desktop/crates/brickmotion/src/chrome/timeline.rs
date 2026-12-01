@@ -100,7 +100,10 @@ pub struct TimelineState {
     pub scrubbing: bool,
     pub follows_playhead: bool,
     pub drag: Option<TimelineDrag>,
+    /// The card's full height; `shown_height` is what it takes up now.
     pub height: f32,
+    /// Only the header shows: the clock, the time and the transport.
+    pub minimized: bool,
     /// What the Side builds lanes have added to `height`, so they never push the Parts lane out of sight.
     side_build_height: f32,
     pub show_diagnostics: bool,
@@ -125,6 +128,7 @@ impl Default for TimelineState {
             follows_playhead: true,
             drag: None,
             height: 300.0,
+            minimized: false,
             side_build_height: 0.0,
             show_diagnostics: false,
             focused_hold: None,
@@ -177,7 +181,8 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
         app.timeline.height += extra - app.timeline.side_build_height;
         app.timeline.side_build_height = extra;
     }
-    let h = app.timeline.height.clamp(180.0, max_h);
+    let minimized = app.timeline.minimized;
+    let h = if minimized { HEADER_H } else { app.timeline.height.clamp(180.0, max_h) };
     let w = (area.width() - 16.0).max(320.0);
     let card_pos = pos2(area.left() + 8.0, (area.bottom() - h - 8.0).max(area.top() + super::ribbon::SPACE + 8.0));
 
@@ -193,6 +198,11 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
             let card = super::float_frame(&t);
             ui.painter().add(card.shadow.as_shape(full, card.corner_radius));
             ui.painter().rect(full, card.corner_radius, card.fill, card.stroke, StrokeKind::Inside);
+
+            if minimized {
+                header_row(ui, app, full);
+                return;
+            }
 
             // Top-edge vertical resize grip.
             let grip = Rect::from_min_size(full.min, vec2(full.width(), 6.0));
@@ -234,17 +244,20 @@ fn header_row(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
     let cur = app.transport.time();
     let fps = app.transport.clock_fps();
 
-    // Left: disabled M8 editing tools.
+    let minimized = app.timeline.minimized;
+    // Left: disabled M8 editing tools, over the track heads they go with.
     let left_r = Rect::from_min_size(r.min + vec2(10.0, 6.0), vec2(HEAD_W - 14.0, 28.0));
-    ui.scope_builder(UiBuilder::new().max_rect(left_r), |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            icon_button(ui, &t, Icon::Cursor, "Select", false, false, 28.0);
-            icon_button(ui, &t, Icon::Razor, "Split", false, false, 28.0);
-            icon_button(ui, &t, Icon::Magnet, "Snapping", false, false, 28.0);
-            icon_button(ui, &t, Icon::Marker, "Add Marker", false, false, 28.0);
+    if !minimized {
+        ui.scope_builder(UiBuilder::new().max_rect(left_r), |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                icon_button(ui, &t, Icon::Cursor, "Select", false, false, 28.0);
+                icon_button(ui, &t, Icon::Razor, "Split", false, false, 28.0);
+                icon_button(ui, &t, Icon::Magnet, "Snapping", false, false, 28.0);
+                icon_button(ui, &t, Icon::Marker, "Add Marker", false, false, 28.0);
+            });
         });
-    });
+    }
 
     // Centre: clock switch, timecode, Start / Play-Pause / End, duration.
     let c = r.center();
@@ -332,65 +345,72 @@ fn header_row(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
         |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
 
+            let (icon, label) = if minimized { (Icon::Up, "Expand Timeline") } else { (Icon::Down, "Minimize Timeline") };
+            if icon_button_tip(ui, &t, icon, label, &format!("{label} (T)"), true, false, 24.0).clicked() {
+                app.requested.push("view.timeline");
+            }
+
             // ⋯ overflow menu
             ui.menu_button(RichText::new("⋯").size(15.0).color(t.text2), |ui| {
                 timeline_overflow_menu(ui, app);
             });
 
-            // Zoom +
-            let can_zoom_in = can_nav && app.timeline.view.zoom < 64.0 - 1e-3;
-            if icon_button_tip(ui, &t, Icon::Plus, "Zoom In", "Zoom Timeline In", can_zoom_in, false, 24.0).clicked() {
-                app.timeline.view.zoom_by(1.6, cur, dur);
-            }
+            if !minimized {
+                // Zoom +
+                let can_zoom_in = can_nav && app.timeline.view.zoom < 64.0 - 1e-3;
+                if icon_button_tip(ui, &t, Icon::Plus, "Zoom In", "Zoom Timeline In", can_zoom_in, false, 24.0).clicked() {
+                    app.timeline.view.zoom_by(1.6, cur, dur);
+                }
 
-            // Zoom slider (log scale 1..=64)
-            let (trk_slot, trk_resp) = ui.allocate_exact_size(
-                vec2(64.0, 20.0),
-                if can_nav { Sense::click_and_drag() } else { Sense::hover() },
-            );
-            let trk = Rect::from_center_size(trk_slot.center(), vec2(58.0, 3.0));
-            ui.painter().rect_filled(trk, 1.5, t.border2);
-            let frac = (app.timeline.view.zoom.max(1.0).ln() / 64.0_f64.ln()).clamp(0.0, 1.0) as f32;
-            let kx = trk.left() + frac * trk.width();
-            ui.painter().rect_filled(
-                Rect::from_min_max(trk.min, pos2(kx, trk.bottom())),
-                1.5,
-                if can_nav { t.accent } else { t.text3 },
-            );
-            ui.painter()
-                .circle_filled(pos2(kx, trk.center().y), 5.0, if can_nav { t.text1 } else { t.text3 });
-            if can_nav
-                && (trk_resp.dragged() || trk_resp.clicked())
-                && let Some(pos) = trk_resp.interact_pointer_pos()
-            {
-                let f = ((pos.x - trk.left()) / trk.width().max(1.0)).clamp(0.0, 1.0) as f64;
-                let target_zoom = 64.0_f64.powf(f);
-                let factor = target_zoom / app.timeline.view.zoom.max(1e-6);
-                app.timeline.view.zoom_by(factor, cur, dur);
-            }
+                // Zoom slider (log scale 1..=64)
+                let (trk_slot, trk_resp) = ui.allocate_exact_size(
+                    vec2(64.0, 20.0),
+                    if can_nav { Sense::click_and_drag() } else { Sense::hover() },
+                );
+                let trk = Rect::from_center_size(trk_slot.center(), vec2(58.0, 3.0));
+                ui.painter().rect_filled(trk, 1.5, t.border2);
+                let frac = (app.timeline.view.zoom.max(1.0).ln() / 64.0_f64.ln()).clamp(0.0, 1.0) as f32;
+                let kx = trk.left() + frac * trk.width();
+                ui.painter().rect_filled(
+                    Rect::from_min_max(trk.min, pos2(kx, trk.bottom())),
+                    1.5,
+                    if can_nav { t.accent } else { t.text3 },
+                );
+                ui.painter()
+                    .circle_filled(pos2(kx, trk.center().y), 5.0, if can_nav { t.text1 } else { t.text3 });
+                if can_nav
+                    && (trk_resp.dragged() || trk_resp.clicked())
+                    && let Some(pos) = trk_resp.interact_pointer_pos()
+                {
+                    let f = ((pos.x - trk.left()) / trk.width().max(1.0)).clamp(0.0, 1.0) as f64;
+                    let target_zoom = 64.0_f64.powf(f);
+                    let factor = target_zoom / app.timeline.view.zoom.max(1e-6);
+                    app.timeline.view.zoom_by(factor, cur, dur);
+                }
 
-            // Zoom −
-            let can_zoom_out = can_nav && app.timeline.view.zoom > 1.0 + 1e-3;
-            if icon_button_tip(ui, &t, Icon::Minus, "Zoom Out", "Zoom Timeline Out", can_zoom_out, false, 24.0).clicked()
-            {
-                app.timeline.view.zoom_by(1.0 / 1.6, cur, dur);
-            }
+                // Zoom −
+                let can_zoom_out = can_nav && app.timeline.view.zoom > 1.0 + 1e-3;
+                if icon_button_tip(ui, &t, Icon::Minus, "Zoom Out", "Zoom Timeline Out", can_zoom_out, false, 24.0).clicked()
+                {
+                    app.timeline.view.zoom_by(1.0 / 1.6, cur, dur);
+                }
 
-            // Fit button
-            let fit_label = if (app.timeline.view.zoom - 1.0).abs() < 0.01 {
-                "Fit".to_owned()
-            } else {
-                format!("{}%", (app.timeline.view.zoom * 100.0).round() as i32)
-            };
-            let fit_btn = ui.add_enabled(
-                can_nav,
-                egui::Button::new(RichText::new(fit_label).size(11.5).color(if can_nav { t.text2 } else { t.text3 }))
-                    .frame(false)
-                    .min_size(vec2(34.0, 24.0)),
-            );
-            fit_btn.widget_info(|| WidgetInfo::labeled(egui::Role::Button, can_nav, "Fit Timeline"));
-            if fit_btn.on_hover_text("Fit the entire timeline").clicked() {
-                app.timeline.view.fit();
+                // Fit button
+                let fit_label = if (app.timeline.view.zoom - 1.0).abs() < 0.01 {
+                    "Fit".to_owned()
+                } else {
+                    format!("{}%", (app.timeline.view.zoom * 100.0).round() as i32)
+                };
+                let fit_btn = ui.add_enabled(
+                    can_nav,
+                    egui::Button::new(RichText::new(fit_label).size(11.5).color(if can_nav { t.text2 } else { t.text3 }))
+                        .frame(false)
+                        .min_size(vec2(34.0, 24.0)),
+                );
+                fit_btn.widget_info(|| WidgetInfo::labeled(egui::Role::Button, can_nav, "Fit Timeline"));
+                if fit_btn.on_hover_text("Fit the entire timeline").clicked() {
+                    app.timeline.view.fit();
+                }
             }
 
             // Loop toggle
@@ -521,6 +541,28 @@ fn timeline_overflow_menu(ui: &mut Ui, app: &mut BrickMotionApp) {
         app.apply_viewport_prefs();
     }
     ui.checkbox(&mut app.timeline.follows_playhead, "Follow playhead");
+}
+
+impl TimelineState {
+    /// How much of the view's foot the card takes: just its header while minimized.
+    pub fn shown_height(&self) -> f32 {
+        if self.minimized { HEADER_H } else { self.height }
+    }
+
+    /// Minimizes the card to its header, or puts it back as it was.
+    pub fn set_minimized(&mut self, on: bool) {
+        if on {
+            // Nothing out of sight may keep a drag or answer ⌫.
+            self.drag = None;
+            self.scrubbing = false;
+            self.focused_hold = None;
+            self.last_lanes_rect = None;
+            self.last_ruler_rect = None;
+            self.last_camera_rect = None;
+            self.last_parts_rect = None;
+        }
+        self.minimized = on;
+    }
 }
 
 /// Which row heights appear under the ruler for both the track heads and the lanes.
@@ -2067,7 +2109,7 @@ fn diagnostics_popover(ui: &mut Ui, app: &mut BrickMotionApp) {
 
     let area = egui::Area::new(Id::unique("tl-diagnostics"))
         .order(Order::Foreground)
-        .anchor(Align2::LEFT_BOTTOM, vec2(12.0, -(app.timeline.height + 10.0)))
+        .anchor(Align2::LEFT_BOTTOM, vec2(12.0, -(app.timeline.shown_height() + 10.0)))
         .show(ui.ctx(), |ui| {
             float_frame(&t).inner_margin(Margin::same(12)).show(ui, |ui| {
                 ui.set_width(320.0);

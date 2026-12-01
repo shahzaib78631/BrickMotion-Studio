@@ -981,7 +981,7 @@ fn card(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, rect: Rect, pivot: Pos
     let names = pair_name(app, row.a, row.b);
     let siblings = app.joints.sibling_joints();
     let cur_idx = siblings.iter().position(|j| same(j, (row.a, row.b))).unwrap_or(0);
-    let tl_pad = if app.workspace == crate::Workspace::Animate { app.timeline.height + 16.0 } else { 0.0 };
+    let tl_pad = if app.workspace == crate::Workspace::Animate { app.timeline.shown_height() + 16.0 } else { 0.0 };
     let min_y = rect.top() + super::ribbon::SPACE + 8.0;
     let x = (pivot.x + 18.0).min(rect.right() - W - 8.0).max(rect.left() + 8.0);
     let y = (pivot.y - 70.0).clamp(min_y, (rect.bottom() - tl_pad - 220.0).max(min_y));

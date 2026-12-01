@@ -186,9 +186,11 @@ pub fn straighten(keys: &[FlightPathPoint], a: &Point, b: &Point) -> Vec<(usize,
 }
 
 /// Rounds the path through the picked points: each key moves toward its neighbours, a few times
-/// over, between the points either side of each picked run. Holds and locked points stay put.
-pub fn soften(keys: &[FlightPathPoint], points: &[Point], picked: &BTreeSet<i32>) -> Vec<(usize, Vec3)> {
+/// over, between the points either side of each picked run. Holds stay put, and with `seated` so
+/// does the last half of the way into the last point: the part still comes straight onto its studs.
+pub fn soften(keys: &[FlightPathPoint], points: &[Point], picked: &BTreeSet<i32>, seated: bool) -> Vec<(usize, Vec3)> {
     let free = |i: usize| i > 0 && i + 1 < points.len() && picked.contains(&points[i].frame) && !points[i].hold();
+    let s = arc(keys);
     let mut out = Vec::new();
     let mut i = 0;
     while i < points.len() {
@@ -200,7 +202,14 @@ pub fn soften(keys: &[FlightPathPoint], points: &[Point], picked: &BTreeSet<i32>
         while free(i) {
             i += 1;
         }
-        let (a, b) = (points[start - 1].last, points[i].first);
+        let (a, mut b) = (points[start - 1].last, points[i].first);
+        if seated && i + 1 == points.len() {
+            let from = points[i - 1].last;
+            b = (from..=b).find(|&k| fraction(&s, from, b, k) >= 0.5).unwrap_or(b).min(b.saturating_sub(1)).max(from);
+        }
+        if b < a + 2 {
+            continue;
+        }
         let mut at: Vec<Vec3> = keys[a..=b].iter().map(|k| k.at).collect();
         // Enough passes to carry across the span, few enough to leave its overall shape.
         for _ in 0..((b - a) * 2).clamp(1, 200) {
@@ -354,7 +363,7 @@ mod tests {
     fn softening_rounds_the_corner_and_keeps_the_ends() {
         let k = corner();
         let p = points(&k, &shape(&k));
-        let out = applied(&k, &soften(&k, &p, &BTreeSet::from([30])));
+        let out = applied(&k, &soften(&k, &p, &BTreeSet::from([30]), false));
         let c = p[1].first;
         assert!(out[c].at.x > 10.0 && out[c].at.y < 195.0, "the corner is cut: {:?}", out[c].at);
         assert_eq!(out[p[0].last], k[p[0].last]);
