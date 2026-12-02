@@ -81,6 +81,16 @@ class SectionCamera:
 
     def __init__(self):
         self.seen: dict = {}       # key -> [(view, orientation index, completed score, weight)]
+        self.turned: set = set()   # keys that just underwent an explicit rotate-icon turn (allow 1-step lock!)
+        self.scale_hint: dict[object, float] = {}
+
+    def turn(self, key) -> None:
+        """Mark an explicit booklet rotate/flip icon on `key`: clear pre-turn camera views while keeping scale hint."""
+        past = self.seen.get(key, [])
+        if past:
+            self.scale_hint[key] = float(np.median([x[0].scale for x in past[-HOLD_RECENT:]]))
+        self.seen[key] = []
+        self.turned.add(key)
 
     def add(self, key, result: "StepResult", weight: float) -> None:
         """`weight`: parts in the model so far (a larger model fixes its camera better)."""
@@ -90,11 +100,12 @@ class SectionCamera:
     def prior(self, key):
         """(view, orientation index, expected completed score) or None."""
         recent = self.seen.get(key, [])[-HOLD_RECENT:]
+        min_m = 1 if key in self.turned else HOLD_MIN
         best = None
         for j, (v, _oi, _s, _w) in enumerate(recent):
             members = [x for x in recent if _angle(x[0], v) < HOLD_AGREE]
             weight = sum(x[3] for x in members)
-            if len(members) >= HOLD_MIN and (best is None or (weight, j) > best[0]):
+            if len(members) >= min_m and (best is None or (weight, j) > best[0]):
                 best = ((weight, j), members, v)
         if best is None:
             return None
@@ -289,14 +300,17 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
           collider=None, beam: int = 6, extra_codes=(), orientations: list[int] | None = None,
           subbuilds: list[dict] | None = None, exploded: bool = False, camera=None,
           prev_rgb: np.ndarray | None = None, prev_pts: float | None = None,
-          next_rgb: np.ndarray | None = None, next_pts: float | None = None) -> StepResult:
+          next_rgb: np.ndarray | None = None, next_pts: float | None = None,
+          can_turn: bool | None = None, prev_view: View | None = None) -> StepResult:
     """`base`: model so far [(id, colour, 4x4)] in the frame the step is built in; `parts`: new parts
     [(id, colour)]. When `base` is empty the largest new part is put at the origin (the frame is free).
     `orientations`: restrict the camera search to these cube orientations (a known, fixed camera).
     `subbuilds`: the step's sub-build panels (rawimages.subbuild_images): each is solved alone and its unit
     placed as a whole, N copies. `exploded`: the picture draws parts apart (a sub-build panel).
     `camera`: SectionCamera.prior(...) — the section's camera: tried first at its scale, and the free camera
-    search runs only when its completed model scores more than HOLD_DROP under what the section expects."""
+    search runs only when its completed model scores more than HOLD_DROP under what the section expects.
+    `can_turn`: PDF rotate-icon signal (`False` = no rotate icon -> lock section camera without free search;
+    `True` = explicit rotate icon -> search all orientations immediately without stale pre-turn inertia)."""
     if rgb is None:
         return StepResult([], [], None, 0.0, 0.0, status="no picture")
     parts = list(parts)
@@ -313,33 +327,39 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
         parts = parts[:k] + parts[k + 1:]
     model0 = base + seeded
     px_per_ldu = BOOKLET_SCALE / pts_per_px if pts_per_px else None
-    views = rank_views(lib, model0, rgb, pts_per_px, BOOKLET_SCALE if pts_per_px else None, top=VIEWS)
-    if not views:
-        views = rank_views(lib, model0, rgb, None, None, top=VIEWS)
-    if not views:
-        return StepResult(seeded, [None] * len(seeded), None, 0.0, 0.0, status="no view fit")
     picture = Picture.from_rgb(rgb, pts_per_px, px_per_ldu)
     codes = sorted({c for _p, c, _m in model0} | {c for _p, c in parts} | {c for spec in units for _p, c in spec["per_copy"]} | set(extra_codes))
     classes = picture.classes(codes)
     ink_dist = ink_distance(picture.rgb)
-    if orientations is None:
-        # Early steps of a new model/stand (`len(base) <= 2`) are always drawn upright; never flip
-        # a 1-2 plate starting base upside-down (e.g. 40350 s24-s26 black stand plates)!
-        orientations = list(UPRIGHT) if len(base) <= 2 else list(dict.fromkeys([oi for _i, oi, _y, _p in views[:RANKED]] + UPRIGHT))
-    scale = BOOKLET_SCALE / picture.pts_per_px if picture.pts_per_px else _scale_from_extent(lib, model0, views[0][1], views[0][2], views[0][3], picture)
+
+    _views_cache: list | None = None
+
+    def _get_views() -> list:
+        nonlocal _views_cache
+        if _views_cache is None:
+            v = rank_views(lib, model0, rgb, pts_per_px, BOOKLET_SCALE if pts_per_px else None, top=VIEWS)
+            if not v:
+                v = rank_views(lib, model0, rgb, None, None, top=VIEWS)
+            _views_cache = v
+        return _views_cache
 
     def free_hypotheses():
-        regs = search(lib, model0, picture, codes, orientations, scale, classes=classes, on_ink=ink_dist <= NEAR_INK,
+        views = _get_views()
+        if not views:
+            return []
+        loc_orients = orientations
+        if loc_orients is None:
+            loc_orients = list(UPRIGHT) if len(base) <= 2 else list(dict.fromkeys([oi for _i, oi, _y, _p in views[:RANKED]] + UPRIGHT))
+        scale = BOOKLET_SCALE / picture.pts_per_px if picture.pts_per_px else _scale_from_extent(lib, model0, views[0][1], views[0][2], views[0][3], picture)
+        regs = search(lib, model0, picture, codes, loc_orients, scale, classes=classes, on_ink=ink_dist <= NEAR_INK,
                       refine=HYPOTHESES, diverse=True, separation=VIEW_SEPARATION,
                       scale_range=SCALE_RANGE if pts_per_px else np.linspace(0.9, 1.1, 7), subpixel=True)
         # If the booklet page is flipped upside down (e.g. building underside/feet) or zoomed relative
         # to BOOKLET_SCALE, Aligner can score high on a wrong upright view while leaving low IoU.
         best_iou = view_fit_metrics(lib, model0, picture, regs[0].view)[0] if regs else 0.0
         iou_thresh = 0.90 if (not parts and not units) else (0.78 if len(base) >= 3 else 0.65)
-        if not regs or regs[0].score < 1.0 or best_iou < iou_thresh:
-            # Early steps of a new model/stand (`len(base) <= 2`) are never drawn upside-down; only add
-            # UPSIDE_DOWN once a multi-part model (`len(base) >= 3`) exists whose underside may be flipped up!
-            missing_dn = [oi for oi in UPSIDE_DOWN if oi not in orientations] if len(base) >= 3 else []
+        if can_turn is True or not regs or regs[0].score < 1.0 or best_iou < iou_thresh:
+            missing_dn = [oi for oi in UPSIDE_DOWN if oi not in loc_orients] if len(base) >= 3 else []
             if missing_dn:
                 regs_dn = search(lib, model0, picture, codes, missing_dn, scale, classes=classes,
                                  on_ink=ink_dist <= NEAR_INK, refine=HYPOTHESES, diverse=True,
@@ -348,12 +368,10 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
                 regs = regs + regs_dn
                 if regs_dn:
                     best_iou = max(best_iou, max(view_fit_metrics(lib, model0, picture, r.view)[0] for r in regs_dn))
-            # Only scan extent-based scales when scale is unknown, model0 IS the full picture (no new parts),
-            # native scale failed badly (best_iou < 0.45), or SectionCamera already established a zoomed scale!
-            cam_scale_diff = (camera is not None and abs(float(camera[0].scale) - scale) > 0.12 * scale)
+            cam_scale_diff = (camera is not None and camera[0] is not None and abs(float(camera[0].scale) - scale) > 0.12 * scale)
             ext_iou_lim = 0.90 if (not parts and not units) else (0.72 if len(base) <= 1 else 0.45)
             if not regs or regs[0].score < 1.0 or best_iou < ext_iou_lim or not pts_per_px or cam_scale_diff:
-                all_orients = orientations + missing_dn
+                all_orients = loc_orients + missing_dn
                 ext_scales = []
                 if cam_scale_diff:
                     ext_scales.append(float(camera[0].scale))
@@ -368,9 +386,6 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
                     regs = regs + regs_ext
             else:
                 ext_scales = []
-            # On standalone single-part / flat-plate pages (e.g. 40350 s24 6x6 black plate), Aligner can prefer
-            # a shrunken low-pitch patch (IoU=0.47) over the true upright studio angle (yaw=35..55, pitch=35,
-            # IoU=0.85+). Always inject canonical upright studio registrations at both native and extent scales!
             if not parts and not units and best_iou < 0.85:
                 canon_ois = list(UPRIGHT) + (list(UPSIDE_DOWN) if len(base) >= 3 else [])
                 for sc_u in [scale] + ext_scales:
@@ -381,10 +396,8 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
                                           on_ink=ink_dist <= NEAR_INK, subpixel=True)
                             ru.orientation_index = voi_u
                             regs.append(ru)
-        # diverse camera hypotheses: the best registration per cube orientation, best first
         def _rank_key(reg):
             iou, mdist, _p90 = view_fit_metrics(lib, model0, picture, reg.view)
-            # Combine template agreement with silhouette IoU and edge tightness so shrunken fits never win
             iou_w = 1.6 if (not parts and not units) else 0.6
             edge_w = 0.35 if (not parts and not units) else 0.12
             return reg.score + iou_w * iou - edge_w * min(mdist, 4.0) + (UPRIGHT_BONUS if reg.orientation_index in UPRIGHT else 0.0)
@@ -394,11 +407,8 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
             if key not in seen:
                 seen.add(key)
                 out.append(reg)
-        # Never let upside-down hypotheses evict ALL upright hypotheses on a symmetric flat plate
-        # (e.g. 40350 s25 black 6x6 plate): reserve all 4 distinct UPRIGHT orientations when len(base) <= 1,
-        # and at least half the slots otherwise!
         top_out = out[:HYPOTHESES]
-        if any(oi in UPRIGHT for oi in orientations):
+        if any(oi in UPRIGHT for oi in loc_orients):
             up_avail, seen_uoi = [], set()
             for r in out:
                 if r.orientation_index in UPRIGHT and r.orientation_index not in seen_uoi:
@@ -413,21 +423,58 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
                 top_out = (kept_up + rest_out)[:max(HYPOTHESES, min_up)]
         return top_out
 
+    scale = BOOKLET_SCALE / picture.pts_per_px if picture.pts_per_px else (
+        float(camera[0].scale) if (camera is not None and camera[0] is not None) else 1.0
+    )
     held = None
-    if camera is not None and CAMERA_HOLD:
+    if camera is not None and camera[0] is not None and CAMERA_HOLD and can_turn is not True:
         cview, coi, expect = camera
         if expect <= -1e8:
             # Fixed oracle camera (e.g. Gate 4b): keep exact view without drifting it
             held = Registration(cview, 0.0, classes.shape, coi)
         else:
+            init_off = cview.offset if cview.offset != (0.0, 0.0) else None
+            init_rad = None
+            # 2D Visual Odometry lock: when consecutive same-section images on an established assembly (>=12 parts)
+            # align cleanly via phase correlation, propagate `prev_view.offset + (dx, dy)` directly so floating
+            # exploded parts or earlier misplaced bricks can NEVER hijack `Aligner`'s offset!
+            if len(model0) >= 12 and prev_rgb is not None and prev_view is not None:
+                from .picture import WORKING_PX_PER_LDU
+                from .scorer import visual_odometry_shift
+                vo = visual_odometry_shift(prev_rgb, picture, prev_pts=prev_pts)
+                if vo is not None and vo[2] >= 0.22:
+                    (dx_vo, dy_vo), sc_vo, _resp_vo = vo
+                    prev_px_ldu = (BOOKLET_SCALE / prev_pts) if prev_pts else 0.0
+                    prev_fac = (WORKING_PX_PER_LDU / prev_px_ldu) if (prev_px_ldu > WORKING_PX_PER_LDU * 1.15) else 1.0
+                    init_off = (
+                        float((prev_view.offset[0] / prev_fac) * sc_vo + dx_vo),
+                        float((prev_view.offset[1] / prev_fac) * sc_vo + dy_vo),
+                    )
+                    init_rad = 18
             held = register(lib, model0, picture, codes, cview.orientation, cview.yaw, cview.pitch, cview.scale,
                             scale_range=(1.0,), angle_steps=((3.0, 0.0), (-3.0, 0.0), (0.0, 3.0), (0.0, -3.0)),
                             classes=classes, on_ink=ink_dist <= NEAR_INK, subpixel=True, roll=cview.roll,
-                            init_offset=cview.offset if cview.offset != (0.0, 0.0) else None)
+                            init_offset=init_off, init_search_radius=init_rad)
             held.orientation_index = coi
-    pre_iou = float(views[0][0])
+
+    if held is not None:
+        pre_iou = float(view_fit_metrics(lib, model0, picture, held.view)[0])
+    else:
+        views0 = _get_views()
+        if not views0:
+            return StepResult(seeded, [None] * len(seeded), None, 0.0, 0.0, status="no view fit")
+        pre_iou = float(views0[0][0])
+        if not picture.pts_per_px:
+            scale = _scale_from_extent(lib, model0, views0[0][1], views0[0][2], views0[0][3], picture)
     if not parts and not units:
-        cands_reg = [held] if held is not None else free_hypotheses()
+        if held is not None:
+            is_fixed_zero = camera is not None and camera[2] <= -1e8
+            if is_fixed_zero or (pre_iou >= 0.85 and float(held.score) >= 1.05):
+                cands_reg = [held]
+            else:
+                cands_reg = [held] + free_hypotheses()
+        else:
+            cands_reg = free_hypotheses()
         best_reg, best_view, best_q = cands_reg[0], cands_reg[0].view, -1e9
         for reg in cands_reg:
             iou0, md0, p90_0 = view_fit_metrics(lib, model0, picture, reg.view)
@@ -934,7 +981,7 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
             # Rank all top candidate states under reg2.view using our unbiased fixed-camera ModelScorer,
             # preserving FLOAT_PENALTY, non-ortho penalty, AND verified next-step seated consistency on
             # exploded steps (so evaluate() never erases next_scorer from place_under()!)
-            from .exact_place import _float_cost, _hidden_backside_penalty, _non_ortho_penalty, _physical_bonus
+            from .exact_place import _hidden_backside_penalty, _non_ortho_penalty, _physical_bonus, _state_float_cost
             scorer2 = ModelScorer(lib, model0, picture, reg2.view, codes, prev_rgb=prev_rgb, prev_pts=prev_pts)
             ns2 = (_make_next_scorer(lib, model0, reg2.view, next_rgb, next_pts, codes)
                    if (next_rgb is not None and deltas != (0.0,) and len(states) >= 2 and model0) else None)
@@ -948,9 +995,8 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
                 else:
                     cur_s2 = float(scorer2.score(drawn))
                     hid_s2, mat_s2 = 0.0, 0.0
-                pen_s2 = hid_s2 - mat_s2 + sum(
-                    (_float_cost(float(s.delta)) if s is not None else 0.0)
-                    + _non_ortho_penalty(s.candidate if s else None, m_i)
+                pen_s2 = hid_s2 - mat_s2 + _state_float_cost(len(model0), st.scores) + sum(
+                    _non_ortho_penalty(s.candidate if s else None, m_i)
                     for (_p, _c, m_i), s in zip(st.placed, st.scores)
                 )
                 nv_s2 = float(ns2.score_seated_in_next(st.placed)) if ns2 is not None else 0.0
@@ -1088,11 +1134,16 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
                 held_ok_iou = float(view_fit_metrics(
                     lib, model0 + _drawn_entries(r[2][0].placed, r[2][0].scores), picture, r[1].view
                 )[0])
-            # Lock onto held section camera when model0's pre-placement Aligner fit is strong (held.score >= 1.10;
-            # empirically 15/15 true booklet turns across EVAL6 have held.score <= 1.012!) AND completed fit is
-            # tight (IoU >= 0.93, all parts placed, no severe score collapse). Prevents both false 5x free-search
-            # slowdowns and false 90/180-deg boxy orientation flips when black/arrowed steps dip completed score!
-            held_locked = (
+            # When the PDF explicitly shows NO rotate/flip icon (`can_turn is False`) on an established
+            # assembly (`len(base) >= 3`), the booklet camera section is physically invariant: NEVER unlock
+            # multi-orientation free-camera thrashing or flip 90/180 deg due to a prior step's local error!
+            pdf_locked = (
+                can_turn is False
+                and (not is_fixed)
+                and (not is_lookahead)
+                and bool(r[2][0].placed)
+            )
+            held_locked = pdf_locked or (
                 (not is_fixed)
                 and (not is_lookahead)
                 and len(base) >= 6
@@ -1102,11 +1153,12 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
                 and r[0] >= expect - 0.20
                 and r[0] >= 1.25
             )
-            search_free = (not is_fixed) and (not is_lookahead) and (not held_locked) and (r[0] < expect - HOLD_DROP)
-            # Only grant full HOLD_DROP inertia when model0's pre-placement Aligner score still matches
-            # the page (`held.score >= 1.05`); when `held.score < 1.05`, the booklet almost certainly
-            # turned the model (15/15 true turns across EVAL6 had held.score <= 1.012!), so apply only
-            # tiny +0.02 tie-break slack instead of blocking the true 90/180-deg turn!
+            search_free = (
+                (not is_fixed)
+                and (not is_lookahead)
+                and (not held_locked)
+                and (r[0] < expect - HOLD_DROP or (held_ok_iou > 0.0 and held_ok_iou < 0.78))
+            )
             hold_slack = HOLD_DROP if float(held.score) >= 1.05 else 0.02
             results.append((r[0] + (hold_slack if search_free else 0.0), r[1], r[2]))
     hypotheses = free_hypotheses() if search_free else []

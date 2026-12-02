@@ -504,6 +504,14 @@ def step_callouts(step: dict) -> list[tuple[int, dict]]:
     return out
 
 
+COMPOSITE_HINGES: dict[str, tuple[str, str]] = {
+    "73983": ("2429", "2430"),
+    "2429c01": ("2429", "2430"),
+    "3937c01": ("3937", "3938"),
+    "3830c01": ("3830", "3831"),
+}
+
+
 def _learned(pictures: dict, inventory: list, folder: Path) -> dict | None:
     """P5: cosine of the learned embedding between each callout picture and every inventory entry
     (using the printed parts-list crop when present, or the max cosine over its 4 NPR LDraw renders
@@ -515,7 +523,7 @@ def _learned(pictures: dict, inventory: list, folder: Path) -> dict | None:
     inv_imgs: list[np.ndarray] = []
     entry_slices: list[tuple[int, int]] = []
     for e in inventory:
-        crop = _read(folder, e.get("crop"))
+        crop = e.get("rgb") if e.get("rgb") is not None else _read(folder, e.get("crop"))
         if crop is not None:
             s = len(inv_imgs)
             inv_imgs.append(crop)
@@ -539,11 +547,27 @@ def _learned(pictures: dict, inventory: list, folder: Path) -> dict | None:
     return {k: out_cos[i] for i, k in enumerate(keys)}
 
 
-def read_parts(lib, extract: dict, folder: Path, index: dict, client=None, fallback: list[dict] | None = None) -> tuple[list[StepParts], dict]:
+def read_parts(lib, extract: dict, folder: Path, index: dict, client=None, fallback: list[dict] | None = None,
+               doc=None) -> tuple[list[StepParts], dict]:
     """Per extracted step, the parts it adds. Returns (steps, report). `fallback`: full Rebrickable parts
-    list when the booklet prints none, OR missing elements to supplement a partial printed parts list."""
-    inventory = [e for e in extract.get("inventory", []) if e.get("element")]
-    inv_crops = [_read(folder, e.get("crop")) for e in inventory]
+    list when the booklet prints none, OR missing elements to supplement a partial printed parts list.
+    When `doc` (open PyMuPDF Document) is given, extracts 1-to-1 raw embedded inventory pictures directly
+    from the PDF so wide diagonal plates never suffer page-clip row theft."""
+    pdf_inv = None
+    if doc is not None:
+        try:
+            from ..rawimages import pdf_inventory_items
+            cand_inv = pdf_inventory_items(doc)
+            if cand_inv:
+                pdf_inv = cand_inv
+        except Exception:
+            pdf_inv = None
+    if pdf_inv is not None:
+        inventory = pdf_inv
+        inv_crops = [e.get("rgb") for e in inventory]
+    else:
+        inventory = [e for e in extract.get("inventory", []) if e.get("element")]
+        inv_crops = [_read(folder, e.get("crop")) for e in inventory]
     inv_desc = [describe(img) for img in inv_crops]
     used_fallback = False
     if not inventory and fallback:
@@ -624,9 +648,9 @@ def read_parts(lib, extract: dict, folder: Path, index: dict, client=None, fallb
         overlay = (pictures, inv_crops)
     # Build learned visual embeddings for both native printed crops AND Rebrickable rendered entries!
     learned_inv = []
-    for e, vc in zip(inventory, valid_crop):
+    for e, vc, ic in zip(inventory, valid_crop, inv_crops):
         if not used_fallback and vc:
-            learned_inv.append({"crop": e.get("crop")})
+            learned_inv.append({"rgb": ic, "crop": e.get("crop")})
         elif e.get("renders"):
             learned_inv.append({"renders": e["renders"]})
         else:
@@ -650,8 +674,16 @@ def read_parts(lib, extract: dict, folder: Path, index: dict, client=None, fallb
                 continue
             notes.extend(resolved[hit[0]][1])
             c = float(min(1.0, max(0.0, hit[1])) * (0.5 + 0.5 * min(1.0, hit[2] / 0.1)))
-            parts.extend([target] * count)
-            conf.extend([c] * count)
+            tp, tcol = target
+            comp = COMPOSITE_HINGES.get(tp.lower())
+            if comp and lib.find(comp[0] + ".dat") and lib.find(comp[1] + ".dat"):
+                for _ in range(count):
+                    parts.append((comp[0], tcol))
+                    parts.append((comp[1], tcol))
+                    conf.extend([c, c])
+            else:
+                parts.extend([target] * count)
+                conf.extend([c] * count)
         unresolved_total += unresolved
         steps_out.append(StepParts(parts, conf, unresolved, notes))
     report = {"inventory_entries": len(inventory), "inventory_resolved": sum(1 for r, _ in resolved if r),

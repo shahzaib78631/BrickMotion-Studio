@@ -115,14 +115,10 @@ def _edge_depth_map(lib, parts: list, view: View, depth: np.ndarray) -> np.ndarr
     return ed
 
 
-def _align_prev_picture(prev_rgb: np.ndarray, cur_pic: Picture,
-                        prev_pts: float | None = None) -> np.ndarray | None:
-    """Align `prev_rgb` (same camera section) to `cur_pic.rgb` by pure isotropic scale + translation;
-    returns changed-pixel mask or None if alignment is unreliable or >65% of foreground changed.
-
-    Critically: `prev_rgb` is NEVER stretched to match `cur_pic`'s bounding box (adding new parts
-    grows the cropped image's dimensions!). Instead it is scaled isotropically by `prev_pts / cur_pic.pts_per_px`
-    (or `cur_pic.factor`) and padded into a common canvas before phase correlation."""
+def visual_odometry_shift(prev_rgb: np.ndarray, cur_pic: Picture,
+                          prev_pts: float | None = None) -> tuple[tuple[float, float], float, float] | None:
+    """Estimate exact 2D image translation `(dx, dy)` in `cur_pic` working pixels and isotropic scale
+    mapping `prev_rgb` (source resolution) onto `cur_pic.rgb`, returning `((dx, dy), scale, resp)` or None."""
     h, w = cur_pic.rgb.shape[:2]
     if prev_pts and cur_pic.pts_per_px:
         scale = float(prev_pts) / float(cur_pic.pts_per_px)
@@ -135,7 +131,6 @@ def _align_prev_picture(prev_rgb: np.ndarray, cur_pic: Picture,
     else:
         prev_scaled = prev_rgb
     ph, pw = prev_scaled.shape[:2]
-    # Pad both edge-magnitude maps to a common canvas so phase correlation measures exact translation
     ch = max(h, ph) + 32
     cw = max(w, pw) + 32
     def _grad_mag(img):
@@ -147,14 +142,30 @@ def _align_prev_picture(prev_rgb: np.ndarray, cur_pic: Picture,
     m2 = np.zeros((ch, cw), dtype=np.float32)
     m1[:ph, :pw] = _grad_mag(prev_scaled)
     m2[:h, :w] = _grad_mag(cur_pic.rgb)
-    # Phase correlation gives (dx, dy) shifting m1 onto m2
     (dx, dy), resp = cv2.phaseCorrelate(m1, m2)
     if resp < 0.12 or abs(dx) > cw * 0.45 or abs(dy) > ch * 0.45:
         return None
+    return (float(dx), float(dy)), float(scale), float(resp)
+
+
+def _align_prev_picture(prev_rgb: np.ndarray, cur_pic: Picture,
+                        prev_pts: float | None = None) -> np.ndarray | None:
+    """Align `prev_rgb` (same camera section) to `cur_pic.rgb` by pure isotropic scale + translation;
+    returns changed-pixel mask or None if alignment is unreliable or >65% of foreground changed."""
+    h, w = cur_pic.rgb.shape[:2]
+    vo = visual_odometry_shift(prev_rgb, cur_pic, prev_pts=prev_pts)
+    if vo is None:
+        return None
+    (dx, dy), scale, _resp = vo
+    if abs(scale - 1.0) > 1e-3:
+        pw = max(1, int(round(prev_rgb.shape[1] * scale)))
+        ph = max(1, int(round(prev_rgb.shape[0] * scale)))
+        prev_scaled = cv2.resize(prev_rgb, (pw, ph), interpolation=cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR)
+    else:
+        prev_scaled = prev_rgb
     M = np.array([[1.0, 0.0, dx], [0.0, 1.0, dy]], dtype=np.float32)
     bg = tuple(int(round(v)) for v in cur_pic.background)
     aligned = cv2.warpAffine(prev_scaled, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=bg)
-    # Blur slightly before diff so 0.5-px anti-aliasing doesn't fire as changed
     a = cv2.GaussianBlur(cur_pic.rgb.astype(np.float32), (0, 0), 0.8)
     b = cv2.GaussianBlur(aligned.astype(np.float32), (0, 0), 0.8)
     diff = np.linalg.norm(a - b, axis=-1)

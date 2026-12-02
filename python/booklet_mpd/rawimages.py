@@ -11,23 +11,164 @@ import numpy as np
 import pymupdf
 
 
+def is_rotate_icon_rect(page, rect: pymupdf.Rect, spans: list[dict] | None = None) -> bool:
+    """True when `rect` is a ~20..52pt near-square white LEGO rotate/flip icon box (never a sub-build panel)."""
+    w, h = rect.width, rect.height
+    if not (18.0 <= w <= 54.0 and 18.0 <= h <= 54.0 and 0.84 <= w / max(h, 1e-3) <= 1.19):
+        return False
+    if spans is not None:
+        for s in spans:
+            t = s["text"].strip()
+            if not t:
+                continue
+            sr = pymupdf.Rect(s["bbox"])
+            if rect.contains(_centre(sr)) and (t.isdigit() or (t.endswith("x") and t[:-1].isdigit())):
+                return False
+    return True
+
+
+def step_rotate_icons(page, box: pymupdf.Rect | None = None) -> list[tuple[float, float, float, float]]:
+    """Detect LEGO model-turn / flip icons inside `box` (or on `page`), returning `(x0, y0, x1, y1)` rects.
+
+    Covers both pre-2020 cyan vector arrow icons (`rgb ~ (0, 0.62, 0.89)`) and 2020+ white square
+    rounded boxes (`20..52pt`, `fill=(1,1,1)`) containing vector/raster turn symbols.
+    """
+    drawings = page.get_drawings()
+    spans = [s for b in page.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"] if s["text"].strip()]
+    found: list[pymupdf.Rect] = []
+
+    # 1. White near-square icon boxes (~24..50pt) on step pages
+    for d in drawings:
+        fl = d.get("fill")
+        if not fl or len(fl) < 3 or min(fl[:3]) < 0.96:
+            continue
+        r = pymupdf.Rect(d["rect"])
+        if not is_rotate_icon_rect(page, r, spans):
+            continue
+        if box is not None and not box.irect.intersects(pymupdf.Rect(r.x0 - 30, r.y0 - 30, r.x1 + 30, r.y1 + 30).irect):
+            continue
+        # Must carry border/arrow vector strokes or an icon image inside `r`
+        exp = pymupdf.Rect(r.x0 - 2, r.y0 - 2, r.x1 + 2, r.y1 + 2)
+        has_inner = any(
+            pymupdf.Rect(d2["rect"]) != r and exp.contains(pymupdf.Rect(d2["rect"])) and len(d2.get("items", [])) >= 2
+            for d2 in drawings
+        ) or any(
+            exp.contains(pymupdf.Rect(i["bbox"])) and pymupdf.Rect(i["bbox"]).width >= 8
+            for i in page.get_image_info()
+        )
+        if has_inner and not any(abs(r.x0 - o.x0) < 4 and abs(r.y0 - o.y0) < 4 for o in found):
+            found.append(r)
+
+    # 2. Standalone cyan-blue vector rotate arrows without a white box
+    cyan: list[pymupdf.Rect] = []
+    for d in drawings:
+        r = pymupdf.Rect(d["rect"])
+        if r.width < 3 or r.height < 3 or r.width > 60 or r.height > 60:
+            continue
+        for col in (d.get("fill"), d.get("color")):
+            if col and len(col) >= 3 and col[0] < 0.20 and 0.45 <= col[1] <= 0.80 and col[2] > 0.72:
+                cyan.append(r)
+                break
+    for r in cyan:
+        merged = False
+        for i, c in enumerate(found):
+            if pymupdf.Rect(c.x0 - 20, c.y0 - 20, c.x1 + 20, c.y1 + 20).intersects(r):
+                found[i] = c | r
+                merged = True
+                break
+        if not merged and (box is None or box.irect.intersects(pymupdf.Rect(r.x0 - 25, r.y0 - 25, r.x1 + 25, r.y1 + 25).irect)):
+            found.append(r)
+
+    return [(round(r.x0, 1), round(r.y0, 1), round(r.x1, 1), round(r.y1, 1))
+            for r in found if r.width >= 12.0 and r.height >= 12.0]
+
+
+def pdf_inventory_items(doc, crop_dpi: int = 300) -> list[dict]:
+    """Extract clean 1-to-1 `(element, count, rgb)` inventory items directly from `doc`'s parts-list pages.
+
+    Uses Hungarian 1-to-1 assignment over all embedded raster images (`DeviceGray`, `DeviceRGB`, `DeviceCMYK`),
+    preventing wide diagonal plates whose bbox overlaps `"Nx"` from stealing the upper row's picture.
+    """
+    import cv2
+    from scipy.optimize import linear_sum_assignment
+    from instructions_pdf.extract import COUNT, COUNT_MAX, ELEMENT, MAIN, _center, _in, _spans
+
+    out: list[dict] = []
+    for _pno, page in enumerate(doc, 1):
+        spans = _spans(page)
+        if any(s["text"].isdigit() and _in(s["size"], MAIN) for s in spans):
+            continue
+        counts = [s for s in spans if COUNT.match(s["text"]) and s["size"] < COUNT_MAX]
+        elements = [s for s in spans if ELEMENT.match(s["text"])]
+        prs = []
+        for c in counts:
+            below = [e for e in elements if -1.0 <= e["bbox"][1] - c["bbox"][1] <= 20.0 and abs(e["bbox"][0] - c["bbox"][0]) <= 15.0]
+            if below:
+                prs.append((c, min(below, key=lambda e: abs(e["bbox"][1] - c["bbox"][1]))))
+        if len(prs) < (2 if out else 5):
+            continue
+        area = page.rect.get_area()
+        imgs, seen_box = [], set()
+        for info in page.get_image_info(xrefs=True):
+            if not info.get("xref") or info.get("bpc", 8) < 8:
+                continue
+            b = tuple(info["bbox"])
+            w, h = b[2] - b[0], b[3] - b[1]
+            if w < 4.0 or h < 4.0 or w * h > 0.35 * area:
+                continue
+            kb = tuple(round(v, 1) for v in b)
+            if kb not in seen_box:
+                seen_box.add(kb)
+                imgs.append((b, int(info["xref"])))
+        cost = np.full((len(prs), len(imgs)), 1e6, dtype=np.float64)
+        for i, (c, e) in enumerate(prs):
+            cb, eb = c["bbox"], e["bbox"]
+            for j, (ib, _xref) in enumerate(imgs):
+                dx_left = abs(ib[0] - cb[0])
+                cx_in = (ib[0] - 8.0 <= _center(cb)[0] <= ib[2] + 12.0)
+                if not (dx_left <= 22.0 or cx_in):
+                    continue
+                if ib[1] > cb[1] - 2.0 or ib[3] > eb[3] + 6.0:
+                    continue
+                dy_gap = cb[1] - ib[3]
+                if dy_gap < -16.0 or dy_gap > 36.0:
+                    continue
+                cost[i, j] = 2.0 * dx_left + abs(max(0.0, dy_gap) - 3.0) + 1.5 * max(0.0, -dy_gap)
+        row_ind, col_ind = linear_sum_assignment(cost) if (len(prs) and len(imgs)) else ([], [])
+        matched = {int(r): int(c_i) for r, c_i in zip(row_ind, col_ind) if cost[r, c_i] < 120.0}
+        for i, (c, e) in enumerate(prs):
+            rgb_img = None
+            if i in matched:
+                ib, xref = imgs[matched[i]]
+                raw = _rgb_image(page, xref)
+                tw = max(1, round((ib[2] - ib[0]) * crop_dpi / 72.0))
+                th = max(1, round((ib[3] - ib[1]) * crop_dpi / 72.0))
+                if raw.shape[1] != tw or raw.shape[0] != th:
+                    raw = cv2.resize(raw, (tw, th), interpolation=cv2.INTER_AREA if tw < raw.shape[1] else cv2.INTER_LINEAR)
+                rgb_img = raw
+            out.append({"element": e["text"], "count": int(COUNT.match(c["text"]).group(1)), "rgb": rgb_img})
+    return out
+
+
 def _panels(page) -> list[pymupdf.Rect]:
     area = page.rect.get_area()
     found = []
     for drawing in page.get_drawings():
         rect = pymupdf.Rect(drawing["rect"])
         if drawing.get("fill") and 0.015 * area <= rect.get_area() <= 0.6 * area:
+            if is_rotate_icon_rect(page, rect):
+                continue
             found.append(rect)
     return found
 
 
 def main_model_image_info(page, box: pymupdf.Rect | None = None) -> tuple[np.ndarray | None, float | None]:
-    """The largest RGB image outside every filled panel (optionally centred inside `box`) and its
+    """The largest RGB/Gray image outside every filled panel (optionally centred inside `box`) and its
     scale on the page in points per image pixel (None, None when there is no model image)."""
     panels = _panels(page)
     best, best_area = None, 0.0
     for info in page.get_image_info(xrefs=True):
-        if info.get("colorspace") != 3 or not info.get("xref"):
+        if not info.get("xref") or info.get("bpc", 8) < 8:
             continue
         rect = pymupdf.Rect(info["bbox"])
         centre = pymupdf.Point((rect.x0 + rect.x1) / 2, (rect.y0 + rect.y1) / 2)
@@ -39,11 +180,8 @@ def main_model_image_info(page, box: pymupdf.Rect | None = None) -> tuple[np.nda
             best, best_area = info, rect.get_area()
     if best is None:
         return None, None
-    pix = pymupdf.Pixmap(page.parent, best["xref"])
-    if pix.alpha or pix.n != 3:
-        pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.Pixmap(pix, 0) if pix.alpha else pix)
-    image = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, 3).copy()
-    return image, (best["bbox"][2] - best["bbox"][0]) / pix.width
+    image = _rgb_image(page, int(best["xref"]))
+    return image, (best["bbox"][2] - best["bbox"][0]) / image.shape[1]
 
 
 def main_model_image(page, box: pymupdf.Rect | None = None) -> np.ndarray | None:
@@ -88,12 +226,14 @@ def subbuild_images(page, box: pymupdf.Rect | None = None) -> list[dict]:
             continue                                  # parts list
         if fill == page_fill and rect.get_area() > 0.3 * area:
             continue
+        if min(fill[:3]) > 0.96 and is_rotate_icon_rect(page, rect):
+            continue                                  # white rotate/flip icon box, never a sub-build panel
         if any(abs(rect.x0 - p.x0) < 2 and abs(rect.y0 - p.y0) < 2 and abs(rect.x1 - p.x1) < 2 and abs(rect.y1 - p.y1) < 2
                for p, _f in candidates):
             continue
         candidates.append((rect, fill))
     images = [(pymupdf.Rect(i["bbox"]), i) for i in page.get_image_info(xrefs=True)
-              if i.get("colorspace") == 3 and i.get("xref")]
+              if i.get("xref") and i.get("bpc", 8) >= 8]
     spans = [s for b in page.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"] if s["text"].strip()]
     out = []
     for panel, _fill in candidates:

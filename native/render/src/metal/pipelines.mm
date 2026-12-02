@@ -125,6 +125,21 @@ Pipelines makePipelines(Device& device, std::string& error) {
   p.rtptGbufOpaque = makeRtptGbuf(@"rtptGbufVertex", @"rtptGbufOpaqueFragment", brickVertices());
   p.rtptGbufGlass = makeRtptGbuf(@"rtptGbufVertex", @"rtptGbufGlassFragment", brickVertices());
   p.rtptGbufFloor = makeRtptGbuf(@"rtptGbufFloorVertex", @"rtptGbufFloorFragment", nil);
+  auto makeRtptMsaa = [&](NSString* vertex, NSString* fragment, MTLVertexDescriptor* vd) -> id<MTLRenderPipelineState> {
+    MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
+    d.label = fragment;
+    d.vertexFunction = [device.library newFunctionWithName:vertex];
+    d.fragmentFunction = [device.library newFunctionWithName:fragment];
+    d.depthAttachmentPixelFormat = depth32;
+    d.rasterSampleCount = 4;
+    d.vertexDescriptor = vd;
+    d.colorAttachments[0].pixelFormat = MTLPixelFormatR32Uint;
+    NSError* err = nil;
+    return d.vertexFunction && d.fragmentFunction ? [device.device newRenderPipelineStateWithDescriptor:d error:&err] : nil;
+  };
+  p.rtptMsaaOpaque = makeRtptMsaa(@"rtptMsaaVertex", @"rtptMsaaOpaqueFragment", brickVertices());
+  p.rtptMsaaGlass = makeRtptMsaa(@"rtptMsaaVertex", @"rtptMsaaGlassFragment", brickVertices());
+  p.rtptMsaaFloor = makeRtptMsaa(@"rtptMsaaFloorVertex", @"rtptMsaaFloorFragment", nil);
   auto makeCompute = [&](NSString* name) -> id<MTLComputePipelineState> {
     if (id<MTLFunction> fn = [device.library newFunctionWithName:name]) {
       NSError* ce = nil;
@@ -139,9 +154,14 @@ Pipelines makePipelines(Device& device, std::string& error) {
   p.neuralFeatures = makeCompute(@"neuralFeatureKernel");
   p.neuralInfer = makeCompute(@"neuralInferKernel");
   p.rtptSharcResolve = makeCompute(@"rtptSharcResolve");
+  p.rtptSurfCacheResolve = makeCompute(@"rtptSurfCacheResolve");
   p.rtptDirectPass = makeCompute(@"rtptDirectPass");
   p.rtptFloorPlateBake = makeCompute(@"rtptFloorPlateBake");
   p.rtptFloorPlateAbsorb = makeCompute(@"rtptFloorPlateAbsorb");
+  p.rtptFloorPlateCommit = makeCompute(@"rtptFloorPlateCommit");
+  p.rtptFloorPlateFilter = makeCompute(@"rtptFloorPlateFilter");
+  p.rtptTraceFloorDeltaHalf = makeCompute(@"rtptTraceFloorDeltaHalf");
+  p.rtptFilterFloorDeltaHalf = makeCompute(@"rtptFilterFloorDeltaHalf");
   p.rtptTraceFloor = makeCompute(@"rtptTraceFloor");
   p.rtptTraceGiQuarter = makeCompute(@"rtptTraceGiQuarter");
   p.rtptUpsampleGi = makeCompute(@"rtptUpsampleGi");

@@ -102,7 +102,9 @@ def _attach_assembly(lib, host_parts: list, sub_parts: list, rgb: np.ndarray, pt
     # then top-most layer for assemblies that hang from above.
     anchors = [i for i, y in enumerate(ys_sub) if y >= y_max - 40.0]
     anchors += [i for i, y in enumerate(ys_sub) if i not in anchors and y <= y_min + 8.5]
-    if not anchors:
+    if len(sub_parts) <= 32:
+        anchors += [i for i in range(len(sub_parts)) if i not in anchors]
+    elif not anchors:
         anchors = list(range(min(12, len(sub_parts))))
     for ai in anchors[:32]:
         p, _c, rel = config[ai]
@@ -205,19 +207,19 @@ def run(lib, pdf: Path, extract_data: dict, folder: Path, index: dict, collider=
         combiner: dict | None = None, max_steps: int | None = None, log=None) -> FreeRun:
     import pymupdf
 
-    from ..rawimages import main_model_image_info, subbuild_images
+    from ..rawimages import main_model_image_info, step_rotate_icons, subbuild_images
     from .parts import read_parts
     from .step import SectionCamera, lookahead, solve
 
     doc = pymupdf.open(str(pdf))
     steps_parts, report = read_parts(lib, extract_data, folder, index, client,
-                                     fallback=inventory_fallback(lib, doc, extract_data, index, client))
+                                     fallback=inventory_fallback(lib, doc, extract_data, index, client), doc=doc)
     out = FreeRun(parts_report=report)
     assemblies: list[dict] = [{"id": 0, "parts": [], "step_indices": [], "fg_area": 0.0}]
     active_idx = 0
     section = SectionCamera()       # one camera per assembly section
     steps = extract_data["steps"][:max_steps] if max_steps else extract_data["steps"]
-    # Pre-read step pictures so each step can use prev_rgb and next_rgb from the same booklet
+    # Pre-read step pictures, foreground LDU^2 areas, and PDF vector rotate/flip icons per step
     step_pics = []
     for step in steps:
         if step.get("pictureBox"):
@@ -226,6 +228,33 @@ def run(lib, pdf: Path, extract_data: dict, folder: Path, index: dict, collider=
             step_pics.append((*main_model_image_info(page, rect), subbuild_images(page, rect)))
         else:
             step_pics.append((None, None, []))
+    step_fg_areas = [_fg_area_ldu2(r_i, p_i) if r_i is not None else 0.0 for r_i, p_i, _ in step_pics]
+
+    # Map each page's vector rotate/flip icons to the closest step on that page (handles 2-step pages cleanly!)
+    step_rot_icons = [False] * len(steps)
+    by_page_sis: dict[int, list[int]] = {}
+    for si_p, st_p in enumerate(steps):
+        by_page_sis.setdefault(int(st_p["page"]), []).append(si_p)
+    for pno, sis_on_page in by_page_sis.items():
+        if not (1 <= pno <= len(doc)):
+            continue
+        icons = step_rotate_icons(doc[pno - 1], None)
+        if not icons:
+            continue
+        if len(sis_on_page) == 1:
+            step_rot_icons[sis_on_page[0]] = True
+        else:
+            for ix0, iy0, ix1, iy1 in icons:
+                icx, icy = 0.5 * (ix0 + ix1), 0.5 * (iy0 + iy1)
+                best_si = min(
+                    sis_on_page,
+                    key=lambda idx_s: (
+                        (0.5 * (steps[idx_s]["pictureBox"][0] + steps[idx_s]["pictureBox"][2]) - icx) ** 2
+                        + (0.5 * (steps[idx_s]["pictureBox"][1] + steps[idx_s]["pictureBox"][3]) - icy) ** 2
+                        if steps[idx_s].get("pictureBox") else 1e12
+                    ),
+                )
+                step_rot_icons[best_si] = True
 
     prev_step_num: int | None = None
     prev_step_info: dict | None = None   # for 1-step backtracking: {si, asm_idx, base_parts, alts}
@@ -252,29 +281,36 @@ def run(lib, pdf: Path, extract_data: dict, folder: Path, index: dict, collider=
         step_reset = prev_step_num is not None and step_num <= prev_step_num and bool(assemblies[active_idx]["parts"])
         if step_reset:
             active_idx = len(assemblies)
-            assemblies.append({"id": active_idx, "parts": [], "step_indices": [], "fg_area": 0.0})
+            assemblies.append({"id": active_idx, "parts": [], "step_indices": [], "fg_area": 0.0, "independent": True})
             prev_step_info = None
             early_beams = None
 
+        has_rot_icon = bool(step_rot_icons[si])
         row = {"index": si, "number": step["number"], "page": step["page"], "read": len(read.parts),
                "unresolved": read.unresolved, "repeat": step.get("repeat", 1), "substeps": len(step.get("substeps", [])),
-               "assembly": active_idx}
+               "assembly": active_idx, "rotate_icon": has_rot_icon}
         rgb, pts, subs = step_pics[si]
         placed, confs = [], []
         post_iou = 0.0
-        cur_fg_area = _fg_area_ldu2(rgb, pts) if rgb is not None else 0.0
+        cur_fg_area = step_fg_areas[si]
 
-        # Check next step info (within same booklet sequence, not crossing a step reset)
-        has_next = (si + 1 < len(steps)) and (int(steps[si + 1].get("number", si + 2) or (si + 2)) > step_num)
-        next_rgb, next_pts, next_subs = step_pics[si + 1] if has_next else (None, None, [])
-        next_parts = list(steps_parts[si + 1].parts) if has_next else []
+        # Check next step info (ONLY when next step stays in the same camera section without a rotate icon or submodel area drop!)
+        raw_has_next = (si + 1 < len(steps)) and (int(steps[si + 1].get("number", si + 2) or (si + 2)) > step_num)
+        next_same_section = (
+            raw_has_next
+            and (not step_rot_icons[si + 1])
+            and not (cur_fg_area > 0.0 and step_fg_areas[si + 1] > 0.0 and step_fg_areas[si + 1] < AREA_DROP_RATIO * cur_fg_area)
+        )
+        next_rgb, next_pts, next_subs = step_pics[si + 1] if next_same_section else (None, None, [])
+        next_parts = list(steps_parts[si + 1].parts) if next_same_section else []
 
         if read.parts:
             cur_parts = assemblies[active_idx]["parts"]
             prev_fg_area = float(assemblies[active_idx].get("fg_area", 0.0))
             area_dropped = bool(cur_parts and prev_fg_area > 0.0 and cur_fg_area > 0.0 and cur_fg_area < AREA_DROP_RATIO * prev_fg_area)
-            same_prev = (not step_reset) and prev_step_info is not None and prev_step_info["asm_idx"] == active_idx
+            same_prev = (not step_reset) and (not has_rot_icon) and prev_step_info is not None and prev_step_info["asm_idx"] == active_idx
             prev_rgb, prev_pts = (step_pics[si - 1][0], step_pics[si - 1][1]) if (same_prev and si > 0) else (None, None)
+            prev_view_cur = step_views.get(si - 1) if (same_prev and si > 0) else None
 
             result, status = None, "ok"
             switched_early = False
@@ -289,7 +325,7 @@ def run(lib, pdf: Path, extract_data: dict, folder: Path, index: dict, collider=
                                                    placed=alone_fast.placed, scores=alone_fast.scores)
                     if alone_fast.placed and len(alone_fast.placed) == len(read.parts) and alone_fast_iou >= 0.80:
                         target_idx = len(assemblies)
-                        assemblies.append({"id": target_idx, "parts": [], "step_indices": [], "fg_area": 0.0})
+                        assemblies.append({"id": target_idx, "parts": [], "step_indices": [], "fg_area": 0.0, "independent": False})
                         active_idx = target_idx
                         cur_parts = assemblies[active_idx]["parts"]
                         result, status, post_iou = alone_fast, alone_fast.status, alone_fast_iou
@@ -302,10 +338,12 @@ def run(lib, pdf: Path, extract_data: dict, folder: Path, index: dict, collider=
 
             # Early-step multi-step trajectory beam (K=4 across first 4 steps of each assembly)
             # Resolves symmetric step-1/2 flips (e.g. 41488 4x4 plate, 41605 2x2 pair, 40348 flush plates)
-            # using step 2-4 + DINOv2 evidence! Always clears `early_beams` whenever a step skips beaming
-            # (e.g. a sub-build panel on step 3) so stale early snapshots can NEVER overwrite later steps!
+            # using step 2-4 + DINOv2 evidence! On steps 3-4 (`n_prev_steps >= 2`), also carries <= 3 locked-camera
+            # beams through small sub-build steps (`len <= 8`) so symmetric early bases resolve cleanly!
             if (not switched_early and early_beams and len(early_beams) >= 1 and not area_dropped
-                    and len(read.parts) <= 7 and not subs and rgb is not None
+                    and len(read.parts) <= 8
+                    and (not subs or (len(assemblies[active_idx]["step_indices"]) >= 2 and len(early_beams) <= 3))
+                    and rgb is not None
                     and len(assemblies[active_idx]["step_indices"]) < 4):
                 new_beams = []
                 seen_b = set()
@@ -315,14 +353,17 @@ def run(lib, pdf: Path, extract_data: dict, folder: Path, index: dict, collider=
                     # own last camera as prior so trajectories stay fast (~2s instead of 18s each!) unless
                     # the booklet actually rotates the model!
                     b_cam = None
-                    if n_prev_steps >= 2 and b["step_scores"]:
+                    if n_prev_steps >= 2 and b["step_scores"] and not has_rot_icon:
                         last_si_b = max(b["step_scores"])
                         _lsc, lv, loi, lcomp, _liou, _lres = b["step_scores"][last_si_b]
                         if lv is not None and lcomp:
                             b_cam = (lv, loi, float(lcomp))
+                    b_can_turn = True if has_rot_icon else (False if b_cam is not None else None)
+                    b_prev_v = b["step_scores"][si - 1][1] if (same_prev and (si - 1) in b["step_scores"]) else None
                     try:
                         b_res = solve(lib, b["asm_parts"], list(read.parts), rgb, pts, collider=collider, subbuilds=subs,
-                                      beam=5, camera=b_cam, prev_rgb=prev_rgb, prev_pts=prev_pts, next_rgb=next_rgb, next_pts=next_pts)
+                                      beam=5, camera=b_cam, prev_rgb=prev_rgb, prev_pts=prev_pts,
+                                      next_rgb=next_rgb, next_pts=next_pts, can_turn=b_can_turn, prev_view=b_prev_v)
                     except Exception:
                         continue
                     # Branch into orientation-diverse hypotheses ONLY on step 2 (n_prev_steps == 1);
@@ -421,10 +462,27 @@ def run(lib, pdf: Path, extract_data: dict, folder: Path, index: dict, collider=
                 # Any step that does not extend `early_beams` immediately ends the early beam so
                 # stale snapshots can NEVER re-enter on a later step and wipe intermediate steps!
                 early_beams = None
+                if has_rot_icon and cur_parts:
+                    section.turn(active_idx)
+                sec_prior = section.prior(active_idx) if cur_parts else None
+                if has_rot_icon and cur_parts:
+                    # Explicit rotate/flip icon on PDF page: unlock all camera orientations immediately;
+                    # only pass `sc_hint` when PDF `pts` is absent so known-scale pages never trigger extra scale sweeps!
+                    sc_hint = section.scale_hint.get(active_idx) if not pts else None
+                    from .render import View
+                    cam_arg = (View(np.eye(3), 45.0, 35.0, float(sc_hint), (0.0, 0.0)), None, 0.0) if sc_hint else None
+                    step_can_turn = True
+                elif sec_prior is not None and not area_dropped and len(cur_parts) >= 3:
+                    cam_arg = sec_prior
+                    step_can_turn = False
+                else:
+                    cam_arg = sec_prior
+                    step_can_turn = None
                 try:
                     result = solve(lib, cur_parts, list(read.parts), rgb, pts, collider=collider, subbuilds=subs,
-                                   camera=section.prior(active_idx) if cur_parts else None,
-                                   prev_rgb=prev_rgb, prev_pts=prev_pts, next_rgb=next_rgb, next_pts=next_pts)
+                                   camera=cam_arg, prev_rgb=prev_rgb, prev_pts=prev_pts,
+                                   next_rgb=next_rgb, next_pts=next_pts,
+                                   can_turn=step_can_turn, prev_view=prev_view_cur)
                     status = result.status
                 except Exception as error:   # one bad step must not stop the booklet
                     result, status = None, f"error: {type(error).__name__}: {error}"[:200]
@@ -460,55 +518,185 @@ def run(lib, pdf: Path, extract_data: dict, folder: Path, index: dict, collider=
                                 result, status, post_iou = res_st, res_st.status, st_iou
                                 row["stand_subassembly"] = True
 
-                # 1-step backtracking: if this step struggled on step (si-1)'s top state, try its runner-up beam states!
-                # Keep bounded (<= 6 parts, local camera lock) so large sub-build steps never multiply runtime by 8x!
-                if (same_prev and prev_step_info is not None and prev_step_info["alts"]
-                        and len(read.parts) <= 6
-                        and rgb is not None and (result is None or len(result.placed) < len(read.parts) or post_iou < BACKTRACK_IOU_THRESH)):
-                    base_before_prev = prev_step_info["base_parts"]
+                # Multi-step backtracking (up to 3 steps back in the current assembly): if a same-camera-section step
+                # struggled due to an ambiguous placement 1-3 steps earlier, try recent runner-up beam states (`step_alts`)
+                # under the locked section camera! Skip on `has_rot_icon` (no locked camera -> avoids 6x free-camera stalls).
+                bt_pr = section.prior(active_idx) if (not has_rot_icon and cur_parts) else None
+                if (not area_dropped and not has_rot_icon and bt_pr is not None and len(read.parts) <= 6 and rgb is not None
+                        and (result is None or len(result.placed) < len(read.parts) or post_iou < BACKTRACK_IOU_THRESH)):
+                    asm_sis = assemblies[active_idx]["step_indices"]
+                    bt_cam = bt_pr
                     best_bt = None
-                    bt_pr = section.prior(active_idx)
-                    bt_cam = bt_pr if bt_pr is not None else None
-                    for alt_st in prev_step_info["alts"][:2]:
-                        alt_model = base_before_prev + list(alt_st.placed)
-                        try:
-                            alt_res = solve(lib, alt_model, list(read.parts), rgb, pts, collider=collider, subbuilds=subs,
-                                            beam=4, camera=bt_cam,
-                                            prev_rgb=prev_rgb, prev_pts=prev_pts, next_rgb=next_rgb, next_pts=next_pts)
-                            alt_iou = _post_fit_iou(lib, alt_model, rgb, pts, alt_res.view,
-                                                    placed=alt_res.placed, scores=alt_res.scores)
-                        except Exception:
+                    for back_pos in range(len(asm_sis) - 1, max(-1, len(asm_sis) - 4), -1):
+                        psi = asm_sis[back_pos]
+                        alts_p = step_alts.get(psi) or (prev_step_info["alts"] if (prev_step_info and prev_step_info["si"] == psi) else [])
+                        if not alts_p or not out.groups[psi]:
                             continue
-                        better_count = len(alt_res.placed) > (len(result.placed) if result else 0)
-                        better_iou = len(alt_res.placed) >= (len(result.placed) if result else 0) and alt_iou >= post_iou + BACKTRACK_IOU_GAIN
-                        if (better_count or better_iou) and (best_bt is None or (len(alt_res.placed), alt_iou) > (len(best_bt[0].placed), best_bt[1])):
-                            best_bt = (alt_res, alt_iou, alt_st, alt_model)
+                        before_p = [e for s2 in asm_sis[:back_pos] for e in out.groups[s2]]
+                        after_p = [e for s2 in asm_sis[back_pos + 1:] for e in out.groups[s2]]
+                        if after_p and collider is not None:
+                            collider.set_model(before_p + after_p)
+                        for alt_st in alts_p[:2]:
+                            if len(alt_st.placed) != len(out.groups[psi]):
+                                continue
+                            if after_p and collider is not None and any(collider.hits(p_a, m_a) for p_a, _c_a, m_a in alt_st.placed):
+                                continue
+                            alt_model = before_p + list(alt_st.placed) + after_p
+                            try:
+                                alt_res = solve(lib, alt_model, list(read.parts), rgb, pts, collider=collider, subbuilds=subs,
+                                                beam=4, camera=bt_cam,
+                                                prev_rgb=prev_rgb, prev_pts=prev_pts, next_rgb=next_rgb, next_pts=next_pts,
+                                                can_turn=(False if (bt_cam is not None and not has_rot_icon) else None),
+                                                prev_view=prev_view_cur)
+                                alt_iou = _post_fit_iou(lib, alt_model, rgb, pts, alt_res.view,
+                                                        placed=alt_res.placed, scores=alt_res.scores)
+                            except Exception:
+                                continue
+                            better_count = len(alt_res.placed) > (len(result.placed) if result else 0)
+                            better_iou = len(alt_res.placed) >= (len(result.placed) if result else 0) and alt_iou >= post_iou + BACKTRACK_IOU_GAIN
+                            if (better_count or better_iou) and (best_bt is None or (len(alt_res.placed), alt_iou) > (len(best_bt[0].placed), best_bt[1])):
+                                best_bt = (alt_res, alt_iou, psi, alt_st, alt_model)
+                        if best_bt is not None and len(best_bt[0].placed) == len(read.parts) and best_bt[1] >= 0.85:
+                            break
                     if best_bt is not None:
-                        alt_res, alt_iou, alt_st, alt_model = best_bt
-                        # Retroactively commit the better previous-step layout
-                        psi = prev_step_info["si"]
+                        alt_res, alt_iou, psi, alt_st, alt_model = best_bt
                         out.groups[psi] = list(alt_st.placed)
                         assemblies[active_idx]["parts"] = list(alt_model)
                         cur_parts = assemblies[active_idx]["parts"]
                         result, status, post_iou = alt_res, alt_res.status, alt_iou
-                        row["backtracked"] = True
+                        row["backtracked"] = int(psi + 1)
+
+                # Blocker repair & fault quarantine: if a same-section step STILL failed to place all read parts
+                # because an earlier brick was rotated/shifted by 1 stud and physically blocks the target stud,
+                # solve without base-collision blocking, rotate any offending corner/SNOT blocker into a legal pose
+                # when possible, and quarantine local overlap so missing-support collapse cannot cascade!
+                if (not area_dropped and len(cur_parts) >= 3 and len(read.parts) <= 8 and rgb is not None
+                        and (result is None or len(result.placed) < len(read.parts))
+                        and (result is None or float(result.fit_iou) >= 0.68)):
+                    try:
+                        q_res = solve(lib, cur_parts, list(read.parts), rgb, pts, collider=None, subbuilds=subs,
+                                      beam=4, camera=cam_arg, prev_rgb=prev_rgb, prev_pts=prev_pts,
+                                      next_rgb=next_rgb, next_pts=next_pts,
+                                      can_turn=step_can_turn, prev_view=prev_view_cur)
+                        q_iou = _post_fit_iou(lib, cur_parts, rgb, pts, q_res.view,
+                                              placed=q_res.placed, scores=q_res.scores)
+                    except Exception:
+                        q_res, q_iou = None, 0.0
+                    cur_placed_n = len(result.placed) if result else 0
+                    if q_res is not None and len(q_res.placed) > cur_placed_n and q_iou >= max(0.76, post_iou - 0.01):
+                        self_ok = True
+                        if collider is not None and len(q_res.placed) >= 2:
+                            collider.set_model([])
+                            self_ok = not collider.layout_check(q_res.placed)[0]
+                        if self_ok:
+                            repaired_blockers = 0
+                            rem_blockers = 0
+                            if collider is not None:
+                                from .candidates import clean_matrix
+                                from .render import world_triangles
+                                from .subbuild import _turn
+                                asm_sis = assemblies[active_idx]["step_indices"]
+                                collider.set_model(q_res.placed)
+                                blockers = []
+                                for s_b in asm_sis:
+                                    for k_b, (p_b, c_b, m_b) in enumerate(out.groups[s_b]):
+                                        if collider.hits(p_b, m_b):
+                                            blockers.append((s_b, k_b, p_b, c_b, np.asarray(m_b, float)))
+                                rem_blockers = len(blockers)
+                                if 1 <= len(blockers) <= 4:
+                                    has_nat = getattr(collider, "native", None) is not None
+                                    for s_b, k_b, p_b, c_b, m_b in blockers:
+                                        other_b = [
+                                            e for s2 in asm_sis for k2, e in enumerate(out.groups[s2])
+                                            if not (s2 == s_b and k2 == k_b)
+                                        ]
+                                        collider.set_model(other_b + list(q_res.placed))
+                                        t_pts = world_triangles(lib, p_b, m_b).reshape(-1, 3)
+                                        ctr_b = 0.5 * (t_pts.min(0) + t_pts.max(0)) if len(t_pts) else m_b[:3, 3]
+                                        pivots = [(float(ctr_b[0]), float(ctr_b[2])), (float(m_b[0, 3]), float(m_b[2, 3]))]
+                                        legal_rots = []
+                                        seen_rk = set()
+                                        for px_b, pz_b in pivots:
+                                            t1 = np.eye(4); t1[0, 3], t1[2, 3] = -px_b, -pz_b
+                                            t2 = np.eye(4); t2[0, 3], t2[2, 3] = px_b, pz_b
+                                            for kt in (1, 2, 3):
+                                                cm = clean_matrix(t2 @ _turn(kt) @ t1 @ m_b)
+                                                rk = tuple(np.round(cm[:3, :4], 1).ravel())
+                                                if rk in seen_rk:
+                                                    continue
+                                                seen_rk.add(rk)
+                                                if collider.hits(p_b, cm):
+                                                    continue
+                                                if has_nat and collider.mates(p_b, cm)[0] <= 0:
+                                                    continue
+                                                legal_rots.append(cm)
+                                        if legal_rots:
+                                            best_cm = legal_rots[0]
+                                            if len(legal_rots) > 1 and step_views.get(s_b) is not None and step_pics[s_b][0] is not None:
+                                                from ..viewfit import BOOKLET_SCALE
+                                                from .picture import Picture
+                                                from .scorer import ModelScorer
+                                                sb_rgb, sb_pts, _ = step_pics[s_b]
+                                                sb_pic = Picture.from_rgb(sb_rgb, sb_pts, BOOKLET_SCALE / sb_pts if sb_pts else None)
+                                                sb_pos = asm_sis.index(s_b)
+                                                sb_static = [e for s2 in asm_sis[:sb_pos] for e in out.groups[s2]] + [
+                                                    e for k2, e in enumerate(out.groups[s_b]) if k2 != k_b
+                                                ]
+                                                sb_codes = sorted({int(cc) for _pp, cc, _mm in sb_static} | {int(c_b)})
+                                                sb_sc = ModelScorer(lib, sb_static, sb_pic, step_views[s_b], sb_codes)
+                                                best_cm = max(legal_rots, key=lambda cm_i: float(sb_sc.score([(p_b, c_b, cm_i)])))
+                                            new_gb = list(out.groups[s_b])
+                                            new_gb[k_b] = (p_b, c_b, best_cm)
+                                            out.groups[s_b] = new_gb
+                                            repaired_blockers += 1
+                                            rem_blockers -= 1
+                                    if repaired_blockers > 0:
+                                        assemblies[active_idx]["parts"] = [e for s2 in asm_sis for e in out.groups[s2]]
+                                        cur_parts = assemblies[active_idx]["parts"]
+                            if rem_blockers == 0 or (rem_blockers <= 3 and q_iou >= max(0.80, post_iou)):
+                                q_iou = _post_fit_iou(lib, cur_parts, rgb, pts, q_res.view,
+                                                      placed=q_res.placed, scores=q_res.scores)
+                                result, status, post_iou = q_res, q_res.status, q_iou
+                                row["quarantined"] = {"repaired_blockers": repaired_blockers, "remaining_blockers": rem_blockers}
 
                 # Multi-submodel detection: if step picture clearly doesn't show `cur_parts` (low IoU or big area drop),
                 # test starting a standalone sub-assembly OR switching back to / attaching onto an earlier assembly!
-                if cur_parts and rgb is not None and (result is None or status != "ok" or len(result.placed) < len(read.parts) or post_iou < SWITCH_IOU_THRESH or area_dropped):
+                # Guard: when `cur_parts` (>= 8 parts) already fits the current picture well (`fit_iou >= 0.72` and no area drop),
+                # `cur_parts` IS drawn in the picture — never waste 15s fitting a tiny step on an empty canvas!
+                cur_clearly_visible = (
+                    (not area_dropped)
+                    and len(cur_parts) >= 8
+                    and result is not None
+                    and float(result.fit_iou) >= 0.72
+                    and post_iou >= 0.72
+                )
+                if cur_parts and rgb is not None and not cur_clearly_visible and (
+                    result is None or status != "ok" or len(result.placed) < len(read.parts) or post_iou < SWITCH_IOU_THRESH or area_dropped
+                ):
                     best_switch = None   # (iou, kind, target_idx, new_res, attach_T)
                     alone_min = 0.72 if (area_dropped and cur_fg_area < 0.55 * prev_fg_area) else 0.74
                     alone_gain = 0.05 if (area_dropped and cur_fg_area < 0.55 * prev_fg_area) else SWITCH_IOU_GAIN
                     # Option A: Start a brand-new standalone assembly (drawn alone on empty canvas)
-                    try:
-                        alone_res = solve(lib, [], list(read.parts), rgb, pts, collider=collider, subbuilds=subs,
-                                          next_rgb=next_rgb, next_pts=next_pts)
-                        alone_iou = _post_fit_iou(lib, [], rgb, pts, alone_res.view,
-                                                  placed=alone_res.placed, scores=alone_res.scores)
-                        if alone_res.placed and alone_iou >= max(alone_min, post_iou + alone_gain):
-                            best_switch = (alone_iou, "alone", len(assemblies), alone_res, None)
-                    except Exception:
-                        pass
+                    # Guard: never split into an empty-canvas submodel when the foreground silhouette GREW (>1.12x)
+                    # and all parts were placed onto `cur_parts` (e.g. a sub-build callout attached to an early 4-part base!).
+                    grew_on_cur = (
+                        not area_dropped
+                        and prev_fg_area > 0.0
+                        and cur_fg_area > 1.12 * prev_fg_area
+                        and result is not None
+                        and len(result.placed) == len(read.parts)
+                        and post_iou >= 0.62
+                    )
+                    if not grew_on_cur:
+                        try:
+                            alone_res = solve(lib, [], list(read.parts), rgb, pts, collider=collider, subbuilds=subs,
+                                              next_rgb=next_rgb, next_pts=next_pts)
+                            alone_iou = _post_fit_iou(lib, [], rgb, pts, alone_res.view,
+                                                      placed=alone_res.placed, scores=alone_res.scores)
+                            if alone_res.placed and alone_iou >= max(alone_min, post_iou + alone_gain):
+                                best_switch = (alone_iou, "alone", len(assemblies), alone_res, None)
+                        except Exception:
+                            pass
                     # Option B: Switch back to an earlier assembly (or attach current sub-assembly onto it!)
                     for oi, other in enumerate(assemblies):
                         if oi == active_idx or not other["parts"]:
@@ -523,34 +711,57 @@ def run(lib, pdf: Path, extract_data: dict, folder: Path, index: dict, collider=
                                     best_switch = (sw_iou, "switch", oi, sw_res, None)
                         except Exception:
                             pass
-                        # Also try rigidly attaching `cur_parts` onto `other` if `cur_parts` is a sub-assembly
-                        if len(cur_parts) <= 40 and (best_switch is None or best_switch[0] < 0.85):
+                        # Always test rigidly attaching `cur_parts` onto `other` when `cur_parts` is a non-independent
+                        # sub-assembly (even when `other` alone already has >= 0.85 IoU, e.g. 41606 s15 hair onto head,
+                        # so the newly built sub-assembly is attached immediately instead of orphaned by `switch_to_0`!).
+                        if len(cur_parts) <= 50 and not assemblies[active_idx].get("independent", False):
                             att = _attach_assembly(lib, other["parts"], cur_parts, rgb, pts, collider=collider,
                                                    camera_prior=section.prior(oi))
                             if att is not None:
-                                T_att, _v_att, att_iou, _host_iou, _sc_att = att
+                                T_att, v_att, att_iou, host_iou_a, sc_att = att
                                 moved_cur = [(p, c, T_att @ np.asarray(m, float)) for p, c, m in cur_parts]
                                 merged = other["parts"] + moved_cur
+                                cam_m = section.prior(oi)
+                                if v_att is not None:
+                                    from ..viewfit import ORIENTATIONS
+                                    oi_att = next((k_o for k_o, R_o in enumerate(ORIENTATIONS) if np.allclose(R_o, v_att.orientation, atol=1e-2)), 0)
+                                    cam_m = (v_att, oi_att, float(sc_att))
                                 try:
                                     m_res = solve(lib, merged, list(read.parts), rgb, pts, collider=collider, subbuilds=subs,
-                                                  camera=section.prior(oi), next_rgb=next_rgb, next_pts=next_pts)
+                                                  camera=cam_m, next_rgb=next_rgb, next_pts=next_pts,
+                                                  can_turn=(False if (v_att is not None and not has_rot_icon) else None))
                                     m_iou = _post_fit_iou(lib, merged, rgb, pts, m_res.view,
                                                           placed=m_res.placed, scores=m_res.scores)
+                                    att_confirmed = (att_iou >= host_iou_a + 0.004 and sc_att > 1.003)
+                                    eff_m_iou = m_iou + (0.025 if att_confirmed else 0.0)
                                     if m_res.placed and m_iou >= max(0.72, post_iou + SWITCH_IOU_GAIN):
-                                        if best_switch is None or m_iou > best_switch[0]:
-                                            best_switch = (m_iou, "attach", oi, m_res, T_att)
+                                        if best_switch is None or eff_m_iou > best_switch[0]:
+                                            best_switch = (eff_m_iou, "attach", oi, m_res, T_att)
                                 except Exception:
                                     pass
                     if best_switch is not None:
-                        sw_iou, sw_kind, target_idx, sw_res, T_att = best_switch
+                        sw_iou_eff, sw_kind, target_idx, sw_res, T_att = best_switch
+                        sw_iou = _post_fit_iou(lib, assemblies[target_idx]["parts"] + (
+                            [(p, c, T_att @ np.asarray(m, float)) for p, c, m in cur_parts] if (sw_kind == "attach" and T_att is not None) else []
+                        ) if sw_kind != "alone" else [], rgb, pts, sw_res.view, placed=sw_res.placed, scores=sw_res.scores)
                         if sw_kind == "alone":
-                            assemblies.append({"id": target_idx, "parts": [], "step_indices": [], "fg_area": 0.0})
+                            assemblies.append({"id": target_idx, "parts": [], "step_indices": [], "fg_area": 0.0, "independent": False})
                             active_idx = target_idx
                             row["assembly_event"] = f"new_submodel_{active_idx}"
                         elif sw_kind == "switch":
                             active_idx = target_idx
                             row["assembly_event"] = f"switch_to_{active_idx}"
                         elif sw_kind == "attach":
+                            sub_sis_snap = [s2 for s2 in assemblies[active_idx]["step_indices"] if out.groups[s2]]
+                            sub_ious = [float(out.rows[s2].get("post_fit_iou") or 0.0) for s2 in sub_sis_snap if s2 < len(out.rows)]
+                            merge_records.append({
+                                "id": active_idx,
+                                "step_indices": list(sub_sis_snap),
+                                "local_parts": list(assemblies[active_idx]["parts"]),
+                                "mean_iou": float(np.mean(sub_ious)) if sub_ious else 0.0,
+                                "merge_si": si,
+                                "host_steps_before": [s2 for s2 in assemblies[target_idx]["step_indices"] if out.groups[s2]],
+                            })
                             _transform_assembly(active_idx, T_att)
                             assemblies[target_idx]["parts"].extend(assemblies[active_idx]["parts"])
                             assemblies[target_idx]["step_indices"].extend(assemblies[active_idx]["step_indices"])
@@ -677,13 +888,19 @@ def run(lib, pdf: Path, extract_data: dict, folder: Path, index: dict, collider=
                         if att is None:
                             continue
                         T_att, v_att, att_iou, host_iou, sc_att = att
-                        # Size-aware acceptance: small props (<= 16 parts) only contribute a few percent of
-                        # whole-model silhouette area, so require smaller IoU gain (+0.005) + strictly positive
-                        # ModelScorer confirmation (`sc_att > 1.002`)!
+                        # Size-aware acceptance: stands & medium props (<= 50 parts or <35% of combined model,
+                        # e.g. 40271's 26-part stand under a 100-part figure) only add 0.5-2.5% silhouette area,
+                        # so require smaller IoU gain (+0.005..+0.006) + strictly positive ModelScorer (`sc_att > 1.002`)!
                         n_sub_p = len(assemblies[sub_i]["parts"])
-                        min_gain = 0.005 if n_sub_p <= 16 else 0.035
-                        min_iou = 0.70 if n_sub_p <= 16 else 0.72
-                        if att_iou >= min_iou and att_iou >= host_iou + min_gain and (n_sub_p > 16 or sc_att > 1.002):
+                        n_host_p = len(assemblies[host_i]["parts"])
+                        sub_share = float(n_sub_p) / max(1.0, float(n_host_p + n_sub_p))
+                        if n_sub_p <= 16:
+                            min_gain, min_iou, need_sc = 0.004, 0.70, True
+                        elif n_sub_p <= 50 or sub_share < 0.35:
+                            min_gain, min_iou, need_sc = 0.006, 0.70, (att_iou < host_iou + 0.025)
+                        else:
+                            min_gain, min_iou, need_sc = (0.010 if sc_att > 1.005 else 0.028), 0.72, False
+                        if att_iou >= min_iou and att_iou >= host_iou + min_gain and (not need_sc or sc_att > 1.002):
                             if best_merge is None or (att_iou, sc_att) > (best_merge[0], best_merge[1]):
                                 best_merge = (att_iou, sc_att, host_i, sub_i, T_att, v_att)
                             if att_iou >= 0.88:
@@ -742,6 +959,57 @@ def run(lib, pdf: Path, extract_data: dict, folder: Path, index: dict, collider=
         prev_step_num = step_num
         if log:
             log(row)
+
+    # End-of-booklet stranded sub-assembly merge pass: if a unified booklet (`independent == False`) finished
+    # with >= 2 live assemblies (e.g. a stand/prop whose merge step also placed parts or missed the earlier
+    # threshold), try attaching non-independent secondary assemblies onto the largest assembly on the final picture!
+    final_pic_si = next((s_f for s_f in range(len(steps) - 1, -1, -1) if step_pics[s_f][0] is not None), None)
+    if final_pic_si is not None:
+        f_rgb, f_pts, _ = step_pics[final_pic_si]
+        while True:
+            live_ids = [i for i, a in enumerate(assemblies) if a["parts"]]
+            if len(live_ids) < 2:
+                break
+            host_i = max(live_ids, key=lambda idx_a: len(assemblies[idx_a]["parts"]))
+            best_end_merge = None
+            for sub_i in live_ids:
+                if sub_i == host_i or assemblies[sub_i].get("independent", False):
+                    continue
+                if len(assemblies[sub_i]["parts"]) > 60:
+                    continue
+                try:
+                    att = _attach_assembly(lib, assemblies[host_i]["parts"], assemblies[sub_i]["parts"],
+                                           f_rgb, f_pts, collider=collider, camera_prior=section.prior(host_i))
+                except Exception:
+                    att = None
+                if att is None:
+                    continue
+                T_att, v_att, att_iou, host_iou, sc_att = att
+                if host_iou >= 0.65 and att_iou >= max(0.70, host_iou + 0.004) and sc_att > 1.002:
+                    if best_end_merge is None or (att_iou, sc_att) > (best_end_merge[0], best_end_merge[1]):
+                        best_end_merge = (att_iou, sc_att, sub_i, T_att, v_att)
+            if best_end_merge is None:
+                break
+            att_iou, _sc_e, sub_i, T_att, v_att = best_end_merge
+            sub_sis_snap = [s2 for s2 in assemblies[sub_i]["step_indices"] if out.groups[s2]]
+            sub_ious = [float(out.rows[s2].get("post_fit_iou") or 0.0) for s2 in sub_sis_snap if s2 < len(out.rows)]
+            merge_records.append({
+                "id": sub_i,
+                "step_indices": list(sub_sis_snap),
+                "local_parts": list(assemblies[sub_i]["parts"]),
+                "mean_iou": float(np.mean(sub_ious)) if sub_ious else 0.0,
+                "merge_si": final_pic_si,
+                "host_steps_before": [s2 for s2 in assemblies[host_i]["step_indices"] if out.groups[s2]],
+            })
+            if v_att is not None:
+                step_views[final_pic_si] = v_att
+            _transform_assembly(sub_i, T_att)
+            assemblies[host_i]["parts"].extend(assemblies[sub_i]["parts"])
+            assemblies[host_i]["step_indices"].extend(assemblies[sub_i]["step_indices"])
+            assemblies[sub_i]["parts"] = []
+            assemblies[sub_i]["step_indices"] = []
+            if log:
+                log({"end_merge": f"merged_{sub_i}_into_{host_i}", "step": final_pic_si + 1, "post_fit_iou": round(float(att_iou), 4)})
 
     # Whole-booklet post-forward global multi-view optimization (isomorphic sub-assembly clone transfer,
     # multi-view merge optimization, articulation-bridge twist unwinding, and hindsight hinge/alt repair).

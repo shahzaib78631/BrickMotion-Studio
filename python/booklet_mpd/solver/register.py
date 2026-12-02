@@ -525,7 +525,8 @@ def register(lib, parts, picture: Picture, codes: list[int], orientation, yaw: f
              scale: float, scale_range=np.linspace(0.9, 1.1, 7), angle_steps=((4.0, 0.0), (-4.0, 0.0), (0.0, 4.0), (0.0, -4.0)),
              classes: np.ndarray | None = None, on_ink: np.ndarray | None = None,
              subpixel: bool = False, roll: float = 0.0,
-             init_offset: tuple[float, float] | None = None) -> Registration:
+             init_offset: tuple[float, float] | None = None,
+             init_search_radius: int | None = None) -> Registration:
     """Local registration around (orientation, yaw, pitch, scale, roll)."""
     classes = picture.classes(codes) if classes is None else classes
     aligner = Aligner(lib, parts, classes, codes, on_ink=on_ink)
@@ -536,11 +537,13 @@ def register(lib, parts, picture: Picture, codes: list[int], orientation, yaw: f
     sr_ordered = sorted(sr_list, key=lambda f: abs(float(f) - 1.0))
     best = (-np.inf, base)
     anchor_view: View | None = base if init_offset is not None else None
+    r0 = int(init_search_radius) if init_search_radius is not None else 64
+    r_sub = min(32, max(12, r0))
     for idx_f, f in enumerate(sr_ordered):
         cand_v = base.replace(scale=scale * float(f))
         if anchor_view is not None:
             cand_v = aligner.pin_centroid(anchor_view, cand_v)
-            rad = 64 if (idx_f == 0 and init_offset is not None) else 32
+            rad = r0 if (idx_f == 0 and init_offset is not None) else r_sub
         else:
             rad = None
         value, view = aligner.evaluate(cand_v, search_radius=rad)

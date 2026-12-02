@@ -64,38 +64,74 @@ def _is_cube_rotation(r: np.ndarray) -> bool:
     return np.allclose(np.abs(r).sum(0), 1, atol=1e-3) and np.allclose(np.abs(r).max(0), 1, atol=1e-3)
 
 
-def aligned(lib, predicted: list, truth: list, max_tries: int = 60) -> tuple[list, int]:
+def aligned(lib, predicted: list, truth: list, max_tries: int = 240) -> tuple[list, int]:
     """(predicted moved onto the answer key's frame, exact count) for the best rigid alignment.
 
-    Each anchor pair (a predicted part and an answer-key part of the same id and colour) proposes the
-    cube turns that map the anchor onto its answer-key copy, including every turn under which the
-    anchor's own geometry is unchanged (a square plate admits four frames, not one)."""
+    Orders candidate anchor parts by rarity in `truth` across the entire predicted model (so an
+    unmerged early stand or a misread step-1 common plate can never starve the main assembly of
+    anchors), pre-filters candidate rigid cube transforms with a fast 3D translation count, and
+    verifies exact vertex-geometry matches with `exact_flags` (0.001 LDU)."""
+    from collections import Counter
     from ..viewfit import ORIENTATIONS
     predicted = canonical(lib, predicted, truth)
     if not predicted or not truth:
         return predicted, 0
     best = (predicted, sum(exact_flags(lib, predicted, truth)))
+    if best[1] == len(truth):
+        return best
+
+    # Precompute truth frequency and fast (part, colour) -> truth translations array for O(N) pre-filtering
+    tc_cnt = Counter((tp, tc) for tp, tc, _tm in truth)
+    truth_by_pc: dict[tuple[str, int], list[np.ndarray]] = {}
+    for tp, tc, tm in truth:
+        truth_by_pc.setdefault((tp, tc), []).append(np.asarray(tm, float))
+
+    pred_mats = np.array([np.asarray(mm, float) for _pp, _cc, mm in predicted], dtype=np.float64)
+    pred_pos = pred_mats[:, :3, 3]
+    pred_pcs = [(pp, cc) for pp, cc, _mm in predicted]
+
+    # Stratify rare anchors across the whole model so every sub-assembly gets anchor coverage
+    valid_idxs = [i for i, pc in enumerate(pred_pcs) if pc in truth_by_pc]
+    valid_idxs.sort(key=lambda i: (tc_cnt[pred_pcs[i]], (i * 7) % max(1, len(predicted))))
+
     tries = 0
     seen: set = set()
-    for i in range(min(6, len(predicted))):
-        p, c, m = predicted[i]
-        m = np.asarray(m, float)
-        for tp, tc, tm in truth:
-            if tp != p or tc != c:
-                continue
-            tm = np.asarray(tm, float)
+    for i in valid_idxs[:min(64, len(valid_idxs))]:
+        p, c = pred_pcs[i]
+        m = pred_mats[i]
+        m_inv_r = np.linalg.inv(m[:3, :3])
+        for tm in truth_by_pc[(p, c)]:
             for sym in ORIENTATIONS:
-                T = np.eye(4)
-                T[:3, :3] = tm[:3, :3] @ sym @ np.linalg.inv(m[:3, :3])
-                if not _is_cube_rotation(T[:3, :3]):
+                R = tm[:3, :3] @ sym @ m_inv_r
+                if not _is_cube_rotation(R):
                     continue
-                T[:3, :3] = np.round(T[:3, :3])
-                T[:3, 3] = tm[:3, 3] - T[:3, :3] @ m[:3, 3]
-                key = tuple(np.round(T, 2).ravel())
-                if key in seen or not exact_flags(lib, [(p, c, T @ m)], [(tp, tc, tm)])[0]:
+                R = np.round(R)
+                t = tm[:3, 3] - R @ m[:3, 3]
+                key = tuple(np.round(R, 1).ravel()) + tuple(np.round(t, 1))
+                if key in seen:
                     continue
                 seen.add(key)
-                moved = [(pp, cc, T @ np.asarray(mm, float)) for pp, cc, mm in predicted]
+                T = np.eye(4)
+                T[:3, :3], T[:3, 3] = R, t
+                if not exact_flags(lib, [(p, c, T @ m)], [(p, c, tm)])[0]:
+                    continue
+                # Fast translation upper-bound check before full mesh vertex comparison:
+                # count how many predicted parts land within 0.05 LDU of a matching (part, colour) truth origin!
+                moved_pos = pred_pos @ R.T + t
+                ub = 0
+                rem = len(predicted)
+                for idx_p, pc_p in enumerate(pred_pcs):
+                    t_list = truth_by_pc.get(pc_p)
+                    if t_list is not None:
+                        pos_p = moved_pos[idx_p]
+                        if any(np.all(np.abs(pos_p - tm_k[:3, 3]) <= 0.05) for tm_k in t_list):
+                            ub += 1
+                    rem -= 1
+                    if ub + rem <= best[1]:
+                        break
+                if ub <= best[1]:
+                    continue
+                moved = [(pp, cc, T @ mm) for (pp, cc, _), mm in zip(predicted, pred_mats)]
                 n = sum(exact_flags(lib, moved, truth))
                 if n > best[1]:
                     best = (moved, n)

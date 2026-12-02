@@ -87,6 +87,30 @@ def _float_cost(delta: float, float_base: float | None = None) -> float:
     return fb + FLOAT_PENALTY * float(delta)
 
 
+def _state_float_cost(n_base: int, scores: list, float_base: float | None = None) -> float:
+    """Total explosion penalty for a state's `scores`.
+
+    When brick `k` mates directly onto an already-floating same-step parent brick (`host >= n_base`
+    and `parent_sc.delta > 0`), brick `k` cannot physically sit in mid-air at `delta == 0`: riding
+    with its parent (`delta_k == parent_delta`) is a single rigid stack lift and incurs NO duplicate
+    `FLOAT_BASE` activation cost (paying only incremental separation `FLOAT_PENALTY * |delta_k - parent_delta|`).
+    """
+    tot = 0.0
+    for s in scores:
+        if s is None or float(s.delta) <= 0.0:
+            continue
+        d = float(s.delta)
+        cand = s.candidate if isinstance(s.candidate, dict) else None
+        host = cand.get("host") if cand is not None else None
+        if isinstance(host, int) and host >= n_base:
+            p_idx = host - n_base
+            if 0 <= p_idx < len(scores) and scores[p_idx] is not None and float(scores[p_idx].delta) > 0.0:
+                tot += FLOAT_PENALTY * abs(d - float(scores[p_idx].delta))
+                continue
+        tot += _float_cost(d, float_base)
+    return tot
+
+
 def _non_ortho_penalty(cand: dict | None, matrix: np.ndarray, flush_penalty: float | None = None) -> float:
     fp = FLUSH_PENALTY if flush_penalty is None else float(flush_penalty)
     pen = fp if (cand is not None and cand.get("kind") == "flush") else 0.0
@@ -268,7 +292,7 @@ def score_candidates_calibrated(lib, scorer: ModelScorer, drawn_placed: list, pa
             cx0, cy0 = int(sp.corner[0]), int(sp.corner[1])
             for idx, cand, m in items:
                 axis = approach_axis(cand)
-                signs = (1.0, -1.0) if (deltas != (0.0,) or cand.get("axis") is None or cand.get("bidirectional")) else (1.0,)
+                signs = (1.0, -1.0) if (cand.get("axis") is None or cand.get("bidirectional")) else (1.0,)
                 m_t = m[:3, 3]
                 for sign in signs:
                     for delta in deltas:
@@ -740,6 +764,114 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
             st.total = scorer.score(_drawn_entries(st.placed, st.scores))
             states.append(st)
 
+    # 2b. Co-exploded multi-brick stack seeds: when a booklet arrow lifts a 2-brick (or multi-brick)
+    # stack rigidly together (e.g. two 3010 bricks stacked at y=-80 and y=-104 lifted by d=56 to
+    # y_drawn=-136 and -160), single-part L1 pre-scoring assigns the top drawn brick (d_top=80) to the
+    # lower stud seat and drops d=56. Seed exact 2-part co-lifted stud stacks directly into `states`!
+    if deltas != (0.0,) and 2 <= len(parts) <= 8 and base:
+        from .candidates import stud_candidates
+        by_pc_idxs: dict[tuple[str, int], list[int]] = {}
+        for idx_s, pc_s in enumerate(parts):
+            by_pc_idxs.setdefault(pc_s, []).append(idx_s)
+        base_cands_by_p: dict[str, list[dict]] = {}
+        for p_u, _c_u in unique_types:
+            cs_u = distinct(lib, p_u, cached_cands(p_u, base))
+            if collider is not None and cs_u:
+                cs_u = [q for q in cs_u if not collider.hits(p_u, q["matrix"])]
+            base_cands_by_p[p_u] = cs_u
+        seen_costack: set = set()
+        for (p_t, c_t), t_idxs in by_pc_idxs.items():
+            cs_t = base_cands_by_p.get(p_t, [])
+            if not cs_t:
+                continue
+            sc_ts = score_candidates_calibrated(lib, scorer, [], p_t, c_t, cs_t, deltas=deltas, float_base=float_base, flush_penalty=flush_penalty)
+            float_peaks = [s for s in sc_ts if s.delta >= 16.0 and s.move is None]
+            float_peaks.sort(key=lambda s: -s.score)
+            for sc_t in float_peaks[:4]:
+                m_anc = np.asarray(sc_t.candidate["matrix"], float)
+                ax = approach_axis(sc_t.candidate) * float(sc_t.axis_sign)
+                ax_n = float(np.linalg.norm(ax))
+                if ax_n < 0.5:
+                    continue
+                ax = ax / ax_n
+                d_top = float(sc_t.delta)
+                t_sh = _shape(lib, p_t, m_anc[:3, :3])[0]
+                for (p_b, c_b), b_idxs in by_pc_idxs.items():
+                    if (p_b, c_b) == (p_t, c_t):
+                        if len(b_idxs) < 2:
+                            continue
+                        i_b, i_t = b_idxs[0], b_idxs[1]
+                    else:
+                        i_b, i_t = b_idxs[0], t_idxs[0]
+                    cs_b = base_cands_by_p.get(p_b, [])
+                    near_b = []
+                    for cb in cs_b:
+                        mb = np.asarray(cb["matrix"], float)
+                        dv = mb[:3, 3] - m_anc[:3, 3]
+                        lat_d = float(np.linalg.norm(dv - float(np.dot(dv, ax)) * ax))
+                        if lat_d <= 22.0 and abs(float(np.dot(dv, ax))) <= 12.0:
+                            near_b.append((lat_d, cb, mb))
+                    near_b.sort(key=lambda x: x[0])
+                    for _ld, cb, mb in near_b[:6]:
+                        for ct in stud_candidates(p_t, [(p_b, c_b, mb)]):
+                            mt = np.asarray(ct["matrix"], float)
+                            if _shape(lib, p_t, mt[:3, :3])[0] != t_sh:
+                                continue
+                            vec = mt[:3, 3] - m_anc[:3, 3]
+                            h = float(np.dot(vec, ax))
+                            if h < 7.5 or h > d_top + 0.5:
+                                continue
+                            if float(np.linalg.norm(vec - h * ax)) > 1.5:
+                                continue
+                            if collider is not None:
+                                if collider.hits_extra(p_t, mt, [(p_b, c_b, mb)]):
+                                    continue
+                            elif _boxes_overlap(lib, (p_b, c_b, mb), (p_t, c_t, mt)):
+                                continue
+                            d_sh = max(0.0, d_top - h)
+                            eb = (p_b, c_b, mb)
+                            et = (p_t, c_t, mt)
+                            ax_b = approach_axis(cb)
+                            dot_b = float(np.dot(ax_b, ax))
+                            ct_h = {**ct, "host": len(base), "axis": ax.tolist()}
+                            # Test BOTH Pattern 1 (co-lifted stack: bot @ d_sh, top @ d_sh) AND
+                            # Pattern 2 (seated bottom + arrow-exploded top: bot @ 0.0, top @ d_sh)!
+                            bot_deltas = (d_sh, 0.0) if d_sh > 0.0 else (0.0,)
+                            for d_b_try in bot_deltas:
+                                sk = (_state_geom_key(lib, [eb, et]), int(round(d_b_try)), int(round(d_sh)))
+                                if sk in seen_costack:
+                                    continue
+                                seen_costack.add(sk)
+                                if d_b_try == 0.0:
+                                    sc_b = Scored(0.0, 0.0, 1.0, cb)
+                                elif abs(dot_b) > 0.98 and (dot_b > 0 or cb.get("axis") is None or cb.get("bidirectional")):
+                                    sc_b = Scored(0.0, d_b_try, (1.0 if dot_b > 0 else -1.0), cb)
+                                else:
+                                    sc_b = Scored(0.0, d_b_try, 1.0, cb, move=d_b_try * ax)
+                                sc_u = Scored(0.0, d_sh, 1.0, ct_h)
+                                pl_pair = [eb, et]
+                                sc_pair = [sc_b, sc_u]
+                                dr_pair = _drawn_entries(pl_pair, sc_pair)
+                                c_ex, v_ex = scorer.score_and_vis(dr_pair)
+                                if d_b_try == 0.0 and d_sh == 0.0:
+                                    c_ex -= _hidden_backside_penalty(lib, scorer, pl_pair, v_ex)
+                                else:
+                                    if d_b_try == 0.0:
+                                        c_ex -= _hidden_backside_penalty(lib, scorer, [eb], [v_ex[0]])
+                                    c_ex -= _state_float_cost(len(base), sc_pair, float_base)
+                                val_p = c_ex
+                                if next_scorer is not None:
+                                    nv_p = float(next_scorer.score_seated_in_next(pl_pair))
+                                    val_p += 1.0 * max(nv_p, -0.35 * max(0.0, c_ex - float(scorer.base_score)))
+                                val_p -= sum(_non_ortho_penalty(s_i.candidate, m_i, flush_penalty=flush_penalty) for (_p, _c, m_i), s_i in zip(pl_pair, sc_pair))
+                                if collider is not None and getattr(collider, "native", None) is not None and len(base) > 1:
+                                    val_p += _physical_bonus(collider, base, pl_pair)
+                                st_co = State(pl_pair, sc_pair, val_p, frozenset({i_b, i_t}))
+                                if len(parts) == 2:
+                                    milp_complete.append(st_co)
+                                else:
+                                    states.append(st_co)
+
     # 3. Beam search: every layer scored directly by exact incremental ModelScorer!
     # For large identical-part steps already covered by global MILP seeds, use a tighter beam so
     # we don't waste 45s on redundant identical-part permutations.
@@ -887,7 +1019,7 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
                     seated_v = [v for v, s in zip(vis_np, new_scores) if s is None or (s.delta == 0.0 and s.move is None)]
                     if seated_p:
                         cur_ex -= _hidden_backside_penalty(lib, scorer, seated_p, seated_v)
-                    cur_ex -= sum(_float_cost(float(s.delta), float_base) for s in new_scores if s is not None)
+                    cur_ex -= _state_float_cost(len(base), new_scores, float_base)
                 exact_val = cur_ex
                 if next_scorer is not None and deltas != (0.0,):
                     nv_ex = float(next_scorer.score_seated_in_next(new_placed))
@@ -906,15 +1038,39 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
         if not advanced:
             break
         expanded.sort(key=lambda s: -s.total)
+        def _beam_key(st_b: State):
+            gk = _state_geom_key(lib, st_b.placed)
+            if deltas != (0.0,) and len(st_b.done) < len(parts):
+                return (gk, tuple(bool(s is not None and (s.delta > 0.0 or s.move is not None)) for s in st_b.scores))
+            return gk
+
         unique, seen = [], set()
         for st in expanded:
-            key = _state_geom_key(lib, st.placed)
+            key = _beam_key(st)
             if key in seen:
                 continue
             seen.add(key)
             unique.append(st)
             if len(unique) >= eff_beam:
                 break
+        # On exploded multi-part steps, preserve up to 2 pure-seated partial states so a floating mirage
+        # at a base seat `m` can never evict the seated `m` before upper stacked bricks attach to `m`!
+        if deltas != (0.0,) and any(len(st_u.done) < len(parts) for st_u in expanded):
+            def _is_pure_seated(st_s: State) -> bool:
+                return len(st_s.done) < len(parts) and all(s is None or (s.delta == 0.0 and s.move is None) for s in st_s.scores)
+            n_seat_in = sum(1 for st_u in unique if _is_pure_seated(st_u))
+            if n_seat_in < 2:
+                for st_e in expanded:
+                    if not _is_pure_seated(st_e):
+                        continue
+                    key = _beam_key(st_e)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    unique.append(st_e)
+                    n_seat_in += 1
+                    if n_seat_in >= 2:
+                        break
         # On exploded Step 1 (len(base) <= 2), guarantee top `flush` states survive beam truncation alongside
         # `stud` states so recentering & Step-2 trajectory beam always see both hypotheses!
         if deltas != (0.0,) and len(base) <= 2:
@@ -1019,7 +1175,7 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
                 drawn_c = _drawn_entries(comb_p, comb_s)
                 c_ex, v_ex = scorer.score_and_vis(drawn_c)
                 c_ex -= _hidden_backside_penalty(lib, scorer, [comb_p[k] for k in seat_idxs], [v_ex[k] for k in seat_idxs])
-                c_ex -= sum(_float_cost(float(s.delta), float_base) for s in comb_s if s is not None)
+                c_ex -= _state_float_cost(len(base), comb_s, float_base)
                 c_tot = c_ex
                 if next_scorer is not None:
                     nv_c = float(next_scorer.score_seated_in_next(comb_p))

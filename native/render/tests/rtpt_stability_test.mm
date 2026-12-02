@@ -134,6 +134,10 @@ struct StabilityMetrics {
   double error = 0.0;
   double flickerAll = 0.0;
   double flickerSteady = 0.0;
+  double liveFlickerSteady = 0.0;
+  double liveFlickerFloor = 0.0;
+  double liveFlickerEdges = 0.0;
+  double liveFlickerBricks = 0.0;
   double flickerFloor = 0.0;
   double flickerEdges = 0.0;
   double flickerBricks = 0.0;
@@ -234,9 +238,10 @@ TEST_CASE("RTPT live playback temporal stability benchmark (40425 Nutcracker)", 
   orbit.distance *= 1.18;
   const Camera fixedCam = orbit.camera(aspect, renderer->scene().bounds);
 
-  // Cache converged reference frames on disk (keyed by model, size, startFrame) so repeat runs are instant.
-  const fs::path cacheDir = fs::temp_directory_path() /
-                            ("bm_rtpt_stability_ref_v1_" + std::to_string(w) + "x" + std::to_string(h) + "_f" + std::to_string(startFrame));
+  // Cache TRUE unbiased path-traced ground-truth reference frames permanently under repo .cache/
+  // so references are immutable across RTPT shader experiments and never wiped across restarts!
+  const fs::path cacheDir = repoRoot / ".cache" /
+                            ("rtpt_stability_ref_pt64_" + std::to_string(w) + "x" + std::to_string(h) + "_f" + std::to_string(startFrame));
   fs::create_directories(cacheDir);
   const bool rebuildRef = (std::getenv("BM_STABILITY_REBUILD_REF") != nullptr);
 
@@ -244,17 +249,15 @@ TEST_CASE("RTPT live playback temporal stability benchmark (40425 Nutcracker)", 
     const fs::path p = cacheDir / (tag + ".raw");
     Image img;
     if (!rebuildRef && loadRaw(img, p, w, h)) return img;
-    // Use unbiased path-traced reference (or 48-still-frame converged RTPT? Using pathTraced 64 SPP or converged RTPT:
-    // Converged 48-frame RTPT isolates live temporal instability from look differences between PT and RTPT,
-    // matching the exact "live - converged reference" methodology!).
     auto refRenderer = Renderer::create(model, full, low);
     REQUIRE(refRenderer);
     refRenderer->resize(w, h);
     refRenderer->setFrame(planned.plan, planned.timeline, f);
     FrameOptions opt;
-    opt.realtimePathTrace = true;
-    opt.pathMaxSamples = 48;
-    for (int s = 0; s < 48; s++) refRenderer->draw(cam, opt);
+    opt.pathTraced = true;
+    opt.pathMaxSamples = 64;
+    opt.pathSamplesPerFrame = 64;
+    refRenderer->draw(cam, opt);
     img = refRenderer->readback();
     saveRaw(img, p);
     return img;
@@ -327,9 +330,11 @@ TEST_CASE("RTPT live playback temporal stability benchmark (40425 Nutcracker)", 
   // Compute exact stability metrics across frames 2..numFrames (skipping frame 1 transient).
   StabilityMetrics m{};
   double errSum = 0.0, flickAllSum = 0.0, flickSteadySum = 0.0;
+  double liveSteadySum = 0.0, liveFloorSum = 0.0, liveEdgeSum = 0.0, liveBrickSum = 0.0;
   double flickFloorSum = 0.0, flickEdgeSum = 0.0, flickBrickSum = 0.0;
   double ghostErrSum = 0.0;
-  size_t totalPx = 0, steadyPx = 0, floorPx = 0, edgePx = 0, brickPx = 0, ghostPx = 0;
+  size_t totalPx = 0, steadyPx = 0, steadyFloorPx = 0, steadyEdgePx = 0, steadyBrickPx = 0;
+  size_t floorPx = 0, edgePx = 0, brickPx = 0, ghostPx = 0;
   size_t liveChangedBlocks = 0, spuriousBlocks = 0;
 
   for (int i = 2; i <= numFrames; i++) {
@@ -344,20 +349,25 @@ TEST_CASE("RTPT live playback temporal stability benchmark (40425 Nutcracker)", 
         const uint8_t* r0 = refs[i - 1].at(x, y);
         const double e1 = pixAbsDiff(l1, r1);
         const double fl = pixSignedDeltaFlicker(l1, r1, l0, r0);
+        const double liveStep = pixAbsDiff(l1, l0);
         const double refStep = pixAbsDiff(r1, r0);
         errSum += e1;
         frameErr += e1;
         flickAllSum += fl;
         totalPx++;
-        if (refStep < 0.5) {
+        const uint8_t c = classes[i][idx];
+        if (refStep < 1.0) {
           flickSteadySum += fl;
+          liveSteadySum += liveStep;
           steadyPx++;
+          if (c == 2) { liveFloorSum += liveStep; steadyFloorPx++; }
+          else if (c == 1) { liveEdgeSum += liveStep; steadyEdgePx++; }
+          else if (c == 3) { liveBrickSum += liveStep; steadyBrickPx++; }
         }
         if (refStep > 8.0) {
           ghostErrSum += e1;
           ghostPx++;
         }
-        const uint8_t c = classes[i][idx];
         if (c == 2) {
           flickFloorSum += fl;
           floorPx++;
@@ -396,13 +406,17 @@ TEST_CASE("RTPT live playback temporal stability benchmark (40425 Nutcracker)", 
   m.error = errSum / std::max<size_t>(totalPx, 1);
   m.flickerAll = flickAllSum / std::max<size_t>(totalPx, 1);
   m.flickerSteady = flickSteadySum / std::max<size_t>(steadyPx, 1);
+  m.liveFlickerSteady = liveSteadySum / std::max<size_t>(steadyPx, 1);
+  m.liveFlickerFloor = liveFloorSum / std::max<size_t>(steadyFloorPx, 1);
+  m.liveFlickerEdges = liveEdgeSum / std::max<size_t>(steadyEdgePx, 1);
+  m.liveFlickerBricks = liveBrickSum / std::max<size_t>(steadyBrickPx, 1);
   m.flickerFloor = flickFloorSum / std::max<size_t>(floorPx, 1);
   m.flickerEdges = flickEdgeSum / std::max<size_t>(edgePx, 1);
   m.flickerBricks = flickBrickSum / std::max<size_t>(brickPx, 1);
-  const double totalFlickMass = std::max(flickAllSum, 1e-9);
-  m.floorSharePct = 100.0 * flickFloorSum / totalFlickMass;
-  m.edgeSharePct = 100.0 * flickEdgeSum / totalFlickMass;
-  m.brickSharePct = 100.0 * flickBrickSum / totalFlickMass;
+  const double totalLiveSteadyMass = std::max(liveSteadySum, 1e-9);
+  m.floorSharePct = 100.0 * liveFloorSum / totalLiveSteadyMass;
+  m.edgeSharePct = 100.0 * liveEdgeSum / totalLiveSteadyMass;
+  m.brickSharePct = 100.0 * liveBrickSum / totalLiveSteadyMass;
   m.ghostError = ghostErrSum / std::max<size_t>(ghostPx, 1);
   m.spuriousBlockPct = 100.0 * double(spuriousBlocks) / std::max<size_t>(liveChangedBlocks, 1);
   m.gpuP50Ms = percentile(gpuTimes, 0.50);
@@ -443,17 +457,19 @@ TEST_CASE("RTPT live playback temporal stability benchmark (40425 Nutcracker)", 
   m.orbitSharpnessRatio = orbSharpRatioSum / orbEval;
 
   std::printf(
-      "\n=== RTPT STABILITY SCOREBOARD (%dx%d, 40425 f=%d..%d) ===\n"
-      "  error            : %.3f  (ghost_err=%.3f, seat_pop_max=%.3f)\n"
-      "  flicker_all      : %.3f  (steady=%.3f, spurious_4x4=%.1f%%)\n"
-      "  by_region        : floor=%.3f (%.1f%%) | edges=%.3f (%.1f%%) | bricks=%.3f (%.1f%%)\n"
+      "\n=== RTPT STABILITY SCOREBOARD (%dx%d, 40425 f=%d..%d, ref=PT64) ===\n"
+      "  error_vs_pt64    : %.3f  (ghost_err=%.3f, seat_pop_max=%.3f)\n"
+      "  live_steady_flk  : %.3f  (spurious_4x4=%.1f%%)\n"
+      "  steady_by_region : floor=%.3f (%.1f%%) | edges=%.3f (%.1f%%) | bricks=%.3f (%.1f%%)\n"
+      "  ref_diff_flicker : all=%.3f (steady=%.3f) [floor=%.3f, edges=%.3f, bricks=%.3f]\n"
       "  gpu_ms           : p50=%.2f ms | p95=%.2f ms\n"
       "  orbit_playback   : error=%.3f | hp_flicker=%.3f | sharpness=%.3f\n"
-      "==========================================================\n",
+      "====================================================================\n",
       w, h, startFrame, startFrame + numFrames,
       m.error, m.ghostError, m.seatPopMax,
-      m.flickerAll, m.flickerSteady, m.spuriousBlockPct,
-      m.flickerFloor, m.floorSharePct, m.flickerEdges, m.edgeSharePct, m.flickerBricks, m.brickSharePct,
+      m.liveFlickerSteady, m.spuriousBlockPct,
+      m.liveFlickerFloor, m.floorSharePct, m.liveFlickerEdges, m.edgeSharePct, m.liveFlickerBricks, m.brickSharePct,
+      m.flickerAll, m.flickerSteady, m.flickerFloor, m.flickerEdges, m.flickerBricks,
       m.gpuP50Ms, m.gpuP95Ms,
       m.orbitError, m.orbitHpFlicker, m.orbitSharpnessRatio);
 

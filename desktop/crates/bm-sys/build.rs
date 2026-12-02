@@ -1,10 +1,31 @@
 // Builds libbmffi.dylib with the engine's own CMake tree (native/build-rust) and links it.
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn run(cmd: &mut Command) {
     let status = cmd.status().unwrap_or_else(|e| panic!("could not run {cmd:?}: {e}"));
     assert!(status.success(), "{cmd:?} failed with {status}");
+}
+
+fn watch_tree(path: &Path) {
+    if !path.exists() {
+        return;
+    }
+    println!("cargo:rerun-if-changed={}", path.display());
+    if path.is_dir() {
+        let Ok(entries) = std::fs::read_dir(path) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let child = entry.path();
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with("build") || name == "target" || name == ".git" || name == ".cache" {
+                continue;
+            }
+            watch_tree(&child);
+        }
+    }
 }
 
 fn main() {
@@ -23,7 +44,8 @@ fn main() {
     // For bm-sys's own test binary; dependents add the same rpath from DEP_BMFFI_LIBDIR.
     println!("cargo:rustc-link-arg=-Wl,-rpath,{}", lib.display());
     println!("cargo:libdir={}", lib.display()); // DEP_BMFFI_LIBDIR for the app crate
-    // Everything libbmffi is built from: the engine libraries, bmapp, and the CMake files that join them.
+    // Recursively watch every source, header, shader and CMake file that libbmffi is built from
+    // (Cargo's rerun-if-changed on a directory only checks that directory's own mtime, not nested files).
     let inputs = [
         "desktop/bmffi",
         "native/CMakeLists.txt",
@@ -35,6 +57,6 @@ fn main() {
         "native/app/bmapp",
     ];
     for dir in inputs {
-        println!("cargo:rerun-if-changed={}", repo.join(dir).display());
+        watch_tree(&repo.join(dir));
     }
 }

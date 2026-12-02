@@ -32,12 +32,30 @@ struct PtMeshGpu {
   uint64_t vertices, indices;
 };
 
+/// Previous-frame pose of a piece that just lifted off or hid, for O(1) Cone-IS un-absorb from the Floor Plate.
+struct LiftedPrevInstance {
+  std::string part;
+  float model[12];
+};
+
 struct PathScene::Impl {
   Device* device = nullptr;
   std::vector<PartStructure> structures;                   ///< built ones, in the order first needed
   std::unordered_map<std::string, uint32_t> structureOf;   ///< part name: index, or UINT32_MAX when it has no triangles
   id<MTLAccelerationStructure> instances = nil;            ///< nil when nothing is to be traced
   id<MTLBuffer> instanceDescriptors = nil;
+  /// Dedicated tiny TLAS containing only active movers (mask 0x01) for O(1) mover shadow delta tracing.
+  id<MTLAccelerationStructure> moverInstances = nil;
+  uint32_t moverCount = 0;
+  /// Dedicated tiny TLAS containing only newly seated bricks (mask 0x04) for fast plate absorption.
+  id<MTLAccelerationStructure> seatInstances = nil;
+  uint32_t seatCount = 0;
+  /// Dedicated tiny TLAS containing only newly lifted/hidden bricks at their previous pose (mask 0x08).
+  id<MTLAccelerationStructure> liftInstances = nil;
+  uint32_t liftCount = 0;
+  /// Dedicated tiny TLAS containing upcoming landing brick(s) at their future rest pose (mask 0x04) for pre-flight plate amortization.
+  id<MTLAccelerationStructure> prebakeInstances = nil;
+  uint32_t prebakeCount = 0;
   /// In step with the instance structure's instances: what each one is.
   std::vector<PathInstance> traced;
   std::vector<uint32_t> tracedStructure;  ///< index into `structures`
@@ -54,6 +72,22 @@ struct PathScene::Impl {
   NSUInteger tlasCap[kRingSlots] = {0, 0, 0};
   id<MTLBuffer> tlasScratchRing[kRingSlots] = {nil, nil, nil};
   id<MTLBuffer> instanceDescRing[kRingSlots] = {nil, nil, nil};
+  id<MTLAccelerationStructure> moverTlasRing[kRingSlots] = {nil, nil, nil};
+  NSUInteger moverTlasCap[kRingSlots] = {0, 0, 0};
+  id<MTLBuffer> moverScratchRing[kRingSlots] = {nil, nil, nil};
+  id<MTLBuffer> moverDescRing[kRingSlots] = {nil, nil, nil};
+  id<MTLAccelerationStructure> seatTlasRing[kRingSlots] = {nil, nil, nil};
+  NSUInteger seatTlasCap[kRingSlots] = {0, 0, 0};
+  id<MTLBuffer> seatScratchRing[kRingSlots] = {nil, nil, nil};
+  id<MTLBuffer> seatDescRing[kRingSlots] = {nil, nil, nil};
+  id<MTLAccelerationStructure> liftTlasRing[kRingSlots] = {nil, nil, nil};
+  NSUInteger liftTlasCap[kRingSlots] = {0, 0, 0};
+  id<MTLBuffer> liftScratchRing[kRingSlots] = {nil, nil, nil};
+  id<MTLBuffer> liftDescRing[kRingSlots] = {nil, nil, nil};
+  id<MTLAccelerationStructure> prebakeTlasRing[kRingSlots] = {nil, nil, nil};
+  NSUInteger prebakeTlasCap[kRingSlots] = {0, 0, 0};
+  id<MTLBuffer> prebakeScratchRing[kRingSlots] = {nil, nil, nil};
+  id<MTLBuffer> prebakeDescRing[kRingSlots] = {nil, nil, nil};
   id<MTLBuffer> instanceTableRing[kRingSlots] = {nil, nil, nil};
   id<MTLBuffer> materialTableRing[kRingSlots] = {nil, nil, nil};
   id<MTLBuffer> meshTableRing[kRingSlots] = {nil, nil, nil};
@@ -65,7 +99,9 @@ struct PathScene::Impl {
   /// using ring slot `slot` (0..kRingSlots-1), reusing grown GPU allocations across frames.
   /// When `pieceMasks` is non-null, each instance gets mask `(*pieceMasks)[piece]` (default 0x02 settled).
   void prepareInto(const Scene& scene, MeshLibrary& meshes, id<MTLCommandBuffer> commands, int slot, bool fastBuild,
-                   const std::vector<uint8_t>* pieceMasks = nullptr);
+                   const std::vector<uint8_t>* pieceMasks = nullptr,
+                   const std::vector<LiftedPrevInstance>* liftedPrev = nullptr,
+                   const std::vector<LiftedPrevInstance>* prebakeSeat = nullptr);
 };
 
 }  // namespace bmr

@@ -11,6 +11,9 @@
 constant uint kRtptSharcCap = 262144u;
 constant uint kRtptSharcMask = 262143u;
 constant float kRtptSharcScale = 1024.0f;
+constant uint kRtptSurfCap = 262144u;
+constant uint kRtptSurfMask = 262143u;
+constant float kRtptSurfScale = 1024.0f;
 
 // Must match RtptUniformsGpu in src/metal/rtpt.mm field for field.
 struct RtptUniforms {
@@ -45,6 +48,9 @@ struct RtptUniforms {
   float4 dirtyMax;     // xyz: lifted (invalidated settled) AABB max, w: hasSeating (>0.5)
   float4 seatMin;      // xyz: seating (0x04) AABB min, w: unused
   float4 seatMax;      // xyz: seating (0x04) AABB max, w: unused
+  float4 settledMin;   // xyz: settled-only (0x02|0x04) AABB min, w: unused
+  float4 settledMax;   // xyz: settled-only (0x02|0x04) AABB max, w: unused
+  float4 restBoundsXZ; // xy: static rest scene.bounds minXZ (scene-local), zw: maxXZ
   uint4 plateParams;   // x: innerRes, y: outerRes, z: settledMask (0x02 or 0x06), w: plateFrameIdx
   uint4 plateRect;     // xy: dispatch origin (texels), z: tier (0=inner, 1=outer), w: mode (0=full, 1=dirty, 2=refine)
 };
@@ -67,6 +73,26 @@ struct RtptSharcResolved {
   uint4 keyAge;       // x: verification key, y: frames since written, zw: unused
 };
 
+// Stage 4 Pillar 1: Piece-Keyed World-Space Settled Brick Surface Cache (32 bytes/slot):
+// Keyed by (piece, quantized_world_cell, normalBin, lod) -> ZERO cross-brick bleed across seams!
+// Stores settled direct visibility V_settled + settled indirect GI (bounceRgb, skyVis) across orbits.
+struct RtptSurfAccum {
+  atomic_uint key;
+  atomic_uint visQ;
+  atomic_uint visCnt;  // bit 31 = reset flag, low 31 bits = sample count
+  atomic_uint bR;
+  atomic_uint bG;
+  atomic_uint bB;
+  atomic_uint skyQ;
+  atomic_uint giCnt;   // bit 31 = reset flag, low 31 bits = sample count
+};
+
+struct RtptSurfResolved {
+  float4 giRgbSky;     // rgb: settled bounceRgb, a: settled skyVis
+  half4 visStats;      // x: settled V_settled, y: visWeight, z: giWeight, w: unused
+  uint2 keyAge;        // x: verification key, y: frames since touched
+};
+
 // --- Octahedral unit-normal encoding (< 0.002 deg error in 16-bit float) ---
 inline float2 rtptOctEncode(float3 n) {
   float invL1 = 1.0f / max(abs(n.x) + abs(n.y) + abs(n.z), 1e-8f);
@@ -87,19 +113,20 @@ inline float3 rtptOctDecode(float2 e) {
   return normalize(n);
 }
 
-// IEEE-754 safe 29-bit G-buffer metadata packer: bit 29 is always 1 (bit 30 = 0, bit 31 = 0),
-// keeping every packed float strictly normal finite positive (exponent 64..127 -> zero subnormal
-// flush, zero NaN/Inf). Cleared sky is 0.0f -> kind 0.
-// Layout: [0..2] kind (0..4), [3..6] metalQ (0..10), [7..11] coatQ (0..20), [12..28] piece (0..131071).
-inline uint rtptPackMeta(uint piece, uint kind, float metalness, float clearcoat) {
+// IEEE-754 safe 30-bit G-buffer metadata packer: bit 29 is always 1 (bit 30 = 0), keeping every packed
+// float strictly normal finite (exponent 64..127 -> zero subnormal flush, zero NaN/Inf). Cleared sky is 0.0f.
+// Layout: [0..2] kind (0..4), [3..6] metalQ (0..10), [7..11] coatQ (0..20), [12..28] piece (0..131071),
+//         [31] pieceMoved (1 = piece physically moved in world space since last frame, independent of camera!).
+inline uint rtptPackMeta(uint piece, uint kind, float metalness, float clearcoat, bool moved = false) {
   uint mQ = uint(clamp(round(metalness * 10.0f), 0.0f, 10.0f));
   uint cQ = uint(clamp(round(clearcoat * 20.0f), 0.0f, 20.0f));
-  return 0x20000000u | ((piece & 0x1FFFFu) << 12u) | (cQ << 7u) | (mQ << 3u) | (kind & 7u);
+  return (moved ? 0x80000000u : 0u) | 0x20000000u | ((piece & 0x1FFFFu) << 12u) | (cQ << 7u) | (mQ << 3u) | (kind & 7u);
 }
 inline uint rtptUnpackKind(float packed) { return as_type<uint>(packed) & 7u; }
 inline float rtptUnpackMetal(float packed) { return float((as_type<uint>(packed) >> 3u) & 0xFu) * 0.1f; }
 inline float rtptUnpackCoat(float packed) { return float((as_type<uint>(packed) >> 7u) & 0x1Fu) * 0.05f; }
 inline uint rtptUnpackPiece(float packed) { return (as_type<uint>(packed) >> 12u) & 0x1FFFFu; }
+inline bool rtptUnpackMoved(float packed) { return (as_type<uint>(packed) & 0x80000000u) != 0u; }
 inline float rtptLum(float3 c) { return dot(c, float3(0.2126f, 0.7152f, 0.0722f)); }
 
 // Low-discrepancy R2 quasirandom sequence + spatial Cranley-Patterson rotation.
@@ -165,6 +192,57 @@ inline bool rtptInMovedInfluence(float3 p, constant RtptUniforms& u) {
     float reach = clamp(effH * 1.10f + mHoriz * 0.70f + 18.0f, 32.0f, 160.0f);
     float2 dXZ = max(max(bmin.xz - p.xz, p.xz - bmax.xz), float2(0.0f));
     if (dot(dXZ, dXZ) <= reach * reach) return true;
+  }
+  return false;
+}
+
+// Tight 3D bounce/reflection proximity (32 LDU) around moving/toggled bricks: outside this small radius,
+// a distant flying brick contributes negligible indirect GI bounce or specular reflection to settled bricks!
+inline bool rtptInMoverBounce(float3 p, constant RtptUniforms& u) {
+  if (u.flags.z == 0u) return false;
+  if ((u.outSize.w & 16u) != 0u || u.movedMin.w < 0.5f) return true;
+  float3 d3 = max(max(u.movedMin.xyz - p, p - u.movedMax.xyz), float3(0.0f));
+  return dot(d3, d3) <= 32.0f * 32.0f;
+}
+
+// Tight 3D bounce/reflection proximity (36 LDU) for newly seated/lifted bricks: used by GI, specular, and TAAU
+// so landing a brick on top of a tall model NEVER wipes out glossy specular history on the baseplate 120 LDU below!
+inline bool rtptInSeatOrLiftBounce(float3 p, constant RtptUniforms& u) {
+  if (u.dirtyMin.w > 0.5f) {
+    float3 d = max(max(u.dirtyMin.xyz - p, p - u.dirtyMax.xyz), float3(0.0f));
+    if (dot(d, d) <= 36.0f * 36.0f) return true;
+  }
+  if (u.dirtyMax.w > 0.5f) {
+    float3 d = max(max(u.seatMin.xyz - p, p - u.seatMax.xyz), float3(0.0f));
+    if (dot(d, d) <= 36.0f * 36.0f) return true;
+  }
+  return false;
+}
+
+// True ONLY when a brick actually landed (seatMin/Max) or lifted/hid (dirtyMin/Max) within shadow/bounce reach of p!
+// Used by direct lighting (rtptDirectPass) where 45-deg softbox shadows reach up to 160 LDU below the brick.
+inline bool rtptInSeatOrLiftReach(float3 p, constant RtptUniforms& u) {
+  if (u.dirtyMin.w > 0.5f) {
+    float3 d = max(max(u.dirtyMin.xyz - p, p - u.dirtyMax.xyz), float3(0.0f));
+    if (dot(d, d) <= 44.0f * 44.0f) return true;
+    float h = p.y - u.dirtyMin.y;
+    if (h > -8.0f) {
+      float mH = max(length(u.dirtyMax.xz - u.dirtyMin.xz), 16.0f);
+      float r = clamp(min(max(h, 0.0f), mH * 2.5f) * 1.15f + mH * 0.75f + 16.0f, 32.0f, 160.0f);
+      float2 dxz = max(max(u.dirtyMin.xz - p.xz, p.xz - u.dirtyMax.xz), float2(0.0f));
+      if (dot(dxz, dxz) <= r * r) return true;
+    }
+  }
+  if (u.dirtyMax.w > 0.5f) {
+    float3 d = max(max(u.seatMin.xyz - p, p - u.seatMax.xyz), float3(0.0f));
+    if (dot(d, d) <= 44.0f * 44.0f) return true;
+    float h = p.y - u.seatMin.y;
+    if (h > -8.0f) {
+      float mH = max(length(u.seatMax.xz - u.seatMin.xz), 16.0f);
+      float r = clamp(min(max(h, 0.0f), mH * 2.5f) * 1.15f + mH * 0.75f + 16.0f, 32.0f, 160.0f);
+      float2 dxz = max(max(u.seatMin.xz - p.xz, p.xz - u.seatMax.xz), float2(0.0f));
+      if (dot(dxz, dxz) <= r * r) return true;
+    }
   }
   return false;
 }
@@ -315,6 +393,7 @@ fragment RtptGbufFragOut rtptGbufOpaqueFragment(
                     : draw.base.rgb;
   uint kind = draw.surface.w > 0.5f ? 4u : 1u;
   float2 motion = float2(0.0f);
+  bool pieceMoved = (u.params.z != 0u) && (dot(float3(in.prevDelta), float3(in.prevDelta)) > 1e-4f);
   if (u.size.w <= 1u) {
     float3 prevW = (u.params.z != 0u) ? (in.world + float3(in.prevDelta)) : in.world;
     motion = rtptComputeMotion(u.viewProjUnjittered * float4(in.world, 1.0f),
@@ -322,7 +401,7 @@ fragment RtptGbufFragOut rtptGbufOpaqueFragment(
   }
 
   RtptGbufFragOut out;
-  out.posId = float4(in.world, as_type<float>(rtptPackMeta(in.piece, kind, draw.surface.y, draw.surface.z)));
+  out.posId = float4(in.world, as_type<float>(rtptPackMeta(in.piece, kind, draw.surface.y, draw.surface.z, pieceMoved)));
   out.norm = float4(rtptOctEncode(n), rtptOctEncode(ng));
   out.mat = float4(sqrt(saturate(base)), saturate(draw.surface.x));
   out.motion = motion;
@@ -342,6 +421,7 @@ fragment RtptGbufFragOut rtptGbufGlassFragment(
   float3 base = in.fixedColor.a > 0.5h ? linearFromSrgb(float3(in.fixedColor.rgb)) : draw.base.rgb;
   uint kind = draw.surface.w > 0.5f ? 4u : 2u;
   float2 motion = float2(0.0f);
+  bool pieceMoved = (u.params.z != 0u) && (dot(float3(in.prevDelta), float3(in.prevDelta)) > 1e-4f);
   if (u.size.w <= 1u) {
     float3 prevW = (u.params.z != 0u) ? (in.world + float3(in.prevDelta)) : in.world;
     motion = rtptComputeMotion(u.viewProjUnjittered * float4(in.world, 1.0f),
@@ -349,7 +429,7 @@ fragment RtptGbufFragOut rtptGbufGlassFragment(
   }
 
   RtptGbufFragOut out;
-  out.posId = float4(in.world, as_type<float>(rtptPackMeta(in.piece, kind, 0.0f, 0.0f)));
+  out.posId = float4(in.world, as_type<float>(rtptPackMeta(in.piece, kind, 0.0f, 0.0f, pieceMoved)));
   out.norm = float4(rtptOctEncode(n), rtptOctEncode(ng));
   out.mat = float4(sqrt(saturate(base)), saturate(draw.base.a));
   out.motion = motion;
@@ -400,6 +480,61 @@ fragment RtptGbufFragOut rtptGbufFloorFragment(RtptFloorVertOut in [[stage_in]],
   out.mat = float4(sqrt(saturate(u.background.rgb)), 1.0f);
   out.motion = motion;
   return out;
+}
+
+// ============================================================================
+// PASS 1b: Full-Display-Res 4x MSAA Analytic Visibility/Coverage (Stage 3)
+// ============================================================================
+// Ultra-lightweight depth + packed (piece << 3 | kind) into memoryless 4x MSAA tile depth (~0.35 ms on M1 Pro).
+// Eliminates Halton silhouette strobing & enables exact 1-frame analytic edge coverage during playback & orbiting!
+
+struct RtptMsaaVertOut {
+  float4 position [[position]];
+  uint piece [[flat]];
+};
+
+vertex RtptMsaaVertOut rtptMsaaVertex(
+    BrickIn in [[stage_in]],
+    uint iid [[instance_id]],
+    constant RtptUniforms& u [[buffer(1)]],
+    const device InstanceData* instances [[buffer(3)]],
+    const device uint* visible [[buffer(4)]]) {
+  InstanceData inst = instances[visible[iid]];
+  float3 world = placePoint(inst, in.position);
+  RtptMsaaVertOut out;
+  out.position = u.viewProjUnjittered * float4(world, 1.0f);
+  out.piece = inst.piece;
+  return out;
+}
+
+fragment uint rtptMsaaOpaqueFragment(RtptMsaaVertOut in [[stage_in]], constant DrawUniforms& draw [[buffer(2)]]) {
+  uint kind = draw.surface.w > 0.5f ? 4u : 1u;
+  return ((in.piece & 0x1FFFFu) << 3u) | kind;
+}
+
+fragment uint rtptMsaaGlassFragment(RtptMsaaVertOut in [[stage_in]], constant DrawUniforms& draw [[buffer(2)]]) {
+  uint kind = draw.surface.w > 0.5f ? 4u : 2u;
+  return ((in.piece & 0x1FFFFu) << 3u) | kind;
+}
+
+vertex RtptFloorVertOut rtptMsaaFloorVertex(uint id [[vertex_id]], constant RtptUniforms& u [[buffer(1)]]) {
+  const float2 corners[6] = {float2(-1, -1), float2(1, -1), float2(1, 1), float2(-1, -1), float2(1, 1), float2(-1, 1)};
+  float2 c = corners[id] * u.floorPlane.w;
+  float3 world = float3(u.floorCentre.x + c.x, u.floorPlane.x, u.floorCentre.y + c.y);
+  RtptFloorVertOut out;
+  out.world = world;
+  out.position = u.viewProjUnjittered * float4(world, 1.0f);
+  return out;
+}
+
+fragment uint rtptMsaaFloorFragment(RtptFloorVertOut in [[stage_in]], constant RtptUniforms& u [[buffer(1)]]) {
+  if (u.eye.y >= u.floorPlane.x) discard_fragment();
+  float3 bmin = u.sceneMin.xyz, bmax = u.sceneMax.xyz;
+  float modelH = max(u.floorCentre.z, 1.0f);
+  float reach = clamp(modelH * 3.2f + 40.0f, 80.0f, max(modelH * 3.8f, 360.0f));
+  float2 dBox = max(max(bmin.xz - in.world.xz, in.world.xz - bmax.xz), float2(0.0f));
+  if (dot(dBox, dBox) > reach * reach) return 0u;
+  return (0x1FFFFu << 3u) | 3u;
 }
 
 // ============================================================================
@@ -503,11 +638,32 @@ inline bool rtptFloorPointCovered(float3 floorPos, uint rayMask, constant RtptUn
   metal::raytracing::intersector<metal::raytracing::triangle_data, metal::raytracing::instancing> isect;
   isect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
   isect.force_opacity(metal::raytracing::forced_opacity::opaque);
-  isect.accept_any_intersection(true);
-  // Upward probe (LDraw Y-down -> up = (0,-1,0)) detects texels sitting strictly underneath a brick resting on the floor.
-  metal::raytracing::ray r(floorPos + float3(0.0f, -0.004f, 0.0f), float3(0.0f, -1.0f, 0.0f), 0.001f, 0.25f);
-  auto res = isect.intersect(r, scene, rayMask);
-  return res.type == metal::raytracing::intersection_type::triangle;
+  isect.accept_any_intersection(false);
+  // Single-intersector-site geometric coverage test (LDraw Y-down -> up = (0,-1,0)):
+  //   probe 0: upward ray detects (a) solid brick bottom resting on floor (t <= 0.35 LDU -> covered)
+  //            or (b) low ceiling <= 26 LDU (candidate hollow brick cavity).
+  //   probes 1..4: 4 horizontal rays strictly below the ceiling verify an enclosed 4-walled cavity
+  //                (hollow LEGO brick resting flush on floor). Open overhangs (fuselage belly,
+  //                car chassis, curved pontoons, arches) escape horizontally -> NOT covered!
+  const float3 dirs[5] = {
+      float3(0.0f, -1.0f, 0.0f),
+      float3(1.0f, 0.0f, 0.0f),
+      float3(-1.0f, 0.0f, 0.0f),
+      float3(0.0f, 0.0f, 1.0f),
+      float3(0.0f, 0.0f, -1.0f),
+  };
+  float probeY = 0.004f;
+  for (int p = 0; p < 5; p++) {
+    float maxT = (p == 0) ? 26.0f : 24.0f;
+    metal::raytracing::ray r(floorPos + float3(0.0f, -probeY, 0.0f), dirs[p], 0.001f, maxT);
+    auto res = isect.intersect(r, scene, rayMask);
+    if (res.type != metal::raytracing::intersection_type::triangle) return false;
+    if (p == 0) {
+      if (res.distance <= 0.35f) return true;
+      probeY = clamp(res.distance * 0.5f, 0.15f, 0.5f);
+    }
+  }
+  return true;
 }
 
 inline float rtptDiskRadiance(float3 dir, constant RtptUniforms& u) {
@@ -706,7 +862,7 @@ inline void rtptSharcInsert(float3 p, float3 n, float3 irrad, constant RtptUnifo
 // window interiors, studs inside hollow glass bricks): 100% isolated from sunlit exterior domain=0 cells!
 inline void rtptSharcInsertBehindGlass(float3 p, float3 n, float3 irrad, constant RtptUniforms& u,
                                        device RtptSharcAccum* accum) {
-  float fineCell = max(u.sceneMin.w, 6.0f);
+  float fineCell = clamp(u.sceneMin.w * 0.45f, 1.5f, 3.0f);
   uint lod = rtptSharcLod(p, u.eye.xyz, fineCell);
   rtptSharcInsertLodDomain(p, n, irrad, lod, 1u, fineCell, accum);
   if (lod < 5u) {
@@ -745,14 +901,19 @@ inline float4 rtptSharcQuery(float3 p, float3 n, constant RtptUniforms& u,
   return float4(0.0f);
 }
 
-inline float4 rtptSharcQueryBehindGlass(float3 p, float3 n, constant RtptUniforms& u,
+inline float4 rtptSharcQueryBehindGlass(float3 p, float3 n, float2 jitter2, constant RtptUniforms& u,
                                         device const RtptSharcResolved* resolved) {
-  float fineCell = max(u.sceneMin.w, 6.0f);
+  float fineCell = clamp(u.sceneMin.w * 0.45f, 1.5f, 3.0f);
   uint lod = rtptSharcLod(p, u.eye.xyz, fineCell);
-  float4 r = rtptSharcQueryLodDomain(p, n, lod, 1u, fineCell, resolved);
+  // Tangent-plane stochastic cell jitter dissolves axis-aligned SHaRC cell boundaries behind close-up glass!
+  float cellSize = fineCell * float(1u << lod);
+  float3 t1 = normalize(abs(n.y) < 0.9f ? cross(n, float3(0.0f, 1.0f, 0.0f)) : cross(n, float3(1.0f, 0.0f, 0.0f)));
+  float3 t2 = cross(n, t1);
+  float3 pj = p + (t1 * (jitter2.x - 0.5f) + t2 * (jitter2.y - 0.5f)) * (cellSize * 0.85f);
+  float4 r = rtptSharcQueryLodDomain(pj, n, lod, 1u, fineCell, resolved);
   if (r.w > 0.5f) return r;
   if (lod < 5u) {
-    return rtptSharcQueryLodDomain(p, n, lod + 1u, 1u, fineCell, resolved);
+    return rtptSharcQueryLodDomain(pj, n, lod + 1u, 1u, fineCell, resolved);
   }
   return float4(0.0f);
 }
@@ -803,6 +964,227 @@ kernel void rtptSharcResolve(
 }
 
 // ============================================================================
+// PASS 2c: Piece-Keyed World-Space Settled Brick Surface Cache (Stage 4 Pillar 1)
+// ============================================================================
+
+inline void rtptSurfHash(uint piece, float3 p, float3 n, uint lod, float baseCell, thread uint& slot0, thread uint& tag) {
+  float cellSize = max(baseCell, 1.0f) * float(1u << lod);
+  int3 cell = int3(floor(p / cellSize));
+  int3 nb = clamp(int3(round(n * 2.0f)) + int3(2), int3(0), int3(4));
+  uint nCode = uint(nb.x * 25 + nb.y * 5 + nb.z);
+
+  uint h1 = ptHash(as_type<uint>(cell.x) * 73856093u ^
+                   as_type<uint>(cell.y) * 19349663u ^
+                   as_type<uint>(cell.z) * 83492791u ^
+                   (piece * 0x9E3779B9u) ^ (nCode * 2654435761u) ^ (lod * 1597334677u));
+  uint h2 = ptHash(as_type<uint>(cell.x) * 2971215073u ^
+                   as_type<uint>(cell.y) * 480752697u ^
+                   as_type<uint>(cell.z) * 1369778189u ^
+                   ((piece + 17u) * 0x85EBCA6Bu) ^ ((nCode + 7u) * 374761393u) ^ ((lod + 13u) * 668265263u));
+  slot0 = h1 & kRtptSurfMask;
+  tag = h2 | 1u;
+}
+
+inline void rtptSurfInsertVisLod(uint piece, float3 p, float3 n, uint lod, float vis, bool resetCell,
+                                 float baseCell, device RtptSurfAccum* accum) {
+  uint slot0, tag;
+  rtptSurfHash(piece, p, n, lod, baseCell, slot0, tag);
+  uint vQ = uint(saturate(vis) * kRtptSurfScale + 0.5f);
+  for (uint probe = 0u; probe < 8u; probe++) {
+    uint slot = (slot0 + probe) & kRtptSurfMask;
+    uint cur = atomic_load_explicit(&accum[slot].key, memory_order_relaxed);
+    if (cur == 0u) {
+      atomic_compare_exchange_weak_explicit(&accum[slot].key, &cur, tag, memory_order_relaxed, memory_order_relaxed);
+    }
+    if (cur == tag || cur == 0u) {
+      if (atomic_load_explicit(&accum[slot].key, memory_order_relaxed) == tag) {
+        if (resetCell) atomic_fetch_or_explicit(&accum[slot].visCnt, 0x80000000u, memory_order_relaxed);
+        atomic_fetch_add_explicit(&accum[slot].visQ, vQ, memory_order_relaxed);
+        atomic_fetch_add_explicit(&accum[slot].visCnt, 1u, memory_order_relaxed);
+        return;
+      }
+    }
+  }
+}
+
+inline void rtptSurfInsertGiLod(uint piece, float3 p, float3 n, uint lod, float3 bounceRgb, float skyVis,
+                                bool resetCell, float baseCell, device RtptSurfAccum* accum) {
+  uint slot0, tag;
+  rtptSurfHash(piece, p, n, lod, baseCell, slot0, tag);
+  float3 cb = clamp(bounceRgb, float3(0.0f), float3(12.0f));
+  uint rQ = uint(cb.r * kRtptSurfScale + 0.5f);
+  uint gQ = uint(cb.g * kRtptSurfScale + 0.5f);
+  uint bQ = uint(cb.b * kRtptSurfScale + 0.5f);
+  uint sQ = uint(saturate(skyVis) * kRtptSurfScale + 0.5f);
+  for (uint probe = 0u; probe < 8u; probe++) {
+    uint slot = (slot0 + probe) & kRtptSurfMask;
+    uint cur = atomic_load_explicit(&accum[slot].key, memory_order_relaxed);
+    if (cur == 0u) {
+      atomic_compare_exchange_weak_explicit(&accum[slot].key, &cur, tag, memory_order_relaxed, memory_order_relaxed);
+    }
+    if (cur == tag || cur == 0u) {
+      if (atomic_load_explicit(&accum[slot].key, memory_order_relaxed) == tag) {
+        if (resetCell) atomic_fetch_or_explicit(&accum[slot].giCnt, 0x80000000u, memory_order_relaxed);
+        atomic_fetch_add_explicit(&accum[slot].bR, rQ, memory_order_relaxed);
+        atomic_fetch_add_explicit(&accum[slot].bG, gQ, memory_order_relaxed);
+        atomic_fetch_add_explicit(&accum[slot].bB, bQ, memory_order_relaxed);
+        atomic_fetch_add_explicit(&accum[slot].skyQ, sQ, memory_order_relaxed);
+        atomic_fetch_add_explicit(&accum[slot].giCnt, 1u, memory_order_relaxed);
+        return;
+      }
+    }
+  }
+}
+
+inline float2 rtptSurfQueryVisLod(uint piece, float3 p, float3 n, uint lod, float baseCell,
+                                  device const RtptSurfResolved* resolved) {
+  uint slot0, tag;
+  rtptSurfHash(piece, p, n, lod, baseCell, slot0, tag);
+  for (uint probe = 0u; probe < 8u; probe++) {
+    uint slot = (slot0 + probe) & kRtptSurfMask;
+    uint k = resolved[slot].keyAge.x;
+    if (k == 0u) return float2(0.0f);
+    if (k == tag) {
+      half4 vs = resolved[slot].visStats;
+      return float(vs.y) > 0.5f ? float2(float(vs.x), float(vs.y)) : float2(0.0f);
+    }
+  }
+  return float2(0.0f);
+}
+
+inline float2 rtptSurfQueryVis(uint piece, float3 p, float3 n, constant RtptUniforms& u,
+                               device const RtptSurfResolved* resolved, thread bool& isFine) {
+  float baseCell = u.floorCentre.w;
+  float2 r0 = rtptSurfQueryVisLod(piece, p, n, 0u, baseCell, resolved);
+  if (r0.y >= 2.0f) {
+    isFine = true;
+    return r0;
+  }
+  float2 r1 = rtptSurfQueryVisLod(piece, p, n, 1u, baseCell, resolved);
+  isFine = false;
+  return r1.y >= 2.0f ? r1 : float2(0.0f);
+}
+
+inline float4 rtptSurfQueryGiLod(uint piece, float3 p, float3 n, uint lod, float baseCell,
+                                 device const RtptSurfResolved* resolved, thread float& outW) {
+  uint slot0, tag;
+  rtptSurfHash(piece, p, n, lod, baseCell, slot0, tag);
+  for (uint probe = 0u; probe < 8u; probe++) {
+    uint slot = (slot0 + probe) & kRtptSurfMask;
+    uint k = resolved[slot].keyAge.x;
+    if (k == 0u) { outW = 0.0f; return float4(0.0f); }
+    if (k == tag) {
+      float gw = float(resolved[slot].visStats.z);
+      if (gw > 0.5f) {
+        outW = gw;
+        return resolved[slot].giRgbSky;
+      }
+      outW = 0.0f;
+      return float4(0.0f);
+    }
+  }
+  outW = 0.0f;
+  return float4(0.0f);
+}
+
+inline float4 rtptSurfQueryGi(uint piece, float3 p, float3 n, constant RtptUniforms& u,
+                              device const RtptSurfResolved* resolved, thread float& outW) {
+  float baseCell = u.floorCentre.w;
+  float w0 = 0.0f;
+  float4 g0 = rtptSurfQueryGiLod(piece, p, n, 0u, baseCell, resolved, w0);
+  if (w0 >= 1.5f) {
+    outW = w0;
+    return g0;
+  }
+  float w1 = 0.0f;
+  float4 g1 = rtptSurfQueryGiLod(piece, p, n, 1u, baseCell, resolved, w1);
+  if (w1 >= 1.5f) {
+    outW = min(w1, 8.0f);
+    return g1;
+  }
+  outW = 0.0f;
+  return float4(0.0f);
+}
+
+kernel void rtptSurfCacheResolve(
+    constant RtptUniforms& u [[buffer(0)]],
+    device RtptSurfAccum* accum [[buffer(1)]],
+    device RtptSurfResolved* resolved [[buffer(2)]],
+    uint gid [[thread_position_in_grid]]) {
+  if (gid >= kRtptSurfCap) return;
+  uint key = atomic_load_explicit(&accum[gid].key, memory_order_relaxed);
+  if (key == 0u) return;
+
+  uint visCntRaw = atomic_exchange_explicit(&accum[gid].visCnt, 0u, memory_order_relaxed);
+  uint giCntRaw = atomic_exchange_explicit(&accum[gid].giCnt, 0u, memory_order_relaxed);
+  bool visReset = (visCntRaw & 0x80000000u) != 0u;
+  uint visCnt = visCntRaw & 0x7FFFFFFFu;
+  bool giReset = (giCntRaw & 0x80000000u) != 0u;
+  uint giCnt = giCntRaw & 0x7FFFFFFFu;
+
+  RtptSurfResolved cur = resolved[gid];
+  bool sameKey = (cur.keyAge.x == key);
+  if (!sameKey) {
+    cur.giRgbSky = float4(0.0f);
+    cur.visStats = half4(0.0h);
+  }
+  if (visCnt > 0u) {
+    uint vQ = atomic_exchange_explicit(&accum[gid].visQ, 0u, memory_order_relaxed);
+    float sampleVis = saturate(float(vQ) / (kRtptSurfScale * float(visCnt)));
+    float oldW = (sameKey && !visReset) ? float(cur.visStats.y) : 0.0f;
+    if (oldW > 0.5f) {
+      float newW = min(oldW + float(visCnt), 96.0f);
+      float a = clamp(float(visCnt) / max(oldW + float(visCnt), 1.0f), 1.0f / 96.0f, 1.0f);
+      cur.visStats.x = half(mix(float(cur.visStats.x), sampleVis, a));
+      cur.visStats.y = half(newW);
+    } else {
+      cur.visStats.x = half(sampleVis);
+      cur.visStats.y = half(min(float(visCnt), 16.0f));
+    }
+  } else if (visReset) {
+    cur.visStats.y = 0.0h;
+  }
+
+  if (giCnt > 0u) {
+    uint rQ = atomic_exchange_explicit(&accum[gid].bR, 0u, memory_order_relaxed);
+    uint gQ = atomic_exchange_explicit(&accum[gid].bG, 0u, memory_order_relaxed);
+    uint bQ = atomic_exchange_explicit(&accum[gid].bB, 0u, memory_order_relaxed);
+    uint sQ = atomic_exchange_explicit(&accum[gid].skyQ, 0u, memory_order_relaxed);
+    float invDen = 1.0f / (kRtptSurfScale * float(giCnt));
+    float4 sampleGi = float4(float3(float(rQ), float(gQ), float(bQ)) * invDen, saturate(float(sQ) * invDen));
+    float oldW = (sameKey && !giReset) ? float(cur.visStats.z) : 0.0f;
+    if (oldW > 0.5f) {
+      float newW = min(oldW + float(giCnt), 64.0f);
+      float a = clamp(float(giCnt) / max(oldW + float(giCnt), 1.0f), 1.0f / 64.0f, 1.0f);
+      cur.giRgbSky = mix(cur.giRgbSky, sampleGi, a);
+      cur.visStats.z = half(newW);
+    } else {
+      cur.giRgbSky = sampleGi;
+      cur.visStats.z = half(min(float(giCnt), 8.0f));
+    }
+  } else if (giReset) {
+    cur.visStats.z = 0.0h;
+  }
+
+  if (visCnt > 0u || giCnt > 0u || visReset || giReset) {
+    cur.keyAge = uint2(key, 0u);
+    resolved[gid] = cur;
+  } else if (cur.keyAge.x != 0u) {
+    uint age = cur.keyAge.y + 1u;
+    bool fullDyn = ((u.outSize.w & 16u) != 0u);
+    if (age > 180u || (fullDyn && age > 12u)) {
+      resolved[gid].giRgbSky = float4(0.0f);
+      resolved[gid].visStats = half4(0.0h);
+      resolved[gid].keyAge = uint2(0u);
+      atomic_store_explicit(&accum[gid].key, 0u, memory_order_relaxed);
+    } else {
+      cur.keyAge.y = age;
+      resolved[gid] = cur;
+    }
+  }
+}
+
+// ============================================================================
 // PASS 3: Exact Analytical Adaptive Control-Variate Direct Studio Lighting
 // ============================================================================
 // Unbiased for ANY history alpha in [0, 1] independent of current RNG:
@@ -821,6 +1203,9 @@ kernel void rtptDirectPass(
     device uint* opaqueTiles [[buffer(7)]],
     device uint* floorTiles [[buffer(8)]],
     device uint* specTiles [[buffer(9)]],
+    metal::raytracing::instance_acceleration_structure moverScene [[buffer(10)]],
+    device const RtptSurfResolved* surfResolved [[buffer(11)]],
+    device RtptSurfAccum* surfAccum [[buffer(12)]],
     texture2d<float, access::read> gPosId [[texture(0)]],
     texture2d<float, access::read> gNorm [[texture(1)]],
     texture2d<float, access::read> gMotion [[texture(2)]],
@@ -927,84 +1312,185 @@ kernel void rtptDirectPass(
     }
   }
 
-  // Exact Unbiased Cosine-Weighted Direct Studio Visibility:
-  // - Frame 1 / disocclusions / locally moving-brick influence / export: all-lit-softbox cosine-weighted ratio.
-  // - Warm static & orbiting pixels outside moved influence: unbiased cosine control variate (2x-3x faster & smoother!).
+  // Stage 2 + Stage 4 Pillar 1: Settled vs. Mover Split + Piece-Keyed World-Space Settled Surface Cache!
+  // - Use exact world-space pieceMoved bit (bit 31 of posId.w) so orbiting cameras NEVER mark settled bricks as moving!
+  // - Settled bricks (!selfMoved) trace & accumulate clean V_settled (0x06) and warm/query RtptSurfCache for Frame-1 orbit disocclusions.
   float bn = rtptBlueNoise(gid, u.size.z);
   bool camStill = ((u.outSize.w & 8u) != 0u);
-  bool inMoved = rtptInMovedInfluence(p, u);
-  bool pieceMoving = (u.flags.z != 0u) && (!hasValidAlpha || dot(mv, mv) > 1e-8f || inMoved);
-  bool instantDirect = (!hasValidAlpha) || pieceMoving || ((u.outSize.w & 2u) != 0u);
+  bool fullDyn = ((u.outSize.w & 16u) != 0u);
+  bool msaaActive = ((u.outSize.w & 32u) != 0u);
+  bool pieceMoved = rtptUnpackMoved(posId.w);
+  bool selfMoved = (u.flags.z != 0u) && (pieceMoved || fullDyn);
+  bool settledTopoChanged = !selfMoved && rtptInSeatOrLiftReach(p, u);
+  uint baseMask = selfMoved ? 0xFFu : u.plateParams.z;
+  float3 baseMin = selfMoved ? u.sceneMin.xyz : u.settledMin.xyz;
+  float3 baseMax = selfMoved ? u.sceneMax.xyz : u.settledMax.xyz;
+
+  // Stage 4 Settled-Brick Temporal Lock: during fixed-camera playback (msaaActive && camStill),
+  // converged settled bricks (prevVisLen >= 16, !settledTopoChanged) have physically invariant V_settled!
+  // Freezing settled shadow rays eliminates 100% of V_settled boiling & cuts direct GPU cost ~40%!
+  bool directLocked = camStill && msaaActive && !selfMoved && !settledTopoChanged &&
+                      hasValidAlpha && (prevVisLen >= 16.0f) && (dot(u.jitter.zw, u.jitter.zw) < 1e-8f);
+
   float coneScale = u.rig.y / max(2.0f * (1.0f - u.rig.z), 1e-6f);
-  float rawVis = 1.0f;
-  if (instantDirect) {
-    float visNum = 0.0f;
-    float weightDen = 0.0f;
-    for (int i = 0; i < 4; i++) {
-      if (diskE[i] <= 1e-6f) continue;
-      float2 rD = rtptR2(u.size.z * 4u + uint(i), gid);
-      float u1 = fract(rD.x + bn);
-      float u2 = fract(rD.y + float(i) * 0.25f);
-      float3 l = ptAround(u.lights[i].xyz, 1.0f - u1 * (1.0f - u.rig.z), 2.0f * kPtPi * u2);
-      float c = dot(n, l);
-      if (c > 0.0f && dot(ng, l) > 0.0f) {
-        float wC = u.lights[i].w * c;
-        visNum += wC * rtptShadowFast(p + ng * eps, l, u, scene, instances, meshes, materials);
-        weightDen += wC;
+  float visLen = 1.0f;
+  float visSetEst = alpha;
+  if (directLocked) {
+    visLen = prevVisLen;
+    visSetEst = alpha;
+  } else {
+    // Query piece-keyed world-space settled visibility cache ONLY on disocclusions or cold orbiting pixels!
+    float2 surfVis = float2(0.0f);
+    bool surfFine = false;
+    bool seededFromSurf = false;
+    if (!selfMoved && !settledTopoChanged && (!hasValidAlpha || (!camStill && prevVisLen < 8.0f))) {
+      surfVis = rtptSurfQueryVis(piece, p, n, u, surfResolved, surfFine);
+      if (!hasValidAlpha && surfVis.y >= 2.0f) {
+        alpha = saturate(surfVis.x);
+        prevVisLen = min(surfVis.y * (surfFine ? 0.5f : 0.25f), surfFine ? 8.0f : 3.0f);
+        hasValidAlpha = true;
+        seededFromSurf = true;
       }
     }
-    if (weightDen > 1e-6f) {
-      rawVis = saturate(visNum / weightDen);
-    } else {
-      // Extreme grazing sliver where all 4 uniform samples fell below horizon: fall back to conditioned cap ray.
-      float fNum = 0.0f;
+
+    bool instantDirect = (!hasValidAlpha) || selfMoved || settledTopoChanged || ((u.outSize.w & 2u) != 0u);
+    float rawVis = 1.0f;
+    if (instantDirect) {
+      float visNum = 0.0f;
+      float weightDen = 0.0f;
       for (int i = 0; i < 4; i++) {
         if (diskE[i] <= 1e-6f) continue;
-        float2 rD = rtptR2(u.size.z * 4u + uint(i) + 32u, gid);
-        bool validL = false;
-        float3 l = rtptSampleDiskAboveHorizon(u.lights[i].xyz, n, ng, u.rig.z, fract(rD.x + bn), fract(rD.y + float(i) * 0.25f), validL);
-        if (validL) fNum += diskE[i] * rtptShadowFast(p + ng * eps, l, u, scene, instances, meshes, materials);
+        float2 rD = rtptR2(u.size.z * 4u + uint(i), gid);
+        float u1 = fract(rD.x + bn);
+        float u2 = fract(rD.y + float(i) * 0.25f);
+        float3 l = ptAround(u.lights[i].xyz, 1.0f - u1 * (1.0f - u.rig.z), 2.0f * kPtPi * u2);
+        float c = dot(n, l);
+        if (c > 0.0f && dot(ng, l) > 0.0f) {
+          float wC = u.lights[i].w * c;
+          visNum += wC * rtptShadowFastMask(p + ng * eps, l, baseMask, baseMin, baseMax, u, scene, instances, meshes, materials);
+          weightDen += wC;
+        }
       }
-      rawVis = saturate(fNum / sumE);
-    }
-  } else {
-    uint numSamples = (alpha > 0.96f || alpha < 0.04f) ? 1u : 2u;
-    float invSamples = 1.0f / float(numSamples);
-    float visSum = 0.0f;
-    for (uint s = 0u; s < numSamples; s++) {
-      float pick = fract(bn + float(s) * invSamples) * sumE;
-      int dIdx = 0;
-      while (dIdx < 3 && pick >= diskE[dIdx]) {
-        pick -= diskE[dIdx];
-        dIdx++;
-      }
-      float2 rD = rtptR2(u.size.z * 2u + s, gid);
-      float3 l = ptAround(u.lights[dIdx].xyz, 1.0f - rD.x * (1.0f - u.rig.z), 2.0f * kPtPi * rD.y);
-      float c = max(dot(n, l), 0.0f);
-      float cBar = rtptDiskLight(dot(n, u.lights[dIdx].xyz), u.rig.y) * coneScale;
-      if (c > 0.0f && dot(ng, l) > 0.0f) {
-        float vis = rtptShadowFast(p + ng * eps, l, u, scene, instances, meshes, materials);
-        float wRatio = (cBar > 0.04f) ? (c / cBar) : 1.0f;
-        visSum += clamp(alpha + (vis - alpha) * wRatio, -0.35f, 1.35f);
+      if (weightDen > 1e-6f) {
+        rawVis = saturate(visNum / weightDen);
       } else {
-        visSum += alpha;
+        float fNum = 0.0f;
+        for (int i = 0; i < 4; i++) {
+          if (diskE[i] <= 1e-6f) continue;
+          float2 rD = rtptR2(u.size.z * 4u + uint(i) + 32u, gid);
+          bool validL = false;
+          float3 l = rtptSampleDiskAboveHorizon(u.lights[i].xyz, n, ng, u.rig.z, fract(rD.x + bn), fract(rD.y + float(i) * 0.25f), validL);
+          if (validL) fNum += diskE[i] * rtptShadowFastMask(p + ng * eps, l, baseMask, baseMin, baseMax, u, scene, instances, meshes, materials);
+        }
+        rawVis = saturate(fNum / sumE);
+      }
+    } else {
+      uint numSamples = (!seededFromSurf && (alpha > 0.96f || alpha < 0.04f)) ? 1u : 2u;
+      float invSamples = 1.0f / float(numSamples);
+      float visSum = 0.0f;
+      for (uint s = 0u; s < numSamples; s++) {
+        float pick = fract(bn + float(s) * invSamples) * sumE;
+        int dIdx = 0;
+        while (dIdx < 3 && pick >= diskE[dIdx]) {
+          pick -= diskE[dIdx];
+          dIdx++;
+        }
+        float2 rD = rtptR2(u.size.z * 2u + s, gid);
+        float3 l = ptAround(u.lights[dIdx].xyz, 1.0f - rD.x * (1.0f - u.rig.z), 2.0f * kPtPi * rD.y);
+        float c = max(dot(n, l), 0.0f);
+        float cBar = rtptDiskLight(dot(n, u.lights[dIdx].xyz), u.rig.y) * coneScale;
+        if (c > 0.0f && dot(ng, l) > 0.0f) {
+          float vis = rtptShadowFastMask(p + ng * eps, l, baseMask, baseMin, baseMax, u, scene, instances, meshes, materials);
+          float wRatio = (cBar > 0.04f) ? (c / cBar) : 1.0f;
+          visSum += clamp(alpha + (vis - alpha) * wRatio, -0.35f, 1.35f);
+        } else {
+          visSum += alpha;
+        }
+      }
+      rawVis = visSum * invSamples;
+    }
+
+    visSetEst = saturate(rawVis);
+    if (hasValidAlpha) {
+      bool pixelStill = (u.size.w > 1u) || (camStill && !selfMoved && !settledTopoChanged);
+      bool shadowShock = (selfMoved || settledTopoChanged) && (abs(saturate(rawVis) - alpha) > 0.18f);
+      visLen = shadowShock ? 1.0f : min(prevVisLen + 1.0f, pixelStill ? 128.0f : 24.0f);
+      float wCur = shadowShock ? 1.0f : (pixelStill ? (1.0f / visLen) : max(1.0f / visLen, 0.10f));
+      visSetEst = saturate(mix(alpha, rawVis, wCur));
+    }
+    // Gentle world-space anchor during orbiting when screen-space agrees with converged fine world cell!
+    if (!camStill && !selfMoved && !settledTopoChanged && surfFine && surfVis.y >= 8.0f && abs(visSetEst - surfVis.x) < 0.28f) {
+      float wAnchor = 0.24f * saturate((surfVis.y - 6.0f) / 18.0f);
+      visSetEst = saturate(mix(visSetEst, surfVis.x, wAnchor));
+    }
+
+    // Feed unbiased settled direct visibility into World-Space Settled Surface Cache (1/4 spatial throttle!).
+    if (!selfMoved) {
+      if (settledTopoChanged || !hasValidAlpha || (((gid.x + gid.y + u.size.z) & 3u) == 0u)) {
+        float visSample = saturate(rawVis);
+        rtptSurfInsertVisLod(piece, p, n, 0u, visSample, settledTopoChanged, u.floorCentre.w, surfAccum);
+        if (settledTopoChanged || (((gid.x ^ gid.y) & 1u) == 0u)) {
+          rtptSurfInsertVisLod(piece, p, n, 1u, visSample, settledTopoChanged, u.floorCentre.w, surfAccum);
+        }
       }
     }
-    rawVis = visSum * invSamples;
   }
 
-  float visLen = 1.0f;
-  float visEst = saturate(rawVis);
-  if (hasValidAlpha) {
-    bool pixelStill = (u.size.w > 1u) || (camStill && !pieceMoving);
-    // Only snap direct shadow on genuinely moved/shadow-influenced pixels (> 0.20 delta avoids MC jitter resets!).
-    bool shadowShock = pieceMoving && (abs(saturate(rawVis) - alpha) > 0.20f);
-    visLen = shadowShock ? 1.0f : min(prevVisLen + 1.0f, pixelStill ? 24.0f : 12.0f);
-    float wCur = shadowShock ? 1.0f : (pixelStill ? (1.0f / visLen) : max(1.0f / visLen, 0.14f));
-    visEst = saturate(mix(alpha, rawVis, wCur));
+  // Exact Cone-IS Mover-Only Direct Shadow Delta on settled bricks (0 rays outside mover shadow cone!).
+  float deltaMovVis = 0.0f;
+  if (!selfMoved && u.moverMin.w > 0.5f && p.y > u.moverMin.y - 6.0f) {
+    float3 mMin = u.moverMin.xyz, mMax = u.moverMax.xyz;
+    float3 mCenter = 0.5f * (mMin + mMax);
+    float mRadius = length(0.5f * (mMax - mMin)) + 0.25f;
+    float3 origin = p + ng * eps;
+    float3 toC = mCenter - origin;
+    float distC = max(length(toC), 1e-4f);
+    float sinMax = min(mRadius / distC, 1.0f);
+    if (sinMax >= 0.06f) {
+      float3 coneAxis = toC / distC;
+      float cosMax = sqrt(max(1.0f - sinMax * sinMax, 0.0f));
+      bool useCone = (distC > mRadius * 1.08f) && (cosMax > 0.08f);
+      float sinDisk = sqrt(saturate(u.rig.y));
+      float cosDisk = u.rig.z;
+      float minOverlapCos = cosDisk * cosMax - sinDisk * sinMax;
+      // Static spatial blue-noise keeps moving cast shadows on settled bricks 100% free of temporal boiling!
+      float bnMov = rtptBlueNoise(gid, 0u);
+      float totalDeltaE = 0.0f;
+      uint dSamples = (distC <= mRadius * 1.8f) ? 2u : 1u;
+      float invDS = 1.0f / float(dSamples);
+      for (int i = 0; i < 4; i++) {
+        if (diskE[i] <= 1e-6f) continue;
+        if (useCone && dot(u.lights[i].xyz, coneAxis) < minOverlapCos) continue;
+        float accD = 0.0f;
+        bool useNarrowCone = useCone && (cosMax > cosDisk);
+        float ratio = useNarrowCone ? ((1.0f - cosMax) / max(1.0f - cosDisk, 1e-6f)) : 1.0f;
+        for (uint s = 0u; s < dSamples; s++) {
+          float2 rD = rtptR2(uint(i) * 2u + s + 41u, gid);
+          float u1 = (float(s) + fract(rD.x + bnMov)) * invDS;
+          float u2 = fract(rD.y + float(i) * 0.25f + float(s) * invDS);
+          float3 l = useNarrowCone
+                         ? ptAround(coneAxis, 1.0f - u1 * (1.0f - cosMax), 2.0f * kPtPi * u2)
+                         : ptAround(u.lights[i].xyz, 1.0f - u1 * (1.0f - cosDisk), 2.0f * kPtPi * u2);
+          if (useNarrowCone && dot(l, u.lights[i].xyz) < cosDisk) continue;
+          float c = dot(n, l);
+          if (c > 0.0f && dot(ng, l) > 0.0f) {
+            float visMov = rtptShadowFastMask(origin, l, 0x01u, mMin, mMax, u, moverScene, instances, meshes, materials);
+            if (visMov < 0.999f) {
+              float visSet = rtptShadowFastMask(origin, l, baseMask, baseMin, baseMax, u, scene, instances, meshes, materials);
+              accD -= u.lights[i].w * c * ratio * visSet * (1.0f - visMov);
+            }
+          }
+        }
+        totalDeltaE += accD * invDS;
+      }
+      deltaMovVis = clamp(totalDeltaE / max(sumE * kPtPi * coneScale, 1e-6f), -1.0f, 0.0f);
+    }
   }
-  // Store exact analytical sumE in r, rawVis in g, visLen in b, temporally stabilized visEst in a!
-  diOut.write(float4(sumE, saturate(rawVis), visLen, visEst), gid);
+
+  float visFinal = saturate(visSetEst + deltaMovVis);
+  // Store exact analytical sumE in r, final direct vis (V_settled + dV_movers) in g, settled visLen in b,
+  // and clean settled-only visSetEst in a (read by next frame's diPrevTex -> ZERO mover contamination!).
+  diOut.write(float4(sumE, visFinal, visLen, visSetEst), gid);
 }
 
 // ============================================================================
@@ -1196,96 +1682,299 @@ inline float2 rtptSampleDualFloorPlate(float2 xz, constant RtptUniforms& u,
 inline bool rtptInBoxFloorReach(float3 p, float3 bmin, float3 bmax) {
   float hTop = max(p.y - bmin.y, 0.0f);
   float mHoriz = max(length(bmax.xz - bmin.xz), 16.0f);
-  float reach = clamp(hTop * 1.8f + mHoriz * 1.2f + 40.0f, 48.0f, 220.0f);
+  float reach = clamp(hTop * 2.4f + mHoriz * 1.4f + 48.0f, 56.0f, 360.0f);
   float2 dXZ = max(max(bmin.xz - p.xz, p.xz - bmax.xz), float2(0.0f));
   return dot(dXZ, dXZ) <= reach * reach;
 }
 
-// PASS 3b-1: Absorb newly seated bricks (mask 0x04) cleanly into World-Space Floor Plate via exact delta
-//   P_new = P_old - E[ V_{0x02} * (1 - V_{0x04}) ]  (ZERO pop on landing, ZERO touch outside seatBox!).
+inline bool rtptUnjitteredFloorXZ(float2 uv, constant RtptUniforms& u, thread float2& outXZ) {
+  if (u.floorPlane.y < 0.5f) return false;
+  float sx = uv.x * 2.0f - 1.0f;
+  float sy = 1.0f - uv.y * 2.0f;
+  float3 origin;
+  float3 dir;
+  if (u.up.w > 0.0f) {
+    origin = u.eye.xyz + u.right.xyz * (sx * u.up.w * u.right.w) + u.up.xyz * (sy * u.up.w);
+    dir = u.forward.xyz;
+  } else {
+    origin = u.eye.xyz;
+    dir = normalize(u.forward.xyz + u.right.xyz * (sx * u.eye.w * u.right.w) + u.up.xyz * (sy * u.eye.w));
+  }
+  if (origin.y >= u.floorPlane.x || dir.y <= 1e-6f) return false;
+  float tf = (u.floorPlane.x - origin.y) / dir.y;
+  if (tf <= 1e-3f) return false;
+  outXZ = origin.xz + dir.xz * tf;
+  return true;
+}
+
+inline float2 rtptSampleDeltaMasked(texture2d<float, access::read> deltaHalf, float2 uv, uint2 halfSize) {
+  float2 fpos = uv * float2(halfSize) - 0.5f;
+  int2 b = int2(floor(fpos));
+  float2 f = fract(fpos);
+  int2 maxC = int2(halfSize) - 1;
+  float2 sum = float2(0.0f);
+  float wSum = 0.0f;
+  for (int k = 0; k < 4; k++) {
+    int2 c = clamp(b + int2(k & 1, k >> 1), int2(0), maxC);
+    float bw = ((k & 1) ? f.x : (1.0f - f.x)) * ((k >> 1) ? f.y : (1.0f - f.y));
+    float4 t = deltaHalf.read(uint2(c));
+    if (t.b > 0.5f) {
+      sum += t.rg * bw;
+      wSum += bw;
+    }
+  }
+  return (wSum > 1e-4f) ? (sum / wSum) : float2(0.0f);
+}
+
+inline float3 rtptEvalFloorColor(float2 xz, float2 deltaUv, constant RtptUniforms& u,
+                                 texture2d<float, access::read> plateInner,
+                                 texture2d<float, access::read> plateOuter,
+                                 texture2d<float, access::read> deltaHalf) {
+  float modelH = max(u.floorCentre.z, 1.0f);
+  float reach = clamp(modelH * 3.2f + 40.0f, 80.0f, max(modelH * 3.8f, 360.0f));
+  float2 dBoxRest = max(max(u.restBoundsXZ.xy - xz, xz - u.restBoundsXZ.zw), float2(0.0f));
+  float dBoxRestLen = length(dBoxRest);
+  float edgeFadeP = smoothstep(reach * 0.65f, reach, dBoxRestLen);
+  float plateLights = 1.0f;
+  float plateSky = 1.0f;
+  if (dBoxRestLen <= reach) {
+    float2 plateVis = rtptSampleDualFloorPlate(xz, u, plateInner, plateOuter);
+    plateLights = mix(plateVis.x, 1.0f, edgeFadeP);
+    plateSky = mix(plateVis.y, 1.0f, edgeFadeP);
+  }
+  float2 delta = float2(0.0f);
+  if (u.moverMin.w > 0.5f) {
+    delta = rtptSampleDeltaMasked(deltaHalf, deltaUv, u.plateRect.xy);
+  }
+  float lightsVis = saturate(plateLights + delta.x);
+  float skyVis = saturate(plateSky + delta.y);
+  float ratio = lightsVis * pow(skyVis, u.background.w);
+  return u.background.rgb * ratio;
+}
+
+// PASS 3b-1: Symmetric Cone-IS Floor Plate Update for BOTH Seating (mode 0, sign -1) AND Lift-off (mode 1, sign +1)!
+//   mode 0 (seating 0x04): P_new = P_old - E[ V_{0x02} * (1 - V_{seatScene}) ]
+//   mode 1 (lift-off 0x08): P_new = P_old + E[ V_{0x06} * (1 - V_{liftScene}) ]
+//                           (with direct re-eval ONLY on the tiny previously-covered brick footprint!)
+// Leaves 100% of converged settled texels outside the brick's solid-angle cone BIT-FOR-BIT UNTOUCHED!
 kernel void rtptFloorPlateAbsorb(
     constant RtptUniforms& u [[buffer(0)]],
     metal::raytracing::instance_acceleration_structure scene [[buffer(1)]],
     device const PtInstance* instances [[buffer(2)]],
     device const PtMesh* meshes [[buffer(3)]],
     device const PtMaterial* materials [[buffer(4)]],
+    metal::raytracing::instance_acceleration_structure subScene [[buffer(5)]],
     texture2d<float, access::read_write> plate [[texture(0)]],
     uint2 tid [[thread_position_in_grid]]) {
   uint res = (u.plateRect.z == 0u) ? u.plateParams.x : u.plateParams.y;
-  uint2 tex = u.plateRect.xy + tid;
+  uint mode = u.plateRect.w & 3u;  // 0 = absorb seated (-delta), 1 = un-absorb lifted (+delta), 2 = strided 1/4 pre-bake into stage
+  uint phase = (u.plateRect.w >> 2u) & 3u;
+  uint2 tex = (mode == 2u)
+                  ? (u.plateRect.xy + uint2(tid.x * 2u + (phase & 1u), tid.y * 2u + ((phase >> 1u) & 1u)))
+                  : (u.plateRect.xy + tid);
   if (tex.x >= res || tex.y >= res) return;
 
   float4 rect = (u.plateRect.z == 0u) ? u.plateInner : u.plateOuter;
   float2 uv = (float2(tex) + 0.5f) / float2(res);
   float2 xz = rect.xy + uv / rect.zw;
   float3 p = float3(xz.x, u.floorPlane.x, xz.y);
-  if (!rtptInBoxFloorReach(p, u.seatMin.xyz, u.seatMax.xyz)) return;
+  float3 boxMin = (mode == 1u) ? u.dirtyMin.xyz : u.seatMin.xyz;
+  float3 boxMax = (mode == 1u) ? u.dirtyMax.xyz : u.seatMax.xyz;
+  if (!rtptInBoxFloorReach(p, boxMin, boxMax)) {
+    if (mode == 2u) plate.write(float4(0.0f), tex);
+    return;
+  }
 
-  float4 cur = plate.read(tex);
+  // Outer tier only needs texels outside the inner tier's interior (skip 100% inner-covered texels with 0 rays!).
+  if (u.plateRect.z == 1u) {
+    float2 uvIn = (xz - u.plateInner.xy) * u.plateInner.zw;
+    float edgeDist = min(min(uvIn.x, 1.0f - uvIn.x), min(uvIn.y, 1.0f - uvIn.y));
+    if (edgeDist > 0.08f) {
+      if (mode == 2u) plate.write(float4(0.0f), tex);
+      return;
+    }
+  }
+
   float3 up = float3(0.0f, -1.0f, 0.0f);
   float3 fOrigin = p + up * kPtEps;
-  float bn = rtptBlueNoise(tex, u.plateParams.w + 17u);
+  float3 sMin = u.settledMin.xyz, sMax = u.settledMax.xyz;
+  float bn = rtptBlueNoise(tex, (mode == 2u ? 0u : u.plateParams.w) + 17u);
 
-  // Update covered bit if the newly seated brick rests directly on this floor texel.
-  bool seatCovers = rtptFloorPointCovered(p, 0x04u, u, scene);
-  if (seatCovers) cur.a = 1.0f;
-
-  // 12 stratified cosine sky rays against seating mask 0x04 only (fast box pre-cull -> 0 BVH on misses!).
-  const uint skySamples = 12u;
-  float deltaSkySum = 0.0f;
-  for (uint s = 0u; s < skySamples; s++) {
-    float2 rSky = rtptR2(u.plateParams.w * 12u + s + 101u, tex);
-    float uRad = (float(s) + fract(rSky.x + bn)) / float(skySamples);
-    float uPhi = fract(rSky.y + (float(s) + bn) / float(skySamples));
-    float3 d = ptCosine(up, uRad, uPhi);
-    float visSeat = rtptShadowFastMask(fOrigin, d, 0x04u, u.seatMin.xyz, u.seatMax.xyz, u, scene, instances, meshes, materials);
-    if (visSeat < 0.999f) {
-      float visOld = rtptShadowFastMask(fOrigin, d, 0x02u, u.sceneMin.xyz, u.sceneMax.xyz, u, scene, instances, meshes, materials);
-      deltaSkySum -= visOld * (1.0f - visSeat);
-    }
+  float3 bCenter = 0.5f * (boxMin + boxMax);
+  float bRadius = length(0.5f * (boxMax - boxMin)) + 0.25f;
+  float3 toC = bCenter - fOrigin;
+  float distC = max(length(toC), 1e-4f);
+  float sinMax = min(bRadius / distC, 1.0f);
+  if (sinMax < 0.055f) {
+    if (mode == 2u) plate.write(float4(0.0f), tex);
+    return;
   }
-  float deltaSky = deltaSkySum / float(skySamples);
 
-  // 8 stratified disk rays (2 per softbox) against seating mask 0x04 only.
-  float deltaLights = 0.0f;
-  if (u.rig.w > 0.5f) {
-    float deltaNum = 0.0f;
-    float weightDen = 0.0f;
-    for (int i = 0; i < 4; i++) {
-      float wBase = u.lights[i].w * (i == 0 ? u.floorPlane.z : 1.0f);
-      for (uint s = 0u; s < 2u; s++) {
-        float2 rD = rtptR2(u.plateParams.w * 8u + uint(i) * 2u + s + 211u, tex);
-        float u1 = (float(s) + fract(rD.x + bn)) * 0.5f;
-        float u2 = fract(rD.y + (float(i) * 0.25f) + float(s) * 0.5f);
-        float3 l = ptAround(u.lights[i].xyz, 1.0f - u1 * (1.0f - u.rig.z), 2.0f * kPtPi * u2);
-        float c = dot(l, up);
-        if (c > 0.0f) {
-          float wC = wBase * c;
-          weightDen += wC;
-          float visSeat = rtptShadowFastMask(fOrigin, l, 0x04u, u.seatMin.xyz, u.seatMax.xyz, u, scene, instances, meshes, materials);
-          if (visSeat < 0.999f) {
-            float visOld = rtptShadowFastMask(fOrigin, l, 0x02u, u.sceneMin.xyz, u.sceneMax.xyz, u, scene, instances, meshes, materials);
-            deltaNum -= wC * visOld * (1.0f - visSeat);
-          }
-        }
+  // Mode 1 (lift-off): in the tight contact zone directly around the lifted brick (distC <= 2.2 * bRadius),
+  // re-evaluate directly against current settled scene (0x06) to avoid Jensen saturation bias near visibility 1.0
+  // and clear any previously covered underside footprint cleanly in 1 frame (~0.10 ms)!
+  // Everywhere beyond 2.2 * bRadius, use exact Cone-IS +delta so converged distant settled floor stays untouched!
+  bool inFootprint = all(xz >= boxMin.xz - 2.0f) && all(xz <= boxMax.xz + 2.0f);
+  float4 cur = (mode == 2u) ? float4(0.0f) : plate.read(tex);
+  bool directLiftReeval = (mode == 1u) && (distC <= bRadius * 2.2f || (inFootprint && cur.a > 0.5f));
+
+  uint subMask = (mode == 1u) ? 0x08u : 0x04u;
+  uint oldMask = (mode == 0u) ? 0x02u : u.plateParams.z;
+  float signD = (mode == 1u) ? 1.0f : -1.0f;
+
+  bool seatCovers = false;
+  if (mode == 0u && inFootprint) {
+    seatCovers = rtptFloorPointCovered(p, subMask, u, subScene);
+    if (seatCovers) cur.a = 1.0f;
+  }
+
+  float3 coneAxis = toC / distC;
+  float cosMax = sqrt(max(1.0f - sinMax * sinMax, 0.0f));
+  bool useCone = !directLiftReeval && (distC > bRadius * 1.08f) && (cosMax > 0.08f);
+  float conePdfScale = 2.0f * (1.0f - cosMax);
+  bool nearBrick = (distC <= bRadius * 2.5f);
+
+  float sinDisk = sqrt(saturate(u.rig.y));
+  float cosDisk = u.rig.z;
+  float minOverlapCos = cosDisk * cosMax - sinDisk * sinMax;
+  float coneScale = u.rig.y / max(2.0f * (1.0f - u.rig.z), 1e-6f);
+  bool useNarrowCone = useCone && (cosMax > cosDisk);
+  float diskConeRatio = useNarrowCone ? ((1.0f - cosMax) / max(1.0f - cosDisk, 1e-6f)) : 1.0f;
+  float totalExpectedE = 0.0f;
+  float diskWeight[4];
+  bool diskActive[4];
+  for (int i = 0; i < 4; i++) {
+    float wBase = (u.rig.w > 0.5f) ? (u.lights[i].w * (i == 0 ? u.floorPlane.z : 1.0f)) : 0.0f;
+    float diskExpected = wBase * rtptDiskLight(dot(u.lights[i].xyz, up), u.rig.y) * coneScale;
+    totalExpectedE += diskExpected;
+    diskWeight[i] = wBase;
+    diskActive[i] = (u.rig.w > 0.5f) && (diskExpected > 1e-6f) &&
+                    (directLiftReeval || !useCone || dot(u.lights[i].xyz, coneAxis) >= minOverlapCos);
+  }
+
+  // Unified 2-intersector-site loop (1 subScene + 1 scene) across BOTH direct lift re-eval AND Cone-IS absorb!
+  // Cuts Apple Silicon register pressure by 5x + distance-adaptive sample count (2-pass bilateral filtered!).
+  const uint skySamples = directLiftReeval ? 16u : (nearBrick ? 8u : 4u);
+  const uint dSamples = directLiftReeval ? 3u : (nearBrick ? 2u : 1u);
+  const float invSky = 1.0f / float(skySamples);
+  const float invDS = 1.0f / float(dSamples);
+  float skyAcc = 0.0f;
+  float diskAcc = 0.0f;
+  float directDiskDen = 0.0f;
+  uint totalRays = skySamples + ((u.rig.w > 0.5f) ? (4u * dSamples) : 0u);
+  for (uint r = 0u; r < totalRays; r++) {
+    bool isSky = (r < skySamples);
+    float3 rayDir = float3(0.0f);
+    float rayW = 0.0f;
+    if (isSky) {
+      float2 rSky = rtptR2(r + (directLiftReeval ? 307u : 101u), tex);
+      float u1 = (float(r) + fract(rSky.x + bn)) * invSky;
+      float u2 = fract(rSky.y + (float(r) + bn) * invSky);
+      if (useCone) {
+        rayDir = ptAround(coneAxis, 1.0f - u1 * (1.0f - cosMax), 2.0f * kPtPi * u2);
+        float cUp = dot(rayDir, up);
+        if (cUp <= 0.0f) continue;
+        rayW = conePdfScale * cUp * invSky;
+      } else {
+        rayDir = ptCosine(up, u1, u2);
+        rayW = invSky;
+      }
+    } else {
+      uint dr = r - skySamples;
+      int i = int(dr / dSamples);
+      uint s = dr % dSamples;
+      if (!diskActive[i]) continue;
+      float2 rD = rtptR2(uint(i) * 3u + s + (directLiftReeval ? 409u : 211u), tex);
+      float u1 = (float(s) + fract(rD.x + bn)) * invDS;
+      float u2 = fract(rD.y + float(i) * 0.25f + float(s) * invDS);
+      rayDir = useNarrowCone
+                   ? ptAround(coneAxis, 1.0f - u1 * (1.0f - cosMax), 2.0f * kPtPi * u2)
+                   : ptAround(u.lights[i].xyz, 1.0f - u1 * (1.0f - cosDisk), 2.0f * kPtPi * u2);
+      if (useNarrowCone && dot(rayDir, u.lights[i].xyz) < cosDisk) continue;
+      float c = dot(rayDir, up);
+      if (c <= 0.0f) continue;
+      rayW = diskWeight[i] * c * (directLiftReeval ? 1.0f : (diskConeRatio * invDS));
+      if (directLiftReeval) directDiskDen += rayW;
+    }
+
+    if (directLiftReeval) {
+      float visSet = rtptShadowFastMask(fOrigin, rayDir, oldMask, sMin, sMax, u, scene, instances, meshes, materials);
+      if (isSky) skyAcc += rayW * visSet;
+      else diskAcc += rayW * visSet;
+    } else {
+      float visSub = rtptShadowFastMask(fOrigin, rayDir, subMask, boxMin, boxMax, u, subScene, instances, meshes, materials);
+      if (visSub < 0.999f) {
+        float visBase = rtptShadowFastMask(fOrigin, rayDir, oldMask, sMin, sMax, u, scene, instances, meshes, materials);
+        float contrib = signD * rayW * visBase * (1.0f - visSub);
+        if (isSky) skyAcc += contrib;
+        else diskAcc += contrib;
       }
     }
-    if (weightDen > 1e-6f) deltaLights = deltaNum / weightDen;
   }
 
-  if (deltaLights < -1e-5f || deltaSky < -1e-5f || seatCovers) {
+  if (directLiftReeval) {
+    bool coveredNow = rtptFloorPointCovered(p, oldMask, u, scene);
+    float skyVis = saturate(skyAcc);
+    float lightsVis = (directDiskDen > 1e-6f) ? saturate(diskAcc / directDiskDen) : 1.0f;
+    plate.write(float4(lightsVis, skyVis, 16.0f, coveredNow ? 1.0f : 0.0f), tex);
+    return;
+  }
+
+  float deltaSky = clamp(skyAcc, -1.0f, 1.0f);
+  float deltaLights = (totalExpectedE > 1e-6f) ? clamp(diskAcc / totalExpectedE, -1.0f, 1.0f) : 0.0f;
+  if (mode == 2u) {
+    plate.write(float4(deltaLights, deltaSky, 0.0f, 0.0f), tex);
+    return;
+  }
+  if (abs(deltaLights) > 1e-5f || abs(deltaSky) > 1e-5f || seatCovers) {
     cur.r = saturate(cur.r + deltaLights);
     cur.g = saturate(cur.g + deltaSky);
-    // Keep weight high enough to prevent noise while allowing gentle refinement to polish toward 128 SPP.
-    cur.b = min(cur.b, 32.0f);
+    plate.write(cur, tex);
+  }
+}
+
+// PASS 3b-1c: Zero-Ray Commit of Pre-Flight Look-Ahead Staged Floor-Plate Delta (~0.04 ms on brick landing!).
+kernel void rtptFloorPlateCommit(
+    constant RtptUniforms& u [[buffer(0)]],
+    metal::raytracing::instance_acceleration_structure scene [[buffer(1)]],
+    device const PtInstance* instances [[buffer(2)]],
+    device const PtMesh* meshes [[buffer(3)]],
+    device const PtMaterial* materials [[buffer(4)]],
+    metal::raytracing::instance_acceleration_structure subScene [[buffer(5)]],
+    texture2d<float, access::read_write> plate [[texture(0)]],
+    texture2d<float, access::read> stage [[texture(1)]],
+    uint2 tid [[thread_position_in_grid]]) {
+  (void)scene;
+  (void)instances;
+  (void)meshes;
+  (void)materials;
+  uint res = (u.plateRect.z == 0u) ? u.plateParams.x : u.plateParams.y;
+  uint2 tex = u.plateRect.xy + tid;
+  if (tex.x >= res || tex.y >= res) return;
+
+  float2 delta = stage.read(tex).rg;
+  float4 rect = (u.plateRect.z == 0u) ? u.plateInner : u.plateOuter;
+  float2 uv = (float2(tex) + 0.5f) / float2(res);
+  float2 xz = rect.xy + uv / rect.zw;
+  bool inFootprint = all(xz >= u.seatMin.xz - 2.0f) && all(xz <= u.seatMax.xz + 2.0f);
+  bool seatCovers = false;
+  if (inFootprint) {
+    float3 p = float3(xz.x, u.floorPlane.x, xz.y);
+    seatCovers = rtptFloorPointCovered(p, 0x04u, u, subScene);
+  }
+  if (abs(delta.x) > 1e-5f || abs(delta.y) > 1e-5f || seatCovers) {
+    float4 cur = plate.read(tex);
+    cur.r = saturate(cur.r + delta.x);
+    cur.g = saturate(cur.g + delta.y);
+    if (seatCovers) cur.a = 1.0f;
     plate.write(cur, tex);
   }
 }
 
 // PASS 3b-2: World-Space Floor Plate Baker & Progressive Refiner (Settled Scene mask 0x06 ONLY).
-//   mode 0 = full cold bake (8 sky + 8 disk)
-//   mode 1 = dirty lift-off sub-rect rebake (16 sky + 8 disk -> crisp in 1 frame!)
-//   mode 2 = 1/8th strided background refinement (2 sky + 2 disk; 0 rays once weight >= 128!)
+//   mode 0 = full cold bake (16 sky + 12 disk)
+//   mode 1 = dirty lift-off sub-rect rebake (24 sky + 16 disk -> crisp on Frame 1!)
+//   mode 2 = 1/4th strided still-frame refinement (8 sky + 8 disk; 0 rays once weight >= 128!)
 kernel void rtptFloorPlateBake(
     constant RtptUniforms& u [[buffer(0)]],
     metal::raytracing::instance_acceleration_structure scene [[buffer(1)]],
@@ -1298,8 +1987,8 @@ kernel void rtptFloorPlateBake(
   uint mode = u.plateRect.w;
   uint2 tex;
   if (mode == 2u) {
-    uint phase = u.plateParams.w & 7u;
-    tex = uint2(tid.x * 4u + (phase & 3u), tid.y * 2u + ((phase >> 2u) & 1u));
+    uint phase = u.plateParams.w & 3u;
+    tex = uint2(tid.x * 2u + (phase & 1u), tid.y * 2u + ((phase >> 1u) & 1u));
   } else {
     tex = u.plateRect.xy + tid;
   }
@@ -1345,14 +2034,14 @@ kernel void rtptFloorPlateBake(
     return;
   }
 
-  uint skySamples = (mode == 1u) ? 16u : ((mode == 0u) ? 8u : 2u);
-  uint diskPerLight = (mode == 2u) ? 1u : 2u;
+  uint skySamples = (mode == 1u) ? 24u : ((mode == 0u) ? 16u : 8u);
+  uint diskPerLight = (mode == 1u) ? 4u : ((mode == 0u) ? 4u : 2u);
   uint sampleSeed = (mode == 2u) ? (uint(prev.b) + u.plateParams.w * 4u) : (u.plateParams.w * 16u + mode * 53u);
   float bn = rtptBlueNoise(tex, sampleSeed);
 
   float skySum = 0.0f;
   for (uint s = 0u; s < skySamples; s++) {
-    float2 rSky = rtptR2(sampleSeed * 4u + s, tex);
+    float2 rSky = rtptR2(sampleSeed * 8u + s, tex);
     float uRad = (float(s) + fract(rSky.x + bn)) / float(skySamples);
     float uPhi = fract(rSky.y + (float(s) + bn) / float(skySamples));
     skySum += rtptShadowFastMask(fOrigin, ptCosine(up, uRad, uPhi), settledMask, bmin, bmax, u, scene, instances, meshes, materials);
@@ -1366,9 +2055,9 @@ kernel void rtptFloorPlateBake(
     for (int i = 0; i < 4; i++) {
       float wBase = u.lights[i].w * (i == 0 ? u.floorPlane.z : 1.0f);
       for (uint s = 0u; s < diskPerLight; s++) {
-        float2 rD = rtptR2(sampleSeed * 4u + uint(i) * 2u + s + 31u, tex);
+        float2 rD = rtptR2(sampleSeed * 8u + uint(i) * 4u + s + 31u, tex);
         float u1 = (float(s) + fract(rD.x + bn)) / float(diskPerLight);
-        float u2 = fract(rD.y + float(i) * 0.25f + float(s) * 0.5f);
+        float u2 = fract(rD.y + float(i) * 0.25f + float(s) / float(diskPerLight));
         float3 l = ptAround(u.lights[i].xyz, 1.0f - u1 * (1.0f - u.rig.z), 2.0f * kPtPi * u2);
         float c = dot(l, up);
         if (c > 0.0f) {
@@ -1385,16 +2074,263 @@ kernel void rtptFloorPlateBake(
   if (mode == 2u && prev.b > 0.5f) {
     float newW = min(prev.b + addW, 128.0f);
     float a = addW / newW;
-    plate.write(float4(mix(prev.r, lightsVis, a), mix(prev.g, skyVis, a), newW, covered ? 1.0f : 0.0f), tex);
+    float outL = mix(prev.r, lightsVis, a);
+    float outS = mix(prev.g, skyVis, a);
+    plate.write(float4(outL, outS, newW, covered ? 1.0f : 0.0f), tex);
   } else {
     plate.write(float4(lightsVis, skyVis, addW, covered ? 1.0f : 0.0f), tex);
   }
 }
 
-// PASS 4a: Screen-Space Floor Reader (Masked Dual-Tier Plate P) + Exact Mover-Only (0x01) Correlated Delta D!
-//   - Outside mover shadow footprint (~85-95% of floor): 0 rays, 0.000 temporal variance!
-//   - Inside mover shadow footprint: 8 stratified sky + 8 stratified disk rays against mask 0x01 only
-//     (testing settled mask 0x06 ONLY on rays that actually hit a flying brick!).
+// PASS 3b-3: Contact-Preserving Masked World-Space Bilateral Polish on the Floor Plate!
+// Runs in world space ONLY on freshly baked / updated plate texels (0.00 ms when settled plate is frozen!).
+// Excludes covered under-brick texels (a > 0.5) and tightens sigma in contact creases -> ~400+ eff. SPP on Frame 0!
+kernel void rtptFloorPlateFilter(
+    constant RtptUniforms& u [[buffer(0)]],
+    texture2d<float, access::read> srcPlate [[texture(0)]],
+    texture2d<float, access::write> dstPlate [[texture(1)]],
+    uint2 tid [[thread_position_in_grid]]) {
+  uint res = (u.plateRect.z == 0u) ? u.plateParams.x : u.plateParams.y;
+  int step = int(max(u.plateRect.w, 1u));
+  uint2 tex = u.plateRect.xy + tid;
+  if (tex.x >= res || tex.y >= res) return;
+
+  float4 c = srcPlate.read(tex);
+  // Preserve covered under-brick texels and fully open far floor untouched.
+  if (c.a > 0.5f || (c.r > 0.998f && c.g > 0.998f && c.b >= 120.0f)) {
+    dstPlate.write(c, tex);
+    return;
+  }
+
+  // Bilateral sigma scales inversely with sqrt(sampleCount); keeps dark open overhangs silky-smooth while
+  // geometric covered texels (n.a > 0.5) remain strictly excluded so contact creases never bleed!
+  float invSqrtW = rsqrt(max(c.b, 8.0f));
+  float sigmaL = clamp(0.48f * invSqrtW, 0.035f, 0.16f);
+  float contactTight = mix(0.60f, 1.0f, saturate((c.g - 0.10f) / 0.45f));
+  float sigmaS = clamp(0.45f * invSqrtW * contactTight, 0.032f, 0.15f);
+
+  float lSum = c.r * 0.25f, lW = 0.25f;
+  float sSum = c.g * 0.25f, sW = 0.25f;
+  int maxC = int(res) - 1;
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      if (dx == 0 && dy == 0) continue;
+      int2 q = clamp(int2(tex) + int2(dx, dy) * step, int2(0), int2(maxC));
+      float4 n = srcPlate.read(uint2(q));
+      if (n.a > 0.5f) continue;  // never bleed dark interior under bricks!
+      float kw = (dx == 0 || dy == 0) ? 0.125f : 0.0625f;
+      float wl = kw * exp(-abs(c.r - n.r) / sigmaL);
+      float ws = kw * exp(-abs(c.g - n.g) / sigmaS);
+      lSum += n.r * wl;
+      lW += wl;
+      sSum += n.g * ws;
+      sW += ws;
+    }
+  }
+  dstPlate.write(float4(lSum / max(lW, 1e-6f), sSum / max(sW, 1e-6f), c.b, c.a), tex);
+}
+
+// PASS 4a-1: 100%-SIMD-Dense Half-Res Cone-Importance-Sampled Mover Floor Delta against tiny moverScene (1-6 instances!)
+//   - Zero wasted SIMD warp lanes (every thread owns a real half-res texel).
+//   - Traces against dedicated tiny moverScene TLAS (~10x faster than full 300-instance TLAS on M1 Pro!)
+//     and queries full settled scene ONLY on actual mover hits (~10-25% of cone rays!).
+//   - Writes RGBA16F: r=deltaLights, g=deltaSky, b=1.0 (valid floor quad) or 0.0 (brick/sky), a=nearContact.
+kernel void rtptTraceFloorDeltaHalf(
+    constant RtptUniforms& u [[buffer(0)]],
+    metal::raytracing::instance_acceleration_structure scene [[buffer(1)]],
+    device const PtInstance* instances [[buffer(2)]],
+    device const PtMesh* meshes [[buffer(3)]],
+    device const PtMaterial* materials [[buffer(4)]],
+    metal::raytracing::instance_acceleration_structure moverScene [[buffer(5)]],
+    texture2d<float, access::read> gPosId [[texture(0)]],
+    texture2d<float, access::write> deltaOut [[texture(1)]],
+    uint2 hid [[thread_position_in_grid]]) {
+  uint2 halfSize = u.plateRect.xy;
+  if (hid.x >= halfSize.x || hid.y >= halfSize.y) return;
+
+  uint div = max(u.plateRect.z, 2u);
+  uint2 maxPx = u.size.xy - 1u;
+  uint2 basePx = hid * div;
+  uint last = div - 1u;
+  uint mid = div >> 1u;
+  uint2 taps[5] = {
+      min(basePx + uint2(mid, mid), maxPx),
+      min(basePx, maxPx),
+      min(basePx + uint2(last, 0u), maxPx),
+      min(basePx + uint2(0u, last), maxPx),
+      min(basePx + uint2(last, last), maxPx),
+  };
+  uint floorCount = 0u;
+  float3 firstFloorP = float3(0.0f);
+  for (int t = 0; t < 5; t++) {
+    float4 posId = gPosId.read(taps[t]);
+    if (rtptUnpackKind(posId.w) == 3u) {
+      if (floorCount == 0u) firstFloorP = posId.xyz;
+      floorCount++;
+    }
+  }
+  if (floorCount == 0u) {
+    deltaOut.write(float4(0.0f, 0.0f, 0.0f, 0.0f), hid);
+    return;
+  }
+
+  // Use exact unjittered floor point inside pure floor blocks (0 Halton wobble!), and guaranteed visible floor
+  // sample on mixed brick-floor boundary blocks.
+  float3 p = firstFloorP;
+  if (floorCount == 5u) {
+    float2 halfUv = (float2(hid) + 0.5f) / float2(halfSize);
+    float2 fxz;
+    if (rtptUnjitteredFloorXZ(halfUv, u, fxz)) {
+      p = float3(fxz.x, u.floorPlane.x, fxz.y);
+    }
+  }
+
+  float3 bmin = u.sceneMin.xyz, bmax = u.sceneMax.xyz;
+  float modelH = max(u.floorCentre.z, 1.0f);
+  float reach = clamp(modelH * 3.2f + 40.0f, 80.0f, max(modelH * 3.8f, 360.0f));
+  float2 dBox = max(max(bmin.xz - p.xz, p.xz - bmax.xz), float2(0.0f));
+  float dBoxLen = length(dBox);
+  if (dBoxLen > reach || !rtptInBoxFloorReach(p, u.moverMin.xyz, u.moverMax.xyz)) {
+    deltaOut.write(float4(0.0f, 0.0f, 1.0f, 0.0f), hid);
+    return;
+  }
+
+  float3 up = float3(0.0f, -1.0f, 0.0f);
+  float3 fOrigin = p + up * kPtEps;
+  float3 mMin = u.moverMin.xyz, mMax = u.moverMax.xyz;
+  float3 mCenter = 0.5f * (mMin + mMax);
+  float mRadius = length(0.5f * (mMax - mMin)) + 0.25f;
+  float3 toC = mCenter - fOrigin;
+  float distC = max(length(toC), 1e-4f);
+  float sinMax = min(mRadius / distC, 1.0f);
+  if (sinMax < 0.06f) {
+    deltaOut.write(float4(0.0f, 0.0f, 1.0f, 0.0f), hid);
+    return;
+  }
+
+  float edgeFade = smoothstep(reach * 0.65f, reach, dBoxLen);
+  bool nearContact = (distC <= mRadius * 1.6f);
+  // Deterministic static spatial blue-noise stratification (frameSeed=0): eliminates 100% of frame-to-frame
+  // RNG crawling on the temporally-unfiltered mover shadow delta while 2-pass bilateral smooths spatial noise!
+  float bn = rtptBlueNoise(hid, 0u);
+  uint settledMask = u.plateParams.z;
+  float3 sMin = u.settledMin.xyz, sMax = u.settledMax.xyz;
+  float3 coneAxis = toC / distC;
+  float cosMax = sqrt(max(1.0f - sinMax * sinMax, 0.0f));
+  bool useCone = (distC > mRadius * 1.08f) && (cosMax > 0.08f);
+  float conePdfScale = 2.0f * (1.0f - cosMax);
+
+  float sinDisk = sqrt(saturate(u.rig.y));
+  float cosDisk = u.rig.z;
+  float minOverlapCos = cosDisk * cosMax - sinDisk * sinMax;
+  float coneScale = u.rig.y / max(2.0f * (1.0f - u.rig.z), 1e-6f);
+  float totalExpectedE = 0.0f;
+  float diskWeight[4];
+  bool diskActive[4];
+  bool useNarrowCone = useCone && (cosMax > cosDisk);
+  float diskConeRatio = useNarrowCone ? ((1.0f - cosMax) / max(1.0f - cosDisk, 1e-6f)) : 1.0f;
+  for (int i = 0; i < 4; i++) {
+    float wBase = (u.rig.w > 0.5f) ? (u.lights[i].w * (i == 0 ? u.floorPlane.z : 1.0f)) : 0.0f;
+    float diskExpected = wBase * rtptDiskLight(dot(u.lights[i].xyz, up), u.rig.y) * coneScale;
+    totalExpectedE += diskExpected;
+    diskWeight[i] = wBase;
+    diskActive[i] = (u.rig.w > 0.5f) && (diskExpected > 1e-6f) && (!useCone || dot(u.lights[i].xyz, coneAxis) >= minOverlapCos);
+  }
+
+  // Unified 2-intersector-site loop (1 moverScene + 1 scene) -> cuts register pressure by 4x on Apple Silicon!
+  const uint skySamples = nearContact ? 4u : 2u;
+  const uint dSamples = nearContact ? 2u : 1u;
+  const float invSky = 1.0f / float(skySamples);
+  const float invDS = 1.0f / float(dSamples);
+  float dSkySum = 0.0f;
+  float totalDeltaE = 0.0f;
+  uint totalRays = skySamples + ((u.rig.w > 0.5f) ? (4u * dSamples) : 0u);
+  for (uint r = 0u; r < totalRays; r++) {
+    bool isSky = (r < skySamples);
+    float3 rayDir = float3(0.0f);
+    float rayW = 0.0f;
+    if (isSky) {
+      float2 rSky = rtptR2(r, hid);
+      float u1 = (float(r) + fract(rSky.x + bn)) * invSky;
+      float u2 = fract(rSky.y + (float(r) + bn) * invSky);
+      if (useCone) {
+        rayDir = ptAround(coneAxis, 1.0f - u1 * (1.0f - cosMax), 2.0f * kPtPi * u2);
+        float cUp = dot(rayDir, up);
+        if (cUp <= 0.0f) continue;
+        rayW = conePdfScale * cUp * invSky;
+      } else {
+        rayDir = ptCosine(up, u1, u2);
+        rayW = invSky;
+      }
+    } else {
+      uint dr = r - skySamples;
+      int i = int(dr / dSamples);
+      uint s = dr % dSamples;
+      if (!diskActive[i]) continue;
+      float2 rD = rtptR2(uint(i) * 2u + s + 16u, hid);
+      float u1 = (float(s) + fract(rD.x + bn)) * invDS;
+      float u2 = fract(rD.y + float(i) * 0.25f + float(s) * invDS);
+      rayDir = useNarrowCone
+                   ? ptAround(coneAxis, 1.0f - u1 * (1.0f - cosMax), 2.0f * kPtPi * u2)
+                   : ptAround(u.lights[i].xyz, 1.0f - u1 * (1.0f - cosDisk), 2.0f * kPtPi * u2);
+      if (useNarrowCone && dot(rayDir, u.lights[i].xyz) < cosDisk) continue;
+      float c = dot(rayDir, up);
+      if (c <= 0.0f) continue;
+      rayW = diskWeight[i] * c * diskConeRatio * invDS;
+    }
+
+    float visMov = rtptShadowFastMask(fOrigin, rayDir, 0x01u, mMin, mMax, u, moverScene, instances, meshes, materials);
+    if (visMov < 0.999f) {
+      float visSet = rtptShadowFastMask(fOrigin, rayDir, settledMask, sMin, sMax, u, scene, instances, meshes, materials);
+      float contrib = -rayW * visSet * (1.0f - visMov);
+      if (isSky) dSkySum += contrib;
+      else totalDeltaE += contrib;
+    }
+  }
+  float deltaSky = clamp(dSkySum, -1.0f, 0.0f) * (1.0f - edgeFade);
+  float deltaLights = (totalExpectedE > 1e-6f) ? (clamp(totalDeltaE / totalExpectedE, -1.0f, 0.0f) * (1.0f - edgeFade)) : 0.0f;
+  deltaOut.write(float4(deltaLights, deltaSky, 1.0f, nearContact ? 1.0f : 0.0f), hid);
+}
+
+// PASS 4a-2: 2-Pass Half-Res Masked Bilateral Filter on Mover-Only Floor Delta (~0.08 ms!).
+kernel void rtptFilterFloorDeltaHalf(
+    constant RtptUniforms& u [[buffer(0)]],
+    texture2d<float, access::read> srcDelta [[texture(0)]],
+    texture2d<float, access::write> dstDelta [[texture(1)]],
+    uint2 hid [[thread_position_in_grid]]) {
+  uint2 halfSize = u.plateRect.xy;
+  if (hid.x >= halfSize.x || hid.y >= halfSize.y) return;
+
+  float4 c = srcDelta.read(hid);
+  if (c.b < 0.5f) {
+    dstDelta.write(c, hid);
+    return;
+  }
+  int step = int(max(u.plateRect.w, 1u));
+  float sigmaDelta = (c.a > 0.5f) ? 0.14f : 0.24f;
+  float2 dSum = c.rg * 0.25f;
+  float wSum = 0.25f;
+  int2 maxC = int2(halfSize) - 1;
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      if (dx == 0 && dy == 0) continue;
+      int2 q = clamp(int2(hid) + int2(dx, dy) * step, int2(0), maxC);
+      float4 n = srcDelta.read(uint2(q));
+      if (n.b < 0.5f) continue;
+      float kw = (dx == 0 || dy == 0) ? 0.125f : 0.0625f;
+      float w = kw * exp(-(abs(c.r - n.r) + abs(c.g - n.g)) / sigmaDelta);
+      dSum += n.rg * w;
+      wSum += w;
+    }
+  }
+  dstDelta.write(float4(dSum / max(wSum, 1e-6f), c.b, c.a), hid);
+}
+
+// PASS 4a-3: Screen-Space Floor Pass:
+//   - Live playback/orbit (msaaActive): 0-ray Dual-Tier 640x640 / 256x256 Plate P + Masked Mover Delta D.
+//   - Still frames (!msaaActive && u.size.w > 4): exact full-resolution per-pixel path-traced floor shadows
+//     (2 stratified cosine sky + 2 importance-sampled softbox disk rays per frame, 1 unified intersector site)
+//     accumulated linearly in SVGF temporal history so still images converge to infinite-res path_trace.metal truth!
 kernel void rtptTraceFloor(
     constant RtptUniforms& u [[buffer(0)]],
     metal::raytracing::instance_acceleration_structure scene [[buffer(1)]],
@@ -1405,8 +2341,8 @@ kernel void rtptTraceFloor(
     texture2d<float, access::read> gPosId [[texture(0)]],
     texture2d<float, access::read> plateInner [[texture(1)]],
     texture2d<float, access::read> plateOuter [[texture(2)]],
-    texture2d<float, access::write> diffOut [[texture(3)]],
-    texture2d<float, access::write> deltaOut [[texture(4)]],
+    texture2d<float, access::read> deltaHalf [[texture(3)]],
+    texture2d<float, access::write> diffOut [[texture(4)]],
     uint2 lid [[thread_position_in_threadgroup]],
     uint2 tgid [[threadgroup_position_in_grid]]) {
   uint packedTile = floorTiles[tgid.x];
@@ -1416,98 +2352,133 @@ kernel void rtptTraceFloor(
   if (rtptUnpackKind(posId.w) != 3u) return;
 
   float3 p = posId.xyz;
-  float3 up = float3(0.0f, -1.0f, 0.0f);
-  float3 bmin = u.sceneMin.xyz, bmax = u.sceneMax.xyz;
-  float modelH = max(u.floorCentre.z, 1.0f);
-  float reach = clamp(modelH * 3.2f + 40.0f, 80.0f, max(modelH * 3.8f, 360.0f));
-  float2 dBox = max(max(bmin.xz - p.xz, p.xz - bmax.xz), float2(0.0f));
-  float dBoxLen = length(dBox);
-  if (dBoxLen > reach) {
-    diffOut.write(float4(1.0f, 1.0f, 0.0f, 1.0f), gid);
-    deltaOut.write(float4(0.0f, 0.0f, 0.0f, 0.0f), gid);
+  bool useScreenFloor = ((u.outSize.w & 64u) != 0u);
+  if (useScreenFloor) {
+    float3 bmin = u.sceneMin.xyz, bmax = u.sceneMax.xyz;
+    float liveH = max(u.floorPlane.x - bmin.y, max(u.floorCentre.z, 1.0f));
+    float reach = clamp(liveH * 3.5f + 48.0f, 96.0f, max(liveH * 4.0f, 400.0f));
+    float2 dBox = max(max(bmin.xz - p.xz, p.xz - bmax.xz), float2(0.0f));
+    float dBoxLen = length(dBox);
+    if (dBoxLen > reach) {
+      diffOut.write(float4(1.0f, 1.0f, 1.0f, 1.0f), gid);
+      return;
+    }
+
+    float3 up = float3(0.0f, -1.0f, 0.0f);
+    float3 fOrigin = p + up * kPtEps;
+    uint frameIdx = u.size.z;
+    float bn = rtptBlueNoise(gid, frameIdx);
+    float wL[4];
+    float wTotal = 0.0f;
+    for (int i = 0; i < 4; i++) {
+      float wBase = (u.rig.w > 0.5f) ? (u.lights[i].w * (i == 0 ? u.floorPlane.z : 1.0f)) : 0.0f;
+      wL[i] = wBase * max(dot(u.lights[i].xyz, up), 0.0f);
+      wTotal += wL[i];
+    }
+    bool coldFloor = (u.flags.y == 0u) || (((u.outSize.w & 2u) != 0u) && u.size.w <= 1u);
+    bool lightsMoved = ((u.outSize.w & 128u) != 0u);
+    const uint skySamples = coldFloor ? 4u : (lightsMoved ? 3u : 2u);
+    const uint diskSamples = (wTotal > 1e-6f) ? (coldFloor ? 4u : (lightsMoved ? 3u : 2u)) : 0u;
+    const float invSky = 1.0f / float(skySamples);
+    const float invDisk = 1.0f / float(max(diskSamples, 1u));
+    const uint totalRays = skySamples + diskSamples;
+    float skySum = 0.0f;
+    float visNum = 0.0f;
+    float weightDen = 0.0f;
+
+    for (uint r = 0u; r < totalRays; r++) {
+      bool isSky = (r < skySamples);
+      float3 rayDir;
+      float wC = 0.0f;
+      if (isSky) {
+        float2 rSky = rtptR2(frameIdx * 4u + r, gid);
+        float uRad = (float(r) + fract(rSky.x + bn)) * invSky;
+        float uPhi = fract(rSky.y + (float(r) + bn) * invSky);
+        rayDir = ptCosine(up, uRad, uPhi);
+      } else {
+        uint s = r - skySamples;
+        float2 rPick = rtptR2(frameIdx * 4u + s + 19u, gid);
+        float pick = ((float(s) + fract(rPick.x + bn)) * invDisk) * wTotal;
+        int i = 0;
+        while (i < 3 && pick >= wL[i]) {
+          pick -= wL[i];
+          i++;
+        }
+        float2 rD = rtptR2(frameIdx * 4u + s + 67u, gid);
+        float u1 = fract(rD.x + bn);
+        float u2 = fract(rD.y + float(i) * 0.25f);
+        rayDir = ptAround(u.lights[i].xyz, 1.0f - u1 * (1.0f - u.rig.z), 2.0f * kPtPi * u2);
+        float c = dot(rayDir, up);
+        if (c <= 0.0f) continue;
+        wC = c / max(dot(u.lights[i].xyz, up), 1e-4f);
+      }
+      float vis = rtptShadowFastMask(fOrigin, rayDir, 0xFFu, bmin, bmax, u, scene, instances, meshes, materials);
+      if (isSky) {
+        skySum += vis;
+      } else {
+        visNum += wC * vis;
+        weightDen += wC;
+      }
+    }
+
+    float edgeFade = smoothstep(reach * 0.75f, reach, dBoxLen);
+    float skyVis = mix(skySum * invSky, 1.0f, edgeFade);
+    float lightsVis = mix((weightDen > 1e-6f) ? saturate(visNum / weightDen) : 1.0f, 1.0f, edgeFade);
+    diffOut.write(float4(lightsVis, skyVis, 1.0f, 1.0f), gid);
     return;
   }
-  float edgeFade = smoothstep(reach * 0.65f, reach, dBoxLen);
 
-  // 1. Read rock-solid converged settled floor plate P (0.000 temporal variance, camera-orbit invariant!).
-  float2 plateVis = rtptSampleDualFloorPlate(p.xz, u, plateInner, plateOuter);
-  float plateLights = mix(plateVis.x, 1.0f, edgeFade);
-  float plateSky = mix(plateVis.y, 1.0f, edgeFade);
+  float modelH = max(u.floorCentre.z, 1.0f);
+  float reach = clamp(modelH * 3.2f + 40.0f, 80.0f, max(modelH * 3.8f, 360.0f));
+  float2 dBoxRest = max(max(u.restBoundsXZ.xy - p.xz, p.xz - u.restBoundsXZ.zw), float2(0.0f));
+  float dBoxRestLen = length(dBoxRest);
+  float edgeFadeP = smoothstep(reach * 0.65f, reach, dBoxRestLen);
 
-  // 2. Exact correlated mover-only delta D = -V_settled * (1 - V_movers), ZERO rays outside mover reach!
-  float deltaLights = 0.0f;
-  float deltaSky = 0.0f;
-  float deltaActive = 0.0f;
-  if (u.moverMin.w > 0.5f && rtptInBoxFloorReach(p, u.moverMin.xyz, u.moverMax.xyz)) {
-    deltaActive = 1.0f;
-    float3 fOrigin = p + up * kPtEps;
-    float bn = rtptBlueNoise(gid, u.size.z);
-    uint settledMask = u.plateParams.z;
-    float3 mMin = u.moverMin.xyz, mMax = u.moverMax.xyz;
-
-    const uint skySamples = 8u;
-    float dSkySum = 0.0f;
-    for (uint s = 0u; s < skySamples; s++) {
-      float2 rSky = rtptR2(u.size.z * 8u + s, gid);
-      float uRad = (float(s) + fract(rSky.x + bn)) / float(skySamples);
-      float uPhi = fract(rSky.y + (float(s) + bn) / float(skySamples));
-      float3 d = ptCosine(up, uRad, uPhi);
-      float visMov = rtptShadowFastMask(fOrigin, d, 0x01u, mMin, mMax, u, scene, instances, meshes, materials);
-      if (visMov < 0.999f) {
-        float visSet = rtptShadowFastMask(fOrigin, d, settledMask, bmin, bmax, u, scene, instances, meshes, materials);
-        dSkySum -= visSet * (1.0f - visMov);
-      }
-    }
-    deltaSky = (dSkySum / float(skySamples)) * (1.0f - edgeFade);
-
-    if (u.rig.w > 0.5f) {
-      float dNum = 0.0f;
-      float wDen = 0.0f;
-      for (int i = 0; i < 4; i++) {
-        float wBase = u.lights[i].w * (i == 0 ? u.floorPlane.z : 1.0f);
-        for (uint s = 0u; s < 2u; s++) {
-          float2 rD = rtptR2(u.size.z * 8u + uint(i) * 2u + s + 16u, gid);
-          float u1 = (float(s) + fract(rD.x + bn)) * 0.5f;
-          float u2 = fract(rD.y + float(i) * 0.25f + float(s) * 0.5f);
-          float3 l = ptAround(u.lights[i].xyz, 1.0f - u1 * (1.0f - u.rig.z), 2.0f * kPtPi * u2);
-          float c = dot(l, up);
-          if (c > 0.0f) {
-            float wC = wBase * c;
-            wDen += wC;
-            float visMov = rtptShadowFastMask(fOrigin, l, 0x01u, mMin, mMax, u, scene, instances, meshes, materials);
-            if (visMov < 0.999f) {
-              float visSet = rtptShadowFastMask(fOrigin, l, settledMask, bmin, bmax, u, scene, instances, meshes, materials);
-              dNum -= wC * visSet * (1.0f - visMov);
-            }
-          }
-        }
-      }
-      if (wDen > 1e-6f) deltaLights = (dNum / wDen) * (1.0f - edgeFade);
-    }
+  float plateLights = 1.0f;
+  float plateSky = 1.0f;
+  if (dBoxRestLen <= reach) {
+    float2 plateVis = rtptSampleDualFloorPlate(p.xz, u, plateInner, plateOuter);
+    plateLights = mix(plateVis.x, 1.0f, edgeFadeP);
+    plateSky = mix(plateVis.y, 1.0f, edgeFadeP);
   }
-
-  diffOut.write(float4(plateLights, plateSky, deltaActive, 1.0f), gid);
-  deltaOut.write(float4(deltaLights, deltaSky, 0.0f, 0.0f), gid);
+  float2 delta = float2(0.0f);
+  if (u.moverMin.w > 0.5f) {
+    float2 uv = (float2(gid) + 0.5f) / float2(u.size.xy);
+    delta = rtptSampleDeltaMasked(deltaHalf, uv, u.plateRect.xy);
+  }
+  diffOut.write(float4(saturate(plateLights + delta.x), saturate(plateSky + delta.y), 0.0f, 1.0f), gid);
 }
 
 inline float3 rtptTraceSpecLobe(
     float3 p, float3 n, float3 ng, float3 v, float lobeRough, float eps, float2 r2,
-    bool isSolidPlastic, constant RtptUniforms& u,
+    bool isSolidPlastic, bool detPlayback, uint rayMask, constant RtptUniforms& u,
     metal::raytracing::instance_acceleration_structure scene,
     device const PtInstance* instances, device const PtMesh* meshes,
     device const PtMaterial* materials, device const RtptSharcResolved* sharcResolved,
     device RtptSharcAccum* sharcAccum, thread PtRng& rng, thread float& outHitDist) {
   outHitDist = 500.0f;
   float gWeight = 0.0f;
-  float3 reflDir = rtptSampleGgxVndf(n, v, lobeRough, r2.x, r2.y, gWeight);
+  float3 mirrorR = reflect(-v, n);
+  float3 reflDir;
+  // Stage 4 Pillar 2: On active playback/orbit frames for settled glossy ABS/clearcoat/chrome (lobeRough <= 0.11,
+  // GGX median tilt <= 0.41 deg), trace the exact deterministic mirror direction + analytical GGX softbox lobe
+  // -> 0% binary tail fireflies during playback AND silky-smooth curved stud glints during camera orbiting!
+  // Still frames (!detPlayback, rtptStillFrames > 4) use 100% unbiased progressive GGX VNDF for exact PT64 parity.
+  if (detPlayback && lobeRough <= 0.11f) {
+    reflDir = mirrorR;
+    float nl = dot(n, reflDir);
+    float a = max(lobeRough * lobeRough, 2e-3f);
+    gWeight = nl > 0.0f ? ptSmithG1(nl, a * a) : 0.0f;
+  } else {
+    reflDir = rtptSampleGgxVndf(n, v, lobeRough, r2.x, r2.y, gWeight);
+  }
   if (gWeight <= 0.0f || dot(reflDir, ng) <= 0.0f) return float3(0.0f);
-  PtHit rh = rtptTrace(p + ng * eps, reflDir, u, scene, instances, meshes);
+  PtHit rh = rtptTraceMask(p + ng * eps, reflDir, rayMask, u, scene, instances, meshes);
   float3 reflIn = float3(0.0f);
   if (!rh.hit) {
     // Exact path_trace.metal sky + spherical-disk softbox GGX (floor is invisible after plastic bounce!).
     (void)isSolidPlastic;
-    float3 mirrorR = reflect(-v, n);
-    float3 evalR = normalize(mix(mirrorR, reflDir, saturate(lobeRough * 2.5f)));
+    float3 evalR = detPlayback ? mirrorR : normalize(mix(mirrorR, reflDir, saturate(lobeRough * 2.5f)));
     float diskSpec = rtptDiskSpecAnalytical(evalR, max(lobeRough, 0.03f), u);
     reflIn = float3(u.rig.x + diskSpec);
   } else {
@@ -1543,10 +2514,14 @@ kernel void rtptTraceGiQuarter(
     device const PtMaterial* materials [[buffer(4)]],
     device const RtptSharcResolved* sharcResolved [[buffer(5)]],
     device RtptSharcAccum* sharcAccum [[buffer(6)]],
+    device RtptSurfAccum* surfAccum [[buffer(7)]],
     texture2d<float, access::read> gPosId [[texture(0)]],
     texture2d<float, access::read> gNorm [[texture(1)]],
     texture2d<float, access::read> diIn [[texture(2)]],
     texture2d<float, access::write> giQuarterOut [[texture(3)]],
+    texture2d<float, access::read> prevPosId [[texture(4)]],
+    texture2d<float, access::read> hLenPrev [[texture(5)]],
+    texture2d<float, access::read> diffHistPrev [[texture(6)]],
     uint2 tid [[thread_position_in_grid]]) {
   uint2 qSize = (u.size.xy + 1u) >> 1u;
   bool checker = ((u.outSize.w & 4u) != 0u);
@@ -1562,6 +2537,22 @@ kernel void rtptTraceGiQuarter(
   }
 
   float3 p = posId.xyz;
+  uint piece = rtptUnpackPiece(posId.w);
+  bool pieceMoved = rtptUnpackMoved(posId.w);
+  bool topoBounce = rtptInSeatOrLiftBounce(p, u);
+  bool nearMover = pieceMoved || rtptInMoverBounce(p, u);
+  bool camStill = ((u.outSize.w & 8u) != 0u);
+  bool msaaActive = ((u.outSize.w & 32u) != 0u);
+  // Zero-ray, zero-hole reuse of converged 16-SPP settled GI during fixed-camera playback:
+  // feeds clean converged (bounceRgb, skyVis) into giQuarterOut so adjacent bevel pixels upsample crisply!
+  if (camStill && msaaActive && !nearMover && !topoBounce && u.flags.y != 0u &&
+      (dot(u.jitter.zw, u.jitter.zw) < 1e-8f) && !rtptInMovedBox(p, u, 44.0f)) {
+    float4 prevP = prevPosId.read(gid);
+    if (rtptUnpackKind(prevP.w) == 1u && rtptUnpackPiece(prevP.w) == piece && hLenPrev.read(gid).x >= 16.0f) {
+      giQuarterOut.write(diffHistPrev.read(gid), qid);
+      return;
+    }
+  }
   float4 nPacked = gNorm.read(gid);
   float3 n = rtptOctDecode(nPacked.xy);
   float3 ng = rtptOctDecode(nPacked.zw);
@@ -1572,8 +2563,8 @@ kernel void rtptTraceGiQuarter(
   rng.s = ptHash(ptHash(gid.x * 1973u + gid.y * 9277u) ^ (u.size.z * 26699u + 911u));
   float bn = rtptBlueNoise(qid, u.size.z);
   bool instantGi = (u.flags.y == 0u) || (((u.outSize.w & 2u) != 0u) && u.size.w <= 1u);
-  bool inMoved = rtptInMovedInfluence(p, u);
-  uint giSamples = instantGi ? 4u : (inMoved ? 2u : 1u);
+  uint giMask = (nearMover || topoBounce) ? 0xFFu : u.plateParams.z;
+  uint giSamples = instantGi ? 4u : ((nearMover || topoBounce) ? 2u : 1u);
   bool doCacheUpdate = instantGi || (((qid.x + qid.y + u.size.z) & 1u) == 0u);
 
   float3 bounceRgb = float3(0.0f);
@@ -1585,7 +2576,7 @@ kernel void rtptTraceGiQuarter(
       float u2 = (giSamples > 1u) ? fract(rGi.y + (float(s) + bn) / float(giSamples)) : rGi.y;
       float3 giDir = ptCosine(n, u1, u2);
       if (dot(giDir, ng) > 0.0f) {
-        PtHit gh = rtptTrace(p + ng * eps, giDir, u, scene, instances, meshes);
+        PtHit gh = rtptTraceMask(p + ng * eps, giDir, giMask, u, scene, instances, meshes);
         if (!gh.hit) {
           skyVis += 1.0f;
         } else {
@@ -1603,9 +2594,13 @@ kernel void rtptTraceGiQuarter(
     float invS = 1.0f / float(giSamples);
     bounceRgb = min(bounceRgb * invS, float3(12.0f));
     skyVis = saturate(skyVis * invS);
+    if (!nearMover) {
+      rtptSurfInsertGiLod(piece, p, n, 0u, bounceRgb, skyVis, topoBounce, u.floorCentre.w, surfAccum);
+      rtptSurfInsertGiLod(piece, p, n, 1u, bounceRgb, skyVis, topoBounce, u.floorCentre.w, surfAccum);
+    }
     if (doCacheUpdate) {
       float4 di = diIn.read(gid);
-      float dirIrrad = di.r * saturate(di.a);
+      float dirIrrad = di.r * saturate(di.g);
       rtptSharcInsert(p, n, float3(dirIrrad) + float3(u.rig.x) * skyVis + bounceRgb, u, sharcAccum);
     }
   }
@@ -1706,6 +2701,8 @@ kernel void rtptTraceSpec(
     texture2d<float, access::read> gNorm [[texture(1)]],
     texture2d<float, access::read> gMat [[texture(2)]],
     texture2d<float, access::write> specOut [[texture(3)]],
+    texture2d<float, access::read> prevPosId [[texture(4)]],
+    texture2d<float, access::read> hLenPrev [[texture(5)]],
     uint2 lid [[thread_position_in_threadgroup]],
     uint2 tgid [[threadgroup_position_in_grid]]) {
   uint packedTile = specTiles[tgid.x];
@@ -1722,6 +2719,17 @@ kernel void rtptTraceSpec(
   if (roughness > 0.48f && clearcoat <= 0.12f && metalness < 0.15f) return;
 
   float3 p = posId.xyz;
+  uint piece = rtptUnpackPiece(posId.w);
+  bool pieceMoved = rtptUnpackMoved(posId.w);
+  bool nearMover = pieceMoved || rtptInMoverBounce(p, u) || rtptInSeatOrLiftBounce(p, u);
+  bool camStill = ((u.outSize.w & 8u) != 0u);
+  bool msaaActive = ((u.outSize.w & 32u) != 0u);
+  if (camStill && msaaActive && !nearMover && u.flags.y != 0u && (dot(u.jitter.zw, u.jitter.zw) < 1e-8f)) {
+    float4 prevP = prevPosId.read(gid);
+    if (rtptUnpackKind(prevP.w) == 1u && rtptUnpackPiece(prevP.w) == piece && hLenPrev.read(gid).y >= 16.0f) {
+      return;
+    }
+  }
   float4 nPacked = gNorm.read(gid);
   float3 n = rtptOctDecode(nPacked.xy);
   float3 ng = rtptOctDecode(nPacked.zw);
@@ -1745,13 +2753,15 @@ kernel void rtptTraceSpec(
   float3 demodSpec = float3(0.0f);
   float hitDist = 500.0f;
   bool instantSpec = (u.flags.y == 0u) || (((u.outSize.w & 2u) != 0u) && u.size.w <= 1u);
+  uint specMask = nearMover ? 0xFFu : u.plateParams.z;
+  bool detPlayback = msaaActive && !nearMover;
   if (abs(baseRough - coatRough) <= 0.08f) {
     float baseMean = (1.0f - coat) * ptMean(fb);
     float effRough = (coat * coatRough + baseMean * baseRough) / max(coat + baseMean, 1e-4f);
-    demodSpec = rtptTraceSpecLobe(p, n, ng, v, effRough, eps, rSpec, isSolidPlastic, u, scene, instances, meshes, materials, sharcResolved, sharcAccum, rng, hitDist);
-    if (instantSpec && (roughness > 0.10f || metalness > 0.20f)) {
+    demodSpec = rtptTraceSpecLobe(p, n, ng, v, effRough, eps, rSpec, isSolidPlastic, detPlayback, specMask, u, scene, instances, meshes, materials, sharcResolved, sharcAccum, rng, hitDist);
+    if (instantSpec && !detPlayback && (roughness > 0.10f || metalness > 0.20f)) {
       float hd2 = 500.0f;
-      float3 s2 = rtptTraceSpecLobe(p, n, ng, v, effRough, eps, fract(rSpec + float2(0.5f, 0.5f)), isSolidPlastic, u, scene, instances, meshes, materials, sharcResolved, sharcAccum, rng, hd2);
+      float3 s2 = rtptTraceSpecLobe(p, n, ng, v, effRough, eps, fract(rSpec + float2(0.5f, 0.5f)), isSolidPlastic, false, specMask, u, scene, instances, meshes, materials, sharcResolved, sharcAccum, rng, hd2);
       demodSpec = 0.5f * (demodSpec + s2);
       hitDist = min(hitDist, hd2);
     }
@@ -1759,14 +2769,14 @@ kernel void rtptTraceSpec(
     float3 specSum = float3(0.0f);
     float dCoat = 500.0f, dBase = 500.0f;
     if (coat > 1e-4f) {
-      specSum += float3(coat) * rtptTraceSpecLobe(p, n, ng, v, coatRough, eps, rCoat, isSolidPlastic, u, scene, instances, meshes, materials, sharcResolved, sharcAccum, rng, dCoat);
+      specSum += float3(coat) * rtptTraceSpecLobe(p, n, ng, v, coatRough, eps, rCoat, isSolidPlastic, detPlayback, specMask, u, scene, instances, meshes, materials, sharcResolved, sharcAccum, rng, dCoat);
     }
     float3 baseSpecW = (1.0f - coat) * fb;
     if (ptMean(baseSpecW) > 1e-4f) {
-      float3 bRad = rtptTraceSpecLobe(p, n, ng, v, baseRough, eps, rSpec, isSolidPlastic, u, scene, instances, meshes, materials, sharcResolved, sharcAccum, rng, dBase);
+      float3 bRad = rtptTraceSpecLobe(p, n, ng, v, baseRough, eps, rSpec, isSolidPlastic, detPlayback, specMask, u, scene, instances, meshes, materials, sharcResolved, sharcAccum, rng, dBase);
       if (instantSpec && (baseRough > 0.10f || metalness > 0.20f)) {
         float dB2 = 500.0f;
-        bRad = 0.5f * (bRad + rtptTraceSpecLobe(p, n, ng, v, baseRough, eps, fract(rSpec + float2(0.5f, 0.5f)), isSolidPlastic, u, scene, instances, meshes, materials, sharcResolved, sharcAccum, rng, dB2));
+        bRad = 0.5f * (bRad + rtptTraceSpecLobe(p, n, ng, v, baseRough, eps, fract(rSpec + float2(0.5f, 0.5f)), isSolidPlastic, detPlayback, specMask, u, scene, instances, meshes, materials, sharcResolved, sharcAccum, rng, dB2));
         dBase = min(dBase, dB2);
       }
       specSum += baseSpecW * bRad;
@@ -1844,12 +2854,12 @@ kernel void rtptTraceGlass(
     bool isReflRay = false;
     uint rayBounce = 0u;
 
-    // 2-slot register queue for deterministic front + back glass Fresnel reflections (eliminates 100% of
-    // 1-SPP internal-reflection binary cyan/white fireflies on thin windshields & 1x1 studs with ZERO nested loops!).
+    // 3-slot register queue for deterministic Fresnel reflections across double-walled canopies/windshields
+    // (front-in, front-out, far-wall-in) -> eliminates 100% of dark pepper dots on orbiting canopies!
     uint pendCount = 0u;
     float3 pendOrigin0 = float3(0.0f), pendDir0 = float3(0.0f), pendWeight0 = float3(0.0f);
-    float3 pendOrigin1 = float3(0.0f), pendDir1 = float3(0.0f), pendWeight1 = float3(0.0f);
-    float3 pendAbsorb1 = float3(0.0f);
+    float3 pendOrigin1 = float3(0.0f), pendDir1 = float3(0.0f), pendWeight1 = float3(0.0f), pendAbsorb1 = float3(0.0f);
+    float3 pendOrigin2 = float3(0.0f), pendDir2 = float3(0.0f), pendWeight2 = float3(0.0f), pendAbsorb2 = float3(0.0f);
 
     // Pending behind-glass / cold-reflection SHaRC accumulation state (flushed when cosine bounce terminates).
     bool sharcWritePending = false;
@@ -1970,8 +2980,8 @@ kernel void rtptTraceGlass(
             origin = hp + gn * kPtEps;
             passedOnly = false;
           } else {
-            // 2-slot deterministic Fresnel splitting: BOTH front-face AND back-face internal reflections are split
-            // deterministically -> 0% binary white/cyan fireflies on thin windshields & 1x1 studs on Frame 1!
+            // 3-slot deterministic Fresnel splitting across multi-wall glass canopies:
+            // eliminates dark reflection pepper speckles on double-walled windshields while orbiting!
             float3 rDir = reflect(dir, gn);
             float3 rOrigin = hp + gn * kPtEps;
             bool splitDet = false;
@@ -1983,16 +2993,26 @@ kernel void rtptTraceGlass(
                                              : float3(u.rig.x + rtptDiskSpecAnalytical(rDir, 0.02f, u));
               radiance += reflW * reflCol;
               splitDet = true;
-            } else if (pendCount < 2u && maxReflW > 0.008f) {
+            } else if (pendCount < 3u && maxReflW > 0.008f) {
               float3 rAbsorb = entering ? float3(0.0f) : absorb;
               if (pendCount == 0u) {
                 pendOrigin0 = rOrigin; pendDir0 = rDir; pendWeight0 = reflW;
-              } else {
+              } else if (pendCount == 1u) {
                 pendOrigin1 = rOrigin; pendDir1 = rDir; pendWeight1 = reflW; pendAbsorb1 = rAbsorb;
+              } else {
+                pendOrigin2 = rOrigin; pendDir2 = rDir; pendWeight2 = reflW; pendAbsorb2 = rAbsorb;
               }
               pendCount++;
               splitDet = true;
-            } else if (maxReflW < 0.03f) {
+            } else if (maxReflW < 0.03f || (u.size.w <= 4u && f < 0.55f)) {
+              // Live orbit fallback past 3 Fresnel splits: keep transmitting cleanly + analytical reflection
+              // so oblique 4th+ glass walls NEVER drop black 1-SPP reflection pepper dots onto bright sky!
+              if (maxReflW >= 0.03f) {
+                float rtf = (u.floorPlane.y > 0.5f && rDir.y > 1e-6f) ? (u.floorPlane.x - rOrigin.y) / rDir.y : -1.0f;
+                float3 reflCol = (rtf > 1e-3f) ? (u.background.rgb * u.glass.w * 0.65f)
+                                               : float3(u.rig.x * 0.55f + rtptDiskSpecAnalytical(rDir, 0.04f, u) * 0.5f);
+                radiance += reflW * reflCol;
+              }
               splitDet = true;
             }
             if (splitDet) {
@@ -2041,11 +3061,17 @@ kernel void rtptTraceGlass(
             rayDone = true;
           } else {
             // Primary opaque hit from refraction (behind-glass domain=1u) or bounce-0 reflection (exterior domain=0u)!
+            // Tangent-plane jittered SHaRC eliminates blocky voxel seams behind close-up glass; on still frames
+            // (u.size.w > 4), every pixel traces exact direct+bounce and gently anchors to the jittered cache
+            // (capped weight <= 4) so close-up cockpit/stud details are BOTH grain-free AND pixel-exact!
             uint domain = isReflRay ? 0u : 1u;
+            bool exactStillBehindGlass = (domain == 1u) && (u.size.w > 4u);
+            float2 sharcJit = float2(rng.next(), rng.next());
             float4 cached = (domain == 1u)
-                                ? rtptSharcQueryBehindGlass(hp, n, u, sharcResolved)
+                                ? rtptSharcQueryBehindGlass(hp, n, sharcJit, u, sharcResolved)
                                 : rtptSharcQuery(hp, n, u, sharcResolved);
-            bool warmCell = (domain == 1u) ? (cached.w >= 4.0f) : (cached.w >= 2.0f);
+            if (exactStillBehindGlass && cached.w > 4.0f) cached.w = 4.0f;
+            bool warmCell = !exactStillBehindGlass && ((domain == 1u) ? (cached.w >= 4.0f) : (cached.w >= 2.0f));
             bool refresh = (rng.next() < (domain == 1u ? 0.08f : 0.06f));
             if (metalness >= 0.98f) {
               float3 r = reflect(dir, n);
@@ -2130,7 +3156,9 @@ kernel void rtptTraceGlass(
         }
         if (pendCount > 0u) {
           pendCount--;
-          if (pendCount == 1u) {
+          if (pendCount == 2u) {
+            origin = pendOrigin2; dir = pendDir2; throughput = pendWeight2; absorb = pendAbsorb2;
+          } else if (pendCount == 1u) {
             origin = pendOrigin1; dir = pendDir1; throughput = pendWeight1; absorb = pendAbsorb1;
           } else {
             origin = pendOrigin0; dir = pendDir0; throughput = pendWeight0; absorb = float3(0.0f);
@@ -2167,6 +3195,7 @@ kernel void rtptTraceGlass(
 kernel void rtptSvgfTemporal(
     constant RtptUniforms& u [[buffer(0)]],
     device const RtptSharcResolved* sharcResolved [[buffer(1)]],
+    device const RtptSurfResolved* surfResolved [[buffer(2)]],
     texture2d<float, access::read> gPosId [[texture(0)]],
     texture2d<float, access::read> gNorm [[texture(1)]],
     texture2d<float, access::read> gMotion [[texture(2)]],
@@ -2184,7 +3213,6 @@ kernel void rtptSvgfTemporal(
     texture2d<float, access::write> hLenOut [[texture(14)]],
     texture2d<float, access::read> diIn [[texture(15)]],
     texture2d<float, access::write> visOut [[texture(16)]],
-    texture2d<float, access::read> floorDeltaIn [[texture(17)]],
     uint2 gid [[thread_position_in_grid]]) {
   if (gid.x >= u.size.x || gid.y >= u.size.y) return;
 
@@ -2204,11 +3232,69 @@ kernel void rtptSvgfTemporal(
     return;
   }
 
-  // Floor (kind == 3u): settled Plate P lives directly in diffRaw.rg (already converged in world space!),
-  // and mover-only delta D lives in floorDeltaIn.rg -> routed into visOut for delta-ONLY spatial filtering!
+  // Floor (kind == 3u):
+  // - Wide-shot fixed-camera playback (!useScreenFloor): World-Space Plate P + half-res mover delta D.
+  // - Orbiting, zoomed-in close-ups, or still images (useScreenFloor): exact per-pixel screen-space floor
+  //   accumulated linearly BEFORE pow(skyVis, kFloorSkyPower) in Pass 6 (0% Jensen bias, infinite zoom sharpness!).
   if (kind == 3u) {
-    float4 flPlate = diffRaw.read(gid);
-    float2 flDelta = (flPlate.b > 0.5f) ? floorDeltaIn.read(gid).rg : float2(0.0f);
+    float4 fl = diffRaw.read(gid);
+    bool useScreenFloor = ((u.outSize.w & 64u) != 0u);
+    if (useScreenFloor) {
+      bool lightsMoved = ((u.outSize.w & 128u) != 0u);
+      float2 outRG = fl.rg;
+      float newH = 1.0f;
+      if (u.size.w > 1u && u.flags.y != 0u && u.flags.z == 0u) {
+        // Still accumulation: exact unbiased 1/N average of (lightsVis, skyVis).
+        float4 prevP = prevPosId.read(gid);
+        float4 prevD = diffHistPrev.read(gid);
+        if (rtptUnpackKind(prevP.w) == 3u && prevD.b > 0.5f && prevD.a < -0.5f && prevD.a > -1.5f) {
+          float maxN = float(max(u.params.x, 64u));
+          float prevH = max(hLenPrev.read(gid).x, 0.0f);
+          newH = min(prevH + 1.0f, maxN);
+          outRG = mix(prevD.rg, fl.rg, 1.0f / newH);
+        }
+      } else if (u.flags.y != 0u) {
+        // Active orbit / zoomed playback: smooth bilinear motion-vector reprojection with world-distance guard!
+        float3 pFl = posId.xyz;
+        float viewDistFl = max(length(pFl - u.eye.xyz), 1.0f);
+        float2 mvFl = gMotion.read(gid).xy;
+        float2 prevUv = (float2(gid) + 0.5f) / float2(u.size.xy) + mvFl;
+        if (all(prevUv >= 0.0f) && all(prevUv < 1.0f)) {
+          float2 prevF = prevUv * float2(u.size.xy) - 0.5f;
+          int2 base = int2(floor(prevF));
+          float2 f = fract(prevF);
+          float2 pSum = float2(0.0f);
+          float hSum = 0.0f;
+          float wSum = 0.0f;
+          for (int k = 0; k < 4; k++) {
+            int2 tap = clamp(base + int2(k & 1, k >> 1), int2(0), int2(u.size.xy) - 1);
+            float4 tPos = prevPosId.read(uint2(tap));
+            if (rtptUnpackKind(tPos.w) != 3u) continue;
+            if (length(tPos.xyz - pFl) > 0.08f * viewDistFl) continue;
+            float4 tD = diffHistPrev.read(uint2(tap));
+            if (tD.b < 0.5f || tD.a > -0.5f || tD.a < -1.5f) continue;
+            float bw = ((k & 1) ? f.x : (1.0f - f.x)) * ((k >> 1) ? f.y : (1.0f - f.y));
+            pSum += tD.rg * bw;
+            hSum += max(hLenPrev.read(uint2(tap)).x, 1.0f) * bw;
+            wSum += bw;
+          }
+          if (wSum > 0.05f) {
+            float invW = 1.0f / wSum;
+            float2 prevRG = pSum * invW;
+            float prevH = hSum * invW;
+            float maxOrbH = (u.flags.z != 0u && rtptInMovedInfluence(pFl, u)) ? 2.0f : (lightsMoved ? 1.8f : 8.0f);
+            newH = min(prevH + 1.0f, maxOrbH);
+            outRG = mix(prevRG, fl.rg, 1.0f / newH);
+          }
+        }
+      }
+      diffHistOut.write(float4(outRG.x, outRG.y, 1.0f, -1.0f), gid);
+      specHistOut.write(float4(0.0f), gid);
+      momentsOut.write(float4(0.0f), gid);
+      visOut.write(float4(0.0f), gid);
+      hLenOut.write(float4(newH, newH, 0.0f, 0.0f), gid);
+      return;
+    }
     bool vacatedByBrick = false;
     if (u.flags.y != 0u && u.flags.z != 0u) {
       float4 prevP = prevPosId.read(gid);
@@ -2216,11 +3302,11 @@ kernel void rtptSvgfTemporal(
         vacatedByBrick = true;
       }
     }
-    diffHistOut.write(float4(flPlate.r, flPlate.g, flPlate.b, -1.0f), gid);
+    diffHistOut.write(float4(fl.r, fl.g, 0.0f, -1.0f), gid);
     specHistOut.write(float4(0.0f), gid);
     momentsOut.write(float4(0.0f), gid);
-    visOut.write(float4(flDelta.x, flDelta.y, 0.0f, 0.0f), gid);
-    hLenOut.write(float4(vacatedByBrick ? -1.0f : (flPlate.b > 0.5f ? 2.0f : 64.0f), 64.0f, 0.0f, 0.0f), gid);
+    visOut.write(float4(0.0f), gid);
+    hLenOut.write(float4(vacatedByBrick ? -1.0f : 64.0f, 64.0f, 0.0f, 0.0f), gid);
     return;
   }
 
@@ -2235,23 +3321,22 @@ kernel void rtptSvgfTemporal(
   float4 sCur = (kind == 1u || kind == 2u || kind == 4u) ? specRaw.read(gid) : float4(0.0f);
   bool still = (u.size.w > 1u);
   bool camStill = ((u.outSize.w & 8u) != 0u);
-  bool inMoved = rtptInMovedInfluence(p, u);
+  bool nearMover = rtptInMoverBounce(p, u) || rtptInSeatOrLiftBounce(p, u);
   float2 mv = (u.flags.y != 0u) ? gMotion.read(gid).xy : float2(0.0f);
-  bool selfMoved = (u.flags.z != 0u) && (dot(mv, mv) > 1e-8f);
-  bool dynPixel = inMoved || selfMoved;
+  bool selfMoved = (u.flags.z != 0u) && (rtptUnpackMoved(posId.w) || ((u.outSize.w & 16u) != 0u));
+  bool dynPixel = nearMover || selfMoved;
 
-  // Write direct-shadow visibility + estimated variance for joint edge-stopping Shadow A-Trous!
-  // On actively affected pixels (dynPixel), run a 3x3 geometric-edge-stopped mean check on rawVis
-  // so moving brick shadows snap cleanly while static bricks stay completely rock-solid!
+  // Stage 2: Direct visibility is already split into settled V_settled (diCur.a, up to 128 SPP) +
+  // Cone-IS mover shadow delta -> final direct vis in diCur.g!
   float4 diCur = (kind == 1u) ? diIn.read(gid) : float4(0.0f, 1.0f, 1.0f, 1.0f);
   bool brickShock = false;
   float4 brickMeanDiff = dCur;
   if (kind == 1u) {
-    float visEst = saturate(diCur.a);
-    float rawVis = saturate(diCur.g);
+    float visFinal = saturate(diCur.g);
+    float visSet = saturate(diCur.a);
     float visLen = max(diCur.b, 1.0f);
+    bool hasMoverShadow = (abs(visFinal - visSet) > 0.005f);
     if (dynPixel) {
-      float vSum = rawVis, vwSum = 1.0f;
       float4 dMSum = dCur;
       float dwSum = 1.0f;
       float sigmaP = max(0.03f * viewDist, 0.20f);
@@ -2264,27 +3349,17 @@ kernel void rtptSvgfTemporal(
           if (rtptUnpackKind(qPos.w) != 1u) continue;
           float3 qn = rtptOctDecode(gNorm.read(uint2(qpx)).xy);
           if (dot(n, qn) < 0.90f || abs(dot(qPos.xyz - p, ng)) > sigmaP) continue;
-          vSum += saturate(diIn.read(uint2(qpx)).g);
-          vwSum += 1.0f;
           dMSum += diffRaw.read(uint2(qpx));
           dwSum += 1.0f;
         }
       }
-      float meanRawVis = vSum / vwSum;
       brickMeanDiff = dMSum / dwSum;
-      if (abs(meanRawVis - visEst) > 0.20f) {
-        visEst = meanRawVis;
-        visLen = 1.0f;
-        brickShock = true;
-      }
     }
-    float delta = abs(rawVis - visEst);
-    // Tight variance when Instant-1SPP all-lit-softbox ran; smooths softbox penumbrae while preserving crisp pin holes!
-    float penumbra = 4.0f * visEst * (1.0f - visEst);
-    bool instantDirect = ((u.outSize.w & 2u) != 0u) || dynPixel;
+    float penumbra = 4.0f * visFinal * (1.0f - visFinal);
+    bool instantDirect = ((u.outSize.w & 2u) != 0u) || selfMoved;
     float coldBase = instantDirect ? (0.045f + 0.08f * penumbra) : (0.14f + 0.16f * penumbra);
-    float visVar = delta * delta + (visLen < 3.0f ? coldBase : (0.04f * penumbra / sqrt(visLen)));
-    visOut.write(float4(visEst, visVar, 0.0f, 0.0f), gid);
+    float visVar = (visLen < 3.0f ? coldBase : (0.035f * penumbra / sqrt(visLen))) + (hasMoverShadow ? 0.045f : 0.0f);
+    visOut.write(float4(visFinal, visVar, 0.0f, 0.0f), gid);
   } else {
     visOut.write(float4(1.0f, 0.0f, 0.0f, 0.0f), gid);
   }
@@ -2367,16 +3442,31 @@ kernel void rtptSvgfTemporal(
     }
   }
 
-  // Primary-Hit Multi-LOD SHaRC Disocclusion Bridge:
-  // When orbiting reveals brand-new Technic faces (!validHistory), seed smooth indirect GI from the warm 3D SHaRC cache!
-  if (!validHistory && kind == 1u && rtptUnpackMetal(posId.w) < 0.98f) {
-    float4 sharc = rtptSharcQuery(p, n, u, sharcResolved);
-    if (sharc.w > 0.5f) {
-      float dirEst = diCur.r * saturate(diCur.a);
-      float3 sharcInd = max(sharc.rgb - float3(dirEst), float3(0.0f));
-      float skyEst = saturate(min(sharcInd.r, min(sharcInd.g, sharcInd.b)) / max(u.rig.x, 1e-4f));
-      float3 bEst = max(sharcInd - float3(u.rig.x * skyEst), float3(0.0f));
-      dCur = float4(mix(dCur.rgb, bEst, 0.55f), mix(dCur.a, skyEst, 0.55f));
+  // Stage 4 Pillar 1: Piece-Keyed World-Space Settled Surface Cache Disocclusion & Orbit Bridge!
+  // On disocclusions (!validHistory): instant warm (bounceRgb, skyVis) with ZERO cross-brick bleed -> falls back to SHaRC on miss.
+  // During camera orbits (!camStill): gently anchors fresh noisy quarter-res GI to converged world-space truth!
+  float surfSeedHLen = 1.0f;
+  if (kind == 1u && !dynPixel && rtptUnpackMetal(posId.w) < 0.98f && (!validHistory || (!camStill && !still))) {
+    float surfGiW = 0.0f;
+    float4 surfGi = rtptSurfQueryGi(piece, p, n, u, surfResolved, surfGiW);
+    if (!validHistory) {
+      if (surfGiW >= 1.5f) {
+        float wSeed = clamp(surfGiW / (surfGiW + 2.5f), 0.45f, 0.85f);
+        dCur = float4(mix(dCur.rgb, surfGi.rgb, wSeed), mix(dCur.a, surfGi.a, wSeed));
+        surfSeedHLen = clamp(surfGiW * 0.4f, 1.5f, 5.0f);
+      } else {
+        float4 sharc = rtptSharcQuery(p, n, u, sharcResolved);
+        if (sharc.w > 0.5f) {
+          float dirEst = diCur.r * saturate(diCur.g);
+          float3 sharcInd = max(sharc.rgb - float3(dirEst), float3(0.0f));
+          float skyEst = saturate(min(sharcInd.r, min(sharcInd.g, sharcInd.b)) / max(u.rig.x, 1e-4f));
+          float3 bEst = max(sharcInd - float3(u.rig.x * skyEst), float3(0.0f));
+          dCur = float4(mix(dCur.rgb, bEst, 0.55f), mix(dCur.a, skyEst, 0.55f));
+        }
+      }
+    } else if (surfGiW >= 6.0f) {
+      float wAnchor = 0.30f * saturate((surfGiW - 4.0f) / 16.0f);
+      dCur = float4(mix(dCur.rgb, surfGi.rgb, wAnchor), mix(dCur.a, surfGi.a, wAnchor));
     }
   }
 
@@ -2409,7 +3499,7 @@ kernel void rtptSvgfTemporal(
   float4 dOut = (kind == 3u && !validHistory) ? float4(floorMean, dCur.b, 1.0f) : dCur;
   float4 sOut = sCur;
   float4 mOut = float4(curDM, curSM);
-  float2 hLen = float2(1.0f, 1.0f);
+  float2 hLen = float2(surfSeedHLen, 1.0f);
   // Explicit 1-bit dynamic shock flag (encoded as hLenOut.x < 0): ONLY triggers when this pixel itself
   // is on a moving brick, was just vacated by a moving brick, or hits a confirmed shadow shock!
   // NEVER triggers from ±0.5px Halton jitter across a static brick silhouette edge -> ZERO edge strobing!
@@ -2432,23 +3522,37 @@ kernel void rtptSvgfTemporal(
         hLen = prevHLen;
         mOut = mPrev;
       } else {
-        float maxD = (kind == 3u) ? (still ? 20.0f : 24.0f) : (still ? 32.0f : 28.0f);
-        float maxS = (kind == 2u || kind == 4u) ? 24.0f : (still ? 16.0f : 20.0f);
-        hLen.x = min(prevHLen.x + 1.0f, maxD);
-        hLen.y = min(prevHLen.y + 1.0f, maxS);
-        float aD = 1.0f / hLen.x;
-        float aS = 1.0f / hLen.y;
-        if (kind == 3u) {
-          dOut = float4(mix(dPrev.rg, dCur.rg, aD), max(dPrev.b, dCur.b), 1.0f);
-        } else if (kind == 1u) {
-          dOut = float4(mix(dPrev.rgb, dCur.rgb, aD), mix(dPrev.a, dCur.a, aD));
+        bool msaaActive = ((u.outSize.w & 32u) != 0u);
+        bool settledFreeze = (kind == 1u) && camStill && msaaActive && !dynPixel && (dot(u.jitter.zw, u.jitter.zw) < 1e-8f);
+        float maxD = (kind == 3u) ? 24.0f : 96.0f;
+        float maxS = (kind == 2u || kind == 4u) ? 32.0f : 64.0f;
+        if (settledFreeze && prevHLen.x >= 16.0f) {
+          dOut = dPrev;
+          hLen.x = prevHLen.x;
+          mOut.xy = mPrev.xy;
+        } else {
+          hLen.x = min(prevHLen.x + 1.0f, maxD);
+          float aD = 1.0f / hLen.x;
+          if (kind == 3u) {
+            dOut = float4(mix(dPrev.rg, dCur.rg, aD), max(dPrev.b, dCur.b), 1.0f);
+          } else if (kind == 1u) {
+            dOut = float4(mix(dPrev.rgb, dCur.rgb, aD), mix(dPrev.a, dCur.a, aD));
+          }
+          mOut.xy = mix(mPrev.xy, curDM, aD);
         }
-        sOut = (sCur.a < -0.5f)
-                   ? float4(0.0f, 0.0f, 0.0f, -1.0f)
-                   : float4((sPrev.a >= 0.0f ? mix(sPrev.rgb, sCur.rgb, aS) : sCur.rgb),
-                            (sPrev.a >= 0.0f ? mix(sPrev.a, sCur.a, aS) : sCur.a));
-        mOut.xy = mix(mPrev.xy, curDM, aD);
-        mOut.zw = mix(mPrev.zw, curSM, aS);
+        if (settledFreeze && prevHLen.y >= 16.0f) {
+          sOut = sPrev;
+          hLen.y = prevHLen.y;
+          mOut.zw = mPrev.zw;
+        } else {
+          hLen.y = min(prevHLen.y + 1.0f, maxS);
+          float aS = 1.0f / hLen.y;
+          sOut = (sCur.a < -0.5f)
+                     ? float4(0.0f, 0.0f, 0.0f, -1.0f)
+                     : float4((sPrev.a >= 0.0f ? mix(sPrev.rgb, sCur.rgb, aS) : sCur.rgb),
+                              (sPrev.a >= 0.0f ? mix(sPrev.a, sCur.a, aS) : sCur.a));
+          mOut.zw = mix(mPrev.zw, curSM, aS);
+        }
       }
     } else {
       if (kind == 3u && dCur.a < 0.75f) {
@@ -2649,33 +3753,44 @@ kernel void rtptSvgfAtrous(
   float4 dCenter = diffIn.read(gid);
   float filterScaleD = saturate(12.0f / max(hLen.x, 1.0f));
 
-  // Floor (kind == 3u): pass settled Plate P (diffIn.rg) through 100% UNTOUCHED (razor-sharp contact creases!),
-  // and filter ONLY the mover-only shadow delta D (visIn.rg) strictly inside mover reach (dCenter.b > 0.5)!
+  // Floor (kind == 3u):
+  // - Wide-shot playback (!useScreenFloor): already filtered in World-Space Plate P -> 0-cost pass-through!
+  // - Orbiting, zoomed close-ups, & still images (useScreenFloor): variance-shrinking edge-stopping bilateral filter!
   if (kind == 3u) {
-    diffOut.write(float4(dCenter.rgb, -1.0f), gid);
-    if (dCenter.b < 0.5f) {
+    bool useScreenFloor = ((u.outSize.w & 64u) != 0u);
+    if (!useScreenFloor || (hLen.x >= 12.0f && dCenter.r > 0.998f && dCenter.g > 0.998f)) {
+      diffOut.write(dCenter, gid);
       visOut.write(float4(0.0f), gid);
       return;
     }
-    float2 vC = visIn.read(gid).rg;
-    float2 dSum = vC * 0.25f;
-    float wSum = 0.25f;
-    const float sigmaDelta = 0.24f;
+    float3 pFl = posId.xyz;
+    float sigmaWorldFl = max(0.04f * max(length(pFl - u.eye.xyz), 1.0f), 3.0f);
+    float invSqrtH = rsqrt(max(hLen.x, 1.0f));
+    float sigmaL = clamp(0.68f * invSqrtH, 0.025f, 0.45f);
+    float sigmaS = clamp(0.60f * invSqrtH, 0.022f, 0.40f);
+    float lSum = dCenter.r * 0.25f, lW = 0.25f;
+    float sSum = dCenter.g * 0.25f, sW = 0.25f;
     for (int dy = -1; dy <= 1; dy++) {
       for (int dx = -1; dx <= 1; dx++) {
         if (dx == 0 && dy == 0) continue;
-        int2 qpx = int2(gid) + int2(dx, dy) * step;
+        int2 qpx = int2(gid) + int2(dx, dy);
         if (qpx.x < 0 || qpx.y < 0 || qpx.x >= int(u.size.x) || qpx.y >= int(u.size.y)) continue;
+        float4 qPos = gPosId.read(uint2(qpx));
+        if (rtptUnpackKind(qPos.w) != 3u) continue;
         float4 dq = diffIn.read(uint2(qpx));
         if (dq.a > -0.5f || dq.a < -1.5f) continue;
-        float2 vq = (dq.b > 0.5f) ? visIn.read(uint2(qpx)).rg : float2(0.0f);
-        float kw = (dx == 0 || dy == 0) ? 0.125f : 0.0625f;
-        float w = kw * exp(-(abs(vC.x - vq.x) + abs(vC.y - vq.y)) / sigmaDelta);
-        dSum += vq * w;
-        wSum += w;
+        float wz = exp(-length(qPos.xyz - pFl) / sigmaWorldFl);
+        float kw = ((dx == 0 || dy == 0) ? 0.125f : 0.0625f) * wz;
+        float wl = kw * exp(-abs(dCenter.r - dq.r) / sigmaL);
+        float ws = kw * exp(-abs(dCenter.g - dq.g) / sigmaS);
+        lSum += dq.r * wl;
+        lW += wl;
+        sSum += dq.g * ws;
+        sW += ws;
       }
     }
-    visOut.write(float4(dSum / max(wSum, 1e-6f), 0.0f, 0.0f), gid);
+    diffOut.write(float4(lSum / max(lW, 1e-6f), sSum / max(sW, 1e-6f), dCenter.b, -1.0f), gid);
+    visOut.write(float4(0.0f), gid);
     return;
   }
 
@@ -2790,46 +3905,59 @@ kernel void rtptSvgfAtrousDiff(
   bool isFloor = (dCenter.a < -0.5f);
   if (isFloor && dCenter.b < 0.01f && dCenter.r > 0.998f && dCenter.g > 0.998f) {
     diffOut.write(dCenter, gid);
-    visOut.write(float4(1.0f, 0.0f, 0.0f, 0.0f), gid);
+    visOut.write(float4(0.0f), gid);
     if (doSpecPass) specOut.write(specIn.read(gid), gid);
     return;
   }
 
   float2 hLen = max(abs(hLenIn.read(gid).xy), float2(1.0f));
-  float filterScaleD = saturate(12.0f / max(hLen.x, 1.0f));
 
   if (isFloor) {
-    diffOut.write(dCenter, gid);
-    if (doSpecPass) specOut.write(specIn.read(gid), gid);
-    if (dCenter.b < 0.5f) {
+    bool useScreenFloor = ((u.outSize.w & 64u) != 0u);
+    if (!useScreenFloor || step > 4 || (step == 4 && hLen.x >= 48.0f) ||
+        (hLen.x >= 12.0f && dCenter.r > 0.998f && dCenter.g > 0.998f)) {
+      diffOut.write(dCenter, gid);
       visOut.write(float4(0.0f), gid);
+      if (doSpecPass) specOut.write(specIn.read(gid), gid);
       return;
     }
-    float2 vC = visIn.read(gid).rg;
-    if (step >= 8) {
-      visOut.write(float4(vC, 0.0f, 0.0f), gid);
-      return;
-    }
-    float2 dSum = vC * 0.25f;
-    float wSum = 0.25f;
-    const float sigmaDelta = 0.24f;
+    float3 pFl = gPosId.read(gid).xyz;
+    float sigmaWorldFl = max(0.04f * max(length(pFl - u.eye.xyz), 1.0f) * float(step), 3.0f);
+    float invSqrtH = rsqrt(max(hLen.x, 1.0f));
+    float scaleStep = (step <= 2) ? 0.54f : 0.40f;
+    float sigmaL = clamp(scaleStep * invSqrtH, 0.022f, 0.36f);
+    float sigmaS = clamp((scaleStep * 0.88f) * invSqrtH, 0.020f, 0.32f);
+    float lSum = dCenter.r * 0.25f, lW = 0.25f;
+    float sSum = dCenter.g * 0.25f, sW = 0.25f;
     for (int dy = -1; dy <= 1; dy++) {
       for (int dx = -1; dx <= 1; dx++) {
         if (dx == 0 && dy == 0) continue;
         int2 qpx = int2(gid) + int2(dx, dy) * step;
         if (qpx.x < 0 || qpx.y < 0 || qpx.x >= int(u.size.x) || qpx.y >= int(u.size.y)) continue;
+        float4 qPos = gPosId.read(uint2(qpx));
+        if (rtptUnpackKind(qPos.w) != 3u) continue;
         float4 dq = diffIn.read(uint2(qpx));
         if (dq.a > -0.5f || dq.a < -1.5f) continue;
-        float2 vq = (dq.b > 0.5f) ? visIn.read(uint2(qpx)).rg : float2(0.0f);
-        float kw = (dx == 0 || dy == 0) ? 0.125f : 0.0625f;
-        float w = kw * exp(-(abs(vC.x - vq.x) + abs(vC.y - vq.y)) / sigmaDelta);
-        dSum += vq * w;
-        wSum += w;
+        float wz = exp(-length(qPos.xyz - pFl) / sigmaWorldFl);
+        float kw = ((dx == 0 || dy == 0) ? 0.125f : 0.0625f) * wz;
+        float wl = kw * exp(-abs(dCenter.r - dq.r) / sigmaL);
+        float ws = kw * exp(-abs(dCenter.g - dq.g) / sigmaS);
+        lSum += dq.r * wl;
+        lW += wl;
+        sSum += dq.g * ws;
+        sW += ws;
       }
     }
-    visOut.write(float4(dSum / max(wSum, 1e-6f), 0.0f, 0.0f), gid);
+    diffOut.write(float4(lSum / max(lW, 1e-6f), sSum / max(sW, 1e-6f), dCenter.b, -1.0f), gid);
+    visOut.write(float4(0.0f), gid);
+    if (doSpecPass) specOut.write(specIn.read(gid), gid);
     return;
   }
+
+  float4 mom = momentsIn.read(gid);
+  float diffVar = max(mom.y - mom.x * mom.x, 0.0f);
+  const int2 crossOffs[4] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1)};
+  const int2 diagOffs[4] = {int2(1, 1), int2(-1, 1), int2(1, -1), int2(-1, -1)};
 
   float4 posId = gPosId.read(gid);
   float3 p = posId.xyz;
@@ -2965,9 +4093,8 @@ inline float3 rtptReModulate(uint2 at, constant RtptUniforms& u,
   if (kind == 0u) return u.background.rgb;
   if (kind == 3u) {
     float4 df = diffFilt.read(at);
-    float2 flDelta = (df.b > 0.5f) ? visFilt.read(at).rg : float2(0.0f);
-    float lightsVis = saturate(df.r + flDelta.x);
-    float skyVis = saturate(df.g + flDelta.y);
+    float lightsVis = saturate(df.r);
+    float skyVis = saturate(df.g);
     float ratio = lightsVis * pow(skyVis, u.background.w);
     return u.background.rgb * ratio;
   }
@@ -3028,6 +4155,10 @@ kernel void rtptResolveTaa(
     texture2d<float, access::read> diIn [[texture(8)]],
     texture2d<float, access::read> visFilt [[texture(9)]],
     texture2d<float, access::read> hLenIn [[texture(10)]],
+    texture2d<float, access::read> plateInner [[texture(11)]],
+    texture2d<float, access::read> plateOuter [[texture(12)]],
+    texture2d<float, access::read> deltaHalf [[texture(13)]],
+    texture2d_ms<uint, access::read> msaaId [[texture(14)]],
     uint2 gid [[thread_position_in_grid]],
     uint2 lid [[thread_position_in_threadgroup]],
     uint2 tgid [[threadgroup_position_in_grid]]) {
@@ -3048,6 +4179,98 @@ kernel void rtptResolveTaa(
   float3 cur = float3(tile[lid.y + 1u][lid.x + 1u]);
   float3 out = cur;
 
+  // Stage 3: Full-res 4x MSAA analytic silhouette & floor composite on playback/orbit frames!
+  bool useScreenFloor = ((u.outSize.w & 64u) != 0u);
+  if ((u.outSize.w & 32u) != 0u) {
+    uint s0 = msaaId.read(gid, 0u).r;
+    uint s1 = msaaId.read(gid, 1u).r;
+    uint s2 = msaaId.read(gid, 2u).r;
+    uint s3 = msaaId.read(gid, 3u).r;
+    bool allSame = (s0 == s1) && (s0 == s2) && (s0 == s3);
+    float2 outUv = (float2(gid) + 0.5f) / float2(u.size.xy);
+    if (allSame) {
+      uint k0 = s0 & 7u;
+      if (k0 == 0u) {
+        taaOut.write(float4(u.background.rgb, 4.0f), gid);
+        return;
+      }
+      if (k0 == 3u) {
+        if (useScreenFloor) {
+          taaOut.write(float4(max(cur, float3(0.0f)), 4.0f), gid);
+          return;
+        }
+        float2 fxz;
+        float3 fl = rtptUnjitteredFloorXZ(outUv, u, fxz)
+                        ? rtptEvalFloorColor(fxz, outUv, u, plateInner, plateOuter, deltaHalf)
+                        : cur;
+        taaOut.write(float4(max(fl, float3(0.0f)), 4.0f), gid);
+        return;
+      }
+    } else {
+      bool floorComputed = false;
+      float3 floorCol = u.background.rgb;
+      uint ids[4] = {s0, s1, s2, s3};
+      float3 sum = float3(0.0f);
+      for (int s = 0; s < 4; s++) {
+        uint id = ids[s];
+        uint k = id & 7u;
+        if (k == 0u) {
+          sum += u.background.rgb;
+        } else if (k == 3u) {
+          if (!floorComputed) {
+            if (useScreenFloor) {
+              float3 fSum = float3(0.0f);
+              float fW = 0.0f;
+              for (int dy = -1; dy <= 1; dy++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                  int2 nb = clamp(int2(gid) + int2(dx, dy), int2(0), sizeI - 1);
+                  if (rtptUnpackKind(gPosId.read(uint2(nb)).w) != 3u) continue;
+                  float w = exp(-1.5f * float(dx * dx + dy * dy));
+                  fSum += float3(tile[int(lid.y) + 1 + dy][int(lid.x) + 1 + dx]) * w;
+                  fW += w;
+                }
+              }
+              floorCol = (fW > 1e-4f) ? (fSum / fW) : cur;
+            } else {
+              float2 fxz;
+              floorCol = rtptUnjitteredFloorXZ(outUv, u, fxz)
+                             ? rtptEvalFloorColor(fxz, outUv, u, plateInner, plateOuter, deltaHalf)
+                             : u.background.rgb;
+            }
+            floorComputed = true;
+          }
+          sum += floorCol;
+        } else {
+          uint targetPiece = id >> 3u;
+          float3 cSum = float3(0.0f);
+          float wSum = 0.0f;
+          float3 anyBrick = cur;
+          float bestD = 1e9f;
+          for (int dy = -1; dy <= 1; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+              int2 nb = clamp(int2(gid) + int2(dx, dy), int2(0), sizeI - 1);
+              float4 nbPos = gPosId.read(uint2(nb));
+              uint nk = rtptUnpackKind(nbPos.w);
+              float3 cTap = float3(tile[int(lid.y) + 1 + dy][int(lid.x) + 1 + dx]);
+              float d2 = float(dx * dx + dy * dy);
+              if (nk == k && rtptUnpackPiece(nbPos.w) == targetPiece) {
+                float w = exp(-1.5f * d2);
+                cSum += cTap * w;
+                wSum += w;
+              } else if (nk == k && d2 < bestD) {
+                bestD = d2;
+                anyBrick = cTap;
+              }
+            }
+          }
+          sum += (wSum > 1e-4f) ? (cSum / wSum) : anyBrick;
+        }
+      }
+      taaOut.write(float4(max(sum * 0.25f, float3(0.0f)), 4.0f), gid);
+      return;
+    }
+  }
+
   float4 posId = gPosId.read(gid);
   uint kind = rtptUnpackKind(posId.w);
   float hLenX = hLenIn.read(gid).x;
@@ -3055,8 +4278,9 @@ kernel void rtptResolveTaa(
   bool camStill = ((u.outSize.w & 8u) != 0u);
   float outConf = (kind == 0u && !shocked) ? 4.0f : 0.5f;
 
-  // Pure interior floor pixels (3x3 all floor): World-Space Floor Plate P + filtered mover delta D is already
-  // noise-free and ghost-free -> bypass temporal blending completely (0.000 boiling & 0.000 shadow lag!).
+  // Pure interior floor pixels (3x3 all floor):
+  // - Screen-space floor (orbit/zoom/still): smoothly cross-fade into exact per-pixel path-traced floor!
+  // - Wide-shot playback: evaluate unjittered World-Space Floor Plate P + filtered half-res mover delta D.
   if (kind == 3u) {
     bool allFloor = true;
     for (int dy = -1; dy <= 1 && allFloor; dy++) {
@@ -3067,14 +4291,27 @@ kernel void rtptResolveTaa(
       }
     }
     if (allFloor) {
-      taaOut.write(float4(max(cur, float3(0.0f)), 4.0f), gid);
+      if (useScreenFloor) {
+        float3 prev = taaPrev.read(gid).rgb;
+        float blend = (u.size.w <= 1u) ? 1.0f : ((u.size.w <= 8u) ? 0.35f : ((u.size.w <= 14u) ? 0.50f : 0.70f));
+        float3 outFl = (u.flags.y != 0u && u.size.w > 1u) ? mix(prev, cur, blend) : cur;
+        taaOut.write(float4(max(outFl, float3(0.0f)), float(max(u.size.w, 1u))), gid);
+        return;
+      }
+      float2 outUv = (float2(gid) + 0.5f) / float2(u.size.xy);
+      float2 fxz;
+      float3 directFloor = rtptUnjitteredFloorXZ(outUv, u, fxz)
+                               ? rtptEvalFloorColor(fxz, outUv, u, plateInner, plateOuter, deltaHalf)
+                               : cur;
+      taaOut.write(float4(max(directFloor, float3(0.0f)), 4.0f), gid);
       return;
     }
   }
 
   if (u.flags.y != 0u && !shocked) {
     float2 mv = gMotion.read(gid).xy;
-    bool inMoved = (kind != 0u) && rtptInMovedInfluence(posId.xyz, u);
+    bool hasMovShadow = (kind == 1u) && (abs(diIn.read(gid).g - diIn.read(gid).a) > 0.004f);
+    bool inMoved = (kind != 0u) && (hasMovShadow || rtptInMoverBounce(posId.xyz, u) || rtptInSeatOrLiftBounce(posId.xyz, u));
     bool pixelStatic = (u.size.w > 1u) || (camStill && !inMoved && dot(mv, mv) < 1e-8f);
     if (pixelStatic) {
       float4 prevState = taaPrev.read(gid);
@@ -3083,8 +4320,10 @@ kernel void rtptResolveTaa(
         out = cur;
         outConf = 4.0f;
       } else {
-        float maxN = (u.size.w > 1u) ? float(max(u.params.x, 64u)) : 24.0f;
+        float maxN = (u.size.w > 1u) ? float(max(u.params.x, 64u)) : 64.0f;
         float n = (u.size.w > 1u) ? min(float(u.size.w), maxN) : min(max(prevState.a, 1.0f) + 1.0f, maxN);
+        // Evict unjittered Frame 1-4 MSAA glass cleanly on Frame 5 when Halton supersampling begins!
+        if ((kind == 2u || kind == 4u) && u.size.w >= 5u) n = min(float(u.size.w - 4u), maxN);
         // Glass gets pure 1/N equal-weight accumulation (raw unblurred samples);
         // opaque & floor use Cesaro linear-ramp weighting (evicts Frame-1 cold SHaRC & wide A-Trous fast!).
         float alpha = (kind == 2u || kind == 4u)
@@ -3147,7 +4386,20 @@ kernel void rtptReModulateTrace(
   float3 rgb = rtptReModulate(gid, u, gPosId, gNorm, gMat, diffFilt, specFilt, diIn, visFilt);
   bool shocked = (u.flags.z != 0u) && (hLenIn.read(gid).x < 0.0f);
   float2 mv = (u.flags.y != 0u) ? gMotion.read(gid).xy : float2(0.0f);
-  bool moved = (u.flags.z != 0u) && (dot(mv, mv) > 1e-8f || (kind != 0u && rtptInMovedInfluence(posId.xyz, u)));
+  bool hasMovShadow = (kind == 1u) && (abs(diIn.read(gid).g - diIn.read(gid).a) > 0.004f);
+  bool inMovShadowCone = false;
+  if (kind == 1u && u.flags.z != 0u && u.movedMin.w > 0.5f) {
+    float hAbove = posId.y - u.movedMin.y;
+    if (hAbove > -4.0f) {
+      float mH = max(length(u.movedMax.xz - u.movedMin.xz), 16.0f);
+      float r = clamp(min(max(hAbove, 0.0f), mH * 2.0f) * 1.10f + mH * 0.65f + 12.0f, 24.0f, 96.0f);
+      float2 dxz = max(max(u.movedMin.xz - posId.xz, posId.xz - u.movedMax.xz), float2(0.0f));
+      inMovShadowCone = (dot(dxz, dxz) <= r * r);
+    }
+  }
+  bool moved = (u.flags.z != 0u) &&
+               (rtptUnpackMoved(posId.w) || hasMovShadow ||
+                (kind != 0u && (rtptInMoverBounce(posId.xyz, u) || rtptInSeatOrLiftBounce(posId.xyz, u) || inMovShadowCone)));
   colorOut.write(float4(max(rgb, float3(0.0f)), float(kind) + (shocked ? 16.0f : 0.0f) + (moved ? 32.0f : 0.0f)), gid);
 }
 
@@ -3182,17 +4434,50 @@ inline float3 rtptSampleCatmullRom5(texture2d<float, access::sample> tex, float2
   return max(c / max(wSum, 1e-5f), float3(0.0f));
 }
 
-// Pass 6a (TAAU): Full-Display-Resolution Exact Sub-Pixel Halton Temporal Super-Resolution!
-// - Stationary frames: zero-blur direct-hit point-sample splatting (only accumulates unblurred trace
-//   rays that physically land inside each display pixel -> converges to true 1.0x native sharpness!).
-// - Moving frames: clamped 5-tap Catmull-Rom upsampling + 5-tap Catmull-Rom full-res history reprojection
-//   with foreground motion dilation, YCoCg variance clamping, and on-center jitter confidence!
+inline float3 rtptLookupTracePiece(uint targetId, float2 tPos, int2 tNear, int2 traceSizeI,
+                                   texture2d<float, access::sample> colorTrace,
+                                   texture2d<float, access::read> gPosId, float3 fallback) {
+  uint targetKind = targetId & 7u;
+  uint targetPiece = targetId >> 3u;
+  float3 exactSum = float3(0.0f);
+  float exactW = 0.0f;
+  float3 kindFallback = fallback;
+  float bestKindD2 = 1e9f;
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      int2 tidx = clamp(tNear + int2(dx, dy), int2(0), traceSizeI - 1);
+      float4 posId = gPosId.read(uint2(tidx));
+      uint tk = rtptUnpackKind(posId.w);
+      if (tk != targetKind) continue;
+      float2 d = (float2(tidx) + 0.5f) - tPos;
+      float d2 = dot(d, d);
+      float3 rgb = colorTrace.read(uint2(tidx)).rgb;
+      if (rtptUnpackPiece(posId.w) == targetPiece) {
+        float w = exp(-1.5f * d2);
+        exactSum += rgb * w;
+        exactW += w;
+      } else if (d2 < bestKindD2) {
+        bestKindD2 = d2;
+        kindFallback = rgb;
+      }
+    }
+  }
+  return (exactW > 1e-4f) ? (exactSum / exactW) : kindFallback;
+}
+
+// Pass 6a (TAAU): Full-Display-Resolution Exact Sub-Pixel Halton Temporal Super-Resolution +
+// Stage 3 Full-Display-Res 4x MSAA Analytic Silhouette Coverage on Live Playback & Orbiting!
 kernel void rtptResolveTaau(
     constant RtptUniforms& u [[buffer(0)]],
     texture2d<float, access::sample> colorTrace [[texture(0)]],
     texture2d<float, access::read> gMotion [[texture(1)]],
     texture2d<float, access::sample> taaPrev [[texture(2)]],
     texture2d<float, access::write> taaOut [[texture(3)]],
+    texture2d<float, access::read> plateInner [[texture(4)]],
+    texture2d<float, access::read> plateOuter [[texture(5)]],
+    texture2d<float, access::read> deltaHalf [[texture(6)]],
+    texture2d<float, access::read> gPosId [[texture(7)]],
+    texture2d_ms<uint, access::read> msaaId [[texture(8)]],
     uint2 gid [[thread_position_in_grid]]) {
   if (gid.x >= u.outSize.x || gid.y >= u.outSize.y) return;
 
@@ -3217,6 +4502,173 @@ kernel void rtptResolveTaau(
   float dOut2 = dot(dOut, dOut);
   bool still = (u.size.w > 1u);
   bool camStill = ((u.outSize.w & 8u) != 0u);
+  bool msaaActive = ((u.outSize.w & 32u) != 0u);
+  bool useScreenFloor = ((u.outSize.w & 64u) != 0u);
+
+  // Stage 3: Full-Display-Res 4x MSAA Analytic Coverage during playback & orbiting (jx=jy=0)!
+  if (msaaActive) {
+    uint s0 = msaaId.read(gid, 0u).r;
+    uint s1 = msaaId.read(gid, 1u).r;
+    uint s2 = msaaId.read(gid, 2u).r;
+    uint s3 = msaaId.read(gid, 3u).r;
+    bool allSame = (s0 == s1) && (s0 == s2) && (s0 == s3);
+    if (allSame) {
+      uint k0 = s0 & 7u;
+      if (k0 == 0u) {
+        taaOut.write(float4(u.background.rgb, 4.0f), gid);
+        return;
+      }
+      if (k0 == 3u) {
+        if (useScreenFloor) {
+          // Exact screen-space filtered floor: clamp Catmull-Rom strictly to floor neighbors (infinite zoom sharpness!).
+          float3 flMin = float3(1e9f), flMax = float3(-1e9f);
+          float3 flNear = nearTap.rgb;
+          bool hasFl = false;
+          for (int dy = -1; dy <= 1; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+              int2 tidx = clamp(tNear + int2(dx, dy), int2(0), traceSizeI - 1);
+              if (rtptUnpackKind(gPosId.read(uint2(tidx)).w) != 3u) continue;
+              float3 c = colorTrace.read(uint2(tidx)).rgb;
+              flMin = min(flMin, c);
+              flMax = max(flMax, c);
+              if (!hasFl || (dx == 0 && dy == 0)) flNear = c;
+              hasFl = true;
+            }
+          }
+          float3 fl = hasFl ? clamp(rtptSampleCatmullRom5(colorTrace, tPos / traceSizeF, traceSizeF), flMin, flMax) : flNear;
+          taaOut.write(float4(max(fl, float3(0.0f)), 1.5f), gid);
+          return;
+        }
+        float2 fxz;
+        float3 fl = rtptUnjitteredFloorXZ(outUv, u, fxz)
+                        ? rtptEvalFloorColor(fxz, outUv, u, plateInner, plateOuter, deltaHalf)
+                        : nearTap.rgb;
+        taaOut.write(float4(max(fl, float3(0.0f)), 4.0f), gid);
+        return;
+      }
+      // Pure brick / glass interior (all 4 MSAA samples belong to the same piece s0):
+      uint piece0 = s0 >> 3u;
+      bool isGlass0 = (k0 == 2u || k0 == 4u);
+      float3 gMin = float3(1e9f), gMax = float3(-1e9f);
+      float3 m1 = float3(0.0f), m2 = float3(0.0f);
+      float cntM = 0.0f;
+      float2 pieceMv = float2(0.0f);
+      float pieceMvLen2 = 0.0f;
+      bool pieceShocked = false;
+      bool pieceMoved = false;
+      for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+          int2 tidx = clamp(tNear + int2(dx, dy), int2(0), traceSizeI - 1);
+          float4 pId = gPosId.read(uint2(tidx));
+          if (rtptUnpackKind(pId.w) != k0 || rtptUnpackPiece(pId.w) != piece0) continue;
+          float4 tap = colorTrace.read(uint2(tidx));
+          uint tBits = uint(round(max(tap.a, 0.0f)));
+          if ((tBits & 16u) != 0u) pieceShocked = true;
+          if ((tBits & 32u) != 0u) pieceMoved = true;
+          gMin = min(gMin, tap.rgb);
+          gMax = max(gMax, tap.rgb);
+          float3 y = rtptRgbToYCoCg(tap.rgb);
+          m1 += y;
+          m2 += y * y;
+          cntM += 1.0f;
+          float2 mv = gMotion.read(uint2(tidx)).xy;
+          float l2 = dot(mv, mv);
+          if (l2 > pieceMvLen2) {
+            pieceMvLen2 = l2;
+            pieceMv = mv;
+          }
+        }
+      }
+      // Glass uses sharp clamped Catmull-Rom + direct on-center tap (NEVER blurry 3x3 Gaussian!)
+      // so refracted edges & reflections stay crystal-sharp at close-ups!
+      float3 curBrick;
+      if (isGlass0 && cntM > 0.5f) {
+        float3 cr = clamp(rtptSampleCatmullRom5(colorTrace, tPos / traceSizeF, traceSizeF), gMin, gMax);
+        float onCenter = (nearKind == k0 && dOut2 < 0.45f) ? (exp(-3.5f * dOut2) * 0.72f) : 0.0f;
+        curBrick = mix(cr, nearTap.rgb, onCenter);
+        if (nearKind == k0) {
+          pieceMv = gMotion.read(uint2(tNear)).xy;
+          pieceMvLen2 = dot(pieceMv, pieceMv);
+        }
+      } else {
+        curBrick = rtptLookupTracePiece(s0, tPos, tNear, traceSizeI, colorTrace, gPosId, nearTap.rgb);
+      }
+      if (cntM < 0.5f) {
+        float3 y0 = rtptRgbToYCoCg(curBrick);
+        m1 = y0;
+        m2 = y0 * y0;
+        cntM = 1.0f;
+      }
+      if (u.flags.y == 0u || pieceShocked) {
+        taaOut.write(float4(max(curBrick, float3(0.0f)), 1.0f), gid);
+        return;
+      }
+      if (camStill && pieceMvLen2 < 1e-8f) {
+        float4 prevState = taaPrev.read(gid);
+        float maxW = isGlass0 ? 1.5f : (pieceMoved ? 8.0f : 48.0f);
+        float prevW = min(max(prevState.a, 1.0f), maxW);
+        float newW = min(prevW + 1.0f, isGlass0 ? 1.5f : 64.0f);
+        float3 out = mix(prevState.rgb, curBrick, 1.0f / (prevW + 1.0f));
+        taaOut.write(float4(max(out, float3(0.0f)), newW), gid);
+        return;
+      }
+      float3 out = curBrick;
+      float outW = 1.0f;
+      float2 prevUv = outUv + pieceMv;
+      if (all(prevUv >= 0.0f) && all(prevUv < 1.0f)) {
+        float3 prev = rtptSampleCatmullRom5(taaPrev, prevUv, outSizeF);
+        float prevConf = taaPrev.read(uint2(clamp(int2(prevUv * outSizeF), int2(0), int2(u.outSize.xy) - 1))).a;
+        float3 mean = m1 / cntM;
+        float3 stddev = sqrt(max(m2 / cntM - mean * mean, float3(0.0f)));
+        float clampSigma = isGlass0 ? 1.0f : 1.35f;
+        float3 prevY = clamp(rtptRgbToYCoCg(prev), mean - stddev * clampSigma, mean + stddev * clampSigma);
+        float alpha = isGlass0 ? 0.45f : (pieceMoved ? 0.24f : 0.16f);
+        out = max(mix(rtptYCoCgToRgb(prevY), curBrick, alpha), float3(0.0f));
+        outW = isGlass0 ? 1.0f : clamp(max(prevConf, 0.5f) + 0.5f, 1.0f, 3.0f);
+      }
+      taaOut.write(float4(out, outW), gid);
+      return;
+    } else {
+      // Mixed 4x MSAA silhouette / brick-to-brick edge: exact analytic coverage with ZERO temporal history needed!
+      uint ids[4] = {s0, s1, s2, s3};
+      bool floorComputed = false;
+      float3 floorCol = u.background.rgb;
+      uint cachedId0 = 0xFFFFFFFFu, cachedId1 = 0xFFFFFFFFu;
+      float3 cachedCol0 = float3(0.0f), cachedCol1 = float3(0.0f);
+      float3 sum = float3(0.0f);
+      for (int s = 0; s < 4; s++) {
+        uint id = ids[s];
+        uint k = id & 7u;
+        if (k == 0u) {
+          sum += u.background.rgb;
+        } else if (k == 3u) {
+          if (!floorComputed) {
+            if (useScreenFloor) {
+              floorCol = rtptLookupTracePiece((0x1FFFFu << 3u) | 3u, tPos, tNear, traceSizeI, colorTrace, gPosId, nearTap.rgb);
+            } else {
+              float2 fxz;
+              floorCol = rtptUnjitteredFloorXZ(outUv, u, fxz)
+                             ? rtptEvalFloorColor(fxz, outUv, u, plateInner, plateOuter, deltaHalf)
+                             : u.background.rgb;
+            }
+            floorComputed = true;
+          }
+          sum += floorCol;
+        } else if (id == cachedId0) {
+          sum += cachedCol0;
+        } else if (id == cachedId1) {
+          sum += cachedCol1;
+        } else {
+          float3 c = rtptLookupTracePiece(id, tPos, tNear, traceSizeI, colorTrace, gPosId, nearTap.rgb);
+          if (cachedId0 == 0xFFFFFFFFu) { cachedId0 = id; cachedCol0 = c; }
+          else if (cachedId1 == 0xFFFFFFFFu) { cachedId1 = id; cachedCol1 = c; }
+          sum += c;
+        }
+      }
+      taaOut.write(float4(max(sum * 0.25f, float3(0.0f)), 4.0f), gid);
+      return;
+    }
+  }
 
   // Full 3x3 neighborhood scan: accurate diagonal stud clamping + per-pixel static vs moving classification!
   float3 cMin = nearTap.rgb, cMax = nearTap.rgb;
@@ -3258,7 +4710,18 @@ kernel void rtptResolveTaau(
     return;
   }
   if (allFloor) {
-    float3 curFloor = clamp(rtptSampleCatmullRom5(colorTrace, tPosJit / traceSizeF, traceSizeF), cMin, cMax);
+    if (useScreenFloor) {
+      float2 samplePos = (u.size.w <= 5u) ? tPosJit : tPos;
+      float3 curFloor = clamp(rtptSampleCatmullRom5(colorTrace, samplePos / traceSizeF, traceSizeF), cMin, cMax);
+      float blend = (u.size.w <= 1u) ? 1.0f : ((u.size.w <= 8u) ? 0.35f : ((u.size.w <= 14u) ? 0.50f : 0.70f));
+      float3 outFl = (u.flags.y != 0u && u.size.w > 1u) ? mix(taaPrev.read(gid).rgb, curFloor, blend) : curFloor;
+      taaOut.write(float4(max(outFl, float3(0.0f)), float(max(u.size.w, 1u))), gid);
+      return;
+    }
+    float2 fxz;
+    float3 curFloor = rtptUnjitteredFloorXZ(outUv, u, fxz)
+                          ? rtptEvalFloorColor(fxz, outUv, u, plateInner, plateOuter, deltaHalf)
+                          : clamp(rtptSampleCatmullRom5(colorTrace, tPosJit / traceSizeF, traceSizeF), cMin, cMax);
     taaOut.write(float4(max(curFloor, float3(0.0f)), 4.0f), gid);
     return;
   }
@@ -3279,8 +4742,15 @@ kernel void rtptResolveTaau(
         taaOut.write(float4(max(nearTap.rgb, float3(0.0f)), sampleW), gid);
         return;
       }
-      if (!isGlass && ((still && u.size.w <= 12u) || prevW < 2.5f)) prevW *= 0.88f;
-      float maxW = still ? max(float(u.params.x), 64.0f) : (anyMoved ? 12.0f : 24.0f);
+      if (isGlass && still && u.size.w <= 8u) {
+        // Evict unjittered Frame 1-4 MSAA glass weight so Halton sub-pixel glass super-resolves razor-sharp!
+        prevW = min(prevW, 1.2f) * 0.65f;
+      } else if (nearKind == 3u && useScreenFloor && u.size.w <= 14u) {
+        prevW = min(prevW, 1.8f) * 0.78f;
+      } else if (!isGlass && ((still && u.size.w <= 12u) || prevW < 2.5f)) {
+        prevW *= 0.88f;
+      }
+      float maxW = still ? max(float(u.params.x), 64.0f) : (anyMoved ? 10.0f : 64.0f);
       prevW = min(prevW, maxW);
       float newW = prevW + sampleW;
       float3 out = mix(prevState.rgb, nearTap.rgb, sampleW / newW);

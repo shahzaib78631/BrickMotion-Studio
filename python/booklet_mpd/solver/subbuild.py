@@ -28,7 +28,7 @@ from .place import Scored, State, _boxes_overlap, score_candidates
 
 SUBBUILDS = os.environ.get("BOOKLET_SOLVER_SUBBUILDS", "1") != "0"
 MIN_COLOUR_PX = 12          # working pixels of a part colour (arrows aside) before the panel counts as drawing it
-SUB_DELTAS = (0.0, 16.0, 32.0, 48.0, 64.0, 80.0, 96.0)  # explode offsets inside a sub-build panel (covers tall vertical stacks!)
+SUB_DELTAS = (0.0, 16.0, 24.0, 32.0, 40.0, 48.0, 56.0, 64.0, 72.0, 80.0, 96.0)  # explode offsets inside a sub-build panel (covers tall vertical stacks!)
 UNIT_PUSH_STEPS = (0.6, 0.9, 1.2, 1.5, 2.0, 2.5)        # unit-level arrow-axis displacement multiples
 MIN_SHOWN = 5.0             # a unit part scoring less than this in its own panel is not drawn there: dropped
 MIN_EXPLAINED = 0.58        # share of the panel's drawn pixels the solved unit must cover ...
@@ -1368,10 +1368,15 @@ def _batch_score_unit_options(lib, sc_obj, cur_bufs, opt_list, deltas, pushes=()
     # Each shift tuple is (sign, d_ldu, move_vec_or_None)
     opt_shifts: list[list[tuple[float, float, np.ndarray | None]]] = []
     groups: dict = {}
-    for oi, (world, axis, _up, _fa) in enumerate(opt_list):
+    for oi, item_opt in enumerate(opt_list):
+        if len(item_opt) == 5:
+            world, axis, _up, _fa, bidir = item_opt
+        else:
+            world, axis, _up, _fa = item_opt
+            bidir = False
         ax = np.asarray(axis, float) if axis is not None else np.zeros(3)
         ds_try = deltas if axis is not None else (0.0,)
-        signs_try = (1.0, -1.0) if (deltas != (0.0,) and axis is not None) else (1.0,)
+        signs_try = (1.0, -1.0) if (deltas != (0.0,) and axis is not None and bidir) else (1.0,)
         shifts: list[tuple[float, float, np.ndarray | None]] = [
             (s, float(d), None) for s in signs_try for d in ds_try if not (d == 0.0 and s < 0)
         ]
@@ -1419,7 +1424,8 @@ def _batch_score_unit_options(lib, sc_obj, cur_bufs, opt_list, deltas, pushes=()
                 )
 
     out_best = []
-    for oi, (world, axis, upright, faces) in enumerate(opt_list):
+    for oi, item_opt in enumerate(opt_list):
+        world, axis, upright, faces = item_opt[:4]
         shifts = opt_shifts[oi]
         best = None
         for di, (sign, d, mv) in enumerate(shifts):
@@ -1481,6 +1487,7 @@ def place_units(lib, scene_for, base: list, units: list[tuple[list, int]], candi
                     if cand.get("kind") == "flush":
                         continue
                     is_joint = cand.get("kind") in ("hinge", "clip")
+                    bidir = bool(cand.get("bidirectional") or cand.get("axis") is None or is_joint)
                     cm = np.asarray(cand["matrix"], float)
                     for sym in syms:
                         t = (cm @ sym) @ inv
@@ -1490,14 +1497,14 @@ def place_units(lib, scene_for, base: list, units: list[tuple[list, int]], candi
                             # never penalise them with `TIPPED`!
                             upright = bool(is_joint or np.allclose(t[:3, 1], [0.0, 1.0, 0.0], atol=1e-3))
                             faces = bool(np.allclose(t[:3, :3], facing[:3, :3], atol=1e-3))
-                            options[key] = ([(q, cc, t @ r) for q, cc, r in config], cand.get("axis"), upright, faces, is_joint)
+                            options[key] = ([(q, cc, t @ r) for q, cc, r in config], cand.get("axis"), upright, faces, is_joint, bidir)
                         elif is_joint and not options[key][4]:
                             prev_o = options[key]
-                            options[key] = (prev_o[0], prev_o[1], True, prev_o[3], True)
+                            options[key] = (prev_o[0], prev_o[1], True, prev_o[3], True, True)
 
             raw_vals = list(options.values())
-            opt_list = [(w, ax, up, fa) for w, ax, up, fa, _ij in raw_vals]
-            opt_is_joint = [ij for _w, _ax, _up, _fa, ij in raw_vals]
+            opt_list = [(w, ax, up, fa, bd) for w, ax, up, fa, _ij, bd in raw_vals]
+            opt_is_joint = [ij for _w, _ax, _up, _fa, ij, _bd in raw_vals]
             if scorer is not None:
                 scored_raw = _batch_score_unit_options(lib, scorer, cur_bufs, opt_list, deltas, pushes=pushes)
                 scored = [(tot, w, ss, up, ij) for (tot, w, ss, up), ij in zip(scored_raw, opt_is_joint)]
@@ -1511,7 +1518,8 @@ def place_units(lib, scene_for, base: list, units: list[tuple[list, int]], candi
             else:
                 scored = []
                 scored_next = []
-                for (world, axis, upright, faces), ij in zip(opt_list, opt_is_joint):
+                for item_opt, ij in zip(opt_list, opt_is_joint):
+                    world, axis, upright, faces = item_opt[:4]
                     best = None
                     for d in (deltas if axis is not None else (0.0,)):
                         ss = [score_candidates(lib, scene, q, cc, [{"matrix": m, "axis": axis}], deltas=(float(d),))[0]

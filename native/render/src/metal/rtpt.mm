@@ -18,6 +18,7 @@ namespace bmr {
 namespace {
 
 constexpr uint32_t kRtptSharcCap = 262144u;
+constexpr uint32_t kRtptSurfCap = 262144u;
 
 // Must match RtptUniforms in shaders/rtpt.metal field for field.
 struct RtptUniformsGpu {
@@ -52,6 +53,9 @@ struct RtptUniformsGpu {
   simd_float4 dirtyMax;     // xyz: lifted (invalidated settled) AABB max, w: hasSeating (>0.5)
   simd_float4 seatMin;      // xyz: seating (0x04) AABB min, w: unused
   simd_float4 seatMax;      // xyz: seating (0x04) AABB max, w: unused
+  simd_float4 settledMin;   // xyz: settled-only (0x02|0x04) AABB min, w: unused
+  simd_float4 settledMax;   // xyz: settled-only (0x02|0x04) AABB max, w: unused
+  simd_float4 restBoundsXZ; // xy: static rest scene.bounds minXZ (scene-local), zw: maxXZ
   simd_uint4 plateParams;   // x: innerRes, y: outerRes, z: settledMask (0x02 or 0x06), w: plateFrameIdx
   simd_uint4 plateRect;     // xy: dispatch origin (texels), zw: tier (0=inner, 1=outer) | mode (0=full, 1=dirty, 2=refine)
 };
@@ -68,6 +72,18 @@ struct RtptSharcResolvedGpu {
   simd_float4 radSamples;
   simd_uint4 keyAge;
 };
+
+struct RtptSurfAccumGpu {
+  uint32_t key, visQ, visCnt, bR, bG, bB, skyQ, giCnt;
+};
+static_assert(sizeof(RtptSurfAccumGpu) == 32);
+
+struct RtptSurfResolvedGpu {
+  simd_float4 giRgbSky;
+  uint16_t visStats[4];
+  simd_uint2 keyAge;
+};
+static_assert(sizeof(RtptSurfResolvedGpu) == 32);
 
 float halton(uint32_t index, uint32_t base) {
   float f = 1.0f, r = 0.0f;
@@ -107,8 +123,11 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   const auto started = std::chrono::steady_clock::now();
   id<MTLTexture> target = drawable ? drawable.texture : final;
   if (!target || width < 1 || height < 1 || !pipelines.rtptGbufOpaque || !pipelines.rtptGbufGlass ||
-      !pipelines.rtptGbufFloor || !pipelines.rtptPresent || !pipelines.rtptSharcResolve ||
+      !pipelines.rtptGbufFloor || !pipelines.rtptMsaaOpaque || !pipelines.rtptMsaaGlass ||
+      !pipelines.rtptMsaaFloor || !pipelines.rtptPresent || !pipelines.rtptSharcResolve ||
+      !pipelines.rtptSurfCacheResolve ||
       !pipelines.rtptDirectPass || !pipelines.rtptFloorPlateBake || !pipelines.rtptFloorPlateAbsorb ||
+      !pipelines.rtptFloorPlateCommit || !pipelines.rtptFloorPlateFilter || !pipelines.rtptTraceFloorDeltaHalf || !pipelines.rtptFilterFloorDeltaHalf ||
       !pipelines.rtptTraceFloor || !pipelines.rtptTraceGiQuarter ||
       !pipelines.rtptUpsampleGi || !pipelines.rtptTraceSpec || !pipelines.rtptTraceGlass ||
       !pipelines.rtptSvgfTemporal || !pipelines.rtptSvgfAtrous || !pipelines.rtptSvgfAtrousDiff ||
@@ -162,6 +181,22 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     const MTLTextureUsage gbufUsage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
     const MTLTextureUsage rwUsage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
     rtptDepth = mkTex(traceW, traceH, MTLPixelFormatDepth32Float, MTLTextureUsageRenderTarget);
+    {
+      auto mkMsaa = [&](MTLPixelFormat fmt, MTLTextureUsage usage, MTLStorageMode storage) {
+        MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:fmt
+                                                                                     width:static_cast<NSUInteger>(width)
+                                                                                    height:static_cast<NSUInteger>(height)
+                                                                                 mipmapped:NO];
+        d.textureType = MTLTextureType2DMultisample;
+        d.sampleCount = 4;
+        d.usage = usage;
+        d.storageMode = storage;
+        return [dev newTextureWithDescriptor:d];
+      };
+      const MTLStorageMode tileMode = [dev supportsFamily:MTLGPUFamilyApple1] ? MTLStorageModeMemoryless : MTLStorageModePrivate;
+      rtptMsaaId = mkMsaa(MTLPixelFormatR32Uint, gbufUsage, MTLStorageModePrivate);
+      rtptMsaaDepth = mkMsaa(MTLPixelFormatDepth32Float, MTLTextureUsageRenderTarget, tileMode);
+    }
     for (int i = 0; i < 2; i++) {
       rtptPosId[i] = mkTex(traceW, traceH, MTLPixelFormatRGBA32Float, gbufUsage);
       rtptNorm[i] = mkTex(traceW, traceH, MTLPixelFormatRGBA16Float, gbufUsage);
@@ -183,10 +218,20 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     rtptSpecPong = mkTex(traceW, traceH, MTLPixelFormatRGBA16Float, rwUsage);
     rtptVisPing = mkTex(traceW, traceH, MTLPixelFormatRG16Float, rwUsage);
     rtptVisPong = mkTex(traceW, traceH, MTLPixelFormatRG16Float, rwUsage);
-    rtptFloorDelta = mkTex(traceW, traceH, MTLPixelFormatRG16Float, rwUsage);
+    const int deltaDiv = (traceW > 640 || traceH > 640) ? 3 : 2;
+    const int deltaW = std::max(1, (traceW + deltaDiv - 1) / deltaDiv);
+    const int deltaH = std::max(1, (traceH + deltaDiv - 1) / deltaDiv);
+    rtptFloorDeltaHalf[0] = mkTex(deltaW, deltaH, MTLPixelFormatRGBA16Float, rwUsage);
+    rtptFloorDeltaHalf[1] = mkTex(deltaW, deltaH, MTLPixelFormatRGBA16Float, rwUsage);
     if (!rtptFloorPlateInner) {
-      rtptFloorPlateInner = mkTex(1024, 1024, MTLPixelFormatRGBA16Float, rwUsage);
-      rtptFloorPlateOuter = mkTex(512, 512, MTLPixelFormatRGBA16Float, rwUsage);
+      rtptFloorPlateInner = mkTex(640, 640, MTLPixelFormatRGBA16Float, rwUsage);
+      rtptFloorPlateInnerTmp = mkTex(640, 640, MTLPixelFormatRGBA16Float, rwUsage);
+      rtptFloorPlateInnerFilt = mkTex(640, 640, MTLPixelFormatRGBA16Float, rwUsage);
+      rtptFloorPlateOuter = mkTex(256, 256, MTLPixelFormatRGBA16Float, rwUsage);
+      rtptFloorPlateOuterTmp = mkTex(256, 256, MTLPixelFormatRGBA16Float, rwUsage);
+      rtptFloorPlateOuterFilt = mkTex(256, 256, MTLPixelFormatRGBA16Float, rwUsage);
+      rtptFloorPlateStageInner = mkTex(640, 640, MTLPixelFormatRG16Float, rwUsage);
+      rtptFloorPlateStageOuter = mkTex(256, 256, MTLPixelFormatRG16Float, rwUsage);
       rtptFloorPlateValid = false;
     }
 
@@ -208,13 +253,22 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       rtptTileIndirect = [dev newBufferWithLength:sizeof(initArgs) options:MTLResourceStorageModePrivate];
     }
 
-    if (!rtptSharcAccum) {
-      rtptSharcAccum = [dev newBufferWithLength:kRtptSharcCap * sizeof(RtptSharcAccumGpu) options:MTLResourceStorageModePrivate];
-      rtptSharcResolved = [dev newBufferWithLength:kRtptSharcCap * sizeof(RtptSharcResolvedGpu) options:MTLResourceStorageModePrivate];
+    if (!rtptSharcAccum || !rtptSurfAccum) {
+      if (!rtptSharcAccum) {
+        rtptSharcAccum = [dev newBufferWithLength:kRtptSharcCap * sizeof(RtptSharcAccumGpu) options:MTLResourceStorageModePrivate];
+        rtptSharcResolved = [dev newBufferWithLength:kRtptSharcCap * sizeof(RtptSharcResolvedGpu) options:MTLResourceStorageModePrivate];
+      }
+      if (!rtptSurfAccum) {
+        rtptSurfAccum = [dev newBufferWithLength:kRtptSurfCap * sizeof(RtptSurfAccumGpu) options:MTLResourceStorageModePrivate];
+        rtptSurfResolved = [dev newBufferWithLength:kRtptSurfCap * sizeof(RtptSurfResolvedGpu) options:MTLResourceStorageModePrivate];
+        rtptSurfCacheValid = false;
+      }
       id<MTLCommandBuffer> initCmd = [device->queue commandBuffer];
       id<MTLBlitCommandEncoder> blit = [initCmd blitCommandEncoder];
       [blit fillBuffer:rtptSharcAccum range:NSMakeRange(0, rtptSharcAccum.length) value:0];
       [blit fillBuffer:rtptSharcResolved range:NSMakeRange(0, rtptSharcResolved.length) value:0];
+      [blit fillBuffer:rtptSurfAccum range:NSMakeRange(0, rtptSurfAccum.length) value:0];
+      [blit fillBuffer:rtptSurfResolved range:NSMakeRange(0, rtptSurfResolved.length) value:0];
       [blit endEncoding];
       [initCmd commit];
       [initCmd waitUntilCompleted];
@@ -311,7 +365,9 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   //   0x04 = newly seated piece (absorbing into P on this frame, then becomes 0x02 next frame)
   const uint32_t pieceCount = static_cast<uint32_t>(scene.where.size());
   bool bigSceneJump = false;
-  bm::Box movedBox, moverBox, seatBox, liftedBox;
+  bm::Box movedBox, moverBox, seatBox, liftedBox, settledBox;
+  std::vector<uint32_t> seatPieces;
+  std::vector<LiftedPrevInstance> liftedPrev;
   if (pieceCount > 0 && rtptPoseCapacity < pieceCount) {
     rtptPoseCapacity = std::max<uint32_t>(pieceCount, 64u);
     for (int i = 0; i < 3; i++) {
@@ -378,13 +434,19 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
               hiddenChangedCount++;
               if (visPrev != 0u) {
                 mergePoseInto(movedBox, pr.r0, pr.r1, pr.r2, partBounds);
-                if (prevMask == 0x02u || prevMask == 0x04u) mergePoseInto(liftedBox, pr.r0, pr.r1, pr.r2, partBounds);
+                if (prevMask == 0x02u || prevMask == 0x04u) {
+                  mergePoseInto(liftedBox, pr.r0, pr.r1, pr.r2, partBounds);
+                  liftedPrev.push_back({g.placeholder ? kPlaceholderPart : g.part,
+                                        {pr.r0.x, pr.r0.y, pr.r0.z, pr.r0.w, pr.r1.x, pr.r1.y, pr.r1.z, pr.r1.w,
+                                         pr.r2.x, pr.r2.y, pr.r2.z, pr.r2.w}});
+                }
               }
               if (visNow != 0u) {
                 mergePoseInto(movedBox, r0, r1, r2, partBounds);
                 // Newly appeared visible piece: absorb immediately via seating mask 0x04.
                 nextMask = 0x04u;
                 mergePoseInto(seatBox, r0, r1, r2, partBounds);
+                seatPieces.push_back(in.piece);
               } else {
                 nextMask = 0x02u;
               }
@@ -398,18 +460,25 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
                 movedCount++;
                 mergePoseInto(movedBox, pr.r0, pr.r1, pr.r2, partBounds);
                 mergePoseInto(movedBox, r0, r1, r2, partBounds);
-                if (prevMask == 0x02u || prevMask == 0x04u) mergePoseInto(liftedBox, pr.r0, pr.r1, pr.r2, partBounds);
+                if (prevMask == 0x02u || prevMask == 0x04u) {
+                  mergePoseInto(liftedBox, pr.r0, pr.r1, pr.r2, partBounds);
+                  liftedPrev.push_back({g.placeholder ? kPlaceholderPart : g.part,
+                                        {pr.r0.x, pr.r0.y, pr.r0.z, pr.r0.w, pr.r1.x, pr.r1.y, pr.r1.z, pr.r1.w,
+                                         pr.r2.x, pr.r2.y, pr.r2.z, pr.r2.w}});
+                }
                 nextMask = 0x01u;
                 mergePoseInto(moverBox, r0, r1, r2, partBounds);
               } else if (prevMask == 0x01u) {
                 // Piece was flying last frame and stopped at its seat this frame!
                 nextMask = 0x04u;
                 mergePoseInto(seatBox, r0, r1, r2, partBounds);
+                seatPieces.push_back(in.piece);
               } else {
                 nextMask = 0x02u;
               }
             }
           }
+          if (visNow != 0u && nextMask != 0x01u) mergePoseInto(settledBox, r0, r1, r2, partBounds);
           if (nextMask != prevMask) maskChanged = true;
           rtptPieceMask[in.piece] = nextMask;
           rtptPrevVisible[in.piece] = visNow;
@@ -433,7 +502,30 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     }
     moverBox = {};
     seatBox = {};
+    seatPieces.clear();
     liftedBox = {};
+    liftedPrev.clear();
+    rtptPrebake = {};
+  }
+  if (!liftedBox.empty()) {
+    rtptPrebake = {};
+  }
+  if (!seatPieces.empty()) {
+    std::sort(seatPieces.begin(), seatPieces.end());
+    seatPieces.erase(std::unique(seatPieces.begin(), seatPieces.end()), seatPieces.end());
+  }
+  std::vector<LiftedPrevInstance> prebakeInsts;
+  const bool wantPrebakeStep = options.floor && !hasPlaceholders && rtptPrebake.active &&
+                               rtptPrebake.phaseDone < 4 && seatBox.empty() && liftedBox.empty() &&
+                               rtptFloorPlateValid && !bigSceneJump && !lookChanged;
+  if (wantPrebakeStep) {
+    prebakeInsts.reserve(rtptPrebake.instances.size());
+    for (const auto& entry : rtptPrebake.instances) {
+      LiftedPrevInstance inst;
+      inst.part = entry.first;
+      std::copy(entry.second.begin(), entry.second.end(), inst.model);
+      prebakeInsts.push_back(std::move(inst));
+    }
   }
   id<MTLBuffer> prevPoseBuf = (rtptHasPrevPose && rtptPrevPoseSlot >= 0) ? rtptPoses[rtptPrevPoseSlot] : rtptPoses[curPoseSlot];
 
@@ -441,16 +533,21 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   // (zero separate command buffer, zero waitUntilCompleted CPU stall, zero per-frame Metal allocs).
   id<MTLCommandBuffer> commands = [device->queue commandBuffer];
   PathScene::Impl& ps = ptScene->impl();
-  if (sceneChanged || maskChanged) {
-    ps.prepareInto(scene, *meshes, commands, slot, true, &rtptPieceMask);
+  if (sceneChanged || maskChanged || !liftedPrev.empty() || !prebakeInsts.empty()) {
+    ps.prepareInto(scene, *meshes, commands, slot, true, &rtptPieceMask,
+                   liftedPrev.empty() ? nullptr : &liftedPrev,
+                   prebakeInsts.empty() ? nullptr : &prebakeInsts);
     ptSceneRevision = lastChange;
   }
 
-  // Halton(2, 3) subpixel jitter (16x native, 32x under TAAU for dense sub-pixel reconstruction!).
+  // Stage 3: On active interactive playback/orbit frames and 1-SPP Live Path Traced movie export
+  // (plus 4-frame inter-flight pause hysteresis so 1-3 frame pauses never jolt Halton jitter back on),
+  // disable Halton jitter (jx=jy=0) and use full-display-res 4x MSAA analytic coverage instead.
+  const bool msaaActive = (rtptStillFrames <= 4u);
   const uint32_t jitterPeriod = taauActive ? 32u : 16u;
   const uint32_t jitterIdx = (rtptFrameIdx % jitterPeriod) + 1u;
-  const float jx = (rtptFrameIdx == 0u && !rtptHasHistory) ? 0.0f : (halton(jitterIdx, 2u) - 0.5f);
-  const float jy = (rtptFrameIdx == 0u && !rtptHasHistory) ? 0.0f : (halton(jitterIdx, 3u) - 0.5f);
+  const float jx = (msaaActive || (rtptFrameIdx == 0u && !rtptHasHistory)) ? 0.0f : (halton(jitterIdx, 2u) - 0.5f);
+  const float jy = (msaaActive || (rtptFrameIdx == 0u && !rtptHasHistory)) ? 0.0f : (halton(jitterIdx, 3u) - 0.5f);
 
   const Mat4 view = viewMatrix(camera, scene.origin);
   const Mat4 proj = projectionMatrix(camera);
@@ -481,13 +578,17 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   // Keep SHaRC base cell strictly constant from rest scene.bounds (NEVER from moving liveBounds!)
   // so flying bricks never shift world-space cell boundaries and thrash the entire SHaRC cache!
   const float sharcBase = std::clamp(static_cast<float>(restDiagonal / 96.0), 2.5f, 10.0f);
+  const float surfBase = std::clamp(static_cast<float>(restDiagonal / 110.0), 1.8f, 4.5f);
 
   RtptUniformsGpu ru{};
   ru.viewProjJittered = vpJittered;
   ru.viewProjUnjittered = vpUnjittered;
   ru.prevViewProj = rtptHasHistory ? rtptPrevViewProj : vpUnjittered;
+  const double camAspect = (camera.aspect > 1e-6 && std::isfinite(camera.aspect))
+                               ? camera.aspect
+                               : static_cast<double>(width) / height;
   ru.eye = rtptF4(camera.eye - scene.origin, std::tan(camera.fovY / 2));
-  ru.right = rtptF4(right, static_cast<double>(width) / height);
+  ru.right = rtptF4(right, camAspect);
   ru.up = rtptF4(up, camera.orthoHalfHeight);
   ru.forward = rtptF4(forward, camera.near);
   for (int i = 0; i < 4; i++) {
@@ -497,41 +598,63 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   ru.rig = simd_make_float4(kWorldStrength, kRigSinSquared, static_cast<float>(cosR), 1.0f);
   ru.background = simd_make_float4(options.background[0], options.background[1], options.background[2], kFloorSkyPower);
   ru.floorPlane = simd_make_float4(static_cast<float>(floorY), options.floor ? 1.0f : 0.0f, kFloorKeyShare, static_cast<float>(std::max(kFloorExtent, 20.0) * diagonal));
-  ru.floorCentre = simd_make_float4(static_cast<float>(middle.x - scene.origin.x), static_cast<float>(middle.z - scene.origin.z), static_cast<float>(restModelH), 0.0f);
+  ru.floorCentre = simd_make_float4(static_cast<float>(middle.x - scene.origin.x), static_cast<float>(middle.z - scene.origin.z), static_cast<float>(restModelH), surfBase);
   const bm::Vec3 sMin = fitted.empty() ? bm::Vec3{-10, -10, -10} : (fitted.min - scene.origin - bm::Vec3{1, 1, 1});
   const bm::Vec3 sMax = fitted.empty() ? bm::Vec3{10, 10, 10} : (fitted.max - scene.origin + bm::Vec3{1, 1, 1});
+  const uint32_t maxSamples = static_cast<uint32_t>(std::max(1, options.pathMaxSamples));
+  const bool instantOneSpp = (!rtptHasHistory) || nativeExport;
+  const bool camStill = camSame && rtptHasHistory && !lookChanged && !bigSceneJump;
+  const bool giChecker = (rtptHasHistory && !geoMoved && !nativeExport);
+  const bool hasMovedBox = geoMoved && !bigSceneJump && !movedBox.empty();
+  const bool fullDynamic = geoMoved && (!hasMovedBox || bigSceneJump);
+
+  // Dual-tier World-Space Floor Plate invalidation & automatic Screen-Space Floor switch:
+  // - Use exact per-pixel screen-space floor (infinite zoom resolution, 0 off-screen plate rebakes!) whenever:
+  //   (a) camera is orbiting/zooming (!camStill),
+  //   (b) scene is settled still (rtptStillFrames > 4), OR
+  //   (c) camera is zoomed in close enough that 1 world-space plate texel > 4.5 display pixels.
+  // - Use Dual-Tier World-Space Floor Plate + Mover Delta for wide-shot fixed-camera build playback!
+  bool lightsChanged = false;
+  if (rtptFloorPlateValid) {
+    for (int i = 0; i < 4; i++) {
+      if (bm::dot(rig.toward[i], rtptPlateLights[i]) < 0.9999) {
+        lightsChanged = true;
+        break;
+      }
+    }
+  }
+  const bool lightsRotated = lightsChanged || (!camSame && options.lightsFollowCamera);
+  const double camDist = std::max(1.0, length(camera.target - camera.eye));
+  const double worldPx = (camera.orthoHalfHeight > 0.0)
+                             ? (2.0 * camera.orthoHalfHeight / std::max(1, height))
+                             : (2.0 * camDist * std::tan(camera.fovY * 0.5) / std::max(1, height));
+  const float estSpanIn = rtptFloorPlateValid
+                              ? std::max(rtptPlateInnerMax[0] - rtptPlateInnerMin[0], 1.0f)
+                              : std::max({static_cast<float>(sMax.x - sMin.x) + 64.0f,
+                                          static_cast<float>(sMax.z - sMin.z) + 64.0f, 64.0f});
+  const bool plateTooCoarse = (estSpanIn / 640.0f) > static_cast<float>(worldPx) * 3.4f;
+  const bool useScreenFloor = (rtptStillFrames > 4u) || plateTooCoarse;
+
   ru.sceneMin = rtptF4(sMin, sharcBase);
-  ru.sceneMax = rtptF4(sMax, (lookChanged || bigSceneJump) ? 0.35f : (geoMoved ? 0.90f : 0.96f));
+  ru.sceneMax = rtptF4(sMax, (lookChanged || bigSceneJump) ? 0.35f : (lightsRotated ? 0.45f : (geoMoved ? 0.90f : 0.96f)));
   ru.glass = simd_make_float4(kGlassIor, kGlassAbsorption, kGlassAbsorption / kPathGlassWall, kFloorThroughGlass);
   ru.jitter = simd_make_float4(jx, jy, rtptPrevJitter[0], rtptPrevJitter[1]);
   const simd_float3 accent = simd_make_float3(linearFromSrgb(kSelectionRgb[0]), linearFromSrgb(kSelectionRgb[1]), linearFromSrgb(kSelectionRgb[2]));
   ru.selection = simd_make_float4(accent.x, accent.y, accent.z, selected.empty() ? 0.0f : kSelectionWidth);
   ru.size = simd_make_uint4(static_cast<uint32_t>(traceW), static_cast<uint32_t>(traceH), rtptFrameIdx, rtptStillFrames);
   ru.flags = simd_make_uint4(ps.instances != nil ? 1u : 0u, rtptHasHistory ? 1u : 0u, geoMoved ? 1u : 0u, hasPlaceholders ? 1u : 0u);
-  const uint32_t maxSamples = static_cast<uint32_t>(std::max(1, options.pathMaxSamples));
-  const bool instantOneSpp = (!rtptHasHistory) || nativeExport;
-  const bool giChecker = (rtptHasHistory && !geoMoved && !nativeExport);
-  const bool camStill = camSame && rtptHasHistory && !lookChanged && !bigSceneJump;
-  const bool hasMovedBox = geoMoved && !bigSceneJump && !movedBox.empty();
-  const bool fullDynamic = geoMoved && (!hasMovedBox || bigSceneJump);
   const uint32_t modeBits = (options.clay ? 1u : 0u) | (instantOneSpp ? 2u : 0u) | (giChecker ? 4u : 0u) |
-                            (camStill ? 8u : 0u) | (fullDynamic ? 16u : 0u);
+                            (camStill ? 8u : 0u) | (fullDynamic ? 16u : 0u) | (msaaActive ? 32u : 0u) |
+                            (useScreenFloor ? 64u : 0u) | (lightsRotated ? 128u : 0u);
   ru.params = simd_make_uint4(maxSamples, 1u, (geoMoved && rtptHasHistory && rtptHasPrevPose && prevPoseBuf != nil) ? 1u : 0u, pieceCount);
   ru.outSize = simd_make_uint4(static_cast<uint32_t>(width), static_cast<uint32_t>(height), taauActive ? 1u : 0u, modeBits);
   ru.movedMin = hasMovedBox ? rtptF4(movedBox.min, 1.0) : simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f);
   ru.movedMax = hasMovedBox ? rtptF4(movedBox.max, 0.0) : simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f);
 
-  // Dual-tier World-Space Floor Plate bounds & invalidation check (holds across orbits AND flying pieces!).
-  bool plateFullReset = !rtptFloorPlateValid || lookChanged || bigSceneJump ||
+  bool plateFullReset = !rtptFloorPlateValid || lookChanged || bigSceneJump || lightsChanged ||
                         (std::abs(static_cast<float>(floorY) - rtptPlateFloorY) > 1e-3f);
-  if (!plateFullReset) {
-    for (int i = 0; i < 4; i++) {
-      if (bm::dot(rig.toward[i], rtptPlateLights[i]) < 0.9999) {
-        plateFullReset = true;
-        break;
-      }
-    }
-  }
+  const bm::Vec3 restMinL = b.empty() ? bm::Vec3{-10, -10, -10} : (b.min - scene.origin - bm::Vec3{1, 1, 1});
+  const bm::Vec3 restMaxL = b.empty() ? bm::Vec3{10, 10, 10} : (b.max - scene.origin + bm::Vec3{1, 1, 1});
   // Ensure all currently visible bricks (including staged bricks) lie within the Inner Floor Plate.
   if (!plateFullReset && !fitted.empty()) {
     const float sx0 = static_cast<float>(sMin.x), sz0 = static_cast<float>(sMin.z);
@@ -542,8 +665,16 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     }
   }
   const float plateReach = std::clamp(static_cast<float>(restModelH * 3.2 + 40.0), 80.0f, std::max(static_cast<float>(restModelH * 3.8), 360.0f));
-  if (plateFullReset) {
-    const float innerPad = std::max(48.0f, static_cast<float>(restDiagonal * 0.25));
+  if (useScreenFloor) {
+    // Skip World-Space Floor Plate bake while using exact per-pixel screen-space floor!
+    // Invalidate plate if scene geometry or lights changed so a future wide-shot playback rebakes cleanly.
+    if (geoMoved || lightsRotated || bigSceneJump || lookChanged) {
+      rtptFloorPlateValid = false;
+      rtptPrebake = {};
+    }
+    plateFullReset = false;
+  } else if (plateFullReset) {
+    const float innerPad = std::clamp(static_cast<float>(restDiagonal * 0.16), 24.0f, 64.0f);
     const float ix0 = static_cast<float>(sMin.x) - innerPad;
     const float iz0 = static_cast<float>(sMin.z) - innerPad;
     const float ix1 = static_cast<float>(sMax.x) + innerPad;
@@ -564,12 +695,16 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     for (int i = 0; i < 4; i++) rtptPlateLights[i] = rig.toward[i];
     rtptFloorPlateValid = true;
     rtptFloorPlateFrame = 0u;
+    rtptPrebake = {};
     // Full plate bake includes all visible pieces (0x02 | 0x04 = 0x06), so no incremental absorb/dirty needed.
     seatBox = {};
+    seatPieces.clear();
     liftedBox = {};
   }
-  const bool hasMovers = !moverBox.empty();
-  const bool hasSeating = !seatBox.empty() && !plateFullReset;
+  id<MTLAccelerationStructure> moverTlas = (!hasPlaceholders && ps.moverInstances) ? ps.moverInstances : ps.instances;
+  id<MTLAccelerationStructure> seatTlas = (!hasPlaceholders && ps.seatInstances) ? ps.seatInstances : ps.instances;
+  const bool hasMovers = !moverBox.empty() && (hasPlaceholders ? (ps.instances != nil) : (ps.moverInstances != nil));
+  const bool hasSeating = !seatBox.empty() && !plateFullReset && (hasPlaceholders ? (ps.instances != nil) : (ps.seatInstances != nil));
   const bool hasLifted = !liftedBox.empty() && !plateFullReset;
   const uint32_t settledMask = 0x06u;  // settled (0x02) + newly seated (0x04)
   ru.plateInner = simd_make_float4(rtptPlateInnerMin[0], rtptPlateInnerMin[1],
@@ -584,7 +719,14 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   ru.dirtyMax = hasLifted ? rtptF4(liftedBox.max, hasSeating ? 1.0 : 0.0) : simd_make_float4(0.0f, 0.0f, 0.0f, hasSeating ? 1.0f : 0.0f);
   ru.seatMin = hasSeating ? rtptF4(seatBox.min, 1.0) : simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f);
   ru.seatMax = hasSeating ? rtptF4(seatBox.max, 0.0) : simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f);
-  ru.plateParams = simd_make_uint4(1024u, 512u, settledMask, rtptFloorPlateFrame);
+  const bm::Vec3 setMinL = settledBox.empty() ? sMin : (settledBox.min - bm::Vec3{0.5, 0.5, 0.5});
+  const bm::Vec3 setMaxL = settledBox.empty() ? sMax : (settledBox.max + bm::Vec3{0.5, 0.5, 0.5});
+  ru.settledMin = rtptF4(setMinL, 0.0);
+  ru.settledMax = rtptF4(setMaxL, 0.0);
+  // Static rest scene bounds for settled-plate edgeFade (100% invariant to flying pieces & matches HEAD!).
+  ru.restBoundsXZ = simd_make_float4(static_cast<float>(restMinL.x), static_cast<float>(restMinL.z),
+                                     static_cast<float>(restMaxL.x), static_cast<float>(restMaxL.z));
+  ru.plateParams = simd_make_uint4(640u, 256u, settledMask, rtptFloorPlateFrame);
   ru.plateRect = simd_make_uint4(0u, 0u, 0u, 0u);
 
   // Fill DrawUniforms and visible instance index buffer.
@@ -623,13 +765,20 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     commands = [device->queue commandBuffer];
   };
 
-  // Reset indirect tile counters (and SHaRC table on look switches) in one tiny blit pass.
+  // Reset indirect tile counters (and SHaRC / Surface Cache tables on look or scrub switches) in one tiny blit pass.
+  // Keep Surface Cache alive across gentle camera-follow-light orbits so Stage 4 orbit GI/vis bridge stays warm!
+  const bool surfReset = !rtptSurfCacheValid || lookChanged || bigSceneJump;
+  if (surfReset) rtptSurfCacheValid = true;
   {
     id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
     [blit copyFromBuffer:rtptTileIndirectZero sourceOffset:0 toBuffer:rtptTileIndirect destinationOffset:0 size:64];
     if (lookChanged || bigSceneJump) {
       [blit fillBuffer:rtptSharcAccum range:NSMakeRange(0, rtptSharcAccum.length) value:0];
       [blit fillBuffer:rtptSharcResolved range:NSMakeRange(0, rtptSharcResolved.length) value:0];
+    }
+    if (surfReset) {
+      [blit fillBuffer:rtptSurfAccum range:NSMakeRange(0, rtptSurfAccum.length) value:0];
+      [blit fillBuffer:rtptSurfResolved range:NSMakeRange(0, rtptSurfResolved.length) value:0];
     }
     [blit endEncoding];
   }
@@ -709,6 +858,57 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   }
   submitStage("1_gbuffer");
 
+  // ---- PASS 1b: Full-Display-Res 4x MSAA Analytic Visibility/Coverage (Playback & Orbit ONLY, ~0.35 ms!) ----
+  if (msaaActive && rtptMsaaId && rtptMsaaDepth) {
+    MTLRenderPassDescriptor* mp = [MTLRenderPassDescriptor new];
+    mp.colorAttachments[0].texture = rtptMsaaId;
+    mp.colorAttachments[0].loadAction = MTLLoadActionClear;
+    mp.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
+    mp.colorAttachments[0].storeAction = MTLStoreActionStore;
+    mp.depthAttachment.texture = rtptMsaaDepth;
+    mp.depthAttachment.loadAction = MTLLoadActionClear;
+    mp.depthAttachment.clearDepth = 0.0;  // reversed-Z
+    mp.depthAttachment.storeAction = MTLStoreActionDontCare;  // memoryless tile depth!
+
+    id<MTLRenderCommandEncoder> enc = [commands renderCommandEncoderWithDescriptor:mp];
+    [enc setDepthStencilState:pipelines.depthWrite];
+    [enc setVertexBytes:&ru length:sizeof(ru) atIndex:1];
+    [enc setFragmentBytes:&ru length:sizeof(ru) atIndex:1];
+    [enc setFragmentBuffer:drawBuffer offset:0 atIndex:2];
+    [enc setVertexBuffer:visibleBuffer offset:0 atIndex:4];
+
+    auto drawMsaaBatches = [&](bool transparentPass) {
+      [enc setRenderPipelineState:transparentPass ? pipelines.rtptMsaaGlass : pipelines.rtptMsaaOpaque];
+      [enc setCullMode:MTLCullModeBack];
+      for (size_t i = 0; i < seen.size(); i++) {
+        const Batch& batch = seen[i];
+        const Group& group = scene.groups[batch.group];
+        const bool isTrans = group.placeholder || (group.material.transparent() && !options.clay);
+        if (isTrans != transparentPass) continue;
+        const GpuMesh& gpu = mesh(group, batch.detail);
+        if (!gpu.indexCount) continue;
+        [enc setFrontFacingWinding:batch.mirrored ? MTLWindingClockwise : MTLWindingCounterClockwise];
+        [enc setVertexBuffer:gpu.vertices offset:0 atIndex:0];
+        [enc setVertexBuffer:instanceBuffers[batch.group][slot] offset:0 atIndex:3];
+        [enc setFragmentBufferOffset:i * sizeof(DrawUniforms) atIndex:2];
+        [enc setVertexBufferOffset:batch.first * sizeof(uint32_t) atIndex:4];
+        const uint32_t indices = batch.top ? gpu.topIndexCount : gpu.indexCount;
+        if (!indices) continue;
+        [enc drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:indices indexType:MTLIndexTypeUInt32 indexBuffer:gpu.indices indexBufferOffset:0 instanceCount:batch.count];
+      }
+    };
+
+    drawMsaaBatches(false);
+    if (options.floor) {
+      [enc setRenderPipelineState:pipelines.rtptMsaaFloor];
+      [enc setCullMode:MTLCullModeNone];
+      [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6];
+    }
+    drawMsaaBatches(true);
+    [enc endEncoding];
+    submitStage("1b_msaa_cov");
+  }
+
   // Optional selection mask (only when pieces are selected).
   if (!selected.empty() && mask) {
     FrameUniforms fu{};
@@ -767,6 +967,9 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     [ce setBuffer:rtptOpaqueTiles offset:0 atIndex:7];
     [ce setBuffer:rtptFloorTiles offset:0 atIndex:8];
     [ce setBuffer:rtptSpecTiles offset:0 atIndex:9];
+    if (moverTlas) [ce setAccelerationStructure:moverTlas atBufferIndex:10];
+    [ce setBuffer:rtptSurfResolved offset:0 atIndex:11];
+    [ce setBuffer:rtptSurfAccum offset:0 atIndex:12];
     [ce setTexture:rtptPosId[cur] atIndex:0];
     [ce setTexture:rtptNorm[cur] atIndex:1];
     [ce setTexture:rtptMotion atIndex:2];
@@ -778,46 +981,134 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     [ce dispatchThreadgroups:traceTgGrid threadsPerThreadgroup:tg];
     if (profile) { [ce endEncoding]; submitStage("3_direct_cv"); ce = [commands computeCommandEncoder]; }
 
-    // Pass 3b + 4a: Dual-Tier World-Space Floor Plate Update (Settled Only) + Exact Mover-Only Delta Floor Trace!
+    // Pass 3b + 4a: Dual-Tier World-Space Floor Plate (wide-shot playback) OR Exact Per-Pixel Screen-Space Floor (orbit/zoom/still)!
     if (options.floor) {
+      const uint32_t deltaDiv = (traceW > 640 || traceH > 640) ? 3u : 2u;
+      const NSUInteger deltaW = static_cast<NSUInteger>(std::max(1, (traceW + static_cast<int>(deltaDiv) - 1) / static_cast<int>(deltaDiv)));
+      const NSUInteger deltaH = static_cast<NSUInteger>(std::max(1, (traceH + static_cast<int>(deltaDiv) - 1) / static_cast<int>(deltaDiv)));
+
+      if (!useScreenFloor) {
       auto boxFloorReach = [&](const bm::Box& bx) -> float {
         const float hTop = std::max(0.0f, static_cast<float>(floorY - bx.min.y));
         const float mHoriz = std::max(std::hypot(static_cast<float>(bx.max.x - bx.min.x), static_cast<float>(bx.max.z - bx.min.z)), 16.0f);
-        return std::clamp(hTop * 1.8f + mHoriz * 1.2f + 40.0f, 48.0f, 220.0f);
+        return std::clamp(hTop * 2.4f + mHoriz * 1.4f + 48.0f, 56.0f, 360.0f);
       };
-      auto dispatchPlateBox = [&](id<MTLComputePipelineState> pso, const bm::Box& bx, uint32_t tier, uint32_t mode) {
-        const uint32_t res = (tier == 0u) ? 1024u : 512u;
+      auto boxTexelRect = [&](const bm::Box& bx, uint32_t tier, int padTexels, int& x0, int& y0, int& x1, int& y1) -> bool {
+        const uint32_t res = (tier == 0u) ? 640u : 256u;
         const simd_float4 rect = (tier == 0u) ? ru.plateInner : ru.plateOuter;
         const float r = boxFloorReach(bx);
         const float u0 = (static_cast<float>(bx.min.x) - r - rect.x) * rect.z;
         const float v0 = (static_cast<float>(bx.min.z) - r - rect.y) * rect.w;
         const float u1 = (static_cast<float>(bx.max.x) + r - rect.x) * rect.z;
         const float v1 = (static_cast<float>(bx.max.z) + r - rect.y) * rect.w;
-        const int x0 = std::clamp(static_cast<int>(std::floor(u0 * res)), 0, static_cast<int>(res) - 1);
-        const int y0 = std::clamp(static_cast<int>(std::floor(v0 * res)), 0, static_cast<int>(res) - 1);
-        const int x1 = std::clamp(static_cast<int>(std::ceil(u1 * res)), 0, static_cast<int>(res) - 1);
-        const int y1 = std::clamp(static_cast<int>(std::ceil(v1 * res)), 0, static_cast<int>(res) - 1);
-        if (x1 < x0 || y1 < y0) return;
+        x0 = std::clamp(static_cast<int>(std::floor(u0 * res)) - padTexels, 0, static_cast<int>(res) - 1);
+        y0 = std::clamp(static_cast<int>(std::floor(v0 * res)) - padTexels, 0, static_cast<int>(res) - 1);
+        x1 = std::clamp(static_cast<int>(std::ceil(u1 * res)) + padTexels, 0, static_cast<int>(res) - 1);
+        y1 = std::clamp(static_cast<int>(std::ceil(v1 * res)) + padTexels, 0, static_cast<int>(res) - 1);
+        return (x1 >= x0 && y1 >= y0);
+      };
+      auto dispatchPlateBox = [&](id<MTLComputePipelineState> pso, const bm::Box& bx, uint32_t tier, uint32_t mode,
+                                  id<MTLAccelerationStructure> subTlas) {
+        int x0, y0, x1, y1;
+        if (!boxTexelRect(bx, tier, 0, x0, y0, x1, y1)) return;
         RtptUniformsGpu pu = ru;
         pu.plateRect = simd_make_uint4(static_cast<uint32_t>(x0), static_cast<uint32_t>(y0), tier, mode);
         [ce setComputePipelineState:pso];
         [ce setBytes:&pu length:sizeof(pu) atIndex:0];
         bindScene(ce);
+        if (subTlas) [ce setAccelerationStructure:subTlas atBufferIndex:5];
         [ce setTexture:(tier == 0u ? rtptFloorPlateInner : rtptFloorPlateOuter) atIndex:0];
         [ce dispatchThreads:MTLSizeMake(static_cast<NSUInteger>(x1 - x0 + 1), static_cast<NSUInteger>(y1 - y0 + 1), 1)
             threadsPerThreadgroup:tg];
       };
+      auto dispatchPlateFilterRect = [&](uint32_t tier, int x0, int y0, int x1, int y1, bool extraWide) {
+        if (x1 < x0 || y1 < y0) return;
+        const int res = (tier == 0u) ? 640 : 256;
+        id<MTLTexture> rawTex = (tier == 0u) ? rtptFloorPlateInner : rtptFloorPlateOuter;
+        id<MTLTexture> tmpTex = (tier == 0u) ? rtptFloorPlateInnerTmp : rtptFloorPlateOuterTmp;
+        id<MTLTexture> filtTex = (tier == 0u) ? rtptFloorPlateInnerFilt : rtptFloorPlateOuterFilt;
+        auto runStep = [&](id<MTLTexture> src, id<MTLTexture> dst, uint32_t step, int pad) {
+          const int ax0 = std::max(0, x0 - pad);
+          const int ay0 = std::max(0, y0 - pad);
+          const int ax1 = std::min(res - 1, x1 + pad);
+          const int ay1 = std::min(res - 1, y1 + pad);
+          RtptUniformsGpu pu = ru;
+          pu.plateRect = simd_make_uint4(static_cast<uint32_t>(ax0), static_cast<uint32_t>(ay0), tier, step);
+          [ce setComputePipelineState:pipelines.rtptFloorPlateFilter];
+          [ce setBytes:&pu length:sizeof(pu) atIndex:0];
+          [ce setTexture:src atIndex:0];
+          [ce setTexture:dst atIndex:1];
+          [ce dispatchThreads:MTLSizeMake(static_cast<NSUInteger>(ax1 - ax0 + 1), static_cast<NSUInteger>(ay1 - ay0 + 1), 1)
+              threadsPerThreadgroup:tg];
+        };
+        (void)extraWide;
+        // 2-pass exact gap-free 9x9 bilateral support ({-1,0,+1} + {-3,0,+3} = [-4..+4]):
+        // writes filtTex strictly once on [x0..x1] -> zero half-filtered border ring on dirty sub-rects!
+        runStep(rawTex, tmpTex, 1u, 3);
+        runStep(tmpTex, filtTex, 3u, 0);
+      };
 
-      // 3b-1: Absorb newly seated piece (0x04) cleanly into World-Space Floor Plate via exact delta (-V_0x02 * (1 - V_0x04))!
-      if (hasSeating) {
-        dispatchPlateBox(pipelines.rtptFloorPlateAbsorb, seatBox, 0u, 0u);
-        dispatchPlateBox(pipelines.rtptFloorPlateAbsorb, seatBox, 1u, 0u);
+      // 3b-1: Absorb newly seated piece (0x04) into World-Space Floor Plate:
+      // - Fast path (Stage 4 Pillar 3): if pre-flight look-ahead finished all 4 strided phases into staging,
+      //   commit in ~0.04 ms (0 Cone-IS rays on the landing frame!).
+      // - Fallback: direct 2-intersector Cone-IS absorb.
+      if (hasSeating && seatTlas) {
+        const bool prebakeCommitReady = !hasPlaceholders && rtptPrebake.active && rtptPrebake.phaseDone == 4 &&
+                                        !seatPieces.empty() && seatPieces == rtptPrebake.pieces &&
+                                        rtptFloorPlateStageInner && rtptFloorPlateStageOuter;
+        if (prebakeCommitReady) {
+          for (uint32_t tier = 0u; tier < 2u; tier++) {
+            int x0, y0, x1, y1;
+            if (!boxTexelRect(rtptPrebake.box, tier, 0, x0, y0, x1, y1)) continue;
+            RtptUniformsGpu pu = ru;
+            pu.seatMin = rtptF4(rtptPrebake.box.min, 1.0);
+            pu.seatMax = rtptF4(rtptPrebake.box.max, 0.0);
+            pu.plateRect = simd_make_uint4(static_cast<uint32_t>(x0), static_cast<uint32_t>(y0), tier, 0u);
+            [ce setComputePipelineState:pipelines.rtptFloorPlateCommit];
+            [ce setBytes:&pu length:sizeof(pu) atIndex:0];
+            bindScene(ce);
+            [ce setAccelerationStructure:seatTlas atBufferIndex:5];
+            [ce setTexture:(tier == 0u ? rtptFloorPlateInner : rtptFloorPlateOuter) atIndex:0];
+            [ce setTexture:(tier == 0u ? rtptFloorPlateStageInner : rtptFloorPlateStageOuter) atIndex:1];
+            [ce dispatchThreads:MTLSizeMake(static_cast<NSUInteger>(x1 - x0 + 1), static_cast<NSUInteger>(y1 - y0 + 1), 1)
+                threadsPerThreadgroup:tg];
+          }
+          rtptPrebake = {};
+        } else {
+          dispatchPlateBox(pipelines.rtptFloorPlateAbsorb, seatBox, 0u, 0u, seatTlas);
+          dispatchPlateBox(pipelines.rtptFloorPlateAbsorb, seatBox, 1u, 0u, seatTlas);
+          rtptPrebake = {};
+        }
+      } else if (!plateFullReset && !hasLifted && wantPrebakeStep && ps.prebakeInstances &&
+                 rtptFloorPlateStageInner && rtptFloorPlateStageOuter) {
+        // Pre-flight look-ahead amortization: bake 1/4th (2x2 strided phase) of upcoming landing delta into staging!
+        const uint32_t phase = static_cast<uint32_t>(rtptPrebake.phaseDone & 3);
+        for (uint32_t tier = 0u; tier < 2u; tier++) {
+          int x0, y0, x1, y1;
+          if (!boxTexelRect(rtptPrebake.box, tier, 0, x0, y0, x1, y1)) continue;
+          RtptUniformsGpu pu = ru;
+          pu.seatMin = rtptF4(rtptPrebake.box.min, 1.0);
+          pu.seatMax = rtptF4(rtptPrebake.box.max, 0.0);
+          pu.plateRect = simd_make_uint4(static_cast<uint32_t>(x0), static_cast<uint32_t>(y0), tier, 2u | (phase << 2u));
+          [ce setComputePipelineState:pipelines.rtptFloorPlateAbsorb];
+          [ce setBytes:&pu length:sizeof(pu) atIndex:0];
+          bindScene(ce);
+          [ce setAccelerationStructure:ps.prebakeInstances atBufferIndex:5];
+          [ce setTexture:(tier == 0u ? rtptFloorPlateStageInner : rtptFloorPlateStageOuter) atIndex:0];
+          const NSUInteger gw = static_cast<NSUInteger>((x1 - x0 + 2) / 2);
+          const NSUInteger gh = static_cast<NSUInteger>((y1 - y0 + 2) / 2);
+          [ce dispatchThreads:MTLSizeMake(gw, gh, 1) threadsPerThreadgroup:tg];
+        }
+        rtptPrebake.phaseDone++;
       }
 
-      // 3b-2: Bake full plate on reset, dirty sub-rect on settled lift-off, OR 1/8th strided refinement toward 128 SPP!
+      // 3b-2: Bake full plate on reset, dirty sub-rect on settled lift-off, OR brief strided polish up to 8 plate frames.
+      // Beyond rtptStillFrames > 4, still frames switch to exact per-pixel path-traced floor (0 plate refinement needed!).
+      const bool refineFullPlate = !plateFullReset && !geoMoved && (rtptStillFrames >= 4u || rtptFloorPlateFrame < 8u) &&
+                                   (rtptFloorPlateFrame < 8u);
       if (plateFullReset) {
         for (uint32_t tier = 0u; tier < 2u; tier++) {
-          const NSUInteger res = (tier == 0u) ? 1024u : 512u;
+          const uint32_t res = (tier == 0u) ? 640u : 256u;
           RtptUniformsGpu pu = ru;
           pu.plateRect = simd_make_uint4(0u, 0u, tier, 0u /* full */);
           [ce setComputePipelineState:pipelines.rtptFloorPlateBake];
@@ -825,37 +1116,96 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
           bindScene(ce);
           [ce setTexture:(tier == 0u ? rtptFloorPlateInner : rtptFloorPlateOuter) atIndex:0];
           [ce dispatchThreads:MTLSizeMake(res, res, 1) threadsPerThreadgroup:tg];
+          dispatchPlateFilterRect(tier, 0, 0, static_cast<int>(res) - 1, static_cast<int>(res) - 1, true);
         }
       } else {
         if (hasLifted) {
-          dispatchPlateBox(pipelines.rtptFloorPlateBake, liftedBox, 0u, 1u /* dirty rebake */);
-          dispatchPlateBox(pipelines.rtptFloorPlateBake, liftedBox, 1u, 1u /* dirty rebake */);
+          if (!hasPlaceholders && ps.liftInstances) {
+            // Exact Cone-IS positive un-absorb (+E[V_0x06 * (1 - V_liftPrev)]) -> ZERO full-rebake jump & ZERO p95 spike!
+            dispatchPlateBox(pipelines.rtptFloorPlateAbsorb, liftedBox, 0u, 1u /* un-absorb */, ps.liftInstances);
+            dispatchPlateBox(pipelines.rtptFloorPlateAbsorb, liftedBox, 1u, 1u /* un-absorb */, ps.liftInstances);
+          } else {
+            dispatchPlateBox(pipelines.rtptFloorPlateBake, liftedBox, 0u, 1u /* dirty rebake */, nil);
+            dispatchPlateBox(pipelines.rtptFloorPlateBake, liftedBox, 1u, 1u /* dirty rebake */, nil);
+          }
         }
-        // Strided 1/8th progressive refinement (skips converged texels weight >= 128 in 0 rays!).
-        for (uint32_t tier = 0u; tier < 2u; tier++) {
-          const NSUInteger res = (tier == 0u) ? 1024u : 512u;
-          RtptUniformsGpu pu = ru;
-          pu.plateRect = simd_make_uint4(0u, 0u, tier, 2u /* refine 1/8 */);
-          [ce setComputePipelineState:pipelines.rtptFloorPlateBake];
-          [ce setBytes:&pu length:sizeof(pu) atIndex:0];
-          bindScene(ce);
-          [ce setTexture:(tier == 0u ? rtptFloorPlateInner : rtptFloorPlateOuter) atIndex:0];
-          [ce dispatchThreads:MTLSizeMake(res / 4u, res / 2u, 1) threadsPerThreadgroup:tg];
+        if (refineFullPlate) {
+          // Strided 1/4th progressive refinement on still frames ONLY (skips converged texels weight >= 128 in 0 rays!).
+          for (uint32_t tier = 0u; tier < 2u; tier++) {
+            const uint32_t res = (tier == 0u) ? 640u : 256u;
+            RtptUniformsGpu pu = ru;
+            pu.plateRect = simd_make_uint4(0u, 0u, tier, 2u /* refine 1/4 */);
+            [ce setComputePipelineState:pipelines.rtptFloorPlateBake];
+            [ce setBytes:&pu length:sizeof(pu) atIndex:0];
+            bindScene(ce);
+            [ce setTexture:(tier == 0u ? rtptFloorPlateInner : rtptFloorPlateOuter) atIndex:0];
+            [ce dispatchThreads:MTLSizeMake(res / 2u, res / 2u, 1) threadsPerThreadgroup:tg];
+            dispatchPlateFilterRect(tier, 0, 0, static_cast<int>(res) - 1, static_cast<int>(res) - 1, false);
+          }
+        } else {
+          // Active playback: filter ONLY the dirty seated/lifted sub-rects (0.00 ms on untouched settled floor!).
+          if (hasSeating) {
+            for (uint32_t tier = 0u; tier < 2u; tier++) {
+              int x0, y0, x1, y1;
+              if (boxTexelRect(seatBox, tier, 6, x0, y0, x1, y1)) dispatchPlateFilterRect(tier, x0, y0, x1, y1, true);
+            }
+          }
+          if (hasLifted) {
+            for (uint32_t tier = 0u; tier < 2u; tier++) {
+              int x0, y0, x1, y1;
+              if (boxTexelRect(liftedBox, tier, 6, x0, y0, x1, y1)) dispatchPlateFilterRect(tier, x0, y0, x1, y1, true);
+            }
+          }
         }
       }
       if (profile) { [ce endEncoding]; submitStage("3b_floor_plate"); ce = [commands computeCommandEncoder]; }
 
-      // 4a: Screen-Space Floor Read (Masked Dual-Tier Plate) + Exact Mover-Only (0x01) Correlated Shadow Delta!
-      [ce setComputePipelineState:pipelines.rtptTraceFloor];
-      [ce setBytes:&ru length:sizeof(ru) atIndex:0];
-      bindScene(ce);
-      [ce setBuffer:rtptFloorTiles offset:0 atIndex:5];
-      [ce setTexture:rtptPosId[cur] atIndex:0];
-      [ce setTexture:rtptFloorPlateInner atIndex:1];
-      [ce setTexture:rtptFloorPlateOuter atIndex:2];
-      [ce setTexture:rtptDiffRaw atIndex:3];
-      [ce setTexture:rtptFloorDelta atIndex:4];
-      [ce dispatchThreadgroupsWithIndirectBuffer:rtptTileIndirect indirectBufferOffset:32 threadsPerThreadgroup:tg];
+      // 4a-1 & 4a-2: 100%-SIMD-Dense Adaptive-Res Mover-Only Shadow Delta against dedicated tiny moverTlas + 2-pass bilateral polish!
+      if (hasMovers && moverTlas) {
+        RtptUniformsGpu duHalf = ru;
+        duHalf.plateRect = simd_make_uint4(static_cast<uint32_t>(deltaW), static_cast<uint32_t>(deltaH), deltaDiv, 0u);
+        [ce setComputePipelineState:pipelines.rtptTraceFloorDeltaHalf];
+        [ce setBytes:&duHalf length:sizeof(duHalf) atIndex:0];
+        bindScene(ce);
+        [ce setAccelerationStructure:moverTlas atBufferIndex:5];
+        [ce setTexture:rtptPosId[cur] atIndex:0];
+        [ce setTexture:rtptFloorDeltaHalf[0] atIndex:1];
+        [ce dispatchThreads:MTLSizeMake(deltaW, deltaH, 1) threadsPerThreadgroup:tg];
+        if (profile) { [ce endEncoding]; submitStage("4a1_delta_half"); ce = [commands computeCommandEncoder]; }
+
+        [ce setComputePipelineState:pipelines.rtptFilterFloorDeltaHalf];
+        duHalf.plateRect.w = 1u;
+        [ce setBytes:&duHalf length:sizeof(duHalf) atIndex:0];
+        [ce setTexture:rtptFloorDeltaHalf[0] atIndex:0];
+        [ce setTexture:rtptFloorDeltaHalf[1] atIndex:1];
+        [ce dispatchThreads:MTLSizeMake(deltaW, deltaH, 1) threadsPerThreadgroup:tg];
+
+        duHalf.plateRect.w = 2u;
+        [ce setBytes:&duHalf length:sizeof(duHalf) atIndex:0];
+        [ce setTexture:rtptFloorDeltaHalf[1] atIndex:0];
+        [ce setTexture:rtptFloorDeltaHalf[0] atIndex:1];
+        [ce dispatchThreads:MTLSizeMake(deltaW, deltaH, 1) threadsPerThreadgroup:tg];
+        if (profile) { [ce endEncoding]; submitStage("4a2_delta_filt"); ce = [commands computeCommandEncoder]; }
+      }
+      }  // if (!useScreenFloor)
+
+      // 4a-3: Screen-Space Floor Pass:
+      // - Wide-shot fixed-camera playback (!useScreenFloor): 0-ray Dual-Tier 640x640 Plate P + Masked Mover Delta D.
+      // - Orbiting, zoomed-in close-ups, or still images (useScreenFloor): exact full-resolution per-pixel path-traced floor!
+      {
+        RtptUniformsGpu fu = ru;
+        fu.plateRect = simd_make_uint4(static_cast<uint32_t>(deltaW), static_cast<uint32_t>(deltaH), deltaDiv, 0u);
+        [ce setComputePipelineState:pipelines.rtptTraceFloor];
+        [ce setBytes:&fu length:sizeof(fu) atIndex:0];
+        bindScene(ce);
+        [ce setBuffer:rtptFloorTiles offset:0 atIndex:5];
+        [ce setTexture:rtptPosId[cur] atIndex:0];
+        [ce setTexture:rtptFloorPlateInnerFilt atIndex:1];
+        [ce setTexture:rtptFloorPlateOuterFilt atIndex:2];
+        [ce setTexture:rtptFloorDeltaHalf[0] atIndex:3];
+        [ce setTexture:rtptDiffRaw atIndex:4];
+        [ce dispatchThreadgroupsWithIndirectBuffer:rtptTileIndirect indirectBufferOffset:32 threadsPerThreadgroup:tg];
+      }
       if (profile) { [ce endEncoding]; submitStage("4a_trace_floor"); ce = [commands computeCommandEncoder]; }
     }
 
@@ -869,10 +1219,14 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       bindScene(ce);
       [ce setBuffer:rtptSharcResolved offset:0 atIndex:5];
       [ce setBuffer:rtptSharcAccum offset:0 atIndex:6];
+      [ce setBuffer:rtptSurfAccum offset:0 atIndex:7];
       [ce setTexture:rtptPosId[cur] atIndex:0];
       [ce setTexture:rtptNorm[cur] atIndex:1];
       [ce setTexture:rtptDi[cur] atIndex:2];
       [ce setTexture:rtptGiQuarter atIndex:3];
+      [ce setTexture:rtptPosId[prev] atIndex:4];
+      [ce setTexture:rtptHLen[prev] atIndex:5];
+      [ce setTexture:rtptDiffHist[prev] atIndex:6];
       [ce dispatchThreads:MTLSizeMake(dispW, qH, 1) threadsPerThreadgroup:tg];
       if (profile) { [ce endEncoding]; submitStage("4b1_gi_quarter"); ce = [commands computeCommandEncoder]; }
     }
@@ -902,6 +1256,8 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       [ce setTexture:rtptNorm[cur] atIndex:1];
       [ce setTexture:rtptMat atIndex:2];
       [ce setTexture:rtptSpecRaw atIndex:3];
+      [ce setTexture:rtptPosId[prev] atIndex:4];
+      [ce setTexture:rtptHLen[prev] atIndex:5];
       [ce dispatchThreadgroupsWithIndirectBuffer:rtptTileIndirect indirectBufferOffset:48 threadsPerThreadgroup:tg];
     }
     if (profile) { [ce endEncoding]; submitStage("4b2_up_spec"); ce = [commands computeCommandEncoder]; }
@@ -922,18 +1278,25 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       if (profile) { [ce endEncoding]; submitStage("4c_trace_glass"); ce = [commands computeCommandEncoder]; }
     }
 
-    // Pass 2b: Resolve SHaRC atomic radiance updates (256-wide threadgroups -> ~0.09 ms!)
+    // Pass 2b: Resolve SHaRC + World-Space Settled Brick Surface Cache atomic updates (256-wide -> ~0.14 ms total!)
     [ce setComputePipelineState:pipelines.rtptSharcResolve];
     [ce setBytes:&ru length:sizeof(ru) atIndex:0];
     [ce setBuffer:rtptSharcAccum offset:0 atIndex:1];
     [ce setBuffer:rtptSharcResolved offset:0 atIndex:2];
     [ce dispatchThreads:MTLSizeMake(kRtptSharcCap, 1, 1) threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
-    if (profile) { [ce endEncoding]; submitStage("2b_sharc_resolve"); ce = [commands computeCommandEncoder]; }
 
-    // Pass 5a: 2D-Morton L2-Coherent Separated SVGF Temporal + Virtual-Depth Parallax Specular + SHaRC Disocclusion Bridge
+    [ce setComputePipelineState:pipelines.rtptSurfCacheResolve];
+    [ce setBytes:&ru length:sizeof(ru) atIndex:0];
+    [ce setBuffer:rtptSurfAccum offset:0 atIndex:1];
+    [ce setBuffer:rtptSurfResolved offset:0 atIndex:2];
+    [ce dispatchThreads:MTLSizeMake(kRtptSurfCap, 1, 1) threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+    if (profile) { [ce endEncoding]; submitStage("2b_cache_resolve"); ce = [commands computeCommandEncoder]; }
+
+    // Pass 5a: 2D-Morton L2-Coherent Separated SVGF Temporal + Virtual-Depth Parallax Specular + World-Space SurfCache Bridge
     [ce setComputePipelineState:pipelines.rtptSvgfTemporal];
     [ce setBytes:&ru length:sizeof(ru) atIndex:0];
     [ce setBuffer:rtptSharcResolved offset:0 atIndex:1];
+    [ce setBuffer:rtptSurfResolved offset:0 atIndex:2];
     [ce setTexture:rtptPosId[cur] atIndex:0];
     [ce setTexture:rtptNorm[cur] atIndex:1];
     [ce setTexture:rtptMotion atIndex:2];
@@ -951,7 +1314,6 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     [ce setTexture:rtptHLen[cur] atIndex:14];
     [ce setTexture:rtptDi[cur] atIndex:15];
     [ce setTexture:rtptVisPong atIndex:16];
-    [ce setTexture:rtptFloorDelta atIndex:17];
     [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
     if (profile) { [ce endEncoding]; submitStage("5a_svgf_temporal"); ce = [commands computeCommandEncoder]; }
 
@@ -1005,6 +1367,11 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     if (profile) { [ce endEncoding]; submitStage("5b_svgf_atrous"); ce = [commands computeCommandEncoder]; }
 
     // Pass 6a: Native SRAM TAA (1:1) OR Sub-Pixel Halton TAAU (traceW x traceH -> full width x height!)
+    // Pure floor pixels evaluate the unjittered World-Space Floor Plate directly at full display resolution!
+    const uint32_t resolveDeltaDiv = (traceW > 640 || traceH > 640) ? 3u : 2u;
+    const uint32_t resolveDeltaW = static_cast<uint32_t>(std::max(1, (traceW + static_cast<int>(resolveDeltaDiv) - 1) / static_cast<int>(resolveDeltaDiv)));
+    const uint32_t resolveDeltaH = static_cast<uint32_t>(std::max(1, (traceH + static_cast<int>(resolveDeltaDiv) - 1) / static_cast<int>(resolveDeltaDiv)));
+    ru.plateRect = simd_make_uint4(resolveDeltaW, resolveDeltaH, resolveDeltaDiv, 0u);
     if (!taauActive) {
       [ce setComputePipelineState:pipelines.rtptResolveTaa];
       [ce setBytes:&ru length:sizeof(ru) atIndex:0];
@@ -1019,6 +1386,10 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       [ce setTexture:rtptDi[cur] atIndex:8];
       [ce setTexture:visSrc atIndex:9];
       [ce setTexture:rtptHLen[cur] atIndex:10];
+      [ce setTexture:rtptFloorPlateInnerFilt atIndex:11];
+      [ce setTexture:rtptFloorPlateOuterFilt atIndex:12];
+      [ce setTexture:rtptFloorDeltaHalf[0] atIndex:13];
+      [ce setTexture:rtptMsaaId atIndex:14];
       [ce dispatchThreadgroups:traceTgGrid threadsPerThreadgroup:tg];
     } else {
       // Re-modulate once per trace pixel into dead rtptDiffRaw (zero extra VRAM!), then resolve at full display res!
@@ -1042,6 +1413,11 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       [ce setTexture:rtptMotion atIndex:1];
       [ce setTexture:rtptTaa[prev] atIndex:2];
       [ce setTexture:rtptTaa[cur] atIndex:3];
+      [ce setTexture:rtptFloorPlateInnerFilt atIndex:4];
+      [ce setTexture:rtptFloorPlateOuterFilt atIndex:5];
+      [ce setTexture:rtptFloorDeltaHalf[0] atIndex:6];
+      [ce setTexture:rtptPosId[cur] atIndex:7];
+      [ce setTexture:rtptMsaaId atIndex:8];
       [ce dispatchThreads:outGrid threadsPerThreadgroup:tg];
     }
     [ce endEncoding];
@@ -1079,7 +1455,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   rtptHasHistory = true;
   rtptLastChange = lastChange;
   rtptFrameIdx++;
-  rtptFloorPlateFrame++;
+  if (!useScreenFloor) rtptFloorPlateFrame++;
 
   dispatch_semaphore_t done = inFlight;
   std::atomic<double>* gpu = &gpuMs;

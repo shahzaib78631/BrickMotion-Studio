@@ -94,7 +94,9 @@ void PathScene::Impl::buildParts(const std::vector<std::string>& parts, MeshLibr
 }
 
 void PathScene::Impl::prepareInto(const Scene& scene, MeshLibrary& meshes, id<MTLCommandBuffer> commands, int slot, bool fastBuild,
-                                  const std::vector<uint8_t>* pieceMasks) {
+                                  const std::vector<uint8_t>* pieceMasks,
+                                  const std::vector<LiftedPrevInstance>* liftedPrev,
+                                  const std::vector<LiftedPrevInstance>* prebakeSeat) {
   const int ring = ((slot % kRingSlots) + kRingSlots) % kRingSlots;
   const PathInstances all = pathInstances(scene);
   buildParts(all.parts, meshes);
@@ -157,6 +159,14 @@ void PathScene::Impl::prepareInto(const Scene& scene, MeshLibrary& meshes, id<MT
     instanceTable = nil;
     instanceDescriptors = nil;
     instances = nil;
+    moverInstances = nil;
+    moverCount = 0;
+    seatInstances = nil;
+    seatCount = 0;
+    liftInstances = nil;
+    liftCount = 0;
+    prebakeInstances = nil;
+    prebakeCount = 0;
   } else {
     const size_t tableBytes = traced.size() * sizeof(PtInstanceGpu);
     instanceTable = ensureBuf(instanceTableRing[ring], tableBytes, MTLResourceStorageModeShared);
@@ -166,6 +176,9 @@ void PathScene::Impl::prepareInto(const Scene& scene, MeshLibrary& meshes, id<MT
     instanceDescriptors = ensureBuf(instanceDescRing[ring], descBytes, MTLResourceStorageModeShared);
     auto* descDst = static_cast<MTLAccelerationStructureInstanceDescriptor*>(instanceDescriptors.contents);
 
+    std::vector<MTLAccelerationStructureInstanceDescriptor> moverDescs;
+    std::vector<MTLAccelerationStructureInstanceDescriptor> seatDescs;
+    const bool useMasks = pieceMasks && !pieceMasks->empty();
     for (size_t i = 0; i < traced.size(); i++) {
       const float* m = traced[i].model;
       const simd_float3 c0 = simd_make_float3(m[0], m[4], m[8]);
@@ -184,7 +197,7 @@ void PathScene::Impl::prepareInto(const Scene& scene, MeshLibrary& meshes, id<MT
       MTLAccelerationStructureInstanceDescriptor d{};
       for (int c = 0; c < 4; c++) d.transformationMatrix.columns[c] = MTLPackedFloat3Make(m[c], m[4 + c], m[8 + c]);
       d.options = MTLAccelerationStructureInstanceOptionOpaque;
-      if (pieceMasks && !pieceMasks->empty()) {
+      if (useMasks) {
         d.mask = (traced[i].piece < pieceMasks->size()) ? (*pieceMasks)[traced[i].piece] : 0x02u;
       } else {
         d.mask = 0xFFu;
@@ -192,6 +205,10 @@ void PathScene::Impl::prepareInto(const Scene& scene, MeshLibrary& meshes, id<MT
       d.intersectionFunctionTableOffset = 0;
       d.accelerationStructureIndex = tracedStructure[i];
       descDst[i] = d;
+      if (useMasks) {
+        if (d.mask == 0x01u) moverDescs.push_back(d);
+        else if (d.mask == 0x04u) seatDescs.push_back(d);
+      }
     }
 
     NSMutableArray<id<MTLAccelerationStructure>>* partsArr = [NSMutableArray arrayWithCapacity:structures.size()];
@@ -211,15 +228,116 @@ void PathScene::Impl::prepareInto(const Scene& scene, MeshLibrary& meshes, id<MT
     instances = tlasRing[ring];
     id<MTLBuffer> scratch = ensureBuf(tlasScratchRing[ring], std::max<size_t>(need.buildScratchBufferSize, 16), MTLResourceStorageModePrivate);
 
-    if (commands != nil) {
-      id<MTLAccelerationStructureCommandEncoder> encoder = [commands accelerationStructureCommandEncoder];
+    auto prepSubTlas = [&](const std::vector<MTLAccelerationStructureInstanceDescriptor>& subDescs,
+                           id<MTLAccelerationStructure> __strong& slotAs, NSUInteger& slotCap,
+                           id<MTLBuffer> __strong& slotScratch, id<MTLBuffer> __strong& slotDescBuf,
+                           id<MTLAccelerationStructure> __strong& outAs, uint32_t& outCount,
+                           MTLInstanceAccelerationStructureDescriptor* __strong& outDesc,
+                           id<MTLBuffer> __strong& outScratch) {
+      outCount = static_cast<uint32_t>(subDescs.size());
+      if (subDescs.empty()) {
+        outAs = nil;
+        outDesc = nil;
+        outScratch = nil;
+        return;
+      }
+      const size_t bytes = subDescs.size() * sizeof(MTLAccelerationStructureInstanceDescriptor);
+      id<MTLBuffer> db = ensureBuf(slotDescBuf, bytes, MTLResourceStorageModeShared);
+      std::memcpy(db.contents, subDescs.data(), bytes);
+      auto sd = [MTLInstanceAccelerationStructureDescriptor descriptor];
+      sd.instancedAccelerationStructures = partsArr;
+      sd.instanceCount = subDescs.size();
+      sd.instanceDescriptorBuffer = db;
+      sd.instanceDescriptorType = MTLAccelerationStructureInstanceDescriptorTypeDefault;
+      sd.usage = MTLAccelerationStructureUsagePreferFastBuild;
+      const MTLAccelerationStructureSizes sn = [dev accelerationStructureSizesWithDescriptor:sd];
+      if (!slotAs || slotCap < sn.accelerationStructureSize) {
+        const NSUInteger grown = std::max<NSUInteger>(sn.accelerationStructureSize + sn.accelerationStructureSize / 4, 256);
+        slotAs = [dev newAccelerationStructureWithSize:grown];
+        slotCap = grown;
+      }
+      outAs = slotAs;
+      outDesc = sd;
+      outScratch = ensureBuf(slotScratch, std::max<size_t>(sn.buildScratchBufferSize, 16), MTLResourceStorageModePrivate);
+    };
+
+    MTLInstanceAccelerationStructureDescriptor* moverDesc = nil;
+    id<MTLBuffer> moverScratch = nil;
+    prepSubTlas(moverDescs, moverTlasRing[ring], moverTlasCap[ring], moverScratchRing[ring], moverDescRing[ring],
+                moverInstances, moverCount, moverDesc, moverScratch);
+
+    MTLInstanceAccelerationStructureDescriptor* seatDesc = nil;
+    id<MTLBuffer> seatScratch = nil;
+    prepSubTlas(seatDescs, seatTlasRing[ring], seatTlasCap[ring], seatScratchRing[ring], seatDescRing[ring],
+                seatInstances, seatCount, seatDesc, seatScratch);
+
+    std::vector<MTLAccelerationStructureInstanceDescriptor> liftDescs;
+    if (liftedPrev && !liftedPrev->empty()) {
+      liftDescs.reserve(liftedPrev->size());
+      for (const LiftedPrevInstance& lp : *liftedPrev) {
+        auto it = structureOf.find(lp.part);
+        if (it == structureOf.end() || it->second == UINT32_MAX) continue;
+        MTLAccelerationStructureInstanceDescriptor ld{};
+        for (int c = 0; c < 4; c++) {
+          ld.transformationMatrix.columns[c] = MTLPackedFloat3Make(lp.model[c], lp.model[4 + c], lp.model[8 + c]);
+        }
+        ld.options = MTLAccelerationStructureInstanceOptionOpaque;
+        ld.mask = 0x08u;
+        ld.intersectionFunctionTableOffset = 0;
+        ld.accelerationStructureIndex = it->second;
+        liftDescs.push_back(ld);
+      }
+    }
+    MTLInstanceAccelerationStructureDescriptor* liftDesc = nil;
+    id<MTLBuffer> liftScratch = nil;
+    prepSubTlas(liftDescs, liftTlasRing[ring], liftTlasCap[ring], liftScratchRing[ring], liftDescRing[ring],
+                liftInstances, liftCount, liftDesc, liftScratch);
+
+    std::vector<MTLAccelerationStructureInstanceDescriptor> prebakeDescs;
+    if (prebakeSeat && !prebakeSeat->empty()) {
+      prebakeDescs.reserve(prebakeSeat->size());
+      for (const LiftedPrevInstance& pb : *prebakeSeat) {
+        auto it = structureOf.find(pb.part);
+        if (it == structureOf.end() || it->second == UINT32_MAX) continue;
+        MTLAccelerationStructureInstanceDescriptor pd{};
+        for (int c = 0; c < 4; c++) {
+          pd.transformationMatrix.columns[c] = MTLPackedFloat3Make(pb.model[c], pb.model[4 + c], pb.model[8 + c]);
+        }
+        pd.options = MTLAccelerationStructureInstanceOptionOpaque;
+        pd.mask = 0x04u;
+        pd.intersectionFunctionTableOffset = 0;
+        pd.accelerationStructureIndex = it->second;
+        prebakeDescs.push_back(pd);
+      }
+    }
+    MTLInstanceAccelerationStructureDescriptor* prebakeDesc = nil;
+    id<MTLBuffer> prebakeScratch = nil;
+    prepSubTlas(prebakeDescs, prebakeTlasRing[ring], prebakeTlasCap[ring], prebakeScratchRing[ring], prebakeDescRing[ring],
+                prebakeInstances, prebakeCount, prebakeDesc, prebakeScratch);
+
+    auto encodeBuilds = [&](id<MTLCommandBuffer> cb) {
+      id<MTLAccelerationStructureCommandEncoder> encoder = [cb accelerationStructureCommandEncoder];
       [encoder buildAccelerationStructure:instances descriptor:descriptor scratchBuffer:scratch scratchBufferOffset:0];
+      if (moverInstances && moverDesc) {
+        [encoder buildAccelerationStructure:moverInstances descriptor:moverDesc scratchBuffer:moverScratch scratchBufferOffset:0];
+      }
+      if (seatInstances && seatDesc) {
+        [encoder buildAccelerationStructure:seatInstances descriptor:seatDesc scratchBuffer:seatScratch scratchBufferOffset:0];
+      }
+      if (liftInstances && liftDesc) {
+        [encoder buildAccelerationStructure:liftInstances descriptor:liftDesc scratchBuffer:liftScratch scratchBufferOffset:0];
+      }
+      if (prebakeInstances && prebakeDesc) {
+        [encoder buildAccelerationStructure:prebakeInstances descriptor:prebakeDesc scratchBuffer:prebakeScratch scratchBufferOffset:0];
+      }
       [encoder endEncoding];
+    };
+
+    if (commands != nil) {
+      encodeBuilds(commands);
     } else {
       id<MTLCommandBuffer> syncCmd = [device->queue commandBuffer];
-      id<MTLAccelerationStructureCommandEncoder> encoder = [syncCmd accelerationStructureCommandEncoder];
-      [encoder buildAccelerationStructure:instances descriptor:descriptor scratchBuffer:scratch scratchBufferOffset:0];
-      [encoder endEncoding];
+      encodeBuilds(syncCmd);
       [syncCmd commit];
       [syncCmd waitUntilCompleted];
     }

@@ -121,25 +121,44 @@ def _pictures(images: list[tuple]) -> list[tuple]:
     return [b for b in images if b[2] - b[0] >= MIN_PICTURE and b[3] - b[1] >= MIN_PICTURE]
 
 
-def _inventory(page, spans: list[dict], images: list[tuple], crops: str, out_dir: str, pno: int) -> list[dict]:
+def _inventory(page, spans: list[dict], images: list[tuple], crops: str, out_dir: str, pno: int,
+               already_have: bool = False) -> list[dict]:
+    from scipy.optimize import linear_sum_assignment
+    import numpy as np
+
     images = _pictures(images)
     counts = [s for s in spans if COUNT.match(s["text"]) and s["size"] < COUNT_MAX]
     elements = [s for s in spans if ELEMENT.match(s["text"])]
     pairs = []
     for c in counts:
         cx = _center(c["bbox"])[0]
-        below = [e for e in elements if 0 <= e["bbox"][1] - c["bbox"][1] <= 18 and abs(e["bbox"][0] - c["bbox"][0]) <= 12]
+        below = [e for e in elements if -1.0 <= e["bbox"][1] - c["bbox"][1] <= 20.0 and abs(e["bbox"][0] - c["bbox"][0]) <= 15.0]
         if below:
-            e = min(below, key=lambda e: e["bbox"][1])
+            e = min(below, key=lambda e: abs(e["bbox"][1] - c["bbox"][1]))
             pairs.append((c, e, cx))
-    if len(pairs) < 10:
+    if len(pairs) < (2 if already_have else 5):
         return []
+    cost = np.full((len(pairs), len(images)), 1e6, dtype=np.float64)
+    for i, (c, e, cx) in enumerate(pairs):
+        cb, eb = c["bbox"], e["bbox"]
+        for j, ib in enumerate(images):
+            dx_left = abs(ib[0] - cb[0])
+            cx_in = (ib[0] - 8.0 <= cx <= ib[2] + 12.0)
+            if not (dx_left <= 22.0 or cx_in):
+                continue
+            if ib[1] > cb[1] - 2.0 or ib[3] > eb[3] + 6.0:
+                continue
+            dy_gap = cb[1] - ib[3]
+            if dy_gap < -16.0 or dy_gap > 36.0:
+                continue
+            cost[i, j] = 2.0 * dx_left + abs(max(0.0, dy_gap) - 3.0) + 1.5 * max(0.0, -dy_gap)
+    row_ind, col_ind = linear_sum_assignment(cost) if (len(pairs) and len(images)) else ([], [])
+    matched = {int(r): int(c_i) for r, c_i in zip(row_ind, col_ind) if cost[r, c_i] < 120.0}
     out = []
-    for k, (c, e, cx) in enumerate(pairs):
-        above = [b for b in images if b[3] <= c["bbox"][1] + 2 and b[0] - 4 <= cx <= b[2] + 4]
+    for k, (c, e, _cx) in enumerate(pairs):
         crop = None
-        if above:
-            b = min(above, key=lambda b: c["bbox"][1] - b[3])
+        if k in matched:
+            b = images[matched[k]]
             crop = f"crops/inv_p{pno}_{k}_{e['text']}.png"
             _clip(page, b, CROP_DPI, os.path.join(out_dir, crop))
         out.append({"element": e["text"], "count": int(COUNT.match(c["text"]).group(1)), "crop": crop})
@@ -182,7 +201,7 @@ def extract_booklet(pdf_path: str, out_dir: str) -> dict:
         )
         pending_sections += [int(s["text"]) for s in spans if NUM.match(s["text"]) and _in(s["size"], SECTION)]
         if not mains:
-            inventory += _inventory(page, spans, images, crops, out_dir, pno)
+            inventory += _inventory(page, spans, images, crops, out_dir, pno, already_have=bool(inventory))
             continue
 
         counts = [s for s in spans if COUNT.match(s["text"]) and s["size"] < COUNT_MAX]

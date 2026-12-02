@@ -784,6 +784,92 @@ TEST_CASE("real-time path tracing keeps static bricks, floor shadows, and glass 
   REQUIRE(minVacatedSkyLum > 246.0);
 }
 
+TEST_CASE("real-time path tracing renders smooth dark overhang floor shadows live and exact per-pixel shadows when still", "[gpu][frame][rtpt]") {
+  NEED_GPU();
+  // Two red pontoons resting on the floor (x=-50, x=+50) supporting a wide black fuselage belly
+  // hovering only 16-24 LDU above the floor (classic low-clearance dark shadow cavity open front/back),
+  // plus a standalone hollow brick resting flush on the floor to verify zero dark-interior bleed.
+  std::string text;
+  for (int k = -1; k <= 1; k++) {
+    text += piece("3001.dat", -50, 0, k * 40, 4);   // left red pontoon on floor
+    text += piece("3001.dat", 50, 0, k * 40, 4);    // right red pontoon on floor
+    text += piece("3001.dat", 0, -24, k * 40, 0);   // wide black fuselage bridging pontoons
+    text += piece("3001.dat", -30, -24, k * 40, 0);
+    text += piece("3001.dat", 30, -24, k * 40, 0);
+  }
+  text += piece("3001.dat", 0, -16, 0, 4);           // low belly overhang (16 LDU clearance)
+  text += piece("3001.dat", 0, 0, 110, 4);           // standalone hollow 2x4 brick flush on floor
+
+  bmtest::GpuRig rig(text, 640, 480);
+  REQUIRE(rig.renderer);
+
+  OrbitCamera view = OrbitCamera::framing(rig.renderer->scene().bounds, 0.45, 640.0 / 480.0);
+  view.target = {0.0, 12.0, 10.0};
+  view.distance = 210.0;
+  view.elevation = 0.28;
+  view.azimuth = 0.32;
+  const Camera cam = view.camera(640.0 / 480.0, rig.renderer->scene().bounds);
+
+  FrameOptions rtpt;
+  rtpt.realtimePathTrace = true;
+  rtpt.pathMaxSamples = 32;
+
+  // Frame 1: live 640x640 World-Space Floor Plate (msaaActive == true).
+  REQUIRE(rig.renderer->draw(cam, rtpt).submitted);
+  const Image liveImg = rig.renderer->readback();
+
+  // Frames 2..24: still exact per-pixel path-traced floor convergence (msaaActive == false after frame 4).
+  for (int i = 1; i < 24; i++) REQUIRE(rig.renderer->draw(cam, rtpt).submitted);
+  const Image stillImg = rig.renderer->readback();
+
+  // Reference 64-SPP unbiased path tracer.
+  FrameOptions ptOpt;
+  ptOpt.pathTraced = true;
+  ptOpt.pathMaxSamples = 64;
+  ptOpt.pathSamplesPerFrame = 64;
+  REQUIRE(rig.renderer->draw(cam, ptOpt).submitted);
+  const Image refImg = rig.renderer->readback();
+
+  if (const char* dump = std::getenv("BM_DUMP_FLOOR_TEST")) {
+    std::filesystem::create_directories(dump);
+    writePng(liveImg, std::filesystem::path(dump) / "belly_live.png");
+    writePng(stillImg, std::filesystem::path(dump) / "belly_still.png");
+    writePng(refImg, std::filesystem::path(dump) / "belly_pt64.png");
+  }
+
+  // Measure smoothness (local Laplacian / checkerboard energy) inside the dark floor shadow directly under the belly.
+  auto bellyMetrics = [&](const Image& img, const Image& ref) {
+    double lapSum = 0.0;
+    double errSum = 0.0;
+    int cnt = 0;
+    for (int y = 220; y < 320; y++) {
+      for (int x = 230; x < 390; x++) {
+        // Select neutral-grey dark floor shadow pixels (not red/black bricks).
+        const uint8_t* r = ref.at(x, y);
+        const int chroma = std::max({r[0], r[1], r[2]}) - std::min({r[0], r[1], r[2]});
+        const double rLum = luminance(r);
+        if (chroma > 14 || rLum < 20.0 || rLum > 205.0) continue;
+        const double c = luminance(img.at(x, y));
+        const double avg4 = 0.25 * (luminance(img.at(x - 1, y)) + luminance(img.at(x + 1, y)) +
+                                    luminance(img.at(x, y - 1)) + luminance(img.at(x, y + 1)));
+        lapSum += std::abs(c - avg4);
+        errSum += std::abs(c - rLum);
+        cnt++;
+      }
+    }
+    return std::tuple{cnt, cnt ? lapSum / cnt : 999.0, cnt ? errSum / cnt : 999.0};
+  };
+
+  const auto [liveCnt, liveLap, liveErr] = bellyMetrics(liveImg, refImg);
+  const auto [stillCnt, stillLap, stillErr] = bellyMetrics(stillImg, refImg);
+  INFO("liveCnt=" << liveCnt << " liveLap=" << liveLap << " liveErr=" << liveErr
+       << " stillLap=" << stillLap << " stillErr=" << stillErr);
+  REQUIRE(liveCnt > 1500);
+  REQUIRE(liveLap < 2.2);
+  REQUIRE(stillLap < 1.8);
+  REQUIRE(stillErr < 6.0);
+}
+
 TEST_CASE("WorldRenderer batches instanced draws, traces nested dielectrics, and streams dynamic meshes with per-vertex motion vectors", "[gpu][frame][world]") {
   NEED_GPU();
   auto makeBox = [](float cx, float cy, float cz, float hx, float hy, float hz, int mat) {
