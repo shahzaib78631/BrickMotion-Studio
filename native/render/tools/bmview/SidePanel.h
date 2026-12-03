@@ -3,7 +3,10 @@
 #import <AppKit/AppKit.h>
 
 @class ViewportView;
+@class TimelineView;
 
 @interface SidePanel : NSVisualEffectView
 - (instancetype)initWithViewport:(ViewportView*)viewport;
+/// The keyframes Export Video renders.
+@property(nonatomic, weak) TimelineView* timeline;
 @end

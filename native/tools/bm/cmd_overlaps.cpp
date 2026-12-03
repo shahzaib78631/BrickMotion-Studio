@@ -34,7 +34,7 @@ int cmdOverlaps(const Args& args) {
     ldraw::PartCache cache(library, ldraw::PartCache::defaultDirectory());
     collide::ShapeCache shapes;
     const Model model = io::load(fs::path(std::string(args[0])), library, &cache);
-    const connect::Graph graph = connect::buildGraph(model, db, &gears);
+    const connect::Graph graph = connect::buildGraph(model, db, &gears, &cache);
     const collide::Report report = collide::findOverlaps(model, graph, cache, shapes);
     std::printf("pieces    %zu\ntested    %u pairs whose boxes meet\noverlaps  %zu\n", model.pieces().size(), report.tested, report.overlaps.size());
     size_t shown = 0;

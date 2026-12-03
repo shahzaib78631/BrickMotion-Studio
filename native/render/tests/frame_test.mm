@@ -1077,6 +1077,139 @@ TEST_CASE("real-time path tracing updates glossy brick reflections immediately w
   }
 }
 
+TEST_CASE("real-time path tracing movie export renders smooth mover shadows on settled bricks without grain", "[gpu][frame][rtpt][rtpt_grain]") {
+  NEED_GPU();
+  // Recreate the movie-export grain case: settled light-bluish-grey bricks (color 71) forming a horizontal ledge
+  // and vertical back wall, with a flying brick hovering close above/in front of them casting a softbox shadow.
+  std::string text;
+  // Horizontal grey ledge (y=0..24) + back grey wall (z=+20, y=-48..0) + bystander bricks so mover != bigSceneJump.
+  for (int gx = -1; gx <= 1; gx++) {
+    text += piece("3001.dat", gx * 80, 0, -20, 71);     // front ledge
+    text += piece("3001.dat", gx * 80, 0, 20, 71);      // rear base
+    text += piece("3001.dat", gx * 80, -24, 20, 71);    // back wall lower
+    text += piece("3001.dat", gx * 80, -48, 20, 71);    // back wall upper
+  }
+  for (int i = 0; i < 6; i++) {
+    text += piece("3005.dat", 260 + (i % 3) * 24, 0, -100 + (i / 3) * 24, 0);
+  }
+  const uint32_t moverIdx = 18u;
+  text += piece("3001.dat", 0, -40, -18, 0);  // flying black brick hovering close to the grey ledge & back wall
+
+  const int w = 640, h = 480;
+  bmtest::GpuRig rig(text, w, h);
+  REQUIRE(rig.renderer);
+
+  OrbitCamera view = OrbitCamera::framing(rig.renderer->scene().bounds, 0.45, double(w) / h);
+  view.target = {0.0, -16.0, 0.0};
+  view.distance = 220.0;
+  view.elevation = 0.34;
+  view.azimuth = 0.42;
+  const Camera cam = view.camera(double(w) / h, rig.renderer->scene().bounds);
+
+  bm::plan::Plan emptyPlan;
+  bm::plan::Timeline emptyTimeline;
+  auto poseMover = [&](Renderer& r, double y) {
+    bm::Xform xf;
+    xf.t = {0.0, y, -18.0};
+    r.setFrame(emptyPlan, emptyTimeline, 0.0, {PiecePose{moverIdx, xf, false}});
+  };
+
+  // Ground-truth PT64 reference with the mover at y = -40 (close hover casting strong soft shadow onto grey bricks).
+  bmtest::GpuRig refRig(text, w, h);
+  REQUIRE(refRig.renderer);
+  poseMover(*refRig.renderer, -40.0);
+  FrameOptions pt;
+  pt.pathTraced = true;
+  pt.pathMaxSamples = 128;
+  pt.pathSamplesPerFrame = 128;
+  REQUIRE(refRig.renderer->draw(cam, pt).submitted);
+  const Image refImg = refRig.renderer->readback();
+
+  // Also render PT64 without the mover so we can isolate the exact settled grey-brick pixels inside the mover shadow!
+  bmtest::GpuRig noMovRig(text, w, h);
+  REQUIRE(noMovRig.renderer);
+  noMovRig.renderer->setHidden({moverIdx});
+  REQUIRE(noMovRig.renderer->draw(cam, pt).submitted);
+  const Image refNoMov = noMovRig.renderer->readback();
+
+  poseMover(*rig.renderer, -40.0);
+  REQUIRE(rig.renderer->draw(cam, plain()).submitted);
+  std::vector<std::pair<int, int>> shadowPx;
+  for (int y = 4; y < h - 4; y++) {
+    for (int x = 4; x < w - 4; x++) {
+      const uint32_t p = rig.renderer->pick(x, y);
+      if (p >= 12u) continue;  // settled grey bricks only
+      // Ensure 3x3 interior of the same brick (exclude brick silhouette/seam edges).
+      bool interior = true;
+      for (int dy = -1; dy <= 1 && interior; dy++)
+        for (int dx = -1; dx <= 1 && interior; dx++)
+          if (rig.renderer->pick(x + dx, y + dy) != p) interior = false;
+      if (!interior) continue;
+      // Pick pixels where the mover casts a clear shadow (> 6 sRGB darker than without mover).
+      const double diff = luminance(refNoMov.at(x, y)) - luminance(refImg.at(x, y));
+      if (diff > 6.0) shadowPx.push_back({x, y});
+    }
+  }
+  INFO("found " << shadowPx.size() << " interior grey-brick mover-shadow pixels");
+  REQUIRE(shadowPx.size() > 500);
+
+  auto measureGrain = [&](const Image& img) {
+    double lapSum = 0.0, errSum = 0.0;
+    for (auto [x, y] : shadowPx) {
+      const double c = luminance(img.at(x, y));
+      const double avg4 = 0.25 * (luminance(img.at(x - 1, y)) + luminance(img.at(x + 1, y)) +
+                                  luminance(img.at(x, y - 1)) + luminance(img.at(x, y + 1)));
+      lapSum += std::abs(c - avg4);
+      errSum += std::abs(c - luminance(refImg.at(x, y)));
+    }
+    const double n = static_cast<double>(shadowPx.size());
+    return std::pair{lapSum / n, errSum / n};
+  };
+  const auto [refLap, refZero] = measureGrain(refImg);
+  (void)refZero;
+
+  // Simulate Live Path Traced movie export (exportOneSpp = true): mover descends over 6 frames down to y = -40.
+  auto runExport = [&](int pathSamples, bool exportMode) {
+    bmtest::GpuRig r(text, w, h);
+    REQUIRE(r.renderer);
+    FrameOptions opt;
+    opt.realtimePathTrace = true;
+    opt.exportOneSpp = exportMode;
+    opt.pathMaxSamples = pathSamples;
+    // Warm up 12 frames with mover parked far away (simulating earlier build frames before this brick flies in).
+    poseMover(*r.renderer, -180.0);
+    for (int f = 0; f < 12; f++) REQUIRE(r.renderer->draw(cam, opt).submitted);
+    // Descend smoothly to y = -40 over 6 frames (brick stays an active mover 0x01u on the final frame!).
+    for (int step = 1; step <= 6; step++) {
+      poseMover(*r.renderer, -64.0 + step * 4.0);
+      REQUIRE(r.renderer->draw(cam, opt).submitted);
+    }
+    return r.renderer->readback();
+  };
+
+  const Image movie64 = runExport(64, true);
+  const Image movie128 = runExport(128, true);
+  const Image liveImg = runExport(64, false);
+  const auto [m64Lap, m64Err] = measureGrain(movie64);
+  const auto [m128Lap, m128Err] = measureGrain(movie128);
+  const auto [liveLap, liveErr] = measureGrain(liveImg);
+
+  if (const char* dump = std::getenv("BM_DUMP_GRAIN_TEST")) {
+    std::filesystem::create_directories(dump);
+    writePng(movie64, std::filesystem::path(dump) / "movie64.png");
+    writePng(movie128, std::filesystem::path(dump) / "movie128.png");
+    writePng(liveImg, std::filesystem::path(dump) / "live.png");
+    writePng(refImg, std::filesystem::path(dump) / "ref_pt128.png");
+  }
+
+  std::printf("rtpt_grain: ref_lap=%.3f | movie64 lap=%.3f err=%.2f | movie128 lap=%.3f err=%.2f | live lap=%.3f err=%.2f\n",
+              refLap, m64Lap, m64Err, m128Lap, m128Err, liveLap, liveErr);
+  REQUIRE(m64Lap < refLap + 0.5);
+  REQUIRE(m128Lap < refLap + 0.4);
+  REQUIRE(m64Err < 5.0);
+  REQUIRE(m128Err < 5.0);
+}
+
 TEST_CASE("WorldRenderer batches instanced draws, traces nested dielectrics, and streams dynamic meshes with per-vertex motion vectors", "[gpu][frame][world]") {
   NEED_GPU();
   auto makeBox = [](float cx, float cy, float cz, float hx, float hy, float hz, int mat) {

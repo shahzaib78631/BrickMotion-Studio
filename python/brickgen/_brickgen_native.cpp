@@ -728,7 +728,7 @@ int bg_world_check(void* ptr, BgCheck* out) {
     data.pieces.push_back(std::move(p));
   }
   bm::Model model(std::move(data));
-  auto graph = bm::connect::buildGraph(model, ctx->db, &ctx->gears);
+  auto graph = bm::connect::buildGraph(model, ctx->db, &ctx->gears, &ctx->partCache);
   auto ov = bm::collide::findOverlaps(model, graph, ctx->partCache, ctx->shapeCache);
   auto st = bm::stable::check(model, graph, ctx->partCache);
 
@@ -752,7 +752,7 @@ const char* bg_load_model_json(void* ptr, const char* file_path, int check_overl
   if (!ctx || !file_path) return nullptr;
   try {
     const bm::Model model = bm::io::load(std::filesystem::path(file_path), ctx->library, &ctx->partCache);
-    const auto graph = bm::connect::buildGraph(model, ctx->db, &ctx->gears);
+    const auto graph = bm::connect::buildGraph(model, ctx->db, &ctx->gears, &ctx->partCache);
     nlohmann::json j;
     j["ok"] = true;
     j["file"] = file_path;

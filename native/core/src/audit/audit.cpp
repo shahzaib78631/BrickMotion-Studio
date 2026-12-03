@@ -35,7 +35,7 @@ Row loadRow(const std::filesystem::path& file, std::string id, const ldraw::Libr
     row.loadMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
     if (connectors) {
       const auto graphStart = std::chrono::steady_clock::now();
-      const connect::Graph g = connect::buildGraph(model, *connectors, gears);
+      const connect::Graph g = connect::buildGraph(model, *connectors, gears, &cache);
       row.hasGraph = true;
       row.joined = static_cast<int>(g.largestGroup);
       row.groups = static_cast<int>(g.groups);

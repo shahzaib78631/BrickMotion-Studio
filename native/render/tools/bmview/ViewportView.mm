@@ -8,6 +8,9 @@
 #include "bmr/camera.h"
 #include "bmr/device.h"
 #include "bmr/image.h"
+#include <atomic>
+#include <memory>
+#include "movie_encoder.h"
 #include "bmr/tolerances.h"
 
 namespace {
@@ -85,6 +88,8 @@ constexpr double kReadoutSeconds = 0.25;
   bool _autoRotate;
   CFTimeInterval _rotateTick;
   bool _dof;
+  bool _exporting;
+  std::shared_ptr<std::atomic<bool>> _cancelExport;
   double _aperture, _focus;  // 0..1 share of the largest blur; -1..1 from the target toward near/far
   BmCropOverlay* _crop;
 
@@ -204,6 +209,7 @@ constexpr double kReadoutSeconds = 0.25;
   const int w = static_cast<int>(std::lround(self.bounds.size.width * scale)), h = static_cast<int>(std::lround(self.bounds.size.height * scale));
   if (w == _width && h == _height) return;
   _width = w, _height = h;
+  if (_exporting) return;  // the renderer is the export's until it ends; sized again then
   if (w > 0 && h > 0) self.metalLayer.drawableSize = CGSizeMake(w, h);
   if (_session->isWorld) _session->world->resize(w, h);
   else _session->renderer->resize(w, h);
@@ -274,6 +280,10 @@ constexpr double kReadoutSeconds = 0.25;
 
 - (void)metalDisplayLink:(CAMetalDisplayLink*)link needsUpdate:(CAMetalDisplayLinkUpdate*)update {
   if (_session->isWorld) {
+    if (_exporting) {
+      link.paused = YES;
+      return;
+    }
     [self tickWorldKeys];
     if (_autoRotate && !_wFreeFly) {
       const CFTimeInterval now = CACurrentMediaTime();
@@ -504,13 +514,104 @@ constexpr double kReadoutSeconds = 0.25;
   return o;
 }
 
+- (bmtools::CameraKey)currentKey { return bmtools::keyFromView(_wEye, _wTarget, _wFovDeg); }
+
+- (void)showKey:(const bmtools::CameraKey&)key {
+  if (!_session->isWorld) return;
+  const bmtools::CameraPose p = bmtools::poseOf(key);
+  _wEye = p.eye, _wTarget = p.target, _wFovDeg = p.fovDeg;
+  [self syncWorldFromEyeTarget];
+  [self moved];
+}
+
+- (BOOL)exporting { return _exporting; }
+- (void)cancelExport { if (_cancelExport) _cancelExport->store(true); }
+
+/// The camera for `pose` in a picture of `outAspect`: the viewport's vertical field when the
+/// picture is narrower than the viewport, its horizontal field when wider (what the crop guide frames).
+- (bmr::Camera)cameraFor:(const bmtools::CameraPose&)pose aspect:(double)outAspect {
+  bmr::Camera c = [self worldCamera];
+  c.eye = pose.eye, c.target = pose.target;
+  c.fovY = pose.fovDeg * M_PI / 180.0;
+  if (outAspect > self.aspect) c.fovY = 2.0 * std::atan(std::tan(c.fovY / 2) * self.aspect / outAspect);
+  c.aspect = outAspect;
+  return c;
+}
+
+- (void)exportVideoTo:(NSURL*)url width:(int)width height:(int)height fps:(int)fps samples:(int)samples
+                track:(const bmtools::CameraTrack&)trackIn
+             progress:(void (^)(int, int))progress
+                 done:(void (^)(NSString*))done {
+  if (!_session->isWorld || _exporting || trackIn.empty()) {
+    done(@"Add a keyframe first.");
+    return;
+  }
+  _exporting = true;
+  _link.paused = YES;
+  auto cancel = std::make_shared<std::atomic<bool>>(false);
+  _cancelExport = cancel;
+  const bmtools::CameraTrack track = trackIn;
+  const int frames = std::max(1, static_cast<int>(std::lround(track.duration * fps)) + 1);
+  bmr::WorldFrameOptions o = [self frameOptions];
+  o.renderScale = 1.0f;
+  o.maxSamples = std::max(1, samples);
+  // Each frame's camera, worked out here on the main thread where the viewport's state lives.
+  auto cameras = std::make_shared<std::vector<bmr::Camera>>();
+  for (int f = 0; f < frames; f++) {
+    const bmtools::CameraKey k = *track.at(double(f) / fps);
+    cameras->push_back([self cameraFor:bmtools::poseOf(k) aspect:double(width) / height]);
+  }
+  // Depth of field focuses on each frame's own target, as the viewport does.
+  const bool dof = o.lensRadius > 0;
+  const double focusOffset = dof ? o.focusDistance - _wDist : 0.0;
+  bmr::WorldRenderer* w = _session->world.get();
+  const std::filesystem::path path = url.fileSystemRepresentation;
+  __weak ViewportView* weakSelf = self;
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    std::string error;
+    try {
+      w->resize(width, height);
+      w->resetHistory();
+      bmtools::encodeMovie(path, width, height, fps, frames, [&](int f) {
+        if (cancel->load()) throw std::runtime_error("Cancelled.");
+        const bmr::Camera& c = (*cameras)[f];
+        bmr::WorldFrameOptions fo = o;
+        if (dof) fo.focusDistance = static_cast<float>(std::max(1e-3, bm::length(c.target - c.eye) + focusOffset));
+        if (samples <= 1) {
+          // The live look: one frame each, history carried over; the first one settles a little.
+          for (int i = 0; i < (f == 0 ? 8 : 1); i++) w->draw(c, fo, nullptr);
+        } else {
+          w->resetHistory();
+          for (int i = 0; i < samples + 4; i++)
+            if (!w->draw(c, fo, nullptr).settling && i >= 8) break;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ progress(f + 1, frames); });
+        return w->readback();
+      });
+    } catch (const std::exception& e) {
+      error = e.what();
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+      ViewportView* me = weakSelf;
+      if (me) {
+        me->_exporting = false;
+        me->_session->world->resize(me->_width, me->_height);
+        me->_session->world->resetHistory();
+        [me changed];
+      }
+      if (!error.empty()) [NSFileManager.defaultManager removeItemAtURL:url error:nil];
+      done(error.empty() ? nil : [NSString stringWithUTF8String:error.c_str()]);
+    });
+  });
+}
+
 - (void)setDepthOfField:(BOOL)on aperture:(double)aperture focus:(double)focus {
   _dof = on, _aperture = std::clamp(aperture, 0.0, 1.0), _focus = std::clamp(focus, -1.0, 1.0);
   [self changed];
 }
 
 - (void)worldOptionsChanged {
-  if (_session->world) _session->world->resetHistory();
+  if (_session->world && !_exporting) _session->world->resetHistory();
   [self changed];
 }
 
@@ -553,7 +654,7 @@ constexpr double kReadoutSeconds = 0.25;
 }
 
 - (BOOL)renderPngTo:(NSURL*)url width:(int)width height:(int)height samples:(int)samples {
-  if (!_session->isWorld || width < 16 || height < 16) return NO;
+  if (!_session->isWorld || _exporting || width < 16 || height < 16) return NO;
   bmr::WorldRenderer& w = *_session->world;
   _link.paused = YES;
   // Same vertical field as the viewport when the output is narrower; when it is wider, the same

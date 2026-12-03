@@ -8,6 +8,9 @@ namespace bm::connect {
 /// minifig hand or arm; the next real angle a part is built at (a hinge step) is far larger.
 inline constexpr double kAxisParallel = 0.998135;
 
+/// Clips and minifig hands grip a bar with a few degrees of angular play (6 degrees).
+inline constexpr double kClipParallel = 0.994522;
+
 /// How far a male connector's start may sit off the female's axis. Real files place parts
 /// to 0.5-1 LDU at worst; a neighbouring stud is 20 away.
 inline constexpr double kAxisOffset = 1.5;
@@ -61,5 +64,12 @@ inline constexpr double kSeatStep = 0.25;
 /// Other sources' connectors within kBallSeat times this (LDU) of a constant-velocity joint's
 /// centre describe that same joint: the ball's own radius in every part that has one.
 inline constexpr double kCvReach = 6.0;
+
+/// Adhesive bonding of bare sticker parts (no mechanical connectors) onto the surface of
+/// their host part(s): max surface distance (0.25 LDU sticker thickness + curved facet chord)
+/// and minimum covered area fraction.
+inline constexpr double kStickerGap = 0.75;
+inline constexpr double kStickerSecondaryGap = 0.50;
+inline constexpr double kStickerMinCoverage = 0.25;
 
 }  // namespace bm::connect

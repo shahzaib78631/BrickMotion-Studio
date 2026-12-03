@@ -370,3 +370,76 @@ TEST_CASE("extra connector rows: a constant-velocity ball in its cup passes turn
   REQUIRE(loadExtraConnectors(R"({"parts":{"inner":[{"kind":"ball","at":[0,0,30],"radius":6}]}})", f.db) == 1);
   REQUIRE_FALSE(mate(f.db.get("inner.dat")->at(0), cup));
 }
+
+TEST_CASE("3D LDCad grids place connectors along all three axes", "[connectors][shadow]") {
+  const auto g1 = gridOffsets("1 C 2 1 0 60 0");
+  REQUIRE(g1.size() == 2);
+  REQUIRE(near(g1[0], {0, -30, 0}));
+  REQUIRE(near(g1[1], {0, 30, 0}));
+  const auto g2 = gridOffsets("C 2 C 2 1 20 20 0");
+  REQUIRE(g2.size() == 4);
+  REQUIRE(near(g2[0], {-10, -10, 0}));
+  REQUIRE(near(g2[3], {10, 10, 0}));
+}
+
+TEST_CASE("a rotated ~Moved to stub does not overlay un-rotated Studio connectors", "[connectors][studio]") {
+  const fs::path dir = fs::temp_directory_path() / "bm_studio_moved_test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  auto write = [&](const char* name, const std::string& bytes) { std::ofstream(dir / name, std::ios::binary) << bytes; };
+  // Target part has one stud at (+20, 0, 0) in target space (grid corner at 10, 0, 10).
+  // Stub rotates target 90 deg about Y so the stud lands at (0, 0, -20); Studio file under the
+  // old stub name still has a stud at (+20, 0, 0) which must NOT be overlaid.
+  write("moved_target.conn", studioGrid(0x170003, 10, 0, 10, 1, 1));
+  write("moved_stub.conn", studioGrid(0x170003, 10, 0, 10, 1, 1));
+  Fixture f;
+  const ldraw::Library model = f.lib.withInline(ldraw::parseMpd(
+      "0 FILE moved_target.dat\n0 Target\n3 16 0 0 0 1 0 0 0 0 1\n"
+      "0 FILE moved_stub.dat\n0 ~Moved to moved_target\n1 16 0 0 0 0 0 1 0 1 0 -1 0 0 moved_target.dat\n",
+      "m.mpd"));
+  const StudioLibrary studio(dir);
+  f.db.setStudio(&studio);
+  const auto c = f.db.get("moved_stub.dat", &model);
+  REQUIRE(c->size() == 1);
+  REQUIRE(near(c->at(0).start, {0, 0, -20}, 0.1));
+  fs::remove_all(dir);
+}
+
+TEST_CASE("Speed Champions chassis 18975 pin holes and bracket extra connectors resolve cleanly", "[connectors][data]") {
+  const char* dir = std::getenv("BM_LDRAW_DIR");
+  const char* shadowDir = std::getenv("BM_SHADOW_DIR");
+  if (!dir || !shadowDir) SKIP("BM_LDRAW_DIR / BM_SHADOW_DIR not set");
+  const ldraw::Library lib(dir);
+  const ShadowLibrary shadow(shadowDir);
+  ConnectorDb db(lib, shadow);
+  // Load native/data/extra-connectors.json relative to repo root.
+  const fs::path extraPath = fs::path(dir).parent_path().parent_path() / "native" / "data" / "extra-connectors.json";
+  std::ifstream in(extraPath);
+  REQUIRE(in.good());
+  std::stringstream ss;
+  ss << in.rdbuf();
+  REQUIRE(loadExtraConnectors(ss.str(), db) > 0);
+  // 18975.dat uses 3D [grid=1 C 2 1 0 60 0] for its two side Technic pin holes at x = +-30, y = 10, z = 0.
+  const auto chassis = db.get("18975.dat");
+  int leftHole = 0, rightHole = 0;
+  for (const Connector& c : *chassis) {
+    if (c.gender == Gender::Female && std::abs(c.axis.x) > 0.99 && std::abs(c.start.y - 10) < 0.1) {
+      if (c.start.x < -15) leftHole++;
+      if (c.start.x > 15) rightHole++;
+    }
+  }
+  REQUIRE(leftHole >= 1);
+  REQUIRE(rightHole >= 1);
+  // Neck brackets 18986 and 28974a have vertical stud holes at origin; centered brackets 7674 and 8435 have underside anti-studs.
+  auto hasFemaleAt = [&](const char* part, Vec3 pos) {
+    for (const Connector& c : *db.get(part))
+      if (c.gender == Gender::Female && length(c.start - pos) < 0.2) return true;
+    return false;
+  };
+  REQUIRE(hasFemaleAt("18986.dat", {0, 0, 0}));
+  REQUIRE(hasFemaleAt("28974a.dat", {0, 0, 0}));
+  REQUIRE(hasFemaleAt("7674.dat", {-10, 8, 0}));
+  REQUIRE(hasFemaleAt("7674.dat", {10, 8, 0}));
+  REQUIRE(hasFemaleAt("8435.dat", {0, 8, 0}));
+  REQUIRE(hasFemaleAt("24308b.dat", {0, 0, 4}));
+}

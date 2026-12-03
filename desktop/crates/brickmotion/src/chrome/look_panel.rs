@@ -731,7 +731,12 @@ fn renderer(
                 }
             }
         });
-        footnote(ui, &t, "Samples a pixel: the viewport refines to this many while still; every video frame is drawn with them.");
+        let note = if look.shading == Shading::RealTimePathTraced {
+            "Samples a pixel: the viewport refines to this many while still; videos scale per-frame ray quality from it."
+        } else {
+            "Samples a pixel: the viewport refines to this many while still; every video frame is drawn with them."
+        };
+        footnote(ui, &t, note);
     } else {
         *samples_draft = None;
     }

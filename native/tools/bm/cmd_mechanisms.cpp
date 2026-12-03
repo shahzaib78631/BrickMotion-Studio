@@ -42,7 +42,7 @@ int cmdMechanisms(const Args& args) {
     ldraw::PartCache cache(library, ldraw::PartCache::defaultDirectory());
     collide::ShapeCache shapes;
     const Model model = io::load(fs::path(std::string(args[0])), library, &cache);
-    const connect::Graph graph = connect::buildGraph(model, db, &gears);
+    const connect::Graph graph = connect::buildGraph(model, db, &gears, &cache);
     const auto started = std::chrono::steady_clock::now();
     kin::SystemOptions options;
     options.testTravel = !flag(args, "--no-travel");

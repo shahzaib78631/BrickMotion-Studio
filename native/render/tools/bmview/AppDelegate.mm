@@ -8,6 +8,7 @@
 #include "bm/io.h"
 #include "bmr/device.h"
 #import "SidePanel.h"
+#import "TimelineView.h"
 #import "ViewportView.h"
 
 namespace {
@@ -110,15 +111,21 @@ std::string describe(const bm::LoadReport& r) {
     _window.contentMinSize = NSMakeSize(320, 200);
     _view = [[ViewportView alloc] initWithFrame:NSMakeRect(0, 0, 1280, 800) session:_session.get()];
     SidePanel* panel = [[SidePanel alloc] initWithViewport:_view];
+    TimelineView* timeline = [[TimelineView alloc] initWithViewport:_view];
+    panel.timeline = timeline;
     NSView* content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 1280, 800)];
     _view.translatesAutoresizingMaskIntoConstraints = NO;
     [content addSubview:_view];
+    [content addSubview:timeline];
     [content addSubview:panel];
     [NSLayoutConstraint activateConstraints:@[
       [_view.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
       [_view.topAnchor constraintEqualToAnchor:content.topAnchor],
-      [_view.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
+      [_view.bottomAnchor constraintEqualToAnchor:timeline.topAnchor],
       [_view.trailingAnchor constraintEqualToAnchor:panel.leadingAnchor],
+      [timeline.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+      [timeline.trailingAnchor constraintEqualToAnchor:panel.leadingAnchor],
+      [timeline.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
       [panel.topAnchor constraintEqualToAnchor:content.topAnchor],
       [panel.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
       [panel.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],

@@ -249,6 +249,226 @@
         "slide": false,
         "note": "The hole 6014a has (the same body, s/6014s01.dat, and a hole of radius 4 from z 8 inward), here notched: wpinhol2.dat, which has no snap in the shadow library. This is the connector the shadow library gives 6014a, its SNAP_INCL of 4624.dat: a SNAP_CYL at 0 0 8 with its sections along -z."
       }
+    ],
+    "18986": [
+      {
+        "kind": "bore",
+        "at": [
+          0,
+          0,
+          0
+        ],
+        "axis": [
+          0,
+          -1,
+          0
+        ],
+        "secs": "R 6 3",
+        "caps": "none",
+        "slide": false,
+        "note": "parts/18986.dat: vertical stud hole in the neck plate, 7-8cylo of radius 6 from y 0 to -3 (matching 42446.dat)."
+      }
+    ],
+    "28974a": [
+      {
+        "kind": "bore",
+        "at": [
+          0,
+          0,
+          0
+        ],
+        "axis": [
+          0,
+          -1,
+          0
+        ],
+        "secs": "R 6 3",
+        "caps": "none",
+        "slide": false,
+        "note": "parts/28974a.dat: vertical stud hole in the neck plate, 4-4cylo of radius 6 from y 0 to -3 (matching 42446.dat)."
+      }
+    ],
+    "4987": [
+      {
+        "kind": "bore",
+        "at": [
+          0,
+          0,
+          0
+        ],
+        "axis": [
+          0,
+          -1,
+          0
+        ],
+        "secs": "R 6 3",
+        "caps": "none",
+        "slide": false,
+        "note": "parts/4987.dat: vertical neck stud hole, 4-4cylo of radius 6.25 from y 0 to -3 (matching 42446.dat)."
+      }
+    ],
+    "7674": [
+      {
+        "kind": "bore",
+        "at": [
+          -10,
+          8,
+          0
+        ],
+        "axis": [
+          0,
+          -1,
+          0
+        ],
+        "secs": "S 6 4",
+        "caps": "one",
+        "slide": false,
+        "note": "parts/7674.dat: left underside anti-stud of the 1 x 2 horizontal plate (box4-4a at y 8..-0, stud3 at 0 4 0), matching 99780/44728."
+      },
+      {
+        "kind": "bore",
+        "at": [
+          10,
+          8,
+          0
+        ],
+        "axis": [
+          0,
+          -1,
+          0
+        ],
+        "secs": "S 6 4",
+        "caps": "one",
+        "slide": false,
+        "note": "parts/7674.dat: right underside anti-stud of the 1 x 2 horizontal plate."
+      }
+    ],
+    "8435": [
+      {
+        "kind": "bore",
+        "at": [
+          0,
+          8,
+          0
+        ],
+        "axis": [
+          0,
+          -1,
+          0
+        ],
+        "secs": "S 6 4",
+        "caps": "one",
+        "slide": false,
+        "note": "parts/8435.dat: underside anti-stud of the 1 x 1 horizontal plate (box4-4a at y 8..0, box5-1 at y 8..4), matching 36840/73825."
+      }
+    ],
+    "7452": [
+      {
+        "kind": "bore",
+        "at": [
+          -10,
+          8,
+          0
+        ],
+        "axis": [
+          0,
+          -1,
+          0
+        ],
+        "secs": "S 6 4",
+        "caps": "one",
+        "slide": false,
+        "note": "parts/7452.dat: left underside anti-stud of the 1 x 2 horizontal plate (box4-1 at y 8..0, stud3 at 0 4 0)."
+      },
+      {
+        "kind": "bore",
+        "at": [
+          10,
+          8,
+          0
+        ],
+        "axis": [
+          0,
+          -1,
+          0
+        ],
+        "secs": "S 6 4",
+        "caps": "one",
+        "slide": false,
+        "note": "parts/7452.dat: right underside anti-stud of the 1 x 2 horizontal plate."
+      }
+    ],
+    "7891": [
+      {
+        "kind": "bore",
+        "at": [
+          0,
+          8,
+          20
+        ],
+        "axis": [
+          0,
+          -1,
+          0
+        ],
+        "secs": "S 6 4",
+        "caps": "one",
+        "slide": false,
+        "note": "parts/7891.dat: upper underside anti-stud under the front stud at (0, 0, 20)."
+      },
+      {
+        "kind": "bore",
+        "at": [
+          0,
+          32,
+          0
+        ],
+        "axis": [
+          0,
+          -1,
+          0
+        ],
+        "secs": "S 6 4",
+        "caps": "one",
+        "slide": false,
+        "note": "parts/7891.dat: middle underside anti-stud (box2-5 to y 32, stud3 at 0 28 -10)."
+      },
+      {
+        "kind": "bore",
+        "at": [
+          0,
+          32,
+          -20
+        ],
+        "axis": [
+          0,
+          -1,
+          0
+        ],
+        "secs": "S 6 4",
+        "caps": "one",
+        "slide": false,
+        "note": "parts/7891.dat: rear underside anti-stud under the lower stud at (0, 24, -20)."
+      }
+    ],
+    "24308b": [
+      {
+        "kind": "bore",
+        "at": [
+          0,
+          0,
+          4
+        ],
+        "axis": [
+          0,
+          0,
+          -1
+        ],
+        "secs": "R 6 4",
+        "caps": "one",
+        "slide": false,
+        "note": "parts/24308b.dat: Speed Champions wheel rim insert stud socket (stud4a at 0 0 0, matching vendor/LDCadShadowLibrary/parts/24308a.dat)."
+      }
     ]
   }
 }

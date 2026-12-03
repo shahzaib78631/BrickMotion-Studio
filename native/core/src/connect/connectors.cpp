@@ -174,11 +174,24 @@ struct ConnectorDb::State {
       return out;
     }
     stack.push_back(name);
+    // A "~Moved to" stub that rotates or shifts its target has already inherited (and
+    // transformed) its target's Studio connectors; merging Studio data under the old stub
+    // name would overlay connectors from the pre-move orientation.
+    const bool movedStub = file->description.rfind("~Moved to", 0) == 0;
+    bool movedWithTransform = false;
     for (const ldraw::Command& c : file->cmds) {
       if (c.type != ldraw::Cmd::Ref) continue;
       if (std::find(stack.begin(), stack.end(), c.file) != stack.end()) {
         cut = true;
         continue;
+      }
+      if (movedStub) {
+        const Mat3& r = c.xf.r;
+        const bool nonIdentity = length(c.xf.t) > 1e-4 ||
+                                 std::abs(r.m[0] - 1) > 1e-4 || std::abs(r.m[1]) > 1e-4 || std::abs(r.m[2]) > 1e-4 ||
+                                 std::abs(r.m[3]) > 1e-4 || std::abs(r.m[4] - 1) > 1e-4 || std::abs(r.m[5]) > 1e-4 ||
+                                 std::abs(r.m[6]) > 1e-4 || std::abs(r.m[7]) > 1e-4 || std::abs(r.m[8] - 1) > 1e-4;
+        if (nonIdentity) movedWithTransform = true;
       }
       const auto child = resolve(c.file, lib, stack, cut);
       for (const Connector& inherited : *child) {
@@ -188,7 +201,7 @@ struct ConnectorDb::State {
       }
     }
     stack.pop_back();
-    mergeStudio(dataName, *out);
+    if (!movedWithTransform) mergeStudio(dataName, *out);
     return out;
   }
 

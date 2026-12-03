@@ -1350,20 +1350,26 @@ inline float rtptConeShadowDelta(
   float sinDisk = sqrt(saturate(u.rig.y));
   float cosDisk = u.rig.z;
   float minOverlapCos = cosDisk * cosMax - sinDisk * sinMax;
-  float bnSub = rtptBlueNoise(gid, 0u);
-  float totalDeltaE = 0.0f;
-  uint dSamples = (distC <= min(bRadius, 28.0f) * 1.8f) ? 2u : 1u;
+  // Pure 2D spatial Blue-Noise Cranley-Patterson + golden-ratio Fibonacci disk stratification
+  // (matches rtptTraceFloorDeltaHalf, stays deterministic per seedSalt for zero-pop 0x01->0x04 landing).
+  // A movie frame has no temporal history to average over and scales ray budget from Look -> Samples (u.params.x).
+  float2 bn2 = float2(rtptBlueNoise(gid, seedSalt), rtptBlueNoise(uint2(gid.y + 37u, gid.x + 91u), seedSalt + 7u));
+  const bool movieFrame = (u.outSize.w & 256u) != 0u;
+  const uint movieMult = movieFrame ? clamp((u.params.x + 4u) / 8u, 4u, 16u) : 1u;
+  const uint baseSamples = (distC <= min(bRadius, 28.0f) * 1.8f) ? 2u : 1u;
+  uint dSamples = baseSamples * movieMult;
   float invDS = 1.0f / float(dSamples);
+  float totalDeltaE = 0.0f;
   for (int i = 0; i < 4; i++) {
     if (diskE[i] <= 1e-6f) continue;
     if (useCone && dot(u.lights[i].xyz, coneAxis) < minOverlapCos) continue;
     float accD = 0.0f;
     bool useNarrowCone = useCone && (cosMax > cosDisk);
     float ratio = useNarrowCone ? ((1.0f - cosMax) / max(1.0f - cosDisk, 1e-6f)) : 1.0f;
+    float2 cpL = fract(bn2 + float2(float(i) * 0.381966f, float(i) * 0.618034f));
     for (uint s = 0u; s < dSamples; s++) {
-      float2 rD = rtptR2(uint(i) * 2u + s + seedSalt, gid);
-      float u1 = (float(s) + fract(rD.x + bnSub)) * invDS;
-      float u2 = fract(rD.y + float(i) * 0.25f + float(s) * invDS);
+      float u1 = (float(s) + cpL.x) * invDS;
+      float u2 = fract(cpL.y + float(s) * 0.6180339887f);
       float3 l = useNarrowCone
                      ? ptAround(coneAxis, 1.0f - u1 * (1.0f - cosMax), 2.0f * kPtPi * u2)
                      : ptAround(u.lights[i].xyz, 1.0f - u1 * (1.0f - cosDisk), 2.0f * kPtPi * u2);
@@ -1615,22 +1621,38 @@ kernel void rtptDirectPass(
     if (instantDirect) {
       // Occluded share over the exact unoccluded expectation: unbiased with one sample per light (the ratio
       // of the same samples' sums read dark on disoccluded pixels while orbiting).
+      // Movie frames trace multi-sample Fibonacci-stratified rays per light scaled from Look -> Samples (u.params.x).
+      const bool movieFrame = (u.outSize.w & 256u) != 0u;
+      const uint dirSpp = movieFrame ? clamp((u.params.x + 15u) / 16u, 2u, 16u) : 1u;
+      const float invDirSpp = 1.0f / float(dirSpp);
+      float2 bn2 = float2(bn, rtptBlueNoise(uint2(gid.y + 37u, gid.x + 91u), u.size.z + 7u));
       float occNum = 0.0f;
       float expected = 0.0f;
       bool anyValid = false;
       for (int i = 0; i < 4; i++) {
         if (diskE[i] <= 1e-6f) continue;
         expected += u.lights[i].w * rtptDiskCosMean(dot(n, u.lights[i].xyz), u.rig.z);
-        float2 rD = rtptR2(u.size.z * 4u + uint(i), gid);
-        float u1 = fract(rD.x + bn);
-        float u2 = fract(rD.y + float(i) * 0.25f);
-        float3 l = ptAround(u.lights[i].xyz, 1.0f - u1 * (1.0f - u.rig.z), 2.0f * kPtPi * u2);
-        float c = dot(n, l);
-        if (c > 0.0f && dot(ng, l) > 0.0f) {
-          anyValid = true;
-          occNum += u.lights[i].w * c *
-                    (1.0f - rtptShadowFastMask(p + ng * eps, l, baseMask, baseMin, baseMax, u, scene, instances, meshes, materials));
+        float2 cpL = fract(bn2 + float2(float(i) * 0.381966f, float(i) * 0.618034f));
+        float lightOcc = 0.0f;
+        for (uint s = 0u; s < dirSpp; s++) {
+          float u1, u2;
+          if (dirSpp > 1u) {
+            u1 = (float(s) + cpL.x) * invDirSpp;
+            u2 = fract(cpL.y + float(s) * 0.6180339887f);
+          } else {
+            float2 rD = rtptR2(u.size.z * 4u + uint(i), gid);
+            u1 = fract(rD.x + bn);
+            u2 = fract(rD.y + float(i) * 0.25f);
+          }
+          float3 l = ptAround(u.lights[i].xyz, 1.0f - u1 * (1.0f - u.rig.z), 2.0f * kPtPi * u2);
+          float c = dot(n, l);
+          if (c > 0.0f && dot(ng, l) > 0.0f) {
+            anyValid = true;
+            lightOcc += u.lights[i].w * c *
+                        (1.0f - rtptShadowFastMask(p + ng * eps, l, baseMask, baseMin, baseMax, u, scene, instances, meshes, materials));
+          }
         }
+        occNum += lightOcc * invDirSpp;
       }
       if (anyValid && expected > 1e-6f) {
         rawVis = saturate(1.0f - occNum / expected);
@@ -1638,10 +1660,23 @@ kernel void rtptDirectPass(
         float fNum = 0.0f;
         for (int i = 0; i < 4; i++) {
           if (diskE[i] <= 1e-6f) continue;
-          float2 rD = rtptR2(u.size.z * 4u + uint(i) + 32u, gid);
-          bool validL = false;
-          float3 l = rtptSampleDiskAboveHorizon(u.lights[i].xyz, n, ng, u.rig.z, fract(rD.x + bn), fract(rD.y + float(i) * 0.25f), validL);
-          if (validL) fNum += diskE[i] * rtptShadowFastMask(p + ng * eps, l, baseMask, baseMin, baseMax, u, scene, instances, meshes, materials);
+          float2 cpL = fract(bn2 + float2(float(i) * 0.381966f + 0.5f, float(i) * 0.618034f + 0.5f));
+          float lightVis = 0.0f;
+          for (uint s = 0u; s < dirSpp; s++) {
+            float u1, u2;
+            if (dirSpp > 1u) {
+              u1 = (float(s) + cpL.x) * invDirSpp;
+              u2 = fract(cpL.y + float(s) * 0.6180339887f);
+            } else {
+              float2 rD = rtptR2(u.size.z * 4u + uint(i) + 32u, gid);
+              u1 = fract(rD.x + bn);
+              u2 = fract(rD.y + float(i) * 0.25f);
+            }
+            bool validL = false;
+            float3 l = rtptSampleDiskAboveHorizon(u.lights[i].xyz, n, ng, u.rig.z, u1, u2, validL);
+            if (validL) lightVis += rtptShadowFastMask(p + ng * eps, l, baseMask, baseMin, baseMax, u, scene, instances, meshes, materials);
+          }
+          fNum += diskE[i] * lightVis * invDirSpp;
         }
         rawVis = saturate(fNum / sumE);
       }
@@ -2595,10 +2630,11 @@ kernel void rtptTraceFloorDeltaHalf(
   // Pure 2D spatial Blue-Noise Cranley-Patterson stratification (zero white-noise clumping as bricks fly!)
   float2 bn2 = float2(rtptBlueNoise(hid, 0u), rtptBlueNoise(uint2(hid.y + 37u, hid.x + 91u), 7u));
   // A movie frame has no history to average this estimate over: 3 sky rays and 1 per light left a far
-  // mover's faint, wide shadow as isolated dark texels (grain), so a movie frame takes 8x the rays.
+  // mover's faint, wide shadow as isolated dark texels (grain), so a movie frame scales ray budget from Look -> Samples.
   const bool movieFrame = (u.outSize.w & 256u) != 0u;
-  const uint skySamples = (nearContact ? 6u : 3u) * (movieFrame ? 8u : 1u);
-  const uint dSamples = (nearContact ? 2u : 1u) * (movieFrame ? 8u : 1u);
+  const uint movieMult = movieFrame ? clamp((u.params.x + 4u) / 8u, 4u, 16u) : 1u;
+  const uint skySamples = (nearContact ? 6u : 3u) * movieMult;
+  const uint dSamples = (nearContact ? 2u : 1u) * movieMult;
   const float invSky = 1.0f / float(skySamples);
   const float invDS = 1.0f / float(dSamples);
   float dSkySum = 0.0f;
@@ -2839,9 +2875,11 @@ kernel void rtptTraceGiQuarter(
   PtRng rng;
   rng.s = ptHash(ptHash(gid.x * 1973u + gid.y * 9277u) ^ (u.size.z * 26699u + 911u));
   float bn = rtptBlueNoise(qid, u.size.z);
+  const bool movieFrame = (u.outSize.w & 256u) != 0u;
   bool instantGi = (u.flags.y == 0u) || (((u.outSize.w & 2u) != 0u) && u.size.w <= 1u);
   uint giMask = (nearMover || topoBounce) ? 0xFFu : u.plateParams.z;
-  uint giSamples = instantGi ? 4u : ((nearMover || topoBounce) ? 2u : 1u);
+  uint movieGiSpp = clamp((u.params.x + 15u) / 16u, 4u, 16u);
+  uint giSamples = movieFrame ? movieGiSpp : (instantGi ? 4u : ((nearMover || topoBounce) ? 2u : 1u));
   bool doCacheUpdate = instantGi || (((qid.x + qid.y + u.size.z) & 1u) == 0u);
 
   float3 bounceRgb = float3(0.0f);
@@ -3108,9 +3146,10 @@ kernel void rtptTraceGlass(
     baseDir = normalize(u.forward.xyz + u.right.xyz * (sx * u.eye.w * u.right.w) + u.up.xyz * (sy * u.eye.w));
   }
 
-  // 2 samples ONLY on true cold Frame 1 / 1-SPP export; 1 ultra-fast sample on every interactive orbit/playback/still frame!
+  // Multi-sample glass on movie export scaled from Look -> Samples; 2 samples on cold Frame 1; 1 ultra-fast sample live.
+  const bool movieFrame = (u.outSize.w & 256u) != 0u;
   bool coldFrame1 = (u.flags.y == 0u) || (((u.outSize.w & 2u) != 0u) && u.size.w <= 1u);
-  uint glassSamples = coldFrame1 ? 2u : 1u;
+  uint glassSamples = movieFrame ? clamp((u.params.x + 31u) / 32u, 2u, 8u) : (coldFrame1 ? 2u : 1u);
   uint maxSteps = (u.size.w > 1u) ? 28u : 24u;
   float3 gBase0 = float3(1.0f), gN0 = float3(0.0f), gNg0 = float3(0.0f);
   if (kind == 2u) {
@@ -3564,10 +3603,12 @@ kernel void rtptSvgfTemporal(
       }
       brickMeanDiff = dMSum / dwSum;
     }
+    const bool movieFrame = (u.outSize.w & 256u) != 0u;
     float penumbra = 4.0f * visFinal * (1.0f - visFinal);
     bool instantDirect = ((u.outSize.w & 2u) != 0u) || selfMoved;
     float coldBase = instantDirect ? (0.045f + 0.08f * penumbra) : (0.14f + 0.16f * penumbra);
-    float visVar = (visLen < 3.0f ? coldBase : (0.035f * penumbra / sqrt(visLen))) + (hasMoverShadow ? 0.045f : 0.0f);
+    float moverVar = movieFrame ? (0.025f + 0.045f * penumbra) : (0.06f + 0.14f * penumbra);
+    float visVar = (visLen < 3.0f ? coldBase : (0.035f * penumbra / sqrt(visLen))) + (hasMoverShadow ? moverVar : 0.0f);
     visOut.write(float4(visFinal, visVar, 0.0f, 0.0f), gid);
   } else {
     visOut.write(float4(1.0f, 0.0f, 0.0f, 0.0f), gid);
@@ -4957,7 +4998,8 @@ kernel void rtptResolveTaa(
           float4 diM = diIn.read(gid);
           bool hasMovShadowM = (kM == 1u) && ((diM.b < 0.0f) || (abs(diM.g - diM.a) > 0.004f));
           if (hasMovShadowM) {
-            msaaCol = max(mix(prevState.rgb, msaaCol, 0.28f), float3(0.0f));
+            float movA = ((u.outSize.w & 256u) != 0u) ? 0.80f : 0.28f;
+            msaaCol = max(mix(prevState.rgb, msaaCol, movA), float3(0.0f));
             msaaConf = max(min(prevState.a, 8.0f), 4.0f);
           } else if (u.size.w <= 1u && prevState.a >= 12.0f) {
             msaaCol = prevState.rgb;
@@ -5028,7 +5070,8 @@ kernel void rtptResolveTaa(
         out = cur;
         outConf = 4.0f;
       } else if (u.size.w <= 1u && stationaryBrick && hasMovShadow) {
-        out = mix(prev, cur, 0.30f);
+        float movA = ((u.outSize.w & 256u) != 0u) ? 0.80f : 0.30f;
+        out = mix(prev, cur, movA);
         outConf = max(min(prevState.a, 8.0f), 4.0f);
       } else if (u.size.w <= 1u && stationaryBrick && prevState.a >= 14.0f) {
         out = prev;
@@ -5357,7 +5400,8 @@ kernel void rtptResolveTaau(
         float maxW = isGlass0 ? (glassBehindMoved ? 1.5f : 16.0f) : (pieceMoved ? 4.0f : 48.0f);
         float prevW = min(max(prevState.a, 1.0f), maxW);
         float newW = min(prevW + 1.0f, isGlass0 ? (glassBehindMoved ? 1.5f : 16.0f) : 64.0f);
-        float alphaStatic = (k0 == 1u && pieceMoved) ? 0.28f : (1.0f / (prevW + 1.0f));
+        float movA = ((u.outSize.w & 256u) != 0u) ? 0.80f : 0.28f;
+        float alphaStatic = (k0 == 1u && pieceMoved) ? movA : (1.0f / (prevW + 1.0f));
         float3 out = mix(prevState.rgb, curBrick, alphaStatic);
         taaOut.write(float4(max(out, float3(0.0f)), isGlass0 ? newW : max(newW, 4.0f)), gid);
         return;
@@ -5424,7 +5468,8 @@ kernel void rtptResolveTaau(
           !rtptPixelHitsMovedRay(outUv, rtptMsaaMaxOcclDist(s0, s1, s2, s3, outUv, u), u)) {
         float4 prevState = taaPrev.read(gid);
         if (nearMoved) {
-          msaaCol = max(mix(prevState.rgb, msaaCol, 0.28f), float3(0.0f));
+          float movA = ((u.outSize.w & 256u) != 0u) ? 0.80f : 0.28f;
+          msaaCol = max(mix(prevState.rgb, msaaCol, movA), float3(0.0f));
           msaaConf = max(min(prevState.a, 8.0f), 4.0f);
         } else if (!still && prevState.a >= 14.0f) {
           msaaCol = prevState.rgb;

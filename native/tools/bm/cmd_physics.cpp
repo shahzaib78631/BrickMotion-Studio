@@ -66,7 +66,7 @@ int cmdPhysics(const Args& args) {
     collide::ShapeCache shapes;
 
     const Model model = io::load(fs::path(std::string(args[0])), library, &parts);
-    const connect::Graph graph = connect::buildGraph(model, db, &gears);
+    const connect::Graph graph = connect::buildGraph(model, db, &gears, &parts);
 
     if (stressMode) {
       physics::StructuralOptions sopt;

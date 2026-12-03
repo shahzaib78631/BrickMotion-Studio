@@ -12,6 +12,7 @@
 #include "bm/model.h"
 #include "bmr/renderer.h"
 #include "bmr/world_renderer.h"
+#include "camera_track.h"
 #include "engine.h"
 
 namespace bmview {
@@ -66,6 +67,19 @@ enum class BmViewPreset { Front, Back, Side, Top };
 - (void)setDepthOfField:(BOOL)on aperture:(double)aperture focus:(double)focus;
 /// Output frame shown over the viewport; 0 hides it.
 - (void)setCropAspect:(double)aspect;
+/// The current view as a camera key (time 0), and showing a key's view.
+- (bmtools::CameraKey)currentKey;
+- (void)showKey:(const bmtools::CameraKey&)key;
+/// Renders `track` to an H.264 .mp4 off the main thread; the viewport stops drawing meanwhile.
+/// samples 1: one frame each, carried on from the frame before (the live look, no depth of
+/// field); more: each frame converged from scratch. `progress` and `done` come on the main
+/// thread; `done` gets nil on success, else the reason ("Cancelled." after -cancelExport).
+- (void)exportVideoTo:(NSURL*)url width:(int)width height:(int)height fps:(int)fps samples:(int)samples
+                track:(const bmtools::CameraTrack&)track
+             progress:(void (^)(int frame, int frames))progress
+                 done:(void (^)(NSString* error))done;
+- (void)cancelExport;
+- (BOOL)exporting;
 /// Renders the current view at width x height with `samples` accumulated frames and writes a PNG.
 - (BOOL)renderPngTo:(NSURL*)url width:(int)width height:(int)height samples:(int)samples;
 @end

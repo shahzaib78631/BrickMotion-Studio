@@ -372,3 +372,33 @@ TEST_CASE("a generic hinge says how the halves turn, not how they come apart", "
   REQUIRE(m->freedom.rotates);
   REQUIRE(m->release.kind == ReleaseKind::Any);  // the parts' fingers or pins, and the sweep, decide
 }
+
+TEST_CASE("a clip grips a long bar with slight angle play measured at the clip jaws", "[mate]") {
+  Connector clip;
+  clip.kind = SnapKind::Clip;
+  clip.gender = Gender::Female;
+  clip.start = {0, 0, -5.5};
+  clip.axis = {0, 0, 1};
+  clip.side = {1, 0, 0};
+  clip.length = 11.0;
+  clip.radius = 4.0;
+  // A 42.5 LDU bar (like 4006 wrench) passing 1.0 LDU off clip centre at a 5 deg tilt:
+  // at bar.start (15 LDU away) the offset exceeds 1.5 LDU, but at the clip jaws it is 1.0 LDU.
+  const double a5 = 5.0 * 3.14159265358979 / 180.0;
+  const Vec3 axis5 = normalized(Vec3{std::sin(a5), 0, -std::cos(a5)});
+  const Vec3 barStart5 = Vec3{1.0, 0, 0} - axis5 * 15.0;
+  const Connector bar5 = cyl(Gender::Male, barStart5, axis5, {{'R', 4, 0, 42.5}}, true, true, true);
+  REQUIRE(mate(bar5, clip).has_value());
+  // Too much tilt (8 deg) or too far off axis at the clip jaws (2.0 LDU) still fails.
+  const double a8 = 8.0 * 3.14159265358979 / 180.0;
+  const Vec3 axis8 = normalized(Vec3{std::sin(a8), 0, -std::cos(a8)});
+  REQUIRE_FALSE(mate(cyl(Gender::Male, -axis8 * 15.0, axis8, {{'R', 4, 0, 42.5}}, true, true, true), clip).has_value());
+  REQUIRE_FALSE(mate(cyl(Gender::Male, Vec3{2.0, 0, 0} - axis5 * 15.0, axis5, {{'R', 4, 0, 42.5}}, true, true, true), clip).has_value());
+}
+
+TEST_CASE("exact kMinGrip engagement tolerates floating-point rounding", "[mate]") {
+  // 1.0 - 1e-9 LDU overlap (from rotation matrix rounding) still meets kMinGrip; 0.9 does not.
+  const Connector hole = cyl(Gender::Female, {0, 0, 0}, {0, -1, 0}, {{'R', 4, 0, 8}}, true, false);
+  REQUIRE(mate(cyl(Gender::Male, {0, 10 - (1.0 - 1e-9), 0}, {0, -1, 0}, {{'R', 4, 0, 10}}, true, true), hole).has_value());
+  REQUIRE_FALSE(mate(cyl(Gender::Male, {0, 9.1, 0}, {0, -1, 0}, {{'R', 4, 0, 10}}, true, true), hole).has_value());
+}

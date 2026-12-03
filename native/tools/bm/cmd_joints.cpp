@@ -40,7 +40,7 @@ int cmdJoints(const Args& args) {
     loadEngineData(fs::path(ldraw).parent_path().parent_path(), db, gears);
     ldraw::PartCache cache(library, ldraw::PartCache::defaultDirectory());
     const Model model = io::load(fs::path(std::string(args[0])), library, &cache);
-    connect::Graph g = connect::buildGraph(model, db, &gears);
+    connect::Graph g = connect::buildGraph(model, db, &gears, &cache);
     if (flag(args, "--infer")) {
       collide::ShapeCache shapes;
       const collide::World world(model, cache, shapes);

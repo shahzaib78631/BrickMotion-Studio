@@ -1,7 +1,10 @@
 #import "SidePanel.h"
 
+#import <QuartzCore/QuartzCore.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <cmath>
 #include <vector>
+#import "TimelineView.h"
 #import "ViewportView.h"
 
 namespace {
@@ -19,6 +22,8 @@ const OutputFormat kFormats[] = {
 const int kFocalMm[] = {24, 35, 50, 85, 135};
 const int kSamples[] = {64, 256, 1024};
 const double kPreview[] = {0.0, 1.0, 0.75, 0.5, 0.35};  // 0: auto
+const int kFps[] = {24, 30, 60};
+const int kVideoSamples[] = {1, 16, 64};
 bool on(id sender) { return [sender state] == NSControlStateValueOn; }
 }  // namespace
 
@@ -40,6 +45,9 @@ bool on(id sender) { return [sender state] == NSControlStateValueOn; }
   NSTextField* _contrastValue;
   NSTextField* _saturationValue;
   NSButton* _renderButton;
+  NSButton* _videoButton;
+  NSPopUpButton* _fps;
+  NSPopUpButton* _videoQuality;
   NSSwitch* _dof;
   NSSlider* _aperture;
   NSSlider* _focus;
@@ -190,9 +198,12 @@ bool on(id sender) { return [sender state] == NSControlStateValueOn; }
   _renderButton.keyEquivalent = @"";
   _renderButton.hasDestructiveAction = NO;
   _renderButton.bezelColor = NSColor.controlAccentColor;
+  _videoButton = [NSButton buttonWithTitle:@"Export Video…" target:self action:@selector(exportVideo:)];
+  _videoButton.bezelStyle = NSBezelStylePush;
   NSButton* open = [NSButton buttonWithTitle:@"Open Model…" target:self action:@selector(openModel:)];
   open.bezelStyle = NSBezelStylePush;
-  NSStackView* top = [NSStackView stackViewWithViews:@[ open, _renderButton ]];
+  [self addFullWidth:open];
+  NSStackView* top = [NSStackView stackViewWithViews:@[ _renderButton, _videoButton ]];
   top.distribution = NSStackViewDistributionFillEqually;
   [self addFullWidth:top];
 
@@ -245,6 +256,11 @@ bool on(id sender) { return [sender state] == NSControlStateValueOn; }
   [self row:@"Format" control:_format value:nil];
   _samples = [self popup:@[ @"64", @"256", @"1024" ] selected:0 action:nil];
   [self row:@"Samples" control:_samples value:nil];
+  _fps = [self popup:@[ @"24 fps", @"30 fps", @"60 fps" ] selected:1 action:nil];
+  [self row:@"Frame rate" control:_fps value:nil];
+  _videoQuality = [self popup:@[ @"Draft (live)", @"Good (16 samples)", @"Best (64 samples)" ] selected:1 action:nil];
+  _videoQuality.toolTip = @"Draft renders each frame once, as the viewport does while moving (no depth of field)";
+  [self row:@"Video" control:_videoQuality value:nil];
   _crop = [self switchOn:NO action:@selector(cropGuide:)];
   [self row:@"Crop guide" control:_crop value:nil];
 
@@ -327,11 +343,65 @@ bool on(id sender) { return [sender state] == NSControlStateValueOn; }
   [task launchAndReturnError:nil];
 }
 
+- (void)exportVideo:(id)sender {
+  if (_viewport.exporting) {
+    [_viewport cancelExport];
+    return;
+  }
+  TimelineView* timeline = _timeline;
+  if (!timeline || timeline.track.keys().size() < 2) {
+    NSAlert* alert = [NSAlert new];
+    alert.messageText = @"Add at least two keyframes first.";
+    alert.informativeText = @"Set up a view and press + Keyframe under the viewport; then change the view and add another.";
+    [alert beginSheetModalForWindow:self.window completionHandler:nil];
+    return;
+  }
+  const OutputFormat f = kFormats[_format.indexOfSelectedItem];
+  const int fps = kFps[_fps.indexOfSelectedItem], samples = kVideoSamples[_videoQuality.indexOfSelectedItem];
+  NSSavePanel* panel = [NSSavePanel savePanel];
+  NSString* base = self.window.representedURL.lastPathComponent.stringByDeletingPathExtension ?: @"video";
+  panel.allowedContentTypes = @[ UTTypeMPEG4Movie ];
+  panel.nameFieldStringValue = [NSString stringWithFormat:@"%@ %dx%d.mp4", base, f.width, f.height];
+  if ([panel runModal] != NSModalResponseOK || !panel.URL) return;
+  [timeline stopPlaying];
+  NSURL* url = panel.URL;
+  _renderButton.enabled = NO;
+  _videoButton.title = @"Cancel";
+  const CFTimeInterval started = CACurrentMediaTime();
+  __weak SidePanel* weakSelf = self;
+  [_viewport exportVideoTo:url width:f.width height:f.height fps:fps samples:samples track:timeline.track
+      progress:^(int frame, int frames) {
+        SidePanel* me = weakSelf;
+        if (!me) return;
+        me->_videoButton.title = [NSString stringWithFormat:@"Cancel · %d%%", frame * 100 / frames];
+        const double perFrame = (CACurrentMediaTime() - started) / frame;
+        me.window.subtitle = [NSString stringWithFormat:@"Exporting frame %d of %d · about %.0f s left", frame, frames, perFrame * (frames - frame)];
+      }
+      done:^(NSString* error) {
+        SidePanel* me = weakSelf;
+        if (!me) return;
+        me->_videoButton.title = @"Export Video…";
+        me->_renderButton.enabled = YES;
+        if (!error) {
+          me.window.subtitle = [NSString stringWithFormat:@"Saved %@ (%.0f s)", url.lastPathComponent, CACurrentMediaTime() - started];
+        } else if ([error isEqualToString:@"Cancelled."]) {
+          me.window.subtitle = @"Export cancelled";
+        } else {
+          me.window.subtitle = @"";
+          NSAlert* alert = [NSAlert new];
+          alert.messageText = @"The video could not be exported.";
+          alert.informativeText = error;
+          [alert beginSheetModalForWindow:me.window completionHandler:nil];
+        }
+      }];
+}
+
 - (void)renderPng:(id)sender {
   const OutputFormat f = kFormats[_format.indexOfSelectedItem];
   const int samples = kSamples[_samples.indexOfSelectedItem];
   NSSavePanel* panel = [NSSavePanel savePanel];
   NSString* base = self.window.representedURL.lastPathComponent.stringByDeletingPathExtension ?: @"render";
+  panel.allowedContentTypes = @[ UTTypePNG ];
   panel.nameFieldStringValue = [NSString stringWithFormat:@"%@ %dx%d.png", base, f.width, f.height];
   if ([panel runModal] != NSModalResponseOK || !panel.URL) return;
   _renderButton.enabled = NO;
