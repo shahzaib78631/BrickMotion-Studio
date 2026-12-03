@@ -137,7 +137,13 @@ impl Flights {
 }
 
 fn refuse(app: &mut BrickMotionApp, why: impl Into<String>) {
-    crate::notices::push(&mut app.notices, Notice::Warning { title: "Couldn't edit".into(), detail: why.into() });
+    crate::notices::push(
+        &mut app.notices,
+        Notice::Warning {
+            title: "Couldn't edit".into(),
+            detail: why.into(),
+        },
+    );
 }
 
 /// Thousands grouped as Swift's `formatted()` shows them.
@@ -155,8 +161,13 @@ pub fn grouped(n: i32) -> String {
 
 /// The pieces a bake takes: the chosen key objects' members, or the selection.
 fn chosen_pieces(app: &BrickMotionApp) -> Vec<u32> {
-    let mut pieces: Vec<u32> =
-        app.keys.active.iter().filter_map(|id| app.keys.object(*id)).flat_map(|o| o.members.iter().copied()).collect();
+    let mut pieces: Vec<u32> = app
+        .keys
+        .active
+        .iter()
+        .filter_map(|id| app.keys.object(*id))
+        .flat_map(|o| o.members.iter().copied())
+        .collect();
     if pieces.is_empty() {
         pieces = app.doc.session().selection();
     }
@@ -190,18 +201,32 @@ pub fn answer_confirm(app: &mut BrickMotionApp, replace: bool) {
         && replace
     {
         if p.key != doc_key(app) {
-            app.flights.note = Some("The animation changed while flights were being baked. Bake again to use it.".into());
+            app.flights.note = Some(
+                "The animation changed while flights were being baked. Bake again to use it."
+                    .into(),
+            );
             return;
         }
         run_bake(app, p.bake, p.detach, None, p.key);
     }
 }
 
-fn run_bake(app: &mut BrickMotionApp, mut bake: FlightBake, detach: bool, then: Option<Then>, key: DocKey) {
+fn run_bake(
+    app: &mut BrickMotionApp,
+    mut bake: FlightBake,
+    detach: bool,
+    then: Option<Then>,
+    key: DocKey,
+) {
     app.flights.note = None;
     app.bake.start(key, move || {
         let result = bake.prepare();
-        Baked { bake, result, detach, then }
+        Baked {
+            bake,
+            result,
+            detach,
+            then,
+        }
     });
 }
 
@@ -221,7 +246,10 @@ pub fn edit_flight(app: &mut BrickMotionApp, piece: u32, start: f64) {
         return;
     };
     if bake.replaces_keys() {
-        refuse(app, "This flight already has keys. Open Keyframes to review them before rebaking.");
+        refuse(
+            app,
+            "This flight already has keys. Open Keyframes to review them before rebaking.",
+        );
         return;
     }
     run_bake(app, bake, false, Some(Then::OpenKeys { piece, start }), key);
@@ -232,7 +260,8 @@ fn open_keys(app: &mut BrickMotionApp, piece: u32, start: f64) {
     let scene = app.doc.session().key_scene();
     if let Some(vp) = app.doc.viewport() {
         app.transport.set_clock(vp, Clock::Keyframes);
-        app.transport.seek_scene(vp, flight_keys_start(scene, start));
+        app.transport
+            .seek_scene(vp, flight_keys_start(scene, start));
     }
 }
 
@@ -241,7 +270,10 @@ pub fn use_edited_flight(app: &mut BrickMotionApp, piece: u32) {
     let Some(vp) = app.doc.viewport() else { return };
     let route = vp.edited_flight_route(piece);
     if route.is_empty() {
-        refuse(app, "Use two visible poses with movement and no scale change to send this flight to Build.");
+        refuse(
+            app,
+            "Use two visible poses with movement and no scale change to send this flight to Build.",
+        );
         return;
     }
     let c = app.doc.session().use_flight_in_build(piece, &route);
@@ -262,7 +294,11 @@ pub fn return_to_planner(app: &mut BrickMotionApp, piece: u32) {
 /// A piece of the open model itself (not inside a submodel), cached per document version.
 pub fn is_local(app: &mut BrickMotionApp, piece: u32) -> bool {
     let key = doc_key(app);
-    let stale = app.flights.local_cache.as_ref().is_none_or(|(k, _)| *k != key);
+    let stale = app
+        .flights
+        .local_cache
+        .as_ref()
+        .is_none_or(|(k, _)| *k != key);
     if stale {
         let s = app.doc.session();
         let set: std::collections::HashSet<u32> = (0..s.steps().len())
@@ -272,7 +308,10 @@ pub fn is_local(app: &mut BrickMotionApp, piece: u32) -> bool {
             .collect();
         app.flights.local_cache = Some((key, set));
     }
-    app.flights.local_cache.as_ref().is_some_and(|(_, set)| set.contains(&piece))
+    app.flights
+        .local_cache
+        .as_ref()
+        .is_some_and(|(_, set)| set.contains(&piece))
 }
 
 /// Check Motion on the selected piece's keyed motion.
@@ -280,10 +319,18 @@ pub fn check_motion(app: &mut BrickMotionApp) {
     if app.audit.busy() {
         return;
     }
-    let piece = app.doc.session().selection().first().copied().or_else(|| app.keys.target().map(|id| id.0));
+    let piece = app
+        .doc
+        .session()
+        .selection()
+        .first()
+        .copied()
+        .or_else(|| app.keys.target().map(|id| id.0));
     let Some(piece) = piece else { return };
     let Some(vp) = app.doc.viewport() else { return };
-    let Some(mut audit) = vp.audit_motion(piece) else { return };
+    let Some(mut audit) = vp.audit_motion(piece) else {
+        return;
+    };
     app.flights.check = None;
     let key = doc_key(app);
     app.audit.start(key, move || audit.check());
@@ -294,16 +341,30 @@ fn check_text(r: &MotionReport) -> (String, bool) {
         return (e.clone(), true);
     }
     let frames = format!("{} sampled frames", grouped(r.tested_frames));
-    let label = if r.intervals == 1 { "1 contact".to_owned() } else { format!("{} contacts", grouped(r.intervals)) };
-    let title = if r.intervals == 0 { format!("No crossings found in {frames}.") } else { format!("{label} across {frames}.") };
+    let label = if r.intervals == 1 {
+        "1 contact".to_owned()
+    } else {
+        format!("{} contacts", grouped(r.intervals))
+    };
+    let title = if r.intervals == 0 {
+        format!("No crossings found in {frames}.")
+    } else {
+        format!("{label} across {frames}.")
+    };
     let shown = r.contacts.len() as i32;
-    let text = if r.intervals > shown { format!("{title} Showing the first {shown}.") } else { title };
+    let text = if r.intervals > shown {
+        format!("{title} Showing the first {shown}.")
+    } else {
+        title
+    };
     (text, r.intervals > 0)
 }
 
 /// A contact clicked: seek to it, select both pieces and frame them.
 pub fn show_contact(app: &mut BrickMotionApp, contact: &MotionContact) {
-    let Some(check) = &app.flights.check else { return };
+    let Some(check) = &app.flights.check else {
+        return;
+    };
     if check.key != doc_key(app) {
         app.flights.check = Some(CheckResult {
             text: "The animation changed. Run Check Motion to update these results.".into(),
@@ -315,9 +376,14 @@ pub fn show_contact(app: &mut BrickMotionApp, contact: &MotionContact) {
     }
     let scene = app.doc.session().key_scene();
     if let Some(vp) = app.doc.viewport() {
-        app.transport.seek_scene(vp, f64::from(contact.first_frame - scene.first) / f64::from(scene.fps.max(1)));
+        app.transport.seek_scene(
+            vp,
+            f64::from(contact.first_frame - scene.first) / f64::from(scene.fps.max(1)),
+        );
     }
-    app.doc.session().select(&[contact.a, contact.b], bm::SelectMode::Replace);
+    app.doc
+        .session()
+        .select(&[contact.a, contact.b], bm::SelectMode::Replace);
     // Both parts show selected; the Keys panel stays on the object that was checked.
     let selection = app.doc.session().selection();
     app.keys.keep_chosen(selection);
@@ -336,10 +402,20 @@ pub fn poll(app: &mut BrickMotionApp, ctx: &egui::Context) {
                 let ok = c.refused.is_none();
                 app.edited(c);
                 if ok {
-                    let flights =
-                        if b.result.flights == 1 { "1 flight".to_owned() } else { format!("{} flights", grouped(b.result.flights)) };
-                    let summary = format!("Baked {flights} into {} editable keys.", grouped(b.result.keys));
-                    app.flights.note = Some(if b.detach { format!("{summary} Build motion detached.") } else { summary });
+                    let flights = if b.result.flights == 1 {
+                        "1 flight".to_owned()
+                    } else {
+                        format!("{} flights", grouped(b.result.flights))
+                    };
+                    let summary = format!(
+                        "Baked {flights} into {} editable keys.",
+                        grouped(b.result.keys)
+                    );
+                    app.flights.note = Some(if b.detach {
+                        format!("{summary} Build motion detached.")
+                    } else {
+                        summary
+                    });
                     if let Some(Then::OpenKeys { piece, start }) = b.then {
                         open_keys(app, piece, start);
                     }
@@ -347,14 +423,22 @@ pub fn poll(app: &mut BrickMotionApp, ctx: &egui::Context) {
             }
         }
         Some(Err(Stale)) => {
-            app.flights.note = Some("The animation changed while flights were being baked. Bake again to use it.".into());
+            app.flights.note = Some(
+                "The animation changed while flights were being baked. Bake again to use it."
+                    .into(),
+            );
         }
         None => {}
     }
     match app.audit.poll(&key) {
         Some(Ok(report)) => {
             let (text, warning) = check_text(&report);
-            app.flights.check = Some(CheckResult { text, warning, contacts: report.contacts, key });
+            app.flights.check = Some(CheckResult {
+                text,
+                warning,
+                contacts: report.contacts,
+                key,
+            });
         }
         Some(Err(Stale)) => {
             app.flights.check = Some(CheckResult {
@@ -373,7 +457,9 @@ pub fn poll(app: &mut BrickMotionApp, ctx: &egui::Context) {
 
 /// "Replace Existing Keyframes?" before a bake replaces keys.
 pub fn show_confirm(ui: &mut egui::Ui, app: &mut BrickMotionApp) {
-    let Some(pending) = &app.flights.confirm else { return };
+    let Some(pending) = &app.flights.confirm else {
+        return;
+    };
     let t = app.theme;
     let detach = pending.detach;
     let mut answer = None;
@@ -413,15 +499,40 @@ mod tests {
     use super::*;
 
     fn report(tested: i32, intervals: i32, shown: usize) -> MotionReport {
-        let c = MotionContact { a: 1, b: 2, first_frame: 3, last_frame: 4, part: "a".into(), blocker: "b".into() };
-        MotionReport { tested_frames: tested, stride: 1, intervals, contacts: vec![c; shown], error: None }
+        let c = MotionContact {
+            a: 1,
+            b: 2,
+            first_frame: 3,
+            last_frame: 4,
+            part: "a".into(),
+            blocker: "b".into(),
+        };
+        MotionReport {
+            tested_frames: tested,
+            stride: 1,
+            intervals,
+            contacts: vec![c; shown],
+            error: None,
+        }
     }
 
     #[test]
     fn check_wording() {
-        assert_eq!(check_text(&report(1200, 0, 0)), ("No crossings found in 1,200 sampled frames.".into(), false));
-        assert_eq!(check_text(&report(48, 1, 1)), ("1 contact across 48 sampled frames.".into(), true));
-        assert_eq!(check_text(&report(48, 30, 20)), ("30 contacts across 48 sampled frames. Showing the first 20.".into(), true));
+        assert_eq!(
+            check_text(&report(1200, 0, 0)),
+            ("No crossings found in 1,200 sampled frames.".into(), false)
+        );
+        assert_eq!(
+            check_text(&report(48, 1, 1)),
+            ("1 contact across 48 sampled frames.".into(), true)
+        );
+        assert_eq!(
+            check_text(&report(48, 30, 20)),
+            (
+                "30 contacts across 48 sampled frames. Showing the first 20.".into(),
+                true
+            )
+        );
     }
 
     #[test]

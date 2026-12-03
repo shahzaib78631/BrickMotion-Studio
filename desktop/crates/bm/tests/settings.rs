@@ -5,7 +5,10 @@ use std::time::{Duration, Instant};
 use bm::playback::PlanState;
 use bm::settings::{BuildOrder, SnapExample, SnapSource, snap_mix_preset, write_snap_preview};
 
-const HELI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../samples/helicopter/helicopter.mpd");
+const HELI: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../samples/helicopter/helicopter.mpd"
+);
 const SNAPS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../public/sounds/snaps");
 
 fn heli_doc() -> bm::Document {
@@ -46,7 +49,10 @@ fn build_settings_round_trip_and_replan() {
     let got = doc.session().build_settings();
     assert!((got.pieces_per_second - 4.0).abs() < 1e-6);
     assert_eq!(got.order, BuildOrder::BottomUp);
-    assert_ne!(doc.viewport().unwrap().planned_version(), doc.session().version());
+    assert_ne!(
+        doc.viewport().unwrap().planned_version(),
+        doc.session().version()
+    );
 }
 
 #[test]
@@ -83,7 +89,12 @@ fn snap_mix_presets_and_track() {
     let _ = std::fs::remove_file(&tmp);
 
     // Before planning, write_snap_track refuses with an explanation.
-    assert!(doc.viewport().unwrap().write_snap_track(&tmp, Path::new(SNAPS)).is_err());
+    assert!(
+        doc.viewport()
+            .unwrap()
+            .write_snap_track(&tmp, Path::new(SNAPS))
+            .is_err()
+    );
 
     let mut mix = doc.session().snap_mix();
     mix.enabled = true;
@@ -91,10 +102,16 @@ fn snap_mix_presets_and_track() {
     mix.volume = 0.8;
     assert_eq!(doc.session().set_snap_mix(&mix).refused, None);
     assert!((doc.session().snap_mix().volume - 0.8).abs() < 1e-6);
-    assert_ne!(snap_mix_preset("click").click, snap_mix_preset("soft").click);
+    assert_ne!(
+        snap_mix_preset("click").click,
+        snap_mix_preset("soft").click
+    );
 
     plan(&mut doc);
-    doc.viewport().unwrap().write_snap_track(&tmp, Path::new(SNAPS)).expect("snap track");
+    doc.viewport()
+        .unwrap()
+        .write_snap_track(&tmp, Path::new(SNAPS))
+        .expect("snap track");
     let bytes = std::fs::read(&tmp).unwrap();
     assert!(bytes.len() > 44 && &bytes[..4] == b"RIFF");
     let _ = std::fs::remove_file(&tmp);

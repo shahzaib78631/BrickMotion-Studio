@@ -126,7 +126,11 @@ impl Transport {
             return !was;
         }
         if self.clock == Clock::Build && next.plan == PlanState::Ready {
-            self.last_build_time = if next.at_rest { next.duration } else { next.seconds };
+            self.last_build_time = if next.at_rest {
+                next.duration
+            } else {
+                next.seconds
+            };
         }
         let status_changed = next.plan != self.state.plan
             || next.version != self.state.version
@@ -153,7 +157,11 @@ impl Transport {
             }
         }
 
-        let error = if next.plan == PlanState::Failed { vp.plan_error() } else { String::new() };
+        let error = if next.plan == PlanState::Failed {
+            vp.plan_error()
+        } else {
+            String::new()
+        };
         if self.failure != error {
             self.failure = error;
             changed = true;
@@ -173,7 +181,8 @@ impl Transport {
             self.pins_version = Some(cur_ver);
         }
 
-        if next.plan == PlanState::Ready && self.version != Some(next.version)
+        if next.plan == PlanState::Ready
+            && self.version != Some(next.version)
             && let Some(tl) = vp.build_timeline()
         {
             let tl_version = tl.version;
@@ -213,7 +222,11 @@ impl Transport {
                 }
             }
             if let Some(expected) = self.rebuild_steps_at {
-                let d = if cur_ver == expected { due(expected, tl_version) } else { Due::Dropped };
+                let d = if cur_ver == expected {
+                    due(expected, tl_version)
+                } else {
+                    Due::Dropped
+                };
                 if d != Due::Later {
                     self.rebuild_steps_at = None;
                 }
@@ -226,9 +239,13 @@ impl Transport {
             }
         }
 
-        if self.version.is_some() && self.version != Some(cur_ver) && self.remap_version != Some(cur_ver) {
+        if self.version.is_some()
+            && self.version != Some(cur_ver)
+            && self.remap_version != Some(cur_ver)
+        {
             if !self.timeline_identities.is_empty() {
-                let mut current_by_key: HashMap<(u64, usize), u32> = HashMap::with_capacity(self.timeline_identities.len());
+                let mut current_by_key: HashMap<(u64, usize), u32> =
+                    HashMap::with_capacity(self.timeline_identities.len());
                 for s in 0..session.steps().len() {
                     for it in session.step_items(s) {
                         for (off, &p) in it.pieces.iter().enumerate() {
@@ -267,13 +284,20 @@ impl Transport {
         if self.piece_remap.is_empty() {
             timeline_piece
         } else {
-            self.piece_remap.get(&timeline_piece).copied().unwrap_or(timeline_piece)
+            self.piece_remap
+                .get(&timeline_piece)
+                .copied()
+                .unwrap_or(timeline_piece)
         }
     }
 
     /// Changes whenever `piece_remap` updates, so cached layouts can invalidate pin widths.
     pub fn remap_tag(&self) -> u64 {
-        if self.piece_remap.is_empty() { 0 } else { self.remap_version.unwrap_or(0) }
+        if self.piece_remap.is_empty() {
+            0
+        } else {
+            self.remap_version.unwrap_or(0)
+        }
     }
 
     pub fn take_changed(&mut self) -> Option<bm::Changed> {
@@ -302,7 +326,11 @@ impl Transport {
 
     /// Seconds of the key scene: `(last − first) / fps`.
     pub fn scene_length(scene: &bm::keys::KeyScene) -> f64 {
-        if scene.fps <= 0 { 0.0 } else { f64::from(scene.last - scene.first) / f64::from(scene.fps) }
+        if scene.fps <= 0 {
+            0.0
+        } else {
+            f64::from(scene.last - scene.first) / f64::from(scene.fps)
+        }
     }
 
     /// The scene frame under the playhead: `first + round(time × fps)`.
@@ -378,14 +406,26 @@ impl Transport {
 
     pub fn duration(&self) -> f64 {
         if self.clock == Clock::Keyframes {
-            return if self.scene_shows_time() { self.state.duration } else { 0.0 };
+            return if self.scene_shows_time() {
+                self.state.duration
+            } else {
+                0.0
+            };
         }
-        if self.stale_shown() { self.build_duration() } else { self.state.duration }
+        if self.stale_shown() {
+            self.build_duration()
+        } else {
+            self.state.duration
+        }
     }
 
     pub fn time(&self) -> f64 {
         if self.clock == Clock::Keyframes {
-            return if self.scene_shows_time() && !self.state.at_rest { self.state.seconds } else { 0.0 };
+            return if self.scene_shows_time() && !self.state.at_rest {
+                self.state.seconds
+            } else {
+                0.0
+            };
         }
         if self.stale_shown() {
             self.last_build_time
@@ -456,7 +496,11 @@ impl Transport {
         let frame = (seconds.clamp(0.0, dur) * fps).round() / fps;
         vp.seek(frame);
         self.state = vp.playback_state();
-        self.last_build_time = if self.state.at_rest { self.state.duration } else { self.state.seconds };
+        self.last_build_time = if self.state.at_rest {
+            self.state.duration
+        } else {
+            self.state.seconds
+        };
         self.update_playhead_run();
     }
 
@@ -475,12 +519,21 @@ impl Transport {
         self.step_preview = None;
         vp.seek(seconds.clamp(0.0, self.duration().max(0.0)));
         self.state = vp.playback_state();
-        self.last_build_time = if self.state.at_rest { self.state.duration } else { self.state.seconds };
+        self.last_build_time = if self.state.at_rest {
+            self.state.duration
+        } else {
+            self.state.seconds
+        };
         self.update_playhead_run();
     }
 
     pub fn select_run(&mut self, vp: &mut bm::Viewport, run_index: usize) {
-        let Some(run) = self.lanes.as_ref().and_then(|l| l.runs.get(run_index)).copied() else {
+        let Some(run) = self
+            .lanes
+            .as_ref()
+            .and_then(|l| l.runs.get(run_index))
+            .copied()
+        else {
             return;
         };
         self.seek(vp, run.end);
@@ -498,13 +551,23 @@ impl Transport {
     }
 
     pub fn travel(&mut self, vp: &mut bm::Viewport, forward: bool) {
-        let Some(t) = self.lanes.as_ref().map(|l| l.travel(self.time(), self.duration(), forward)) else {
+        let Some(t) = self
+            .lanes
+            .as_ref()
+            .map(|l| l.travel(self.time(), self.duration(), forward))
+        else {
             return;
         };
         self.seek(vp, t);
     }
 
-    pub fn play_step(&mut self, vp: &mut bm::Viewport, session: &bm::Session, step: usize, through_end: bool) {
+    pub fn play_step(
+        &mut self,
+        vp: &mut bm::Viewport,
+        session: &bm::Session,
+        step: usize,
+        through_end: bool,
+    ) {
         self.focused_step = Some(step);
         self.step_preview = None;
         let ver = session.version();
@@ -564,7 +627,11 @@ impl Transport {
         }
     }
 
-    pub fn regenerate_steps(&mut self, session: &bm::Session, vp: &mut bm::Viewport) -> Option<bm::Changed> {
+    pub fn regenerate_steps(
+        &mut self,
+        session: &bm::Session,
+        vp: &mut bm::Viewport,
+    ) -> Option<bm::Changed> {
         let ver = session.version();
         if self.ready() && self.version == Some(ver) {
             let order = vp.build_order();

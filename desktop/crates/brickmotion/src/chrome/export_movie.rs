@@ -5,13 +5,17 @@
 use std::path::{Path, PathBuf};
 
 use bm::export::{
-    FrameShape, LogoCorner, MovieCamera, MovieChoice, MovieQuality, MovieResolution, MovieSource, VideoTarget, ViewAngles,
-    movie_allows_track, movie_arguments, movie_size, movie_summary,
+    FrameShape, LogoCorner, MovieCamera, MovieChoice, MovieDevice, MovieQuality, MovieResolution,
+    MovieSource, VideoTarget, ViewAngles, movie_allows_track, movie_arguments, movie_size,
+    movie_summary,
 };
 use egui::{CornerRadius, FontId, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 
 use super::float_panel::{self, Head, PanelKind};
-use super::widgets::{accent_button, footnote, hairline, inset_group, page_footer, popup_row, secondary_button, segmented, switch_row};
+use super::widgets::{
+    accent_button, footnote, hairline, inset_group, page_footer, popup_row, secondary_button,
+    segmented, switch_row,
+};
 use crate::BrickMotionApp;
 use crate::app::DialogRequest;
 use crate::icons::Icon;
@@ -34,6 +38,8 @@ pub struct MoviePanel {
     pub shape: FrameShape,
     pub resolution: MovieResolution,
     pub quality: MovieQuality,
+    /// Where the video will be watched; Android offers only the H.264 qualities.
+    pub device: MovieDevice,
     pub fps: i32,
     pub turntable_seconds: i32,
     pub camera: CameraPick,
@@ -74,6 +80,7 @@ impl Default for MoviePanel {
             shape: FrameShape::Landscape,
             resolution: MovieResolution::Standard,
             quality: MovieQuality::Standard,
+            device: MovieDevice::Desktop,
             fps: 30,
             turntable_seconds: 8,
             camera: CameraPick::Director,
@@ -103,23 +110,45 @@ const SECONDS: [i32; 5] = [4, 6, 8, 12, 16];
 
 /// Opens the panel for the project (`targets` empty) or for submodel videos, as Swift's `show`.
 pub fn open(app: &mut BrickMotionApp, targets: Vec<VideoTarget>) {
-    let angles = app.doc.viewport().map(|vp| app.output_frame.angles(vp)).unwrap_or_default();
+    let angles = app
+        .doc
+        .viewport()
+        .map(|vp| app.output_frame.angles(vp))
+        .unwrap_or_default();
     let s = app.doc.session();
     let batch = !targets.is_empty();
     let scene = s.scene_cameras();
-    let default_saved =
-        if !batch && scene.use_for_video { scene.cameras.iter().find(|c| c.id == scene.active_id).map(|c| c.id.clone()) } else { None };
+    let default_saved = if !batch && scene.use_for_video {
+        scene
+            .cameras
+            .iter()
+            .find(|c| c.id == scene.active_id)
+            .map(|c| c.id.clone())
+    } else {
+        None
+    };
     let project = match bm::export::default_movie_camera(s, batch, angles.present) {
         MovieCamera::Viewport => CameraPick::Viewport,
         MovieCamera::Track => CameraPick::Track,
         _ => CameraPick::Director,
     };
     let keyframes = !batch && app.transport.clock() == crate::transport::Clock::Keyframes;
+    let device = MovieDevice::ALL
+        .iter()
+        .copied()
+        .find(|d| d.title() == app.prefs.movie_device);
     let m = &mut app.movie;
+    if let Some(device) = device {
+        m.device = device;
+    }
     m.title = crate::export_files::display_name(&s.title());
     m.prefers_track = s.export_camera() == "track" && default_saved.is_none();
     m.read_at = None;
-    m.source = if keyframes { MovieSource::Keyframes } else { MovieSource::Build };
+    m.source = if keyframes {
+        MovieSource::Keyframes
+    } else {
+        MovieSource::Build
+    };
     m.include_snap_audio = s.snap_mix().enabled;
     m.camera = default_saved.map_or(project, CameraPick::Saved);
     m.angles = angles;
@@ -143,7 +172,12 @@ fn read_project(app: &mut BrickMotionApp) {
     if app.movie.read_at == at {
         return;
     }
-    let saved: Vec<_> = s.scene_cameras().cameras.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
+    let saved: Vec<_> = s
+        .scene_cameras()
+        .cameras
+        .iter()
+        .map(|c| (c.id.clone(), c.name.clone()))
+        .collect();
     let m = &mut app.movie;
     m.has_build_track = !s.camera_keys(bm::camera::CameraClock::Build).is_empty();
     m.has_timeline_track = !s.camera_keys(bm::camera::CameraClock::Timeline).is_empty();
@@ -178,7 +212,10 @@ fn batch(app: &BrickMotionApp) -> bool {
 
 /// Keys belong to one video of the project: its Build or its Keyframes timeline.
 pub fn allows_track(app: &BrickMotionApp) -> bool {
-    let probe = MovieChoice { source: app.movie.source, ..MovieChoice::default() };
+    let probe = MovieChoice {
+        source: app.movie.source,
+        ..MovieChoice::default()
+    };
     movie_allows_track(app.session(), &probe, batch(app), false)
 }
 
@@ -205,7 +242,10 @@ fn fix_camera(app: &mut BrickMotionApp) {
 /// The movie helper's options: the engine's arguments and where the recorded snap samples are.
 fn helper_options(c: &MovieChoice) -> Vec<String> {
     let mut options = movie_arguments(c);
-    options.extend(["--recordings".to_owned(), crate::support::snap_recordings().display().to_string()]);
+    options.extend([
+        "--recordings".to_owned(),
+        crate::support::snap_recordings().display().to_string(),
+    ]);
     options
 }
 
@@ -213,17 +253,34 @@ pub fn choice(app: &BrickMotionApp, path: &[String]) -> MovieChoice {
     let m = &app.movie;
     let (camera, scene_camera_id) = match &m.camera {
         CameraPick::Director => (MovieCamera::Director, String::new()),
-        CameraPick::Track => (if allows_track(app) { MovieCamera::Track } else { MovieCamera::Director }, String::new()),
+        CameraPick::Track => (
+            if allows_track(app) {
+                MovieCamera::Track
+            } else {
+                MovieCamera::Director
+            },
+            String::new(),
+        ),
         CameraPick::Viewport => (MovieCamera::Viewport, String::new()),
-        CameraPick::Saved(id) => (if allows_saved(app) { MovieCamera::Saved } else { MovieCamera::Director }, id.clone()),
+        CameraPick::Saved(id) => (
+            if allows_saved(app) {
+                MovieCamera::Saved
+            } else {
+                MovieCamera::Director
+            },
+            id.clone(),
+        ),
     };
     let (logo, logo_corner) = crate::logo::stamp(&app.support, &app.prefs)
-        .map_or((String::new(), LogoCorner::BottomRight), |(f, c)| (f.to_string_lossy().into_owned(), c));
+        .map_or((String::new(), LogoCorner::BottomRight), |(f, c)| {
+            (f.to_string_lossy().into_owned(), c)
+        });
     MovieChoice {
         source: m.source,
         shape: m.shape,
         resolution: m.resolution,
         quality: m.quality,
+        device: m.device,
         fps: m.fps,
         turntable_seconds: m.turntable_seconds,
         camera,
@@ -247,22 +304,37 @@ impl BrickMotionApp {
     pub fn choose_movie_destination(&mut self) {
         if self.movie.targets.len() > 1 {
             if !self.dialogs_enabled() {
-                self.dialog_requests.push(DialogRequest { kind: "movie_folder", suggested: None });
+                self.dialog_requests.push(DialogRequest {
+                    kind: "movie_folder",
+                    suggested: None,
+                });
                 return;
             }
-            if let Some(folder) = rfd::FileDialog::new().set_title("Choose an Export Folder").pick_folder() {
+            if let Some(folder) = rfd::FileDialog::new()
+                .set_title("Choose an Export Folder")
+                .pick_folder()
+            {
                 self.finish_movie(folder);
             }
             return;
         }
         let m = &self.movie;
-        let name = m.targets.first().map_or_else(|| m.title.clone(), |t| t.title.clone());
+        let name = m
+            .targets
+            .first()
+            .map_or_else(|| m.title.clone(), |t| t.title.clone());
         let suggested = format!("{name} – {}.mp4", m.source.title());
         if !self.dialogs_enabled() {
-            self.dialog_requests.push(DialogRequest { kind: "movie", suggested: Some(suggested) });
+            self.dialog_requests.push(DialogRequest {
+                kind: "movie",
+                suggested: Some(suggested),
+            });
             return;
         }
-        let mut dialog = rfd::FileDialog::new().set_title("Export Video").add_filter("MPEG-4 movie", &["mp4"]).set_file_name(&suggested);
+        let mut dialog = rfd::FileDialog::new()
+            .set_title("Export Video")
+            .add_filter("MPEG-4 movie", &["mp4"])
+            .set_file_name(&suggested);
         if let Some(dir) = self.state.path.as_deref().and_then(Path::parent) {
             dialog = dialog.set_directory(dir);
         }
@@ -274,6 +346,7 @@ impl BrickMotionApp {
     /// Queues the video at `path` (a folder for a batch of submodels).
     pub fn finish_movie(&mut self, path: PathBuf) {
         self.prefs.movie_frame_shape = self.movie.shape.title().to_owned();
+        self.prefs.movie_device = self.movie.device.title().to_owned();
         let _ = self.prefs.save(&self.support);
         let project = self.doc.session().project_bytes();
         let summary = movie_summary(&choice(self, &[]));
@@ -288,7 +361,8 @@ impl BrickMotionApp {
                     summary: summary.clone(),
                 })
                 .collect();
-            self.queue.enqueue_movies(movies, project, &library(), &path);
+            self.queue
+                .enqueue_movies(movies, project, &library(), &path);
             self.movie.open = false;
             self.queue_panel.open = true;
             self.panels.unfold(PanelKind::Queue);
@@ -309,9 +383,22 @@ impl BrickMotionApp {
                 self.edited(c);
             }
         }
-        let model = self.movie.targets.first().map(|t| t.path.clone()).unwrap_or_default();
+        let model = self
+            .movie
+            .targets
+            .first()
+            .map(|t| t.path.clone())
+            .unwrap_or_default();
         let options = helper_options(&choice(self, &model));
-        match self.queue.enqueue(project, Operation::Movie, options, &library(), path, summary, None) {
+        match self.queue.enqueue(
+            project,
+            Operation::Movie,
+            options,
+            &library(),
+            path,
+            summary,
+            None,
+        ) {
             Ok(id) => self.movie.job = Some(id),
             Err(e) => self.movie.error = Some(e),
         }
@@ -338,11 +425,15 @@ impl BrickMotionApp {
 
     /// Takes a finished conversion: the new logo, or why it could not be used.
     pub(crate) fn poll_logo(&mut self) {
-        let Some(rx) = &self.movie.logo_job else { return };
+        let Some(rx) = &self.movie.logo_job else {
+            return;
+        };
         let result = match rx.try_recv() {
             Ok(r) => r,
             Err(std::sync::mpsc::TryRecvError::Empty) => return,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => Err(crate::logo::UNREADABLE.to_owned()),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Err(crate::logo::UNREADABLE.to_owned())
+            }
         };
         self.movie.logo_job = None;
         match result {
@@ -351,7 +442,13 @@ impl BrickMotionApp {
                 let _ = self.prefs.save(&self.support);
             }
             Err(detail) => {
-                crate::notices::push(&mut self.notices, Notice::Error { title: "Couldn't use the logo".into(), detail });
+                crate::notices::push(
+                    &mut self.notices,
+                    Notice::Error {
+                        title: "Couldn't use the logo".into(),
+                        detail,
+                    },
+                );
             }
         }
     }
@@ -377,12 +474,17 @@ fn shown(app: &mut BrickMotionApp) -> Shown {
     if let Some(e) = &app.movie.error {
         return Shown::Failed(e.clone());
     }
-    let Some(id) = app.movie.job.clone() else { return Shown::Settings };
+    let Some(id) = app.movie.job.clone() else {
+        return Shown::Settings;
+    };
     let Some(job) = app.queue.jobs().iter().find(|j| j.id == id) else {
         app.movie.job = None;
         return Shown::Settings;
     };
-    let name = job.destination.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let name = job
+        .destination
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     match &job.status {
         JobStatus::Queued => Shown::Waiting(name),
         JobStatus::Rendering { done, total } => Shown::Running(name, *done, *total),
@@ -407,7 +509,19 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: egui::Rect, next_top: &
         1 => app.movie.targets[0].title.clone(),
         n => format!("{n} Submodels"),
     };
-    let out = float_panel::show(ui, app, area, next_top, PanelKind::Movie, Head { icon: Icon::Vid, title: "", subtitle: &subtitle }, body);
+    let out = float_panel::show(
+        ui,
+        app,
+        area,
+        next_top,
+        PanelKind::Movie,
+        Head {
+            icon: Icon::Vid,
+            title: "",
+            subtitle: &subtitle,
+        },
+        body,
+    );
     if out.close {
         app.movie.open = false;
     }
@@ -431,7 +545,9 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
         }
         Shown::Cancelling(name) => result(ui, &t, "Cancelling…", &name, None),
         Shown::Complete(dest) => {
-            let name = dest.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            let name = dest
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             result(ui, &t, "Video Exported", &name, None);
         }
         Shown::Failed(detail) => result(ui, &t, "Export Failed", &detail, None),
@@ -440,19 +556,33 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
 }
 
 fn result(ui: &mut Ui, t: &Theme, title: &str, detail: &str, progress: Option<(u32, u32)>) {
-    egui::Frame::NONE.inner_margin(egui::Margin::symmetric(16, 14)).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 6.0;
-        ui.label(egui::RichText::new(title).size(13.0).strong().color(t.text1));
-        ui.add(egui::Label::new(egui::RichText::new(detail).size(11.5).color(t.text2)).wrap());
-        if let Some((done, total)) = progress {
-            let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 4.0), Sense::hover());
-            ui.painter().rect_filled(bar, CornerRadius::same(2), t.ink(18));
-            let mut fill = bar;
-            fill.set_width(bar.width() * done as f32 / total as f32);
-            ui.painter().rect_filled(fill, CornerRadius::same(2), t.accent);
-            ui.label(egui::RichText::new(format!("Frame {done} of {total}")).size(10.5).color(t.text3));
-        }
-    });
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(16, 14))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.label(
+                egui::RichText::new(title)
+                    .size(13.0)
+                    .strong()
+                    .color(t.text1),
+            );
+            ui.add(egui::Label::new(egui::RichText::new(detail).size(11.5).color(t.text2)).wrap());
+            if let Some((done, total)) = progress {
+                let (bar, _) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), 4.0), Sense::hover());
+                ui.painter()
+                    .rect_filled(bar, CornerRadius::same(2), t.ink(18));
+                let mut fill = bar;
+                fill.set_width(bar.width() * done as f32 / total as f32);
+                ui.painter()
+                    .rect_filled(fill, CornerRadius::same(2), t.accent);
+                ui.label(
+                    egui::RichText::new(format!("Frame {done} of {total}"))
+                        .size(10.5)
+                        .color(t.text3),
+                );
+            }
+        });
 }
 
 fn buttons(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme) {
@@ -460,9 +590,17 @@ fn buttons(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme) {
     page_footer(ui, t, |ui| match state {
         Shown::Settings => {
             let (w, h) = movie_size(app.movie.shape, app.movie.resolution);
-            ui.label(egui::RichText::new(format!("{w} × {h} · MP4 (H.264)")).size(11.0).color(t.text3));
+            ui.label(
+                egui::RichText::new(format!("{w} × {h} · MP4 (H.264)"))
+                    .size(11.0)
+                    .color(t.text3),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let label = if app.movie.targets.len() > 1 { "Choose Folder…" } else { "Continue…" };
+                let label = if app.movie.targets.len() > 1 {
+                    "Choose Folder…"
+                } else {
+                    "Continue…"
+                };
                 if accent_button(ui, t, label, true).clicked() {
                     app.choose_movie_destination();
                 }
@@ -507,7 +645,10 @@ fn buttons(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme) {
 
 pub(crate) fn reveal(app: &mut BrickMotionApp, path: PathBuf) {
     if app.dialogs_enabled() {
-        let _ = std::process::Command::new("open").arg("-R").arg(&path).spawn();
+        let _ = std::process::Command::new("open")
+            .arg("-R")
+            .arg(&path)
+            .spawn();
     } else {
         app.revealed = Some(path);
     }
@@ -518,55 +659,104 @@ fn description(app: &BrickMotionApp) -> String {
     let m = &app.movie;
     match (&m.camera, m.source) {
         (_, MovieSource::Turntable) => "Show the assembled model in one full orbit.".into(),
-        (CameraPick::Viewport, _) => "Keep your viewing angle. Turn, zoom or pan the view to choose what the frame holds.".into(),
+        (CameraPick::Viewport, _) => {
+            "Keep your viewing angle. Turn, zoom or pan the view to choose what the frame holds."
+                .into()
+        }
         (CameraPick::Track, s) => {
-            format!("Film the {} with your camera keys and moves.", if s == MovieSource::Keyframes { "timeline" } else { "build" })
+            format!(
+                "Film the {} with your camera keys and moves.",
+                if s == MovieSource::Keyframes {
+                    "timeline"
+                } else {
+                    "build"
+                }
+            )
         }
         (CameraPick::Saved(_), _) => "Keep the saved position, target, and lens.".into(),
-        (_, MovieSource::Keyframes) => "Render the authored scene range, including linked build motion.".into(),
+        (_, MovieSource::Keyframes) => {
+            "Render the authored scene range, including linked build motion.".into()
+        }
         _ => "Follow the build, including your step holds and motion edits.".into(),
     }
 }
 
 /// One frame-shape tile: its outline at the shape's aspect, name and ratio.
-pub(crate) fn shape_tile(ui: &mut Ui, t: &Theme, shape: FrameShape, selected: bool, width: f32) -> egui::Response {
+pub(crate) fn shape_tile(
+    ui: &mut Ui,
+    t: &Theme,
+    shape: FrameShape,
+    selected: bool,
+    width: f32,
+) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(width, 66.0), Sense::click());
     let label = format!("{}, {}", shape.title(), shape.ratio());
     resp.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, selected, &label));
     let p = ui.painter();
     let fill = if selected { t.accent_bg() } else { t.ink(9) };
     p.rect_filled(r, CornerRadius::same(8), fill);
-    let edge = if selected { Stroke::new(1.5, t.accent) } else { Stroke::new(0.5, t.ink(30)) };
+    let edge = if selected {
+        Stroke::new(1.5, t.accent)
+    } else {
+        Stroke::new(0.5, t.ink(30))
+    };
     p.rect_stroke(r, CornerRadius::same(8), edge, StrokeKind::Inside);
     let (w, h) = movie_size(shape, MovieResolution::Standard);
     let aspect = w as f32 / h as f32;
     let box_size = vec2((26.0 * aspect).min(30.0), (30.0 / aspect).min(26.0));
     let outline = egui::Rect::from_center_size(pos2(r.center().x, r.top() + 19.0), box_size);
-    p.rect_stroke(outline, CornerRadius::same(2), Stroke::new(1.5, if selected { t.accent } else { t.text3 }), StrokeKind::Inside);
-    p.text(pos2(r.center().x, r.top() + 42.0), egui::Align2::CENTER_CENTER, shape.title(), FontId::proportional(11.0), t.text1);
-    p.text(pos2(r.center().x, r.top() + 55.0), egui::Align2::CENTER_CENTER, shape.ratio(), FontId::proportional(10.0), t.text3);
+    p.rect_stroke(
+        outline,
+        CornerRadius::same(2),
+        Stroke::new(1.5, if selected { t.accent } else { t.text3 }),
+        StrokeKind::Inside,
+    );
+    p.text(
+        pos2(r.center().x, r.top() + 42.0),
+        egui::Align2::CENTER_CENTER,
+        shape.title(),
+        FontId::proportional(11.0),
+        t.text1,
+    );
+    p.text(
+        pos2(r.center().x, r.top() + 55.0),
+        egui::Align2::CENTER_CENTER,
+        shape.ratio(),
+        FontId::proportional(10.0),
+        t.text3,
+    );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn settings(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme) {
     fix_camera(app);
-    egui::Frame::NONE.inner_margin(egui::Margin { left: 12, right: 12, top: 10, bottom: 4 }).show(ui, |ui| {
-        let mut i = MovieSource::ALL.iter().position(|s| *s == app.movie.source).unwrap_or(0);
-        let titles: Vec<&str> = MovieSource::ALL.iter().map(|s| s.title()).collect();
-        if segmented(ui, t, "movie-source", &titles, &mut i, true) {
-            app.movie.source = MovieSource::ALL[i];
-        }
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            let w = (ui.available_width() - 18.0) / 4.0;
-            for &shape in FrameShape::ALL {
-                if shape_tile(ui, t, shape, shape == app.movie.shape, w).clicked() {
-                    app.movie.shape = shape;
-                }
+    egui::Frame::NONE
+        .inner_margin(egui::Margin {
+            left: 12,
+            right: 12,
+            top: 10,
+            bottom: 4,
+        })
+        .show(ui, |ui| {
+            let mut i = MovieSource::ALL
+                .iter()
+                .position(|s| *s == app.movie.source)
+                .unwrap_or(0);
+            let titles: Vec<&str> = MovieSource::ALL.iter().map(|s| s.title()).collect();
+            if segmented(ui, t, "movie-source", &titles, &mut i, true) {
+                app.movie.source = MovieSource::ALL[i];
             }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let w = (ui.available_width() - 18.0) / 4.0;
+                for &shape in FrameShape::ALL {
+                    if shape_tile(ui, t, shape, shape == app.movie.shape, w).clicked() {
+                        app.movie.shape = shape;
+                    }
+                }
+            });
         });
-    });
     ui.add_space(6.0);
     let allows_track = allows_track(app);
     let allows_saved = allows_saved(app);
@@ -580,21 +770,78 @@ fn settings(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme) {
             })
             .collect();
         let refs: Vec<&str> = sizes.iter().map(String::as_str).collect();
-        let mut i = MovieResolution::ALL.iter().position(|r| *r == m.resolution).unwrap_or(1);
-        if popup_row(ui, t, "movie-res", "Resolution", refs[i], &refs, &mut i, true) {
+        let mut i = MovieResolution::ALL
+            .iter()
+            .position(|r| *r == m.resolution)
+            .unwrap_or(1);
+        if popup_row(
+            ui,
+            t,
+            "movie-res",
+            "Resolution",
+            refs[i],
+            &refs,
+            &mut i,
+            true,
+        ) {
             m.resolution = MovieResolution::ALL[i];
         }
         hairline(ui);
-        let titles: Vec<&str> = MovieQuality::ALL.iter().map(|q| q.title()).collect();
-        let mut i = MovieQuality::ALL.iter().position(|q| *q == m.quality).unwrap_or(1);
-        if popup_row(ui, t, "movie-quality", "Quality", titles[i], &titles, &mut i, true) {
-            m.quality = MovieQuality::ALL[i];
+        let devices: Vec<&str> = MovieDevice::ALL.iter().map(|d| d.title()).collect();
+        let mut i = MovieDevice::ALL
+            .iter()
+            .position(|d| *d == m.device)
+            .unwrap_or(0);
+        if popup_row(
+            ui,
+            t,
+            "movie-device",
+            "Plays On",
+            devices[i],
+            &devices,
+            &mut i,
+            true,
+        ) {
+            m.device = MovieDevice::ALL[i];
+        }
+        // H.265 does not play on many Android phones: those qualities are not offered there.
+        if !m.device.allows(m.quality) {
+            m.quality = MovieQuality::High;
+        }
+        hairline(ui);
+        let qualities: Vec<MovieQuality> = MovieQuality::ALL
+            .iter()
+            .copied()
+            .filter(|q| m.device.allows(*q))
+            .collect();
+        let titles: Vec<&str> = qualities.iter().map(|q| q.title()).collect();
+        let mut i = qualities.iter().position(|q| *q == m.quality).unwrap_or(1);
+        if popup_row(
+            ui,
+            t,
+            "movie-quality",
+            "Quality",
+            titles[i],
+            &titles,
+            &mut i,
+            true,
+        ) {
+            m.quality = qualities[i];
         }
         if offers_tracing(m) {
             hairline(ui);
             let modes = ["Half Size · Faster", "Full Size · Sharper"];
             let mut i = usize::from(m.full_trace);
-            if popup_row(ui, t, "movie-trace", "Tracing", modes[i], &modes, &mut i, true) {
+            if popup_row(
+                ui,
+                t,
+                "movie-trace",
+                "Tracing",
+                modes[i],
+                &modes,
+                &mut i,
+                true,
+            ) {
                 m.full_trace = i == 1;
             }
         }
@@ -602,12 +849,22 @@ fn settings(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme) {
         let rates: Vec<String> = FPS.iter().map(|f| format!("{f} fps")).collect();
         let refs: Vec<&str> = rates.iter().map(String::as_str).collect();
         let mut i = FPS.iter().position(|f| *f == m.fps).unwrap_or(2);
-        if popup_row(ui, t, "movie-fps", "Frame Rate", refs[i], &refs, &mut i, true) {
+        if popup_row(
+            ui,
+            t,
+            "movie-fps",
+            "Frame Rate",
+            refs[i],
+            &refs,
+            &mut i,
+            true,
+        ) {
             m.fps = FPS[i];
         }
         hairline(ui);
         // Only the cameras this video can use are offered.
-        let mut picks: Vec<(CameraPick, String)> = vec![(CameraPick::Director, "Automatic Camera".into())];
+        let mut picks: Vec<(CameraPick, String)> =
+            vec![(CameraPick::Director, "Automatic Camera".into())];
         if (m.has_build_track || m.has_timeline_track) && allows_track {
             picks.push((CameraPick::Track, "Camera Track".into()));
         }
@@ -615,19 +872,44 @@ fn settings(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme) {
             picks.push((CameraPick::Viewport, "Viewport Angle".into()));
         }
         if allows_saved {
-            picks.extend(m.saved.iter().map(|(id, name)| (CameraPick::Saved(id.clone()), name.clone())));
+            picks.extend(
+                m.saved
+                    .iter()
+                    .map(|(id, name)| (CameraPick::Saved(id.clone()), name.clone())),
+            );
         }
         let names: Vec<&str> = picks.iter().map(|(_, n)| n.as_str()).collect();
         let mut i = picks.iter().position(|(p, _)| *p == m.camera).unwrap_or(0);
-        if popup_row(ui, t, "movie-camera", "Camera", names[i], &names, &mut i, true) {
+        if popup_row(
+            ui,
+            t,
+            "movie-camera",
+            "Camera",
+            names[i],
+            &names,
+            &mut i,
+            true,
+        ) {
             m.camera = picks[i].0.clone();
         }
         if m.source == MovieSource::Turntable {
             hairline(ui);
             let secs: Vec<String> = SECONDS.iter().map(|s| format!("{s} seconds")).collect();
             let refs: Vec<&str> = secs.iter().map(String::as_str).collect();
-            let mut i = SECONDS.iter().position(|s| *s == m.turntable_seconds).unwrap_or(2);
-            if popup_row(ui, t, "movie-seconds", "Duration", refs[i], &refs, &mut i, true) {
+            let mut i = SECONDS
+                .iter()
+                .position(|s| *s == m.turntable_seconds)
+                .unwrap_or(2);
+            if popup_row(
+                ui,
+                t,
+                "movie-seconds",
+                "Duration",
+                refs[i],
+                &refs,
+                &mut i,
+                true,
+            ) {
                 m.turntable_seconds = SECONDS[i];
             }
         }
@@ -637,7 +919,13 @@ fn settings(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme) {
     if app.movie.source == MovieSource::Build && !app.movie.standard_preview {
         ui.add_space(8.0);
         inset_group(ui, |ui| {
-            switch_row(ui, t, "Include Snap Sounds", &mut app.movie.include_snap_audio, true);
+            switch_row(
+                ui,
+                t,
+                "Include Snap Sounds",
+                &mut app.movie.include_snap_audio,
+                true,
+            );
         });
     }
     footnote(ui, t, &description(app));
@@ -654,30 +942,51 @@ fn logo_row(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme) {
     let mut remove = false;
     inset_group(ui, |ui| {
         let Some(file) = &current else {
-            egui::Frame::NONE.inner_margin(egui::Margin::symmetric(12, 6)).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Logo").size(12.5).color(t.text1));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        choose = secondary_button(ui, t, "Choose Logo…", true).clicked();
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(12, 6))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("Logo").size(12.5).color(t.text1));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            choose = secondary_button(ui, t, "Choose Logo…", true).clicked();
+                        });
                     });
                 });
-            });
             return;
         };
         let mut options = vec!["Off"];
         options.extend(LogoCorner::ALL.iter().map(|c| c.title()));
-        let mut i = if app.prefs.video_logo_enabled { 1 + LogoCorner::ALL.iter().position(|c| *c == crate::logo::corner(&app.prefs)).unwrap_or(3) } else { 0 };
+        let mut i = if app.prefs.video_logo_enabled {
+            1 + LogoCorner::ALL
+                .iter()
+                .position(|c| *c == crate::logo::corner(&app.prefs))
+                .unwrap_or(3)
+        } else {
+            0
+        };
         let shown = options[i];
         ui.horizontal(|ui| {
             ui.add_space(8.0);
-            if app.movie.logo_texture.as_ref().is_none_or(|(p, _)| p != file) {
+            if app
+                .movie
+                .logo_texture
+                .as_ref()
+                .is_none_or(|(p, _)| p != file)
+            {
                 // Once per logo file, a failure included.
                 app.movie.logo_reads += 1;
-                let tex = crate::logo::thumbnail(file).map(|pixels| ui.ctx().load_texture("video-logo", pixels, egui::TextureOptions::LINEAR));
+                let tex = crate::logo::thumbnail(file).map(|pixels| {
+                    ui.ctx()
+                        .load_texture("video-logo", pixels, egui::TextureOptions::LINEAR)
+                });
                 app.movie.logo_texture = Some((file.clone(), tex));
             }
             if let Some((_, Some(tex))) = &app.movie.logo_texture {
-                let tint = if app.prefs.video_logo_enabled { t.text1 } else { t.ink(100) };
+                let tint = if app.prefs.video_logo_enabled {
+                    t.text1
+                } else {
+                    t.ink(100)
+                };
                 ui.add(egui::Image::new(tex).max_size(vec2(34.0, 20.0)).tint(tint));
             }
             if popup_row(ui, t, "movie-logo", "Logo", shown, &options, &mut i, true) {
@@ -689,12 +998,14 @@ fn logo_row(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme) {
             }
         });
         hairline(ui);
-        egui::Frame::NONE.inner_margin(egui::Margin::symmetric(12, 6)).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                choose = secondary_button(ui, t, "Replace Logo…", true).clicked();
-                remove = secondary_button(ui, t, "Remove Logo", true).clicked();
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(12, 6))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    choose = secondary_button(ui, t, "Replace Logo…", true).clicked();
+                    remove = secondary_button(ui, t, "Remove Logo", true).clicked();
+                });
             });
-        });
     });
     if remove {
         crate::logo::remove(&mut app.prefs);
@@ -709,6 +1020,9 @@ fn logo_row(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme) {
             app.start_logo(src);
         }
     } else if choose {
-        app.dialog_requests.push(DialogRequest { kind: "logo", suggested: None });
+        app.dialog_requests.push(DialogRequest {
+            kind: "logo",
+            suggested: None,
+        });
     }
 }

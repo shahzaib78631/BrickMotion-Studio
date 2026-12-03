@@ -82,6 +82,24 @@ TEST_CASE("H.265 qualities name a codec, never a bit rate", "[export]") {
   CHECK(bmapp::movieSummary(choice) == "Build · 1920 × 1080 · 30 fps · Master H.265");
 }
 
+TEST_CASE("an Android video is always H.264", "[export]") {
+  bmapp::MovieChoice choice;
+  choice.device = bmapp::MovieDevice::Android;
+  for (const auto quality : {bmapp::MovieQuality::HighHevc, bmapp::MovieQuality::MasterHevc}) {
+    choice.quality = quality;
+    CHECK_FALSE(bmapp::movieDeviceAllows(choice.device, quality));
+    CHECK(joined(bmapp::movieArguments(choice)) == "--size 1920x1080 --fps 30 --source build --bitrate 19906560");
+    CHECK(bmapp::movieSummary(choice) == "Build · 1920 × 1080 · 30 fps · High · Android");
+  }
+  choice.quality = bmapp::MovieQuality::Compact;
+  CHECK(bmapp::movieDeviceAllows(choice.device, choice.quality));
+  CHECK(joined(bmapp::movieArguments(choice)) == "--size 1920x1080 --fps 30 --source build --bitrate 7464960");
+  choice.device = bmapp::MovieDevice::IPhone;
+  choice.quality = bmapp::MovieQuality::MasterHevc;
+  CHECK(joined(bmapp::movieArguments(choice)) == "--size 1920x1080 --fps 30 --source build --codec hevc-master");
+  CHECK(bmapp::movieSummary(choice) == "Build · 1920 × 1080 · 30 fps · Master H.265 · iPhone");
+}
+
 TEST_CASE("turntable adds duration", "[export]") {
   bmapp::MovieChoice choice;
   choice.source = bmapp::MovieSource::Turntable;

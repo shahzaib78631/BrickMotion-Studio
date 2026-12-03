@@ -8,7 +8,8 @@ use bm::export::LogoCorner;
 
 use crate::support::{Prefs, Support};
 
-pub(crate) const UNREADABLE: &str = "The image could not be read. Choose a PNG, JPEG, HEIC or TIFF file.";
+pub(crate) const UNREADABLE: &str =
+    "The image could not be read. Choose a PNG, JPEG, HEIC or TIFF file.";
 
 /// What the open panel offers: what ImageIO decodes for the exporter.
 pub const EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "heic", "tif", "tiff", "webp"];
@@ -44,9 +45,16 @@ pub const THUMBNAIL: usize = 128;
 pub fn thumbnail(path: &Path) -> Option<egui::ColorImage> {
     let img = image::open(path).ok()?;
     let side = THUMBNAIL as u32;
-    let img = if img.width() > side || img.height() > side { img.thumbnail(side, side) } else { img };
+    let img = if img.width() > side || img.height() > side {
+        img.thumbnail(side, side)
+    } else {
+        img
+    };
     let rgba = img.to_rgba8();
-    Some(egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw()))
+    Some(egui::ColorImage::from_rgba_unmultiplied(
+        [rgba.width() as usize, rgba.height() as usize],
+        rgba.as_raw(),
+    ))
 }
 
 /// Copies `source` into the logo folder as PNG (`sips` reads what ImageIO reads) and turns the
@@ -71,7 +79,13 @@ pub fn convert(dir: &Path, source: &Path) -> Result<PathBuf, String> {
         .stderr(std::process::Stdio::null())
         .status()
         .is_ok_and(|s| s.success());
-    if !made || image::ImageReader::open(&copy).ok().and_then(|r| r.with_guessed_format().ok()).and_then(|r| r.into_dimensions().ok()).is_none() {
+    if !made
+        || image::ImageReader::open(&copy)
+            .ok()
+            .and_then(|r| r.with_guessed_format().ok())
+            .and_then(|r| r.into_dimensions().ok())
+            .is_none()
+    {
         let _ = std::fs::remove_file(&copy);
         return Err(UNREADABLE.to_owned());
     }
@@ -80,7 +94,9 @@ pub fn convert(dir: &Path, source: &Path) -> Result<PathBuf, String> {
 
 /// Makes `copy` (in the logo folder) the logo, and turns it on.
 pub fn apply(prefs: &mut Prefs, copy: &Path) {
-    prefs.video_logo_file = copy.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    prefs.video_logo_file = copy
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     prefs.video_logo_enabled = true;
 }
 
@@ -98,7 +114,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bm-logo-thumb-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let big = dir.join("big.png");
-        image::RgbaImage::from_pixel(1000, 400, image::Rgba([1, 2, 3, 255])).save(&big).unwrap();
+        image::RgbaImage::from_pixel(1000, 400, image::Rgba([1, 2, 3, 255]))
+            .save(&big)
+            .unwrap();
         let t = thumbnail(&big).expect("decodes");
         assert_eq!(t.size, [THUMBNAIL, THUMBNAIL * 400 / 1000]);
         std::fs::write(dir.join("bad.png"), "x").unwrap();

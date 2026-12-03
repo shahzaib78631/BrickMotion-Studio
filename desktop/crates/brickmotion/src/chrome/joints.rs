@@ -4,7 +4,10 @@
 use std::collections::{HashMap, HashSet};
 
 use bm::motion::{Inspection, JointEdit, JointInfo, JointReport, JointRow, JointType};
-use egui::{Align2, CornerRadius, CursorIcon, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use egui::{
+    Align2, CornerRadius, CursorIcon, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui,
+    WidgetInfo, pos2, vec2,
+};
 
 use super::float_panel::{self, Head, PanelKind, group_heading};
 use super::widgets::{hairline, inset_group, secondary_button, segmented, switch_row};
@@ -157,7 +160,10 @@ impl JointsView {
 
     pub fn reset(&mut self) {
         let show = self.show;
-        *self = JointsView { show, ..JointsView::default() };
+        *self = JointsView {
+            show,
+            ..JointsView::default()
+        };
     }
 
     pub fn row(&self) -> Option<JointRow> {
@@ -169,14 +175,21 @@ impl JointsView {
     pub fn open_info(&self, s: &bm::Session, collision: bool) -> Option<&JointInfo> {
         let k = self.open?;
         let key = (s.generation(), s.version(), k.0, k.1, collision);
-        self.info.as_ref().filter(|(ik, _)| *ik == key).map(|(_, info)| info)
+        self.info
+            .as_ref()
+            .filter(|(ik, _)| *ik == key)
+            .map(|(_, info)| info)
     }
 
     /// All moving joints touching the currently open moving piece (or current 1-piece selection).
     fn sibling_joints(&self) -> Vec<JointRow> {
-        let Some(rows) = &self.report else { return Vec::new() };
+        let Some(rows) = &self.report else {
+            return Vec::new();
+        };
         let focus = self.open.map(|(_, m)| m);
-        let Some(piece) = focus else { return Vec::new() };
+        let Some(piece) = focus else {
+            return Vec::new();
+        };
         rows.iter()
             .filter(|r| r.kind != JointType::Fixed && (r.a == piece || r.b == piece))
             .copied()
@@ -201,7 +214,12 @@ fn dot(a: bm::Vec3, b: bm::Vec3) -> f64 {
     a.x * b.x + a.y * b.y + a.z * b.z
 }
 
-fn active_axis(row: &JointRow, info: Option<&JointInfo>, ball_axis: BallAxis, cam: &bm::Camera) -> bm::Vec3 {
+fn active_axis(
+    row: &JointRow,
+    info: Option<&JointInfo>,
+    ball_axis: BallAxis,
+    cam: &bm::Camera,
+) -> bm::Vec3 {
     if row.kind == JointType::Ball {
         return ball_axis.vector(cam);
     }
@@ -255,7 +273,10 @@ pub fn sync(app: &mut BrickMotionApp, ctx: &egui::Context) {
     let selection = s.selection();
     let smart = app.edit.smart_joints;
     let collision = app.edit.collision;
-    let active_mode = app.joints.show || (smart && !selection.is_empty()) || app.joints.open.is_some() || app.joints.change_job.busy();
+    let active_mode = app.joints.show
+        || (smart && !selection.is_empty())
+        || app.joints.open.is_some()
+        || app.joints.change_job.busy();
     if !active_mode {
         app.joints.inspect.cancel();
         app.joints.started = None;
@@ -288,7 +309,10 @@ pub fn sync(app: &mut BrickMotionApp, ctx: &egui::Context) {
                 } else {
                     crate::notices::push(
                         &mut app.notices,
-                        crate::notices::Notice::Warning { title: "Couldn't inspect joints".into(), detail: e },
+                        crate::notices::Notice::Warning {
+                            title: "Couldn't inspect joints".into(),
+                            detail: e,
+                        },
                     );
                 }
             }
@@ -303,7 +327,11 @@ pub fn sync(app: &mut BrickMotionApp, ctx: &egui::Context) {
         && let Some(mut inspection) = Inspection::capture(app.doc.session())
     {
         let (sel, all, geometry) = (key.selection.clone(), key.all, key.geometry);
-        if app.joints.inspect.start(key.clone(), move || inspection.joints(&sel, all, geometry)) {
+        if app
+            .joints
+            .inspect
+            .start(key.clone(), move || inspection.joints(&sel, all, geometry))
+        {
             app.joints.started = Some(key.clone());
         }
     }
@@ -325,7 +353,9 @@ pub fn sync(app: &mut BrickMotionApp, ctx: &egui::Context) {
             && app.joints.info_started != Some(ikey)
             && !app.joints.info_job.busy()
             && let Some(mut inspection) = Inspection::capture(app.doc.session())
-            && app.joints.info_job.start(ikey, move || inspection.joint_info(fixed, moving, collision))
+            && app.joints.info_job.start(ikey, move || {
+                inspection.joint_info(fixed, moving, collision)
+            })
         {
             app.joints.info_started = Some(ikey);
         }
@@ -369,7 +399,9 @@ fn reconcile(app: &mut BrickMotionApp, selection: &[u32]) {
         && (j.show || smart)
         && let [p] = selection
         && j.dismissed.is_none()
-        && let Some(r) = rows.iter().find(|r| r.kind != JointType::Fixed && (r.a == *p || r.b == *p))
+        && let Some(r) = rows
+            .iter()
+            .find(|r| r.kind != JointType::Fixed && (r.a == *p || r.b == *p))
     {
         // The picked part is the one that moves.
         j.open = Some(if r.b == *p { (r.a, r.b) } else { (r.b, r.a) });
@@ -409,7 +441,11 @@ pub fn change(app: &mut BrickMotionApp, degrees: f64) {
 /// Turns and/or slides the open joint on the worker; both zero detaches.
 pub fn change_ex(app: &mut BrickMotionApp, degrees: f64, slide_ldu: f64, axis_override: bm::Vec3) {
     let Some(k) = app.joints.open else { return };
-    if app.doc.viewport().is_some_and(|vp| vp.is_piece_unseated(k.0) || vp.is_piece_unseated(k.1)) {
+    if app
+        .doc
+        .viewport()
+        .is_some_and(|vp| vp.is_piece_unseated(k.0) || vp.is_piece_unseated(k.1))
+    {
         crate::edit::refuse_staged(app, &[k.0, k.1], crate::edit::StagedAsk::Turn);
         return;
     }
@@ -418,11 +454,16 @@ pub fn change_ex(app: &mut BrickMotionApp, degrees: f64, slide_ldu: f64, axis_ov
     }
     let s = app.doc.session();
     let doc = (s.generation(), s.version());
-    let Some(mut inspection) = Inspection::capture(s) else { return };
+    let Some(mut inspection) = Inspection::capture(s) else {
+        return;
+    };
     let collision = app.edit.collision;
     app.joints.error = None;
     if app.joints.change_job.start(doc, move || {
-        (inspection.change_joint_ex(k.0, k.1, degrees, slide_ldu, axis_override, collision), k)
+        (
+            inspection.change_joint_ex(k.0, k.1, degrees, slide_ldu, axis_override, collision),
+            k,
+        )
     }) {
         app.joints.changing = true;
     }
@@ -430,8 +471,12 @@ pub fn change_ex(app: &mut BrickMotionApp, degrees: f64, slide_ldu: f64, axis_ov
 
 /// Selects everything rigidly joined to the open joint's moving part.
 pub fn select_body(app: &mut BrickMotionApp) {
-    let Some((_, moving)) = app.joints.open else { return };
-    let Some(mut inspection) = Inspection::capture(app.doc.session()) else { return };
+    let Some((_, moving)) = app.joints.open else {
+        return;
+    };
+    let Some(mut inspection) = Inspection::capture(app.doc.session()) else {
+        return;
+    };
     let pieces = inspection.body(moving);
     if !pieces.is_empty() {
         app.doc.session().select(&pieces, bm::SelectMode::Replace);
@@ -487,7 +532,9 @@ pub fn direction_label(d: bm::Vec3) -> &'static str {
     if d.x == 0.0 && d.y == 0.0 && d.z == 0.0 {
         return "Automatic";
     }
-    AXES.iter().find(|(_, a)| (d.x * a[0] + d.y * a[1] + d.z * a[2] - 1.0).abs() < 0.001).map_or("Custom", |a| a.0)
+    AXES.iter()
+        .find(|(_, a)| (d.x * a[0] + d.y * a[1] + d.z * a[2] - 1.0).abs() < 0.001)
+        .map_or("Custom", |a| a.0)
 }
 
 /// Sets the selected parts' insertion direction (zero is Automatic).
@@ -510,7 +557,11 @@ pub fn direction_from_view(app: &mut BrickMotionApp) {
 fn dist_to_segment(p: Pos2, a: Pos2, b: Pos2) -> f32 {
     let d = b - a;
     let len2 = d.length_sq();
-    let t = if len2 > 1e-6 { ((p - a).dot(d) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    let t = if len2 > 1e-6 {
+        ((p - a).dot(d) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     p.distance(a + d * t)
 }
 
@@ -518,7 +569,9 @@ fn dist_to_ring(p: Pos2, pts: &[Pos2]) -> f32 {
     if pts.len() < 2 {
         return f32::INFINITY;
     }
-    pts.windows(2).map(|w| dist_to_segment(p, w[0], w[1])).fold(f32::INFINITY, f32::min)
+    pts.windows(2)
+        .map(|w| dist_to_segment(p, w[0], w[1]))
+        .fold(f32::INFINITY, f32::min)
 }
 
 /// Checks whether every piece in `pieces` belongs to the focused model (not inside a child submodel).
@@ -550,7 +603,9 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
             .viewport()
             .is_some_and(|vp| drag.branch.iter().any(|&p| vp.is_piece_unseated(p)));
         if down && !unseated {
-            if let (Some(p), Some(rect), Some(vp)) = (pos, app.viewport.last_rect, app.doc.viewport()) {
+            if let (Some(p), Some(rect), Some(vp)) =
+                (pos, app.viewport.last_rect, app.doc.viewport())
+            {
                 let cam = vp.camera();
                 let view = bm::Vec2::new(f64::from(rect.width()), f64::from(rect.height()));
                 match drag.mode {
@@ -559,8 +614,12 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
                             && piv_local.x.is_finite()
                             && piv_local.y.is_finite()
                         {
-                            let piv_scr = pos2(rect.left() + piv_local.x as f32, rect.top() + piv_local.y as f32);
-                            let cur_rad = f64::from(p.y - piv_scr.y).atan2(f64::from(p.x - piv_scr.x));
+                            let piv_scr = pos2(
+                                rect.left() + piv_local.x as f32,
+                                rect.top() + piv_local.y as f32,
+                            );
+                            let cur_rad =
+                                f64::from(p.y - piv_scr.y).atan2(f64::from(p.x - piv_scr.x));
                             let mut delta_rad = -(cur_rad - drag.start_angle_rad);
                             while delta_rad > std::f64::consts::PI {
                                 delta_rad -= std::f64::consts::TAU;
@@ -580,16 +639,26 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
                                 (raw_deg / 15.0).round() * 15.0
                             };
                             let clamped = snapped.clamp(drag.min_limit, drag.max_limit);
-                            drag.hit_limit = if snapped > drag.max_limit + 0.01 && !drag.max_blocker.is_empty() {
+                            drag.hit_limit = if snapped > drag.max_limit + 0.01
+                                && !drag.max_blocker.is_empty()
+                            {
                                 Some(drag.max_blocker.clone())
-                            } else if snapped < drag.min_limit - 0.01 && !drag.min_blocker.is_empty() {
+                            } else if snapped < drag.min_limit - 0.01
+                                && !drag.min_blocker.is_empty()
+                            {
                                 Some(drag.min_blocker.clone())
                             } else {
                                 None
                             };
                             let step = clamped - drag.applied;
                             if step.abs() > 1e-4 {
-                                let c = app.doc.session().rotate(&drag.branch, drag.axis, step, drag.pivot, true);
+                                let c = app.doc.session().rotate(
+                                    &drag.branch,
+                                    drag.axis,
+                                    step,
+                                    drag.pivot,
+                                    true,
+                                );
                                 if c.refused.is_none() {
                                     drag.applied = clamped;
                                 }
@@ -612,7 +681,11 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
                             let clamped = snapped.clamp(drag.min_limit, drag.max_limit);
                             let step = clamped - drag.applied;
                             if step.abs() > 1e-4 {
-                                let delta = bm::Vec3::new(drag.axis.x * step, drag.axis.y * step, drag.axis.z * step);
+                                let delta = bm::Vec3::new(
+                                    drag.axis.x * step,
+                                    drag.axis.y * step,
+                                    drag.axis.z * step,
+                                );
                                 let c = app.doc.session().translate(&drag.branch, delta, true);
                                 if c.refused.is_none() {
                                     drag.applied = clamped;
@@ -641,7 +714,9 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
     if app.edit.placement.is_some() || app.transport.state.playing {
         return false;
     }
-    let (Some(rect), Some(p)) = (app.viewport.last_rect, pos) else { return false };
+    let (Some(rect), Some(p)) = (app.viewport.last_rect, pos) else {
+        return false;
+    };
     if !pressed || !rect.contains(p) || ui.ctx().layer_id_at(p) != Some(ui.layer_id()) {
         return false;
     }
@@ -649,9 +724,15 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
     // 1. Direct press on the open joint's 3D rotation ring or slide handle starts live articulation.
     if let Some(row) = app.joints.row() {
         let on_ring = row.kind.turns() && dist_to_ring(p, &app.joints.ring_pts) <= RING_HIT;
-        let on_slide = app.joints.slide_seg.is_some_and(|(a, b)| dist_to_segment(p, a, b) <= SLIDE_HIT);
+        let on_slide = app
+            .joints
+            .slide_seg
+            .is_some_and(|(a, b)| dist_to_segment(p, a, b) <= SLIDE_HIT);
         if (on_ring || on_slide)
-            && let Some(info) = app.joints.open_info(app.doc.session(), app.edit.collision).cloned()
+            && let Some(info) = app
+                .joints
+                .open_info(app.doc.session(), app.edit.collision)
+                .cloned()
         {
             if let Some(err) = info.error {
                 app.joints.error = Some(err);
@@ -663,7 +744,9 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
                 app.joints.marker_press = true;
                 return true;
             }
-            let Some(vp) = app.doc.viewport() else { return false };
+            let Some(vp) = app.doc.viewport() else {
+                return false;
+            };
             let cam = vp.camera();
             let view = bm::Vec2::new(f64::from(rect.width()), f64::from(rect.height()));
             let pivot = active_pivot(&row, Some(&info));
@@ -740,7 +823,12 @@ fn description(kind: JointType) -> &'static str {
 fn part_name(app: &mut BrickMotionApp, piece: u32) -> String {
     let s = app.doc.session();
     let key = (s.generation(), s.version());
-    if app.joints.names_cache.as_ref().is_none_or(|(k, _)| *k != key) {
+    if app
+        .joints
+        .names_cache
+        .as_ref()
+        .is_none_or(|(k, _)| *k != key)
+    {
         let tidy = |d: &str| d.split_whitespace().collect::<Vec<_>>().join(" ");
         let mut map = HashMap::new();
         for st in 0..s.steps().len() {
@@ -775,7 +863,11 @@ fn pair_name(app: &mut BrickMotionApp, a: u32, b: u32) -> String {
 
 fn degrees(v: f64) -> String {
     let n = v.round() as i64;
-    if n < 0 { format!("−{}°", -n) } else { format!("{n}°") }
+    if n < 0 {
+        format!("−{}°", -n)
+    } else {
+        format!("{n}°")
+    }
 }
 
 /// World-space radius corresponding to `px` screen points at `point`.
@@ -787,7 +879,11 @@ fn world_radius(cam: &bm::Camera, view_h: f64, point: bm::Vec3, px: f32) -> f64 
         cam.target.z + eye_dir.z * cam.distance,
     );
     let fwd = bm::Vec3::new(-eye_dir.x, -eye_dir.y, -eye_dir.z);
-    let away = dot(bm::Vec3::new(point.x - eye.x, point.y - eye.y, point.z - eye.z), fwd).max(20.0);
+    let away = dot(
+        bm::Vec3::new(point.x - eye.x, point.y - eye.y, point.z - eye.z),
+        fwd,
+    )
+    .max(20.0);
     let world_h = if cam.orthographic {
         2.0 * cam.distance * (cam.vertical_fov * 0.5).tan()
     } else {
@@ -801,7 +897,9 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
     app.joints.markers.clear();
     app.joints.ring_pts.clear();
     app.joints.slide_seg = None;
-    let Some(rect) = app.viewport.last_rect else { return };
+    let Some(rect) = app.viewport.last_rect else {
+        return;
+    };
     let Some(vp) = app.doc.viewport() else { return };
     let cam = vp.camera();
     let view = bm::Vec2::new(f64::from(rect.width()), f64::from(rect.height()));
@@ -820,9 +918,7 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
         .filter(|p| rect.contains(*p) && ui.ctx().layer_id_at(*p) == Some(ui.layer_id()));
     let mut hovered_joint: Option<(JointRow, Pos2)> = None;
 
-    if show_markers
-        && let Some(rows) = app.joints.report.clone()
-    {
+    if show_markers && let Some(rows) = app.joints.report.clone() {
         let mut drawn: Vec<Pos2> = Vec::new();
         let dimmed = open_key.is_some();
         let dot_r = if dimmed { 2.8 } else { 3.6 };
@@ -833,7 +929,11 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
         };
         let ring = if dimmed { t.ink(90) } else { t.ink(200) };
         for j in rows.iter().filter(|j| j.kind != JointType::Fixed) {
-            if app.doc.viewport().is_some_and(|vp| vp.is_piece_unseated(j.a) || vp.is_piece_unseated(j.b)) {
+            if app
+                .doc
+                .viewport()
+                .is_some_and(|vp| vp.is_piece_unseated(j.a) || vp.is_piece_unseated(j.b))
+            {
                 continue;
             }
             // In Smart Joints mode without global Joint Markers, only show markers on selected pieces.
@@ -843,7 +943,9 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
             if open_key.is_some_and(|k| same(j, k)) {
                 continue;
             }
-            let Some(p) = project(j.point).filter(|p| rect.contains(*p)) else { continue };
+            let Some(p) = project(j.point).filter(|p| rect.contains(*p)) else {
+                continue;
+            };
             app.joints.markers.push(((j.a, j.b), p));
             if drawn.iter().any(|q| q.distance_sq(p) < 49.0) {
                 continue;
@@ -866,21 +968,37 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
         let tip = format!("{} · {}", hj.kind.title(), pair_name(app, hj.a, hj.b));
         let g = painter.layout_no_wrap(tip, FontId::proportional(11.0), t.text1);
         let chip = Rect::from_min_size(
-            pos2((hp.x + 10.0).min(rect.right() - g.size().x - 20.0), (hp.y - 26.0).max(rect.top() + super::ribbon::SPACE + 6.0)),
+            pos2(
+                (hp.x + 10.0).min(rect.right() - g.size().x - 20.0),
+                (hp.y - 26.0).max(rect.top() + super::ribbon::SPACE + 6.0),
+            ),
             g.size() + vec2(14.0, 8.0),
         );
-        painter.rect(chip, 6.0, t.float_fill(), Stroke::new(1.0, t.border2), StrokeKind::Inside);
+        painter.rect(
+            chip,
+            6.0,
+            t.float_fill(),
+            Stroke::new(1.0, t.border2),
+            StrokeKind::Inside,
+        );
         painter.galley(chip.min + vec2(7.0, 4.0), g, t.text1);
     }
 
     let Some(row) = app.joints.row() else { return };
-    if app.doc.viewport().is_some_and(|vp| vp.is_piece_unseated(row.a) || vp.is_piece_unseated(row.b)) {
+    if app
+        .doc
+        .viewport()
+        .is_some_and(|vp| vp.is_piece_unseated(row.a) || vp.is_piece_unseated(row.b))
+    {
         if app.joints.live_drag.take().is_some() {
             app.doc.session().end_gesture();
         }
         return;
     }
-    let info = app.joints.open_info(app.doc.session(), app.edit.collision).cloned();
+    let info = app
+        .joints
+        .open_info(app.doc.session(), app.edit.collision)
+        .cloned();
     let pivot3 = active_pivot(&row, info.as_ref());
     let Some(pivot) = project(pivot3) else { return };
     if show_markers {
@@ -890,37 +1008,59 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
     // Axis, interactive 3D rotation ring, collision-limit markers, and slide arrow.
     let axis = active_axis(&row, info.as_ref(), app.joints.ball_axis, &cam);
     let r_world = world_radius(&cam, view.y, pivot3, RING_SCREEN_PX);
-    let at = |k: f64| bm::Vec3::new(pivot3.x + axis.x * k, pivot3.y + axis.y * k, pivot3.z + axis.z * k);
+    let at = |k: f64| {
+        bm::Vec3::new(
+            pivot3.x + axis.x * k,
+            pivot3.y + axis.y * k,
+            pivot3.z + axis.z * k,
+        )
+    };
     if let (Some(p0), Some(p1)) = (project(at(-r_world * 1.5)), project(at(r_world * 1.5))) {
-        painter.extend(Shape::dashed_line(&[p0, p1], Stroke::new(1.5, t.accent), 6.0, 4.0));
+        painter.extend(Shape::dashed_line(
+            &[p0, p1],
+            Stroke::new(1.5, t.accent),
+            6.0,
+            4.0,
+        ));
     }
 
     // 3D Rotation Ring (for Hinge, Cylindrical, Ball).
     if row.kind.turns() {
-        let helper = if axis.y.abs() < 0.9 { bm::Vec3::new(0.0, 1.0, 0.0) } else { bm::Vec3::new(1.0, 0.0, 0.0) };
+        let helper = if axis.y.abs() < 0.9 {
+            bm::Vec3::new(0.0, 1.0, 0.0)
+        } else {
+            bm::Vec3::new(1.0, 0.0, 0.0)
+        };
         let u = cross(axis, helper);
         let v = cross(axis, u);
         let ring: Vec<Pos2> = (0..=64)
             .filter_map(|i| {
                 let th = f64::from(i) / 64.0 * std::f64::consts::TAU;
                 let (c, s) = (th.cos() * r_world, th.sin() * r_world);
-                project(bm::Vec3::new(pivot3.x + u.x * c + v.x * s, pivot3.y + u.y * c + v.y * s, pivot3.z + u.z * c + v.z * s))
+                project(bm::Vec3::new(
+                    pivot3.x + u.x * c + v.x * s,
+                    pivot3.y + u.y * c + v.y * s,
+                    pivot3.z + u.z * c + v.z * s,
+                ))
             })
             .collect();
-        let dragging_ring = app.joints.live_drag.as_ref().is_some_and(|d| d.mode == DragKind::Turn);
+        let dragging_ring = app
+            .joints
+            .live_drag
+            .as_ref()
+            .is_some_and(|d| d.mode == DragKind::Turn);
         let ring_hot = dragging_ring || hover.is_some_and(|h| dist_to_ring(h, &ring) <= RING_HIT);
         if dragging_ring {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         } else if ring_hot {
             ui.ctx().set_cursor_icon(CursorIcon::Grab);
         }
-        let ring_color = if ring_hot {
-            t.accent
-        } else {
-            t.accent_a(195)
-        };
+        let ring_color = if ring_hot { t.accent } else { t.accent_a(195) };
         let ring_width = if ring_hot { 3.0 } else { 2.0 };
-        painter.add(Shape::line(ring.clone(), Stroke::new(ring_width, ring_color)));
+        painter.add(Shape::line(
+            ring.clone(),
+            Stroke::new(ring_width, ring_color),
+        ));
 
         // Subtle 15° tick notches around the ring so rotation increments read like a precision protractor.
         for k in 0..24 {
@@ -928,8 +1068,16 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
             let major = k % 6 == 0;
             let r_in = r_world * if major { 0.86 } else { 0.92 };
             let (c, s) = (th.cos(), th.sin());
-            let p_in = project(bm::Vec3::new(pivot3.x + (u.x * c + v.x * s) * r_in, pivot3.y + (u.y * c + v.y * s) * r_in, pivot3.z + (u.z * c + v.z * s) * r_in));
-            let p_out = project(bm::Vec3::new(pivot3.x + (u.x * c + v.x * s) * r_world, pivot3.y + (u.y * c + v.y * s) * r_world, pivot3.z + (u.z * c + v.z * s) * r_world));
+            let p_in = project(bm::Vec3::new(
+                pivot3.x + (u.x * c + v.x * s) * r_in,
+                pivot3.y + (u.y * c + v.y * s) * r_in,
+                pivot3.z + (u.z * c + v.z * s) * r_in,
+            ));
+            let p_out = project(bm::Vec3::new(
+                pivot3.x + (u.x * c + v.x * s) * r_world,
+                pivot3.y + (u.y * c + v.y * s) * r_world,
+                pivot3.z + (u.z * c + v.z * s) * r_world,
+            ));
             if let (Some(a), Some(b)) = (p_in, p_out) {
                 let tick_c = t.accent_a(if major { 175 } else { 95 });
                 painter.line_segment([a, b], Stroke::new(if major { 1.5 } else { 1.0 }, tick_c));
@@ -951,14 +1099,28 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
     }
 
     // 3D Linear Slide Handle (for Slider & Cylindrical joints).
-    let can_slide = row.kind == JointType::Slider || row.kind == JointType::Cylindrical || info.as_ref().is_some_and(|i| i.can_slide);
+    let can_slide = row.kind == JointType::Slider
+        || row.kind == JointType::Cylindrical
+        || info.as_ref().is_some_and(|i| i.can_slide);
     if can_slide
         && let (Some(pa), Some(pb)) = (project(at(-r_world * 0.9)), project(at(r_world * 0.9)))
     {
-        let dragging_slide = app.joints.live_drag.as_ref().is_some_and(|d| d.mode == DragKind::Slide);
-        let slide_hot = dragging_slide || hover.is_some_and(|h| dist_to_segment(h, pa, pb) <= SLIDE_HIT);
-        let slide_c = if slide_hot { t.success } else { Theme::alpha(t.success, 210) };
-        painter.line_segment([pa, pb], Stroke::new(if slide_hot { 3.0 } else { 2.0 }, slide_c));
+        let dragging_slide = app
+            .joints
+            .live_drag
+            .as_ref()
+            .is_some_and(|d| d.mode == DragKind::Slide);
+        let slide_hot =
+            dragging_slide || hover.is_some_and(|h| dist_to_segment(h, pa, pb) <= SLIDE_HIT);
+        let slide_c = if slide_hot {
+            t.success
+        } else {
+            Theme::alpha(t.success, 210)
+        };
+        painter.line_segment(
+            [pa, pb],
+            Stroke::new(if slide_hot { 3.0 } else { 2.0 }, slide_c),
+        );
         // Arrowheads on both ends.
         let dir = pb - pa;
         let len = dir.length();
@@ -967,13 +1129,24 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
             let n = vec2(-u.y, u.x);
             for (tip, sgn) in [(pb, 1.0f32), (pa, -1.0f32)] {
                 let base = tip - u * (9.0 * sgn);
-                painter.add(Shape::convex_polygon(vec![tip, base + n * 4.0, base - n * 4.0], slide_c, Stroke::NONE));
+                painter.add(Shape::convex_polygon(
+                    vec![tip, base + n * 4.0, base - n * 4.0],
+                    slide_c,
+                    Stroke::NONE,
+                ));
             }
         }
         if dragging_slide {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-            if let (Some(drag), Some(ptr)) = (&app.joints.live_drag, ui.input(|i| i.pointer.latest_pos())) {
-                crate::gizmo::paint_readout(&painter, &t, ptr, &format!("{:+.1} LDU", drag.applied));
+            if let (Some(drag), Some(ptr)) =
+                (&app.joints.live_drag, ui.input(|i| i.pointer.latest_pos()))
+            {
+                crate::gizmo::paint_readout(
+                    &painter,
+                    &t,
+                    ptr,
+                    &format!("{:+.1} LDU", drag.applied),
+                );
             }
         } else if slide_hot {
             ui.ctx().set_cursor_icon(CursorIcon::Grab);
@@ -986,21 +1159,42 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
 }
 
 fn cross(a: bm::Vec3, b: bm::Vec3) -> bm::Vec3 {
-    let c = bm::Vec3::new(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+    let c = bm::Vec3::new(
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x,
+    );
     let l = (c.x * c.x + c.y * c.y + c.z * c.z).sqrt().max(1e-9);
     bm::Vec3::new(c.x / l, c.y / l, c.z / l)
 }
 
 /// The floating card beside the pivot with quick angle steps, continuous angle/slide sliders,
 /// ball-joint axis picker, side swap, joint switcher, rigid body selection, and detach.
-fn card(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, rect: Rect, pivot: Pos2, row: JointRow, info: Option<&JointInfo>) {
+fn card(
+    ui: &mut Ui,
+    app: &mut BrickMotionApp,
+    t: &Theme,
+    rect: Rect,
+    pivot: Pos2,
+    row: JointRow,
+    info: Option<&JointInfo>,
+) {
     const W: f32 = 276.0;
     let names = pair_name(app, row.a, row.b);
     let siblings = app.joints.sibling_joints();
-    let cur_idx = siblings.iter().position(|j| same(j, (row.a, row.b))).unwrap_or(0);
-    let tl_pad = if app.workspace == crate::Workspace::Animate { app.timeline.shown_height() + 16.0 } else { 0.0 };
+    let cur_idx = siblings
+        .iter()
+        .position(|j| same(j, (row.a, row.b)))
+        .unwrap_or(0);
+    let tl_pad = if app.workspace == crate::Workspace::Animate {
+        app.timeline.shown_height() + 16.0
+    } else {
+        0.0
+    };
     let min_y = rect.top() + super::ribbon::SPACE + 8.0;
-    let x = (pivot.x + 18.0).min(rect.right() - W - 8.0).max(rect.left() + 8.0);
+    let x = (pivot.x + 18.0)
+        .min(rect.right() - W - 8.0)
+        .max(rect.left() + 8.0);
     let y = (pivot.y - 70.0).clamp(min_y, (rect.bottom() - tl_pad - 220.0).max(min_y));
 
     let mut act_deg: Option<f64> = None;
@@ -1010,9 +1204,15 @@ fn card(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, rect: Rect, pivot: Pos
     let mut switch_to: Option<(u32, u32)> = None;
     let mut next_ball_axis = app.joints.ball_axis;
     let changing = app.joints.changing;
-    let error = app.joints.error.clone().or_else(|| info.and_then(|i| i.error.clone()));
+    let error = app
+        .joints
+        .error
+        .clone()
+        .or_else(|| info.and_then(|i| i.error.clone()));
     let live_applied = app.joints.live_drag.as_ref().map(|d| (d.mode, d.applied));
-    let can_slide = row.kind == JointType::Slider || row.kind == JointType::Cylindrical || info.is_some_and(|i| i.can_slide);
+    let can_slide = row.kind == JointType::Slider
+        || row.kind == JointType::Cylindrical
+        || info.is_some_and(|i| i.can_slide);
     let min_deg = info.map_or(-180.0, |i| i.min_deg);
     let max_deg = info.map_or(180.0, |i| i.max_deg);
     let full_turn = info.is_none_or(|i| i.full_turn);
@@ -1022,173 +1222,310 @@ fn card(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, rect: Rect, pivot: Pos
         .order(egui::Order::Middle)
         .fixed_pos(pos2(x, y))
         .show(ui.ctx(), |ui| {
-            super::float_frame(t).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
-                ui.set_width(W - 24.0);
-                let r = ui.interact(ui.max_rect(), egui::Id::unique("joint_card_body"), Sense::hover());
-                r.widget_info(|| WidgetInfo::labeled(egui::Role::Group, true, "Joint card"));
-                ui.horizontal(|ui| {
-                    let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-                    crate::icons::paint(ui, Icon::Rotate, ir, 14.0, t.accent);
-                    ui.label(egui::RichText::new(row.kind.title()).strong().size(12.5).color(t.text1));
-                    if siblings.len() > 1 {
-                        ui.label(egui::RichText::new(format!("{}/{}", cur_idx + 1, siblings.len())).size(10.5).color(t.text3));
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if super::icon_button(ui, t, Icon::Close, "Close joint", true, false, 18.0).clicked() {
-                            shut = true;
-                        }
-                        if super::icon_button_tip(ui, t, Icon::Replace, "Swap fixed & moving side", "Swap which side stays fixed and which side moves", !changing, false, 20.0).clicked() {
-                            flip = true;
-                        }
-                        if siblings.len() > 1 {
-                            let next_j = siblings[(cur_idx + 1) % siblings.len()];
-                            let prev_j = siblings[(cur_idx + siblings.len() - 1) % siblings.len()];
-                            if super::icon_button_tip(ui, t, Icon::Chevron, "Next joint", "Switch to next joint on this piece", true, false, 18.0).clicked() {
-                                switch_to = Some((next_j.a, next_j.b));
-                            }
-                            if super::icon_button_tip(ui, t, Icon::Back, "Previous joint", "Switch to previous joint on this piece", true, false, 18.0).clicked() {
-                                switch_to = Some((prev_j.a, prev_j.b));
-                            }
-                        }
-                    });
-                });
-                ui.add(egui::Label::new(egui::RichText::new(&names).size(11.0).color(t.text3)).truncate());
-                ui.label(egui::RichText::new(description(row.kind)).size(11.0).color(t.text3));
-
-                if row.kind == JointType::Ball {
-                    ui.add_space(6.0);
-                    let axes = [BallAxis::X, BallAxis::Y, BallAxis::Z, BallAxis::View];
-                    let labels = [BallAxis::X.label(), BallAxis::Y.label(), BallAxis::Z.label(), BallAxis::View.label()];
-                    let mut idx = axes.iter().position(|a| *a == next_ball_axis).unwrap_or(0);
-                    if segmented(ui, t, "Ball axis", &labels, &mut idx, !changing) {
-                        next_ball_axis = axes[idx];
-                    }
-                }
-
-                if row.kind.turns() {
-                    ui.add_space(8.0);
-                    let shown_deg = match live_applied {
-                        Some((DragKind::Turn, d)) => row.angle + d,
-                        _ if app.joints.slider_active => row.angle + app.joints.slider_applied,
-                        _ => row.angle,
-                    };
+            super::float_frame(t)
+                .inner_margin(egui::Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_width(W - 24.0);
+                    let r = ui.interact(
+                        ui.max_rect(),
+                        egui::Id::unique("joint_card_body"),
+                        Sense::hover(),
+                    );
+                    r.widget_info(|| WidgetInfo::labeled(egui::Role::Group, true, "Joint card"));
                     ui.horizontal(|ui| {
-                        let step = |ui: &mut Ui, text: &str, label: &str, w: f32| {
-                            let (r, resp) = ui.allocate_exact_size(vec2(w, 26.0), if changing { Sense::hover() } else { Sense::click() });
-                            resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, !changing, label));
-                            let fill = if resp.hovered() && !changing { t.ink(24) } else { t.ink(14) };
-                            ui.painter().rect_filled(r, 6.0, fill);
-                            ui.painter().text(r.center(), Align2::CENTER_CENTER, text, FontId::proportional(11.5), if changing { t.text3 } else { t.text1 });
-                            resp.clicked() && !changing
-                        };
-                        if step(ui, "−45°", "Rotate left 45 degrees", 36.0) {
-                            act_deg = Some(-45.0);
-                        }
-                        if step(ui, "−15°", "Rotate left 15 degrees", 38.0) {
-                            act_deg = Some(-15.0);
-                        }
-                        let rem = (ui.available_width() - 82.0).max(48.0);
-                        let (r, resp) = ui.allocate_exact_size(vec2(rem, 26.0), Sense::hover());
-                        resp.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, format!("Joint angle {}", degrees(shown_deg))));
-                        ui.painter().text(r.center(), Align2::CENTER_CENTER, degrees(shown_deg), FontId::proportional(18.0), t.text1);
-                        if step(ui, "+15°", "Rotate right 15 degrees", 38.0) {
-                            act_deg = Some(15.0);
-                        }
-                        if step(ui, "+45°", "Rotate right 45 degrees", 36.0) {
-                            act_deg = Some(45.0);
-                        }
-                    });
-
-                    // Continuous drag slider within live collision limits.
-                    if branch_ready && (max_deg - min_deg) > 1.0 {
-                        ui.add_space(6.0);
-                        let mut val = if app.joints.slider_active { app.joints.slider_applied } else { 0.0 };
-                        let sl = ui.add(
-                            egui::Slider::new(&mut val, min_deg..=max_deg)
-                                .step_by(1.0)
-                                .suffix("°")
-                                .show_value(false),
+                        let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                        crate::icons::paint(ui, Icon::Rotate, ir, 14.0, t.accent);
+                        ui.label(
+                            egui::RichText::new(row.kind.title())
+                                .strong()
+                                .size(12.5)
+                                .color(t.text1),
                         );
-                        sl.widget_info(|| WidgetInfo::labeled(egui::Role::Slider, true, "Joint angle slider"));
-                        if sl.drag_started() {
-                            app.doc.session().end_gesture();
-                            app.joints.slider_active = true;
-                            app.joints.slider_applied = 0.0;
+                        if siblings.len() > 1 {
+                            ui.label(
+                                egui::RichText::new(format!("{}/{}", cur_idx + 1, siblings.len()))
+                                    .size(10.5)
+                                    .color(t.text3),
+                            );
                         }
-                        if sl.dragged() && app.joints.slider_active {
-                            let step = val - app.joints.slider_applied;
-                            if step.abs() > 1e-4
-                                && let Some(info) = info
-                                && all_local(app.doc.session(), &info.pieces)
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if super::icon_button(
+                                ui,
+                                t,
+                                Icon::Close,
+                                "Close joint",
+                                true,
+                                false,
+                                18.0,
+                            )
+                            .clicked()
                             {
-                                let cam = app.doc.viewport().map(|vp| vp.camera()).unwrap_or_default();
-                                let axis = active_axis(&row, Some(info), next_ball_axis, &cam);
-                                let pivot3 = active_pivot(&row, Some(info));
-                                let c = app.doc.session().rotate(&info.pieces, axis, step, pivot3, true);
-                                if c.refused.is_none() {
-                                    app.joints.slider_applied = val;
-                                    ui.ctx().request_repaint();
+                                shut = true;
+                            }
+                            if super::icon_button_tip(
+                                ui,
+                                t,
+                                Icon::Replace,
+                                "Swap fixed & moving side",
+                                "Swap which side stays fixed and which side moves",
+                                !changing,
+                                false,
+                                20.0,
+                            )
+                            .clicked()
+                            {
+                                flip = true;
+                            }
+                            if siblings.len() > 1 {
+                                let next_j = siblings[(cur_idx + 1) % siblings.len()];
+                                let prev_j =
+                                    siblings[(cur_idx + siblings.len() - 1) % siblings.len()];
+                                if super::icon_button_tip(
+                                    ui,
+                                    t,
+                                    Icon::Chevron,
+                                    "Next joint",
+                                    "Switch to next joint on this piece",
+                                    true,
+                                    false,
+                                    18.0,
+                                )
+                                .clicked()
+                                {
+                                    switch_to = Some((next_j.a, next_j.b));
+                                }
+                                if super::icon_button_tip(
+                                    ui,
+                                    t,
+                                    Icon::Back,
+                                    "Previous joint",
+                                    "Switch to previous joint on this piece",
+                                    true,
+                                    false,
+                                    18.0,
+                                )
+                                .clicked()
+                                {
+                                    switch_to = Some((prev_j.a, prev_j.b));
                                 }
                             }
-                        }
-                        if sl.drag_stopped() && app.joints.slider_active {
-                            app.joints.slider_active = false;
-                            app.joints.slider_applied = 0.0;
-                            app.doc.session().end_gesture();
-                            app.joints.info_started = None;
-                            app.joints.started = None;
-                        }
-                        let range_txt = if full_turn {
-                            "Drag 3D ring or slider · Free 360°".to_owned()
-                        } else {
-                            format!("Free range: {} to {}", degrees(min_deg), degrees(max_deg))
-                        };
-                        ui.label(egui::RichText::new(range_txt).size(10.5).color(t.text3));
-                    }
-                }
-
-                if can_slide {
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        let sbtn = |ui: &mut Ui, text: &str, label: &str| {
-                            let (r, resp) = ui.allocate_exact_size(vec2(52.0, 24.0), if changing { Sense::hover() } else { Sense::click() });
-                            resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, !changing, label));
-                            let fill = if resp.hovered() && !changing { t.ink(24) } else { t.ink(14) };
-                            ui.painter().rect_filled(r, 6.0, fill);
-                            ui.painter().text(r.center(), Align2::CENTER_CENTER, text, FontId::proportional(11.0), if changing { t.text3 } else { t.text1 });
-                            resp.clicked() && !changing
-                        };
-                        if sbtn(ui, "−1 stud", "Slide back 1 stud") {
-                            act_slide = Some(-bm::STUD);
-                        }
-                        ui.label(egui::RichText::new("Slide").size(11.0).color(t.text3));
-                        if sbtn(ui, "+1 stud", "Slide forward 1 stud") {
-                            act_slide = Some(bm::STUD);
-                        }
+                        });
                     });
-                }
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(&names).size(11.0).color(t.text3))
+                            .truncate(),
+                    );
+                    ui.label(
+                        egui::RichText::new(description(row.kind))
+                            .size(11.0)
+                            .color(t.text3),
+                    );
 
-                if let Some(e) = &error {
-                    ui.add_space(6.0);
-                    ui.label(egui::RichText::new(e).size(11.0).color(t.warning));
-                }
-                ui.add_space(8.0);
-                hairline(ui);
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if secondary_button(ui, t, "Select Rigid Body", true).clicked() {
-                        body = true;
-                    }
-                    if branch_ready && secondary_button(ui, t, "Branch", true).clicked() {
-                        branch_sel = true;
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if secondary_button(ui, t, "Detach", !changing).clicked() {
-                            detach = true;
+                    if row.kind == JointType::Ball {
+                        ui.add_space(6.0);
+                        let axes = [BallAxis::X, BallAxis::Y, BallAxis::Z, BallAxis::View];
+                        let labels = [
+                            BallAxis::X.label(),
+                            BallAxis::Y.label(),
+                            BallAxis::Z.label(),
+                            BallAxis::View.label(),
+                        ];
+                        let mut idx = axes.iter().position(|a| *a == next_ball_axis).unwrap_or(0);
+                        if segmented(ui, t, "Ball axis", &labels, &mut idx, !changing) {
+                            next_ball_axis = axes[idx];
                         }
+                    }
+
+                    if row.kind.turns() {
+                        ui.add_space(8.0);
+                        let shown_deg = match live_applied {
+                            Some((DragKind::Turn, d)) => row.angle + d,
+                            _ if app.joints.slider_active => row.angle + app.joints.slider_applied,
+                            _ => row.angle,
+                        };
+                        ui.horizontal(|ui| {
+                            let step = |ui: &mut Ui, text: &str, label: &str, w: f32| {
+                                let (r, resp) = ui.allocate_exact_size(
+                                    vec2(w, 26.0),
+                                    if changing {
+                                        Sense::hover()
+                                    } else {
+                                        Sense::click()
+                                    },
+                                );
+                                resp.widget_info(|| {
+                                    WidgetInfo::labeled(egui::Role::Button, !changing, label)
+                                });
+                                let fill = if resp.hovered() && !changing {
+                                    t.ink(24)
+                                } else {
+                                    t.ink(14)
+                                };
+                                ui.painter().rect_filled(r, 6.0, fill);
+                                ui.painter().text(
+                                    r.center(),
+                                    Align2::CENTER_CENTER,
+                                    text,
+                                    FontId::proportional(11.5),
+                                    if changing { t.text3 } else { t.text1 },
+                                );
+                                resp.clicked() && !changing
+                            };
+                            if step(ui, "−45°", "Rotate left 45 degrees", 36.0) {
+                                act_deg = Some(-45.0);
+                            }
+                            if step(ui, "−15°", "Rotate left 15 degrees", 38.0) {
+                                act_deg = Some(-15.0);
+                            }
+                            let rem = (ui.available_width() - 82.0).max(48.0);
+                            let (r, resp) = ui.allocate_exact_size(vec2(rem, 26.0), Sense::hover());
+                            resp.widget_info(|| {
+                                WidgetInfo::labeled(
+                                    egui::Role::Label,
+                                    true,
+                                    format!("Joint angle {}", degrees(shown_deg)),
+                                )
+                            });
+                            ui.painter().text(
+                                r.center(),
+                                Align2::CENTER_CENTER,
+                                degrees(shown_deg),
+                                FontId::proportional(18.0),
+                                t.text1,
+                            );
+                            if step(ui, "+15°", "Rotate right 15 degrees", 38.0) {
+                                act_deg = Some(15.0);
+                            }
+                            if step(ui, "+45°", "Rotate right 45 degrees", 36.0) {
+                                act_deg = Some(45.0);
+                            }
+                        });
+
+                        // Continuous drag slider within live collision limits.
+                        if branch_ready && (max_deg - min_deg) > 1.0 {
+                            ui.add_space(6.0);
+                            let mut val = if app.joints.slider_active {
+                                app.joints.slider_applied
+                            } else {
+                                0.0
+                            };
+                            let sl = ui.add(
+                                egui::Slider::new(&mut val, min_deg..=max_deg)
+                                    .step_by(1.0)
+                                    .suffix("°")
+                                    .show_value(false),
+                            );
+                            sl.widget_info(|| {
+                                WidgetInfo::labeled(egui::Role::Slider, true, "Joint angle slider")
+                            });
+                            if sl.drag_started() {
+                                app.doc.session().end_gesture();
+                                app.joints.slider_active = true;
+                                app.joints.slider_applied = 0.0;
+                            }
+                            if sl.dragged() && app.joints.slider_active {
+                                let step = val - app.joints.slider_applied;
+                                if step.abs() > 1e-4
+                                    && let Some(info) = info
+                                    && all_local(app.doc.session(), &info.pieces)
+                                {
+                                    let cam = app
+                                        .doc
+                                        .viewport()
+                                        .map(|vp| vp.camera())
+                                        .unwrap_or_default();
+                                    let axis = active_axis(&row, Some(info), next_ball_axis, &cam);
+                                    let pivot3 = active_pivot(&row, Some(info));
+                                    let c = app.doc.session().rotate(
+                                        &info.pieces,
+                                        axis,
+                                        step,
+                                        pivot3,
+                                        true,
+                                    );
+                                    if c.refused.is_none() {
+                                        app.joints.slider_applied = val;
+                                        ui.ctx().request_repaint();
+                                    }
+                                }
+                            }
+                            if sl.drag_stopped() && app.joints.slider_active {
+                                app.joints.slider_active = false;
+                                app.joints.slider_applied = 0.0;
+                                app.doc.session().end_gesture();
+                                app.joints.info_started = None;
+                                app.joints.started = None;
+                            }
+                            let range_txt = if full_turn {
+                                "Drag 3D ring or slider · Free 360°".to_owned()
+                            } else {
+                                format!("Free range: {} to {}", degrees(min_deg), degrees(max_deg))
+                            };
+                            ui.label(egui::RichText::new(range_txt).size(10.5).color(t.text3));
+                        }
+                    }
+
+                    if can_slide {
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            let sbtn = |ui: &mut Ui, text: &str, label: &str| {
+                                let (r, resp) = ui.allocate_exact_size(
+                                    vec2(52.0, 24.0),
+                                    if changing {
+                                        Sense::hover()
+                                    } else {
+                                        Sense::click()
+                                    },
+                                );
+                                resp.widget_info(|| {
+                                    WidgetInfo::labeled(egui::Role::Button, !changing, label)
+                                });
+                                let fill = if resp.hovered() && !changing {
+                                    t.ink(24)
+                                } else {
+                                    t.ink(14)
+                                };
+                                ui.painter().rect_filled(r, 6.0, fill);
+                                ui.painter().text(
+                                    r.center(),
+                                    Align2::CENTER_CENTER,
+                                    text,
+                                    FontId::proportional(11.0),
+                                    if changing { t.text3 } else { t.text1 },
+                                );
+                                resp.clicked() && !changing
+                            };
+                            if sbtn(ui, "−1 stud", "Slide back 1 stud") {
+                                act_slide = Some(-bm::STUD);
+                            }
+                            ui.label(egui::RichText::new("Slide").size(11.0).color(t.text3));
+                            if sbtn(ui, "+1 stud", "Slide forward 1 stud") {
+                                act_slide = Some(bm::STUD);
+                            }
+                        });
+                    }
+
+                    if let Some(e) = &error {
+                        ui.add_space(6.0);
+                        ui.label(egui::RichText::new(e).size(11.0).color(t.warning));
+                    }
+                    ui.add_space(8.0);
+                    hairline(ui);
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if secondary_button(ui, t, "Select Rigid Body", true).clicked() {
+                            body = true;
+                        }
+                        if branch_ready && secondary_button(ui, t, "Branch", true).clicked() {
+                            branch_sel = true;
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if secondary_button(ui, t, "Detach", !changing).clicked() {
+                                detach = true;
+                            }
+                        });
                     });
                 });
-            });
         });
 
     app.joints.ball_axis = next_ball_axis;
@@ -1215,7 +1552,10 @@ fn card(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, rect: Rect, pivot: Pos
 pub fn panel(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect, next_top: &mut f32) {
     let Some(row) = app.joints.row() else { return };
     let subtitle = pair_name(app, row.a, row.b);
-    let info = app.joints.open_info(app.doc.session(), app.edit.collision).cloned();
+    let info = app
+        .joints
+        .open_info(app.doc.session(), app.edit.collision)
+        .cloned();
     let siblings = app.joints.sibling_joints();
     let mut pick_joint: Option<(u32, u32)> = None;
     let mut do_flip = false;
@@ -1225,7 +1565,11 @@ pub fn panel(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect, next_top: &mut f
         area,
         next_top,
         PanelKind::Joint,
-        Head { icon: Icon::Rotate, title: "", subtitle: &subtitle },
+        Head {
+            icon: Icon::Rotate,
+            title: "",
+            subtitle: &subtitle,
+        },
         |ui, app| {
             let t = app.theme;
             group_heading(ui, &t, "Joint", "");
@@ -1233,8 +1577,12 @@ pub fn panel(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect, next_top: &mut f
                 let travel = match &info {
                     Some(i) if i.error.is_some() => "Locked".to_owned(),
                     Some(i) if i.full_turn => "Free 360°".to_owned(),
-                    Some(i) if i.can_turn => format!("{} to {}", degrees(i.min_deg), degrees(i.max_deg)),
-                    Some(i) if i.can_slide => format!("{:.0} to {:.0} LDU", i.min_slide, i.max_slide),
+                    Some(i) if i.can_turn => {
+                        format!("{} to {}", degrees(i.min_deg), degrees(i.max_deg))
+                    }
+                    Some(i) if i.can_slide => {
+                        format!("{:.0} to {:.0} LDU", i.min_slide, i.max_slide)
+                    }
                     _ => "Inspecting…".to_owned(),
                 };
                 let branch_n = info.as_ref().map_or(0, |i| i.pieces.len());
@@ -1247,7 +1595,14 @@ pub fn panel(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect, next_top: &mut f
                     ("Type", row.kind.title().to_owned()),
                     ("Angle", degrees(live_deg)),
                     ("Travel", travel),
-                    ("Moving branch", if branch_n > 0 { format!("{branch_n} pieces") } else { "—".into() }),
+                    (
+                        "Moving branch",
+                        if branch_n > 0 {
+                            format!("{branch_n} pieces")
+                        } else {
+                            "—".into()
+                        },
+                    ),
                     ("Mates", row.mate_count.to_string()),
                     ("Clearance", format!("{:.2} mm", row.clearance * 0.4)),
                 ];
@@ -1255,9 +1610,22 @@ pub fn panel(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect, next_top: &mut f
                     if i > 0 {
                         hairline(ui);
                     }
-                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
-                    ui.painter().text(pos2(r.left() + 12.0, r.center().y), Align2::LEFT_CENTER, *label, FontId::proportional(12.0), t.text1);
-                    ui.painter().text(pos2(r.right() - 12.0, r.center().y), Align2::RIGHT_CENTER, value, FontId::monospace(11.5), t.text2);
+                    let (r, _) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
+                    ui.painter().text(
+                        pos2(r.left() + 12.0, r.center().y),
+                        Align2::LEFT_CENTER,
+                        *label,
+                        FontId::proportional(12.0),
+                        t.text1,
+                    );
+                    ui.painter().text(
+                        pos2(r.right() - 12.0, r.center().y),
+                        Align2::RIGHT_CENTER,
+                        value,
+                        FontId::monospace(11.5),
+                        t.text2,
+                    );
                 }
             });
             if let Some(i) = &info
@@ -1272,7 +1640,12 @@ pub fn panel(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect, next_top: &mut f
                 }
                 super::widgets::footnote(ui, &t, &notes.join(" · "));
             }
-            if let Some(e) = app.joints.error.clone().or_else(|| info.as_ref().and_then(|i| i.error.clone())) {
+            if let Some(e) = app
+                .joints
+                .error
+                .clone()
+                .or_else(|| info.as_ref().and_then(|i| i.error.clone()))
+            {
                 super::widgets::footnote(ui, &t, &e);
             }
             if let Some((fixed, moving)) = app.joints.open {
@@ -1280,19 +1653,54 @@ pub fn panel(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect, next_top: &mut f
                 let moving_name = part_name(app, moving);
                 group_heading(ui, &t, "Articulation", "");
                 inset_group(ui, |ui| {
-                    let (r1, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
-                    ui.painter().text(pos2(r1.left() + 12.0, r1.center().y), Align2::LEFT_CENTER, "Fixed", FontId::proportional(11.5), t.text3);
-                    ui.painter().text(pos2(r1.right() - 12.0, r1.center().y), Align2::RIGHT_CENTER, &fixed_name, FontId::proportional(11.5), t.text1);
+                    let (r1, _) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+                    ui.painter().text(
+                        pos2(r1.left() + 12.0, r1.center().y),
+                        Align2::LEFT_CENTER,
+                        "Fixed",
+                        FontId::proportional(11.5),
+                        t.text3,
+                    );
+                    ui.painter().text(
+                        pos2(r1.right() - 12.0, r1.center().y),
+                        Align2::RIGHT_CENTER,
+                        &fixed_name,
+                        FontId::proportional(11.5),
+                        t.text1,
+                    );
                     hairline(ui);
-                    let (r2, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
-                    ui.painter().text(pos2(r2.left() + 12.0, r2.center().y), Align2::LEFT_CENTER, "Moving", FontId::proportional(11.5), t.text3);
-                    ui.painter().text(pos2(r2.right() - 12.0, r2.center().y), Align2::RIGHT_CENTER, &moving_name, FontId::proportional(11.5), t.accent);
+                    let (r2, _) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+                    ui.painter().text(
+                        pos2(r2.left() + 12.0, r2.center().y),
+                        Align2::LEFT_CENTER,
+                        "Moving",
+                        FontId::proportional(11.5),
+                        t.text3,
+                    );
+                    ui.painter().text(
+                        pos2(r2.right() - 12.0, r2.center().y),
+                        Align2::RIGHT_CENTER,
+                        &moving_name,
+                        FontId::proportional(11.5),
+                        t.accent,
+                    );
                     hairline(ui);
-                    egui::Frame::NONE.inner_margin(egui::Margin::symmetric(12, 6)).show(ui, |ui| {
-                        if secondary_button(ui, &t, "Swap Fixed & Moving Side", !app.joints.changing).clicked() {
-                            do_flip = true;
-                        }
-                    });
+                    egui::Frame::NONE
+                        .inner_margin(egui::Margin::symmetric(12, 6))
+                        .show(ui, |ui| {
+                            if secondary_button(
+                                ui,
+                                &t,
+                                "Swap Fixed & Moving Side",
+                                !app.joints.changing,
+                            )
+                            .clicked()
+                            {
+                                do_flip = true;
+                            }
+                        });
                 });
             }
             if siblings.len() > 1 {
@@ -1304,13 +1712,21 @@ pub fn panel(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect, next_top: &mut f
                         }
                         let active = same(s, (row.a, row.b));
                         let label = format!("{} · {}", s.kind.title(), pair_name(app, s.a, s.b));
-                        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
+                        let (r, resp) = ui
+                            .allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
                         if active {
-                            ui.painter().rect_filled(r, CornerRadius::ZERO, t.accent_bg());
+                            ui.painter()
+                                .rect_filled(r, CornerRadius::ZERO, t.accent_bg());
                         } else if resp.hovered() {
                             ui.painter().rect_filled(r, CornerRadius::ZERO, t.bg3);
                         }
-                        ui.painter().text(pos2(r.left() + 12.0, r.center().y), Align2::LEFT_CENTER, label, FontId::proportional(11.5), if active { t.accent } else { t.text1 });
+                        ui.painter().text(
+                            pos2(r.left() + 12.0, r.center().y),
+                            Align2::LEFT_CENTER,
+                            label,
+                            FontId::proportional(11.5),
+                            if active { t.accent } else { t.text1 },
+                        );
                         if resp.clicked() && !active {
                             pick_joint = Some((s.a, s.b));
                         }
@@ -1358,8 +1774,14 @@ mod tests {
 
     #[test]
     fn axes_and_labels() {
-        assert_eq!(nearest_axis(bm::Vec3::new(0.2, -0.9, 0.1)), bm::Vec3::new(0.0, -1.0, 0.0));
-        assert_eq!(nearest_axis(bm::Vec3::new(-0.7, 0.1, 0.5)), bm::Vec3::new(-1.0, 0.0, 0.0));
+        assert_eq!(
+            nearest_axis(bm::Vec3::new(0.2, -0.9, 0.1)),
+            bm::Vec3::new(0.0, -1.0, 0.0)
+        );
+        assert_eq!(
+            nearest_axis(bm::Vec3::new(-0.7, 0.1, 0.5)),
+            bm::Vec3::new(-1.0, 0.0, 0.0)
+        );
         assert_eq!(direction_label(bm::Vec3::new(0.0, -1.0, 0.0)), "From Above");
         assert_eq!(direction_label(bm::Vec3::new(0.0, 0.0, 0.0)), "Automatic");
         assert_eq!(direction_label(bm::Vec3::new(0.5, 0.5, 0.0)), "Custom");

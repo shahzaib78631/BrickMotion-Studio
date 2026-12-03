@@ -45,7 +45,12 @@ pub fn cache_file(support: &Support, model: &Path, bg: [u8; 3]) -> Option<PathBu
     bg.hash(&mut h);
     SIZE.hash(&mut h);
     FRAMING.hash(&mut h);
-    Some(support.dir.join("Thumbnails").join(format!("{:016x}.png", h.finish())))
+    Some(
+        support
+            .dir
+            .join("Thumbnails")
+            .join(format!("{:016x}.png", h.finish())),
+    )
 }
 
 /// Draws `model` fitted into a `size` picture on a `bg` background; None without Metal or when
@@ -54,7 +59,11 @@ pub fn render(model: &Path, size: (u32, u32), bg: [u8; 3]) -> Option<RgbaImage> 
     let (session, _) = crate::loader::open_model(model).ok()?;
     let mut doc = bm::Document::new(session);
     let vp = doc.viewport()?;
-    vp.set_background([f64::from(bg[0]) / 255.0, f64::from(bg[1]) / 255.0, f64::from(bg[2]) / 255.0]);
+    vp.set_background([
+        f64::from(bg[0]) / 255.0,
+        f64::from(bg[1]) / 255.0,
+        f64::from(bg[2]) / 255.0,
+    ]);
     vp.resize(size.0, size.1, 2.0);
     vp.fit_all();
     // Fit All leaves room for editing; a card wants the model to fill it.
@@ -68,17 +77,29 @@ pub fn render(model: &Path, size: (u32, u32), bg: [u8; 3]) -> Option<RgbaImage> 
     vp.read_frame(&mut frame);
     let img = RgbaImage::from_raw(frame.width, frame.height, frame.rgba)?;
     // Opaque: the background fills every pixel the model leaves.
-    Some(image::imageops::resize(&img, size.0, size.1, image::imageops::FilterType::Triangle))
-        .filter(|i| i.width() > 0)
-        .map(|mut i| {
-            i.pixels_mut().for_each(|p| p.0[3] = 255);
-            i
-        })
+    Some(image::imageops::resize(
+        &img,
+        size.0,
+        size.1,
+        image::imageops::FilterType::Triangle,
+    ))
+    .filter(|i| i.width() > 0)
+    .map(|mut i| {
+        i.pixels_mut().for_each(|p| p.0[3] = 255);
+        i
+    })
 }
 
 fn texture(ctx: &Context, key: &Key, img: &RgbaImage) -> TextureHandle {
-    let color = ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
-    ctx.load_texture(format!("thumb:{}", key.0.display()), color, TextureOptions::LINEAR)
+    let color = ColorImage::from_rgba_unmultiplied(
+        [img.width() as usize, img.height() as usize],
+        img.as_raw(),
+    );
+    ctx.load_texture(
+        format!("thumb:{}", key.0.display()),
+        color,
+        TextureOptions::LINEAR,
+    )
 }
 
 impl Thumbnails {
@@ -117,14 +138,18 @@ impl Thumbnails {
         if self.running.is_some() {
             return;
         }
-        let Some(key) = self.queue.pop_front() else { return };
+        let Some(key) = self.queue.pop_front() else {
+            return;
+        };
         let (tx, rx) = channel();
         let (model, bg) = key.clone();
         let wake = ctx.clone();
-        let spawned = std::thread::Builder::new().name("bm-thumbnail".into()).spawn(move || {
-            let _ = tx.send(render(&model, SIZE, bg));
-            wake.request_repaint();
-        });
+        let spawned = std::thread::Builder::new()
+            .name("bm-thumbnail".into())
+            .spawn(move || {
+                let _ = tx.send(render(&model, SIZE, bg));
+                wake.request_repaint();
+            });
         match spawned {
             Ok(_) => self.running = Some((key, rx)),
             Err(_) => {
@@ -134,7 +159,9 @@ impl Thumbnails {
     }
 
     fn poll(&mut self, ctx: &Context, support: &Support) {
-        let Some((key, rx)) = self.running.as_ref() else { return };
+        let Some((key, rx)) = self.running.as_ref() else {
+            return;
+        };
         let got = match rx.try_recv() {
             Ok(img) => img,
             Err(TryRecvError::Empty) => return,

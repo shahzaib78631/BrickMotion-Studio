@@ -24,16 +24,39 @@ pub enum Action {
 /// One row of a context menu.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
-    Header { title: String, subtitle: String },
+    Header {
+        title: String,
+        subtitle: String,
+    },
     Section(&'static str),
     Separator,
-    Item { icon: Option<Icon>, label: String, keys: Option<String>, action: Action, enabled: bool, danger: bool, checked: Option<bool> },
-    Sub { icon: Option<Icon>, label: String, rows: Vec<Row> },
+    Item {
+        icon: Option<Icon>,
+        label: String,
+        keys: Option<String>,
+        action: Action,
+        enabled: bool,
+        danger: bool,
+        checked: Option<bool>,
+    },
+    Sub {
+        icon: Option<Icon>,
+        label: String,
+        rows: Vec<Row>,
+    },
 }
 
 impl Row {
     fn plain(icon: Option<Icon>, label: impl Into<String>, action: Action, enabled: bool) -> Row {
-        Row::Item { icon, label: label.into(), keys: None, action, enabled, danger: false, checked: None }
+        Row::Item {
+            icon,
+            label: label.into(),
+            keys: None,
+            action,
+            enabled,
+            danger: false,
+            checked: None,
+        }
     }
 }
 
@@ -63,12 +86,31 @@ pub fn rows(app: &mut BrickMotionApp, target: ContextTarget) -> Vec<Row> {
 fn piece_rows(app: &mut BrickMotionApp, piece: u32) -> Vec<Row> {
     use Row::{Separator as Sep, Sub};
     let mut out = Vec::new();
-    let waiting = app.doc.viewport().filter(|vp| vp.can_turn_waiting_part(piece)).map(|vp| vp.waiting_turn_to_match(piece));
+    let waiting = app
+        .doc
+        .viewport()
+        .filter(|vp| vp.can_turn_waiting_part(piece))
+        .map(|vp| vp.waiting_turn_to_match(piece));
     if let Some(match_deg) = waiting {
         out.push(Row::Section("Waiting on the floor"));
-        out.push(Row::plain(Some(Icon::Rotate), "Turn Waiting Part 90°", Action::TurnWaiting(piece, 90.0), true));
-        out.push(Row::plain(Some(Icon::Undo), "Turn Waiting Part −90°", Action::TurnWaiting(piece, -90.0), true));
-        out.push(Row::plain(Some(Icon::Target), "Turn to Match", Action::TurnWaiting(piece, match_deg), match_deg.abs() > 1e-3));
+        out.push(Row::plain(
+            Some(Icon::Rotate),
+            "Turn Waiting Part 90°",
+            Action::TurnWaiting(piece, 90.0),
+            true,
+        ));
+        out.push(Row::plain(
+            Some(Icon::Undo),
+            "Turn Waiting Part −90°",
+            Action::TurnWaiting(piece, -90.0),
+            true,
+        ));
+        out.push(Row::plain(
+            Some(Icon::Target),
+            "Turn to Match",
+            Action::TurnWaiting(piece, match_deg),
+            match_deg.abs() > 1e-3,
+        ));
         // A waiting part is not part of the selection the rows below act on.
         if !app.doc.session().selection().contains(&piece) {
             return out;
@@ -77,23 +119,46 @@ fn piece_rows(app: &mut BrickMotionApp, piece: u32) -> Vec<Row> {
     }
 
     let snap = app.snapshot();
-    let info = snap.described.iter().find(|d| d.piece == piece).or(snap.described.first()).cloned();
+    let info = snap
+        .described
+        .iter()
+        .find(|d| d.piece == piece)
+        .or(snap.described.first())
+        .cloned();
     let s = app.doc.session();
     let sel = s.selection();
     // Inside a submodel use of the model being edited (its path is relative to the root).
-    let in_use = info.as_ref().is_some_and(|d| !d.submodel_path.is_empty() && d.submodel_path != s.focus_path().join("/"));
+    let in_use = info.as_ref().is_some_and(|d| {
+        !d.submodel_path.is_empty() && d.submodel_path != s.focus_path().join("/")
+    });
     if let Some(d) = &info {
-        let title = if sel.len() > 1 { format!("{} pieces", sel.len()) } else { d.description.clone() };
-        let subtitle = if in_use && sel.len() > 1 {
-            format!("Submodel {} · Step {}", d.submodel_path.rsplit('/').next().unwrap_or_default(), d.step + 1)
+        let title = if sel.len() > 1 {
+            format!("{} pieces", sel.len())
         } else {
-            format!("{} · {} · Step {}", d.part.trim_end_matches(".dat"), d.color_name, d.step + 1)
+            d.description.clone()
+        };
+        let subtitle = if in_use && sel.len() > 1 {
+            format!(
+                "Submodel {} · Step {}",
+                d.submodel_path.rsplit('/').next().unwrap_or_default(),
+                d.step + 1
+            )
+        } else {
+            format!(
+                "{} · {} · Step {}",
+                d.part.trim_end_matches(".dat"),
+                d.color_name,
+                d.step + 1
+            )
         };
         out.push(Row::Header { title, subtitle });
         out.push(Sep);
     }
 
-    if let Some(d) = info.as_ref().filter(|d| in_use && !d.submodel_path.is_empty()) {
+    if let Some(d) = info
+        .as_ref()
+        .filter(|d| in_use && !d.submodel_path.is_empty())
+    {
         let path: Vec<String> = d.submodel_path.split('/').map(str::to_owned).collect();
         out.push(Row::Item {
             icon: Some(Icon::LookAt),
@@ -119,17 +184,30 @@ fn piece_rows(app: &mut BrickMotionApp, piece: u32) -> Vec<Row> {
         .iter()
         .map(|st| {
             let here = Some(st.index) == current && sel.len() == 1;
-            let label = if st.title.is_empty() { format!("Step {}", st.index + 1) } else { format!("Step {} · {}", st.index + 1, st.title) };
+            let label = if st.title.is_empty() {
+                format!("Step {}", st.index + 1)
+            } else {
+                format!("Step {} · {}", st.index + 1, st.title)
+            };
             Row::plain(None, label, Action::MoveToStep(st.index), !here)
         })
         .collect();
-    out.push(Sub { icon: Some(Icon::Step), label: "Move to Step".into(), rows: step_rows });
+    out.push(Sub {
+        icon: Some(Icon::Step),
+        label: "Move to Step".into(),
+        rows: step_rows,
+    });
     out.push(Sep);
 
     out.push(cmd(app, "model.recolour"));
     out.push(cmd(app, "model.replace"));
     let colour = s.part_color(piece);
-    out.push(Row::plain(Some(Icon::Paint), "Use This Colour for New Parts", Action::UseColour(colour), colour != app.edit.colour));
+    out.push(Row::plain(
+        Some(Icon::Paint),
+        "Use This Colour for New Parts",
+        Action::UseColour(colour),
+        colour != app.edit.colour,
+    ));
     out.push(Sep);
 
     if sel.len() == 2 {
@@ -142,8 +220,15 @@ fn piece_rows(app: &mut BrickMotionApp, piece: u32) -> Vec<Row> {
     }
     let models = submodel_names(app);
     if !models.is_empty() {
-        let rows = models.into_iter().map(|m| Row::plain(None, m.clone(), Action::MoveToModel(m), true)).collect();
-        out.push(Sub { icon: Some(Icon::Extract), label: "Move to Model".into(), rows });
+        let rows = models
+            .into_iter()
+            .map(|m| Row::plain(None, m.clone(), Action::MoveToModel(m), true))
+            .collect();
+        out.push(Sub {
+            icon: Some(Icon::Extract),
+            label: "Move to Model".into(),
+            rows,
+        });
     }
     out.push(Sep);
 
@@ -154,11 +239,24 @@ fn piece_rows(app: &mut BrickMotionApp, piece: u32) -> Vec<Row> {
 
     let s = app.doc.session();
     let groups = s.groups_of(&sel);
-    let mut select: Vec<Row> =
-        groups.iter().map(|g| Row::plain(None, format!("Same Group · {g}"), Action::SelectGroup(g.clone()), true)).collect();
+    let mut select: Vec<Row> = groups
+        .iter()
+        .map(|g| {
+            Row::plain(
+                None,
+                format!("Same Group · {g}"),
+                Action::SelectGroup(g.clone()),
+                true,
+            )
+        })
+        .collect();
     select.push(cmd(app, "edit.select_all"));
     select.push(cmd(app, "edit.select_none"));
-    out.push(Sub { icon: Some(Icon::Cursor), label: "Select".into(), rows: select });
+    out.push(Sub {
+        icon: Some(Icon::Cursor),
+        label: "Select".into(),
+        rows: select,
+    });
     out.push(cmd(app, "model.group"));
     if !groups.is_empty() {
         out.push(cmd(app, "model.ungroup"));
@@ -170,8 +268,17 @@ fn piece_rows(app: &mut BrickMotionApp, piece: u32) -> Vec<Row> {
 
 fn empty_rows(app: &mut BrickMotionApp) -> Vec<Row> {
     use Row::{Separator as Sep, Sub};
-    let mut views: Vec<Row> =
-        ["view.front", "view.back", "view.left", "view.right", "view.top", "view.bottom"].into_iter().map(|id| cmd(app, id)).collect();
+    let mut views: Vec<Row> = [
+        "view.front",
+        "view.back",
+        "view.left",
+        "view.right",
+        "view.top",
+        "view.bottom",
+    ]
+    .into_iter()
+    .map(|id| cmd(app, id))
+    .collect();
     views.push(Sep);
     let ortho = app.ctx().orthographic;
     let mut ortho_row = cmd(app, "view.orthographic");
@@ -187,7 +294,11 @@ fn empty_rows(app: &mut BrickMotionApp) -> Vec<Row> {
         cmd(app, "edit.show_all"),
         Sep,
         cmd(app, "view.fit"),
-        Sub { icon: Some(Icon::ViewFront), label: "View".into(), rows: views },
+        Sub {
+            icon: Some(Icon::ViewFront),
+            label: "View".into(),
+            rows: views,
+        },
         Sep,
         cmd(app, "model.add_part"),
         cmd(app, "model.new_submodel"),
@@ -198,8 +309,13 @@ fn empty_rows(app: &mut BrickMotionApp) -> Vec<Row> {
 fn submodel_names(app: &BrickMotionApp) -> Vec<String> {
     let s = app.doc.session();
     let focused = s.focused();
-    let mut names: Vec<String> =
-        s.outline().into_iter().filter(|r| !r.unused).map(|r| r.def).filter(|d| !d.is_empty() && *d != focused).collect();
+    let mut names: Vec<String> = s
+        .outline()
+        .into_iter()
+        .filter(|r| !r.unused)
+        .map(|r| r.def)
+        .filter(|d| !d.is_empty() && *d != focused)
+        .collect();
     names.sort();
     names.dedup();
     names
@@ -219,7 +335,15 @@ fn draw_rows(ui: &mut Ui, t: &crate::theme::Theme, rows: &[Row], chosen: &mut Op
             Row::Header { title, subtitle } => menu::header(ui, t, title, Some(subtitle)),
             Row::Section(s) => menu::section(ui, t, s),
             Row::Separator => menu::separator(ui, t),
-            Row::Item { icon, label, keys, action, enabled, danger, checked } => {
+            Row::Item {
+                icon,
+                label,
+                keys,
+                action,
+                enabled,
+                danger,
+                checked,
+            } => {
                 let hit = if let Some(on) = checked {
                     menu::item_check(ui, t, label, *on, *enabled)
                 } else if *danger {
@@ -231,7 +355,9 @@ fn draw_rows(ui: &mut Ui, t: &crate::theme::Theme, rows: &[Row], chosen: &mut Op
                     *chosen = Some(action.clone());
                 }
             }
-            Row::Sub { icon, label, rows } => menu::submenu(ui, t, *icon, label, |ui| draw_rows(ui, t, rows, chosen)),
+            Row::Sub { icon, label, rows } => {
+                menu::submenu(ui, t, *icon, label, |ui| draw_rows(ui, t, rows, chosen))
+            }
         }
     }
 }
@@ -265,7 +391,9 @@ pub fn apply(app: &mut BrickMotionApp, action: Action) {
 
 /// Shows the menu for the last right-click on `resp`, and runs what is chosen.
 pub fn show(app: &mut BrickMotionApp, resp: &egui::Response) {
-    let Some(target) = app.viewport.context_target else { return };
+    let Some(target) = app.viewport.context_target else {
+        return;
+    };
     let t = app.theme;
     let mut chosen = None;
     let open = resp.context_menu(|ui| {

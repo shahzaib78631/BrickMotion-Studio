@@ -136,7 +136,10 @@ impl Placement {
             return;
         }
         let snap = !free;
-        if (at.x - self.at.x).abs() <= 0.25 && (at.y - self.at.y).abs() <= 0.25 && self.input.snap == snap {
+        if (at.x - self.at.x).abs() <= 0.25
+            && (at.y - self.at.y).abs() <= 0.25
+            && self.input.snap == snap
+        {
             return;
         }
         self.at = at;
@@ -156,7 +159,11 @@ impl Placement {
         if self.grip_count <= 1 || self.awaiting {
             return;
         }
-        let base = if self.input.grip < 0 { self.auto_grip } else { self.input.grip as u32 };
+        let base = if self.input.grip < 0 {
+            self.auto_grip
+        } else {
+            self.input.grip as u32
+        };
         let next = if back {
             (base + self.grip_count - 1) % self.grip_count
         } else {
@@ -256,7 +263,12 @@ impl Placement {
     }
 
     pub fn status_text(&self) -> String {
-        if !self.reason.is_empty() && matches!(self.state, PlacementState::Blocked | PlacementState::Unavailable) {
+        if !self.reason.is_empty()
+            && matches!(
+                self.state,
+                PlacementState::Blocked | PlacementState::Unavailable
+            )
+        {
             format!("{}: {}", self.state_word(), self.reason)
         } else {
             self.state_word().to_owned()
@@ -289,17 +301,28 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    const HELI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../samples/helicopter/helicopter.mpd");
+    const HELI: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../samples/helicopter/helicopter.mpd"
+    );
 
     #[test]
     fn return_does_nothing_unless_placeable() {
         let mut s = Session::new();
         s.open(Path::new(HELI)).unwrap();
         let n = s.piece_count();
-        let part = PartMatch { name: "3001.dat".into(), description: "Brick 2 x 4".into(), category: "Brick".into() };
+        let part = PartMatch {
+            name: "3001.dat".into(),
+            description: "Brick 2 x 4".into(),
+            category: "Brick".into(),
+        };
         let mut p = Placement {
             part,
-            input: PlacementInput { part: "3001.dat".into(), color: 4, ..Default::default() },
+            input: PlacementInput {
+                part: "3001.dat".into(),
+                color: 4,
+                ..Default::default()
+            },
             at: Vec2::new(100.0, 100.0),
             request: 7,
             generation: s.generation(),
@@ -324,7 +347,10 @@ mod tests {
                 ..Default::default()
             };
             assert_eq!(p.poll_with(preview, &s), None);
-            assert!(!p.awaiting(), "awaiting should be cleared after non-placeable answer");
+            assert!(
+                !p.awaiting(),
+                "awaiting should be cleared after non-placeable answer"
+            );
             assert_eq!(s.piece_count(), n);
         }
     }

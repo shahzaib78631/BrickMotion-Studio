@@ -40,13 +40,26 @@ impl KeyChannel {
     }
 
     pub fn from_raw(v: i32) -> KeyChannel {
-        usize::try_from(v).ok().and_then(|i| Self::ALL.get(i).copied()).unwrap_or(KeyChannel::PositionX)
+        usize::try_from(v)
+            .ok()
+            .and_then(|i| Self::ALL.get(i).copied())
+            .unwrap_or(KeyChannel::PositionX)
     }
 
     /// The Swift app's property titles.
     pub fn title(self) -> &'static str {
-        ["Position X", "Position Y", "Position Z", "Rotation X", "Rotation Y", "Rotation Z", "Scale X", "Scale Y", "Scale Z", "Visibility"]
-            [self as usize]
+        [
+            "Position X",
+            "Position Y",
+            "Position Z",
+            "Rotation X",
+            "Rotation Y",
+            "Rotation Z",
+            "Scale X",
+            "Scale Y",
+            "Scale Z",
+            "Visibility",
+        ][self as usize]
     }
 
     /// The value's unit: studs, degrees, a factor, or none.
@@ -61,7 +74,14 @@ impl KeyChannel {
 
     /// The value with no key (scale 1, everything else 0).
     pub fn default_value(self) -> f64 {
-        if matches!(self, KeyChannel::ScaleX | KeyChannel::ScaleY | KeyChannel::ScaleZ) { 1.0 } else { 0.0 }
+        if matches!(
+            self,
+            KeyChannel::ScaleX | KeyChannel::ScaleY | KeyChannel::ScaleZ
+        ) {
+            1.0
+        } else {
+            0.0
+        }
     }
 }
 
@@ -74,7 +94,11 @@ pub enum Interpolation {
 }
 
 impl Interpolation {
-    pub const ALL: [Interpolation; 3] = [Interpolation::Smooth, Interpolation::Linear, Interpolation::Hold];
+    pub const ALL: [Interpolation; 3] = [
+        Interpolation::Smooth,
+        Interpolation::Linear,
+        Interpolation::Hold,
+    ];
 
     pub fn title(self) -> &'static str {
         ["Smooth", "Linear", "Hold"][self as usize]
@@ -99,11 +123,21 @@ pub struct Keyframe {
 
 impl Keyframe {
     pub fn new(channel: KeyChannel, frame: i32, value: f64) -> Keyframe {
-        Keyframe { channel, frame, value, interpolation: Interpolation::Smooth }
+        Keyframe {
+            channel,
+            frame,
+            value,
+            interpolation: Interpolation::Smooth,
+        }
     }
 
     fn to_raw(self) -> sys::BmKeyframe {
-        sys::BmKeyframe { channel: self.channel.raw(), frame: self.frame, value: self.value, interpolation: self.interpolation as i32 }
+        sys::BmKeyframe {
+            channel: self.channel.raw(),
+            frame: self.frame,
+            value: self.value,
+            interpolation: self.interpolation as i32,
+        }
     }
 
     fn from_raw(k: sys::BmKeyframe) -> Keyframe {
@@ -133,7 +167,14 @@ pub struct KeyScene {
 
 impl Default for KeyScene {
     fn default() -> Self {
-        KeyScene { fps: 24, first: 1, last: 250, build_linked: false, build_start: 1, build_speed: 1.0 }
+        KeyScene {
+            fps: 24,
+            first: 1,
+            last: 250,
+            build_linked: false,
+            build_start: 1,
+            build_speed: 1.0,
+        }
     }
 }
 
@@ -203,7 +244,14 @@ pub struct KeyRowPick {
 }
 
 fn raw_picks(picks: &[KeyRowPick]) -> Vec<sys::BmKeyRowPick> {
-    picks.iter().map(|p| sys::BmKeyRowPick { piece: p.piece, frame: p.frame, submodel: p.submodel }).collect()
+    picks
+        .iter()
+        .map(|p| sys::BmKeyRowPick {
+            piece: p.piece,
+            frame: p.frame,
+            submodel: p.submodel,
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -228,11 +276,20 @@ pub struct FlightPose {
 impl FlightPose {
     fn to_raw(self) -> sys::BmFlightPose {
         let [qx, qy, qz, qw] = self.rotation;
-        sys::BmFlightPose { position: self.position.to_raw(), qx, qy, qz, qw }
+        sys::BmFlightPose {
+            position: self.position.to_raw(),
+            qx,
+            qy,
+            qz,
+            qw,
+        }
     }
 
     fn from_raw(p: sys::BmFlightPose) -> FlightPose {
-        FlightPose { position: Vec3::from_raw(p.position), rotation: [p.qx, p.qy, p.qz, p.qw] }
+        FlightPose {
+            position: Vec3::from_raw(p.position),
+            rotation: [p.qx, p.qy, p.qz, p.qw],
+        }
     }
 }
 
@@ -265,13 +322,27 @@ impl Session {
                 let kn = unsafe { sys::bm_key_objects_keys(h, i, keys.as_mut_ptr(), keys.len()) };
                 keys.truncate(kn.min(r.keys));
                 let mut members = vec![0u32; r.members];
-                let mn = unsafe { sys::bm_key_objects_members(h, i, members.as_mut_ptr(), members.len()) };
+                let mn = unsafe {
+                    sys::bm_key_objects_members(h, i, members.as_mut_ptr(), members.len())
+                };
                 members.truncate(mn.min(r.members));
                 let mut frames = vec![0i32; r.markers];
                 let mut channels = vec![0usize; r.markers];
-                let k = unsafe { sys::bm_key_objects_markers(h, i, frames.as_mut_ptr(), channels.as_mut_ptr(), r.markers) };
-                let markers =
-                    frames.iter().zip(&channels).take(k.min(r.markers)).map(|(&frame, &channels)| KeyMarker { frame, channels }).collect();
+                let k = unsafe {
+                    sys::bm_key_objects_markers(
+                        h,
+                        i,
+                        frames.as_mut_ptr(),
+                        channels.as_mut_ptr(),
+                        r.markers,
+                    )
+                };
+                let markers = frames
+                    .iter()
+                    .zip(&channels)
+                    .take(k.min(r.markers))
+                    .map(|(&frame, &channels)| KeyMarker { frame, channels })
+                    .collect();
                 KeyObject {
                     piece: r.piece,
                     submodel: r.submodel,
@@ -293,25 +364,46 @@ impl Session {
     }
 
     /// Inserts or replaces keys. `continuing` grows the open drag's undo step.
-    pub fn set_keys(&self, piece: u32, keys: &[Keyframe], continuing: bool, submodel: bool) -> Changed {
+    pub fn set_keys(
+        &self,
+        piece: u32,
+        keys: &[Keyframe],
+        continuing: bool,
+        submodel: bool,
+    ) -> Changed {
         let raw = raw_keys(keys);
-        take_change(unsafe { sys::bm_session_set_keys(self.raw, piece, raw.as_ptr(), raw.len(), continuing, submodel) })
+        take_change(unsafe {
+            sys::bm_session_set_keys(
+                self.raw,
+                piece,
+                raw.as_ptr(),
+                raw.len(),
+                continuing,
+                submodel,
+            )
+        })
     }
 
     pub fn remove_keys(&self, piece: u32, keys: &[Keyframe], submodel: bool) -> Changed {
         let raw = raw_keys(keys);
-        take_change(unsafe { sys::bm_session_remove_keys(self.raw, piece, raw.as_ptr(), raw.len(), submodel) })
+        take_change(unsafe {
+            sys::bm_session_remove_keys(self.raw, piece, raw.as_ptr(), raw.len(), submodel)
+        })
     }
 
     /// Moves keys by `offset` frames. The engine does not clamp: clamp with [`key_offset_limits`].
     pub fn move_keys(&self, piece: u32, keys: &[Keyframe], offset: i32, submodel: bool) -> Changed {
         let raw = raw_keys(keys);
-        take_change(unsafe { sys::bm_session_move_keys(self.raw, piece, raw.as_ptr(), raw.len(), offset, submodel) })
+        take_change(unsafe {
+            sys::bm_session_move_keys(self.raw, piece, raw.as_ptr(), raw.len(), offset, submodel)
+        })
     }
 
     pub fn move_key_rows(&self, picks: &[KeyRowPick], offset: i32) -> Changed {
         let raw = raw_picks(picks);
-        take_change(unsafe { sys::bm_session_move_key_rows(self.raw, raw.as_ptr(), raw.len(), offset) })
+        take_change(unsafe {
+            sys::bm_session_move_key_rows(self.raw, raw.as_ptr(), raw.len(), offset)
+        })
     }
 
     pub fn remove_key_rows(&self, picks: &[KeyRowPick]) -> Changed {
@@ -321,7 +413,9 @@ impl Session {
 
     pub fn set_baked_keys(&self, piece: u32, keys: &[Keyframe]) -> Changed {
         let raw = raw_keys(keys);
-        take_change(unsafe { sys::bm_session_set_baked_keys(self.raw, piece, raw.as_ptr(), raw.len()) })
+        take_change(unsafe {
+            sys::bm_session_set_baked_keys(self.raw, piece, raw.as_ptr(), raw.len())
+        })
     }
 
     pub fn has_editable_flight_keys(&self, piece: u32) -> bool {
@@ -332,8 +426,16 @@ impl Session {
         take_change(unsafe { sys::bm_session_add_flight_path_point(self.raw, piece, frame) })
     }
 
-    pub fn set_flight_path_point(&self, piece: u32, frame: i32, at: Vec3, continuing: bool) -> Changed {
-        take_change(unsafe { sys::bm_session_set_flight_path_point(self.raw, piece, frame, at.to_raw(), continuing) })
+    pub fn set_flight_path_point(
+        &self,
+        piece: u32,
+        frame: i32,
+        at: Vec3,
+        continuing: bool,
+    ) -> Changed {
+        take_change(unsafe {
+            sys::bm_session_set_flight_path_point(self.raw, piece, frame, at.to_raw(), continuing)
+        })
     }
 
     pub fn delete_flight_path_point(&self, piece: u32, frame: i32) -> Changed {
@@ -346,7 +448,9 @@ impl Session {
 
     pub fn use_flight_in_build(&self, piece: u32, route: &[FlightPose]) -> Changed {
         let raw: Vec<sys::BmFlightPose> = route.iter().map(|p| p.to_raw()).collect();
-        take_change(unsafe { sys::bm_session_use_flight_in_build(self.raw, piece, raw.as_ptr(), raw.len()) })
+        take_change(unsafe {
+            sys::bm_session_use_flight_in_build(self.raw, piece, raw.as_ptr(), raw.len())
+        })
     }
 }
 
@@ -358,7 +462,12 @@ fn copy_points(
     let mut raw = vec![sys::BmFlightPathPoint::default(); n];
     let got = unsafe { f(h, raw.as_mut_ptr(), raw.len()) };
     raw.truncate(got.min(n));
-    raw.into_iter().map(|p| FlightPathPoint { frame: p.frame, at: Vec3::from_raw(p.at) }).collect()
+    raw.into_iter()
+        .map(|p| FlightPathPoint {
+            frame: p.frame,
+            at: Vec3::from_raw(p.at),
+        })
+        .collect()
 }
 
 impl Viewport {
@@ -373,20 +482,29 @@ impl Viewport {
         if h.is_null() {
             return None;
         }
-        let path = FlightPath { line: copy_points(h, sys::bm_flight_path_line), keys: copy_points(h, sys::bm_flight_path_keys) };
+        let path = FlightPath {
+            line: copy_points(h, sys::bm_flight_path_line),
+            keys: copy_points(h, sys::bm_flight_path_keys),
+        };
         unsafe { sys::bm_flight_path_free(h) };
         Some(path)
     }
 
     /// Where a drag from (x0, y0) to (x1, y1) moves a point, on the plane through it facing the view.
     pub fn drag_facing_view(&self, through: Vec3, x0: f64, y0: f64, x1: f64, y1: f64) -> Vec3 {
-        Vec3::from_raw(unsafe { sys::bm_viewport_drag_facing_view(self.raw, through.to_raw(), x0, y0, x1, y1) })
+        Vec3::from_raw(unsafe {
+            sys::bm_viewport_drag_facing_view(self.raw, through.to_raw(), x0, y0, x1, y1)
+        })
     }
 
     pub fn edited_flight_route(&mut self, piece: u32) -> Vec<FlightPose> {
-        let n = unsafe { sys::bm_viewport_edited_flight_route(self.raw, piece, std::ptr::null_mut(), 0) };
+        let n = unsafe {
+            sys::bm_viewport_edited_flight_route(self.raw, piece, std::ptr::null_mut(), 0)
+        };
         let mut raw = vec![sys::BmFlightPose::default(); n];
-        let got = unsafe { sys::bm_viewport_edited_flight_route(self.raw, piece, raw.as_mut_ptr(), raw.len()) };
+        let got = unsafe {
+            sys::bm_viewport_edited_flight_route(self.raw, piece, raw.as_mut_ptr(), raw.len())
+        };
         raw.truncate(got.min(n));
         raw.into_iter().map(FlightPose::from_raw).collect()
     }
@@ -414,23 +532,52 @@ pub fn flight_keys_start(scene: KeyScene, flight_start: f64) -> f64 {
 /// The three keys an Auto Key drag writes at `frame`.
 pub fn auto_key_values(tool: GizmoTool, origin: Vec3, change: Vec3, frame: i32) -> Vec<Keyframe> {
     let mut out = [sys::BmKeyframe::default(); 3];
-    let n = unsafe { sys::bm_auto_key_values(tool as i32, origin.to_raw(), change.to_raw(), frame, out.as_mut_ptr(), 3) };
-    out.iter().take(n.min(3)).map(|k| Keyframe::from_raw(*k)).collect()
+    let n = unsafe {
+        sys::bm_auto_key_values(
+            tool as i32,
+            origin.to_raw(),
+            change.to_raw(),
+            frame,
+            out.as_mut_ptr(),
+            3,
+        )
+    };
+    out.iter()
+        .take(n.min(3))
+        .map(|k| Keyframe::from_raw(*k))
+        .collect()
 }
 
 /// The piece and submodel flag an Auto Key drag keys, or None when it cannot key this selection.
-pub fn auto_key_target(session: &Session, selection: &[u32], auto_key: bool, key_submodel: Option<u32>) -> Option<(u32, bool)> {
+pub fn auto_key_target(
+    session: &Session,
+    selection: &[u32],
+    auto_key: bool,
+    key_submodel: Option<u32>,
+) -> Option<(u32, bool)> {
     let (mut piece, mut submodel) = (0u32, false);
     let ks = key_submodel.map_or(-1, i64::from);
     let ok = unsafe {
-        sys::bm_auto_key_target(session.raw, selection.as_ptr(), selection.len(), auto_key, ks, &mut piece, &mut submodel)
+        sys::bm_auto_key_target(
+            session.raw,
+            selection.as_ptr(),
+            selection.len(),
+            auto_key,
+            ks,
+            &mut piece,
+            &mut submodel,
+        )
     };
     ok.then_some((piece, submodel))
 }
 
 /// The nearest frame strictly after (or before) `frame` among the objects' markers.
 pub fn adjacent_key_frame(objects: &[KeyObject], frame: i32, after: bool) -> Option<i32> {
-    let frames: Vec<i32> = objects.iter().flat_map(|o| o.markers.iter().map(|m| m.frame)).collect();
+    let frames: Vec<i32> = objects
+        .iter()
+        .flat_map(|o| o.markers.iter().map(|m| m.frame))
+        .collect();
     let mut out = 0;
-    unsafe { sys::bm_key_adjacent_frame(frames.as_ptr(), frames.len(), frame, after, &mut out) }.then_some(out)
+    unsafe { sys::bm_key_adjacent_frame(frames.as_ptr(), frames.len(), frame, after, &mut out) }
+        .then_some(out)
 }

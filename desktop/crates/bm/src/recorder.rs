@@ -22,11 +22,19 @@ fn c_path(path: &Path) -> CString {
 impl Recorder {
     pub fn start(path: &Path, width: u32, height: u32) -> Result<Recorder, String> {
         let p = c_path(path);
-        let mut error = sys::BmString { ptr: std::ptr::null_mut(), len: 0 };
-        let raw = unsafe { sys::bm_recorder_start(p.as_ptr(), width as i32, height as i32, &mut error) };
+        let mut error = sys::BmString {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+        };
+        let raw =
+            unsafe { sys::bm_recorder_start(p.as_ptr(), width as i32, height as i32, &mut error) };
         if raw.is_null() {
             let why = take_string(error);
-            return Err(if why.is_empty() { "The recording could not start.".into() } else { why });
+            return Err(if why.is_empty() {
+                "The recording could not start.".into()
+            } else {
+                why
+            });
         }
         Ok(Recorder { raw })
     }
@@ -39,14 +47,27 @@ impl Recorder {
 
     /// Adds an RGBA frame (top row first) at `seconds`; false when it was dropped.
     pub fn append(&mut self, rgba: &[u8], width: u32, height: u32, seconds: f64) -> bool {
-        unsafe { sys::bm_recorder_append(self.raw, rgba.as_ptr(), rgba.len(), width as i32, height as i32, seconds) }
+        unsafe {
+            sys::bm_recorder_append(
+                self.raw,
+                rgba.as_ptr(),
+                rgba.len(),
+                width as i32,
+                height as i32,
+                seconds,
+            )
+        }
     }
 
     /// Finishes the file.
     pub fn finish(mut self) -> Result<(), String> {
         let raw = std::mem::replace(&mut self.raw, std::ptr::null_mut());
         let failure = take_string(unsafe { sys::bm_recorder_finish(raw) });
-        if failure.is_empty() { Ok(()) } else { Err(failure) }
+        if failure.is_empty() {
+            Ok(())
+        } else {
+            Err(failure)
+        }
     }
 }
 

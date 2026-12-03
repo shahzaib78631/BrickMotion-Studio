@@ -1,7 +1,10 @@
 // Documents through the safe wrappers: blank projects, undo, remove, lists.
 use std::path::Path;
 
-const HELI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../samples/helicopter/helicopter.mpd");
+const HELI: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../samples/helicopter/helicopter.mpd"
+);
 
 fn heli() -> bm::Session {
     let mut s = bm::Session::new();
@@ -96,28 +99,52 @@ fn struct_sizes_match() {
     assert_eq!(size(c"BmMat3"), size_of::<bm_sys::BmMat3>());
     assert_eq!(size(c"BmCamera"), size_of::<bm_sys::BmCamera>());
     assert_eq!(size(c"BmPartMatch"), size_of::<bm_sys::BmPartMatch>());
-    assert_eq!(size(c"BmPlacementInput"), size_of::<bm_sys::BmPlacementInput>());
-    assert_eq!(size(c"BmPlacementPreview"), size_of::<bm_sys::BmPlacementPreview>());
+    assert_eq!(
+        size(c"BmPlacementInput"),
+        size_of::<bm_sys::BmPlacementInput>()
+    );
+    assert_eq!(
+        size(c"BmPlacementPreview"),
+        size_of::<bm_sys::BmPlacementPreview>()
+    );
     assert_eq!(size(c"BmStepRow"), size_of::<bm_sys::BmStepRow>());
     assert_eq!(size(c"BmItemRow"), size_of::<bm_sys::BmItemRow>());
-    assert_eq!(size(c"BmPlaybackState"), size_of::<bm_sys::BmPlaybackState>());
-    assert_eq!(size(c"BmViewportPreferences"), size_of::<bm_sys::BmViewportPreferences>());
+    assert_eq!(
+        size(c"BmPlaybackState"),
+        size_of::<bm_sys::BmPlaybackState>()
+    );
+    assert_eq!(
+        size(c"BmViewportPreferences"),
+        size_of::<bm_sys::BmViewportPreferences>()
+    );
     assert_eq!(size(c"BmTimelineInfo"), size_of::<bm_sys::BmTimelineInfo>());
     assert_eq!(size(c"BmFlightRow"), size_of::<bm_sys::BmFlightRow>());
     assert_eq!(size(c"BmLaneRun"), size_of::<bm_sys::BmLaneRun>());
     assert_eq!(size(c"BmLaneStep"), size_of::<bm_sys::BmLaneStep>());
     assert_eq!(size(c"BmLaneSubmodel"), size_of::<bm_sys::BmLaneSubmodel>());
     assert_eq!(size(c"BmTimelineView"), size_of::<bm_sys::BmTimelineView>());
-    assert_eq!(size(c"BmBuildSettings"), size_of::<bm_sys::BmBuildSettings>());
-    assert_eq!(size(c"BmStagingSettings"), size_of::<bm_sys::BmStagingSettings>());
+    assert_eq!(
+        size(c"BmBuildSettings"),
+        size_of::<bm_sys::BmBuildSettings>()
+    );
+    assert_eq!(
+        size(c"BmStagingSettings"),
+        size_of::<bm_sys::BmStagingSettings>()
+    );
     assert_eq!(size(c"BmAssemblySpot"), size_of::<bm_sys::BmAssemblySpot>());
-    assert_eq!(size(c"BmAssemblyPlaneRow"), size_of::<bm_sys::BmAssemblyPlaneRow>());
+    assert_eq!(
+        size(c"BmAssemblyPlaneRow"),
+        size_of::<bm_sys::BmAssemblyPlaneRow>()
+    );
     assert_eq!(size(c"BmHeroSettings"), size_of::<bm_sys::BmHeroSettings>());
     assert_eq!(size(c"BmSnapMix"), size_of::<bm_sys::BmSnapMix>());
     assert_eq!(size(c"BmKeyframe"), size_of::<bm_sys::BmKeyframe>());
     assert_eq!(size(c"BmKeyScene"), size_of::<bm_sys::BmKeyScene>());
     assert_eq!(size(c"BmKeyRowPick"), size_of::<bm_sys::BmKeyRowPick>());
-    assert_eq!(size(c"BmFlightPathPoint"), size_of::<bm_sys::BmFlightPathPoint>());
+    assert_eq!(
+        size(c"BmFlightPathPoint"),
+        size_of::<bm_sys::BmFlightPathPoint>()
+    );
     assert_eq!(size(c"BmFlightPose"), size_of::<bm_sys::BmFlightPose>());
     assert_eq!(size(c"BmKeyObjectRow"), size_of::<bm_sys::BmKeyObjectRow>());
     assert_eq!(size(c"BmSceneCamera"), size_of::<bm_sys::BmSceneCamera>());
@@ -130,10 +157,19 @@ fn struct_sizes_match() {
     assert_eq!(size(c"BmCameraKey"), size_of::<bm_sys::BmCameraKey>());
     assert_eq!(size(c"BmCameraMove"), size_of::<bm_sys::BmCameraMove>());
     assert_eq!(size(c"BmCameraPreset"), size_of::<bm_sys::BmCameraPreset>());
-    assert_eq!(size(c"BmCameraClockInfo"), size_of::<bm_sys::BmCameraClockInfo>());
+    assert_eq!(
+        size(c"BmCameraClockInfo"),
+        size_of::<bm_sys::BmCameraClockInfo>()
+    );
     assert_eq!(size(c"BmMotionFields"), size_of::<bm_sys::BmMotionFields>());
-    assert_eq!(size(c"BmFlightBakeResult"), size_of::<bm_sys::BmFlightBakeResult>());
-    assert_eq!(size(c"BmMotionContact"), size_of::<bm_sys::BmMotionContact>());
+    assert_eq!(
+        size(c"BmFlightBakeResult"),
+        size_of::<bm_sys::BmFlightBakeResult>()
+    );
+    assert_eq!(
+        size(c"BmMotionContact"),
+        size_of::<bm_sys::BmMotionContact>()
+    );
     assert_eq!(size(c"BmJointRow"), size_of::<bm_sys::BmJointRow>());
     assert_eq!(size(c"nope"), 0);
 }

@@ -50,7 +50,9 @@ fn white(i: Icon) -> &'static [u8] {
 }
 
 pub fn image(i: Icon, size: f32, tint: Color32) -> Image<'static> {
-    Image::from_bytes(format!("bytes://icon/{}.svg", i.name()), white(i)).fit_to_exact_size(Vec2::splat(size)).tint(tint)
+    Image::from_bytes(format!("bytes://icon/{}.svg", i.name()), white(i))
+        .fit_to_exact_size(Vec2::splat(size))
+        .tint(tint)
 }
 
 pub fn icon(ui: &mut Ui, i: Icon, size: f32, tint: Color32) -> Response {

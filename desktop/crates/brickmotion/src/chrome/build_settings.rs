@@ -1,10 +1,13 @@
 //! Build Settings Properties page (m4-rulings.md: v2 page with v3 Pace inset group).
 use bm::settings::{BuildOrder, BuildSettings, FlightShape};
-use egui::{Align2, CornerRadius, FontId, Frame, Margin, Rect, RichText, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use egui::{
+    Align2, CornerRadius, FontId, Frame, Margin, Rect, RichText, Sense, Stroke, Ui, WidgetInfo,
+    pos2, vec2,
+};
 
 use super::widgets::{
-    SliderEvent, disclosure, footnote, hairline, inset_group, page_footer, parse_number, secondary_button,
-    section_header, segmented, slider_row, switch_row,
+    SliderEvent, disclosure, footnote, hairline, inset_group, page_footer, parse_number,
+    secondary_button, section_header, segmented, slider_row, switch_row,
 };
 use crate::BrickMotionApp;
 use crate::theme::Theme;
@@ -84,7 +87,11 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
 
     let steps_count = app.steps.len();
     let parts_count = app.piece_count();
-    let build_dur = if app.transport.ready() { app.transport.build_duration() } else { 0.0 };
+    let build_dur = if app.transport.ready() {
+        app.transport.build_duration()
+    } else {
+        0.0
+    };
 
     let mut commit_settings: Option<BuildSettings> = None;
     let mut still_dragging = false;
@@ -114,9 +121,11 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                         ui.add_space(4.0);
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::BOTTOM), |ui| {
                             ui.label(
-                                RichText::new(format!("build · {steps_count} steps · {parts_count} parts"))
-                                    .size(11.5)
-                                    .color(t.text3),
+                                RichText::new(format!(
+                                    "build · {steps_count} steps · {parts_count} parts"
+                                ))
+                                .size(11.5)
+                                .color(t.text3),
                             );
                         });
                     });
@@ -137,20 +146,22 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
             section_header(ui, &t, "Pace", None);
             inset_group(ui, |ui| {
                 let mut preset = pace_preset(draft);
-                Frame::NONE.inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
-                    if segmented(
-                        ui,
-                        &t,
-                        "pace-preset",
-                        &["Relaxed", "Standard", "Quick", "Custom"],
-                        &mut preset,
-                        pace_enabled,
-                    ) && preset < 3
-                    {
-                        apply_pace_preset(draft, preset);
-                        commit_settings = Some(*draft);
-                    }
-                });
+                Frame::NONE
+                    .inner_margin(Margin::symmetric(12, 8))
+                    .show(ui, |ui| {
+                        if segmented(
+                            ui,
+                            &t,
+                            "pace-preset",
+                            &["Relaxed", "Standard", "Quick", "Custom"],
+                            &mut preset,
+                            pace_enabled,
+                        ) && preset < 3
+                        {
+                            apply_pace_preset(draft, preset);
+                            commit_settings = Some(*draft);
+                        }
+                    });
                 hairline(ui);
 
                 let before_flight = draft.flight_seconds();
@@ -219,12 +230,19 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                 }
             });
             if pace_enabled {
-                footnote(ui, &t, "Re-times the build straight away. Motion's flight time scales each flight.");
+                footnote(
+                    ui,
+                    &t,
+                    "Re-times the build straight away. Motion's flight time scales each flight.",
+                );
             } else {
                 footnote(
                     ui,
                     &t,
-                    &format!("The {:.0} s video length sets each flight and step hold.", draft.video_seconds),
+                    &format!(
+                        "The {:.0} s video length sets each flight and step hold.",
+                        draft.video_seconds
+                    ),
                 );
             }
 
@@ -268,30 +286,44 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                 hairline(ui);
 
                 // Flight path segmented control
-                let flight_resp = Frame::NONE.inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 7.0;
-                    let fg = if native_on { t.text1 } else { t.text3 };
-                    ui.label(RichText::new("Flight path").size(12.5).color(fg));
-                    let mut fi = match draft.flight {
-                        FlightShape::Automatic => 0,
-                        FlightShape::Web => 1,
-                        FlightShape::Arc => 2,
-                    };
-                    if segmented(ui, &t, "bs-flight-shape", &["Automatic", "Web", "Arc"], &mut fi, native_on) {
-                        draft.flight = match fi {
-                            1 => FlightShape::Web,
-                            2 => FlightShape::Arc,
-                            _ => FlightShape::Automatic,
-                        };
-                        commit_settings = Some(*draft);
-                    }
-                    let help = match draft.flight {
-                        FlightShape::Automatic => "Picks the cleanest path around already-placed parts.",
-                        FlightShape::Web => "Routes around obstacles through clear corridors.",
-                        FlightShape::Arc => "Lifts parts over the model in a smooth arc.",
-                    };
-                    ui.label(RichText::new(help).size(11.0).color(t.text3));
-                });
+                let flight_resp =
+                    Frame::NONE
+                        .inner_margin(Margin::symmetric(12, 10))
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 7.0;
+                            let fg = if native_on { t.text1 } else { t.text3 };
+                            ui.label(RichText::new("Flight path").size(12.5).color(fg));
+                            let mut fi = match draft.flight {
+                                FlightShape::Automatic => 0,
+                                FlightShape::Web => 1,
+                                FlightShape::Arc => 2,
+                            };
+                            if segmented(
+                                ui,
+                                &t,
+                                "bs-flight-shape",
+                                &["Automatic", "Web", "Arc"],
+                                &mut fi,
+                                native_on,
+                            ) {
+                                draft.flight = match fi {
+                                    1 => FlightShape::Web,
+                                    2 => FlightShape::Arc,
+                                    _ => FlightShape::Automatic,
+                                };
+                                commit_settings = Some(*draft);
+                            }
+                            let help = match draft.flight {
+                                FlightShape::Automatic => {
+                                    "Picks the cleanest path around already-placed parts."
+                                }
+                                FlightShape::Web => {
+                                    "Routes around obstacles through clear corridors."
+                                }
+                                FlightShape::Arc => "Lifts parts over the model in a smooth arc.",
+                            };
+                            ui.label(RichText::new(help).size(11.0).color(t.text3));
+                        });
                 if app.build_settings.scroll_to_flights {
                     flight_resp.response.scroll_to_me(Some(egui::Align::Center));
                     app.build_settings.scroll_to_flights = false;
@@ -299,108 +331,152 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
             });
 
             inset_group(ui, |ui| {
-                Frame::NONE.inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 7.0;
-                    ui.label(RichText::new("Join parts").size(12.5).color(t.text1));
-                    let mut at = usize::from(draft.join_at_model);
-                    if segmented(ui, &t, "bs-join", &["At the Side", "At the Model"], &mut at, !draft.standard_planner) {
-                        draft.join_at_model = at == 1;
-                        commit_settings = Some(*draft);
-                    }
-                    let help = if draft.join_at_model {
-                        "Parts that go in together are joined just in front of their place."
-                    } else {
-                        "Parts that go in together are joined on the floor beside the model."
-                    };
-                    ui.label(RichText::new(help).size(11.0).color(t.text3));
-                });
+                Frame::NONE
+                    .inner_margin(Margin::symmetric(12, 10))
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 7.0;
+                        ui.label(RichText::new("Join parts").size(12.5).color(t.text1));
+                        let mut at = usize::from(draft.join_at_model);
+                        if segmented(
+                            ui,
+                            &t,
+                            "bs-join",
+                            &["At the Side", "At the Model"],
+                            &mut at,
+                            !draft.standard_planner,
+                        ) {
+                            draft.join_at_model = at == 1;
+                            commit_settings = Some(*draft);
+                        }
+                        let help = if draft.join_at_model {
+                            "Parts that go in together are joined just in front of their place."
+                        } else {
+                            "Parts that go in together are joined on the floor beside the model."
+                        };
+                        ui.label(RichText::new(help).size(11.0).color(t.text3));
+                    });
             });
 
             // 4. Advanced (folded)
-            disclosure(ui, &t, "bs-advanced", "Advanced", "Planner, clearance, grown units", false, |ui| {
-                inset_group(ui, |ui| {
-                    Frame::NONE.inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 7.0;
-                        ui.label(RichText::new("Planner").size(12.5).color(t.text1));
-                        let mut pi = usize::from(draft.standard_planner);
-                        if segmented(ui, &t, "bs-planner", &["Native", "Standard"], &mut pi, true) {
-                            draft.standard_planner = pi == 1;
+            disclosure(
+                ui,
+                &t,
+                "bs-advanced",
+                "Advanced",
+                "Planner, clearance, grown units",
+                false,
+                |ui| {
+                    inset_group(ui, |ui| {
+                        Frame::NONE
+                            .inner_margin(Margin::symmetric(12, 10))
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 7.0;
+                                ui.label(RichText::new("Planner").size(12.5).color(t.text1));
+                                let mut pi = usize::from(draft.standard_planner);
+                                if segmented(
+                                    ui,
+                                    &t,
+                                    "bs-planner",
+                                    &["Native", "Standard"],
+                                    &mut pi,
+                                    true,
+                                ) {
+                                    draft.standard_planner = pi == 1;
+                                    commit_settings = Some(*draft);
+                                }
+                            });
+                        hairline(ui);
+
+                        let native_now = !draft.standard_planner;
+                        match slider_row(
+                            ui,
+                            &t,
+                            "bs-clearance",
+                            "Clearance",
+                            &mut draft.clearance,
+                            4.0..=200.0,
+                            4.0,
+                            |v| format!("{v:.0} LDU"),
+                            parse_number,
+                            native_now,
+                        ) {
+                            SliderEvent::Changing => still_dragging = true,
+                            SliderEvent::Committed(_) => commit_settings = Some(*draft),
+                            SliderEvent::None => {}
+                        }
+                        hairline(ui);
+
+                        let arc_on = native_now && draft.flight == FlightShape::Arc;
+                        match slider_row(
+                            ui,
+                            &t,
+                            "bs-corner",
+                            "Corner rounding",
+                            &mut draft.corner,
+                            0.0..=80.0,
+                            2.0,
+                            |v| format!("{v:.0} LDU"),
+                            parse_number,
+                            arc_on,
+                        ) {
+                            SliderEvent::Changing => still_dragging = true,
+                            SliderEvent::Committed(_) => commit_settings = Some(*draft),
+                            SliderEvent::None => {}
+                        }
+                        hairline(ui);
+
+                        if switch_row(
+                            ui,
+                            &t,
+                            "Split grown units",
+                            &mut draft.clean_grown_units,
+                            native_now,
+                        ) {
+                            commit_settings = Some(*draft);
+                        }
+                        hairline(ui);
+
+                        if switch_row(
+                            ui,
+                            &t,
+                            "Animate flagged parts",
+                            &mut draft.animate_flagged,
+                            native_now,
+                        ) {
                             commit_settings = Some(*draft);
                         }
                     });
-                    hairline(ui);
-
-                    let native_now = !draft.standard_planner;
-                    match slider_row(
-                        ui,
-                        &t,
-                        "bs-clearance",
-                        "Clearance",
-                        &mut draft.clearance,
-                        4.0..=200.0,
-                        4.0,
-                        |v| format!("{v:.0} LDU"),
-                        parse_number,
-                        native_now,
-                    ) {
-                        SliderEvent::Changing => still_dragging = true,
-                        SliderEvent::Committed(_) => commit_settings = Some(*draft),
-                        SliderEvent::None => {}
-                    }
-                    hairline(ui);
-
-                    let arc_on = native_now && draft.flight == FlightShape::Arc;
-                    match slider_row(
-                        ui,
-                        &t,
-                        "bs-corner",
-                        "Corner rounding",
-                        &mut draft.corner,
-                        0.0..=80.0,
-                        2.0,
-                        |v| format!("{v:.0} LDU"),
-                        parse_number,
-                        arc_on,
-                    ) {
-                        SliderEvent::Changing => still_dragging = true,
-                        SliderEvent::Committed(_) => commit_settings = Some(*draft),
-                        SliderEvent::None => {}
-                    }
-                    hairline(ui);
-
-                    if switch_row(ui, &t, "Split grown units", &mut draft.clean_grown_units, native_now) {
-                        commit_settings = Some(*draft);
-                    }
-                    hairline(ui);
-
-                    if switch_row(ui, &t, "Animate flagged parts", &mut draft.animate_flagged, native_now) {
-                        commit_settings = Some(*draft);
-                    }
-                });
-            });
+                },
+            );
 
             ui.add_space(12.0);
         });
 
     // 5. Footer
     page_footer(ui, &t, |ui| {
-        ui.label(RichText::new("Saved with the project").size(11.0).color(t.text3));
+        ui.label(
+            RichText::new("Saved with the project")
+                .size(11.0)
+                .color(t.text3),
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let defaults = BuildSettings {
                 video_seconds: app.build_settings.draft.video_seconds,
                 ..BuildSettings::default()
             };
-            let is_default = (app.build_settings.draft.pieces_per_second - defaults.pieces_per_second).abs() < 1e-4
-                && (app.build_settings.draft.gap - defaults.gap).abs() < 1e-4
-                && (app.build_settings.draft.step_pause - defaults.step_pause).abs() < 1e-4
-                && app.build_settings.draft.order == defaults.order
-                && app.build_settings.draft.flight == defaults.flight
-                && app.build_settings.draft.standard_planner == defaults.standard_planner
-                && (app.build_settings.draft.clearance - defaults.clearance).abs() < 1e-4
-                && (app.build_settings.draft.corner - defaults.corner).abs() < 1e-4
-                && app.build_settings.draft.clean_grown_units == defaults.clean_grown_units
-                && app.build_settings.draft.animate_flagged == defaults.animate_flagged
-                && app.build_settings.draft.join_at_model == defaults.join_at_model;
+            let is_default =
+                (app.build_settings.draft.pieces_per_second - defaults.pieces_per_second).abs()
+                    < 1e-4
+                    && (app.build_settings.draft.gap - defaults.gap).abs() < 1e-4
+                    && (app.build_settings.draft.step_pause - defaults.step_pause).abs() < 1e-4
+                    && app.build_settings.draft.order == defaults.order
+                    && app.build_settings.draft.flight == defaults.flight
+                    && app.build_settings.draft.standard_planner == defaults.standard_planner
+                    && (app.build_settings.draft.clearance - defaults.clearance).abs() < 1e-4
+                    && (app.build_settings.draft.corner - defaults.corner).abs() < 1e-4
+                    && app.build_settings.draft.clean_grown_units == defaults.clean_grown_units
+                    && app.build_settings.draft.animate_flagged == defaults.animate_flagged
+                    && app.build_settings.draft.join_at_model == defaults.join_at_model;
             if secondary_button(ui, &t, "Restore Defaults", !is_default).clicked() {
                 app.build_settings.draft = defaults;
                 commit_settings = Some(defaults);
@@ -420,7 +496,8 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
         let c = app.doc.session().set_build_settings(&next);
         app.edited(c);
         app.build_settings.draft = app.doc.session().build_settings();
-        app.build_settings.synced = Some((app.doc.session().generation(), app.doc.session().version()));
+        app.build_settings.synced =
+            Some((app.doc.session().generation(), app.doc.session().version()));
     }
 }
 
@@ -451,9 +528,11 @@ fn paint_rhythm_bar(ui: &mut Ui, t: &Theme, flight_s: f64, gap_s: f64, hold_s: f
         }
     }
     ui.label(
-        RichText::new(format!("Flight {flight_s:.2} s · Gap {gap_s:.2} s · Hold {hold_s:.2} s"))
-            .size(10.5)
-            .color(t.text3),
+        RichText::new(format!(
+            "Flight {flight_s:.2} s · Gap {gap_s:.2} s · Hold {hold_s:.2} s"
+        ))
+        .size(10.5)
+        .color(t.text3),
     );
 }
 
@@ -470,7 +549,11 @@ fn order_card(
 ) -> bool {
     let (rect, resp) = ui.allocate_exact_size(
         vec2(width, 92.0),
-        if enabled { Sense::click() } else { Sense::hover() },
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
     );
     resp.widget_info(|| WidgetInfo::selected(egui::Role::RadioButton, enabled, selected, title));
     let fill = if selected {
@@ -485,7 +568,13 @@ fn order_card(
     } else {
         Stroke::new(0.5, t.ink(18))
     };
-    ui.painter().rect(rect, CornerRadius::same(7), fill, stroke, egui::StrokeKind::Inside);
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(7),
+        fill,
+        stroke,
+        egui::StrokeKind::Inside,
+    );
 
     // Mini illustration (top 40 px): stacked bricks + direction arrow.
     let cx = rect.center().x;
@@ -497,29 +586,85 @@ fn order_card(
     let top_y = rect.top() + 12.0;
     if take_apart {
         // Top brick lifted upward + base bricks below.
-        ui.painter().rect_filled(Rect::from_center_size(pos2(cx - 8.0, top_y + 4.0), vec2(26.0, 7.0)), 1.5, brick_fill);
-        ui.painter().rect_filled(Rect::from_center_size(pos2(cx - 8.0, top_y + 18.0), vec2(28.0, 7.0)), 1.5, brick_fill);
-        ui.painter().rect_filled(Rect::from_center_size(pos2(cx - 8.0, top_y + 27.0), vec2(32.0, 7.0)), 1.5, brick_fill);
+        ui.painter().rect_filled(
+            Rect::from_center_size(pos2(cx - 8.0, top_y + 4.0), vec2(26.0, 7.0)),
+            1.5,
+            brick_fill,
+        );
+        ui.painter().rect_filled(
+            Rect::from_center_size(pos2(cx - 8.0, top_y + 18.0), vec2(28.0, 7.0)),
+            1.5,
+            brick_fill,
+        );
+        ui.painter().rect_filled(
+            Rect::from_center_size(pos2(cx - 8.0, top_y + 27.0), vec2(32.0, 7.0)),
+            1.5,
+            brick_fill,
+        );
         // Up arrow on right.
         let ax = cx + 18.0;
-        let line_c = if selected && enabled { t.accent } else { t.text3 };
-        ui.painter().line_segment([pos2(ax, top_y + 27.0), pos2(ax, top_y + 4.0)], Stroke::new(1.5, line_c));
-        ui.painter().line_segment([pos2(ax - 3.5, top_y + 8.0), pos2(ax, top_y + 4.0)], Stroke::new(1.5, line_c));
-        ui.painter().line_segment([pos2(ax + 3.5, top_y + 8.0), pos2(ax, top_y + 4.0)], Stroke::new(1.5, line_c));
+        let line_c = if selected && enabled {
+            t.accent
+        } else {
+            t.text3
+        };
+        ui.painter().line_segment(
+            [pos2(ax, top_y + 27.0), pos2(ax, top_y + 4.0)],
+            Stroke::new(1.5, line_c),
+        );
+        ui.painter().line_segment(
+            [pos2(ax - 3.5, top_y + 8.0), pos2(ax, top_y + 4.0)],
+            Stroke::new(1.5, line_c),
+        );
+        ui.painter().line_segment(
+            [pos2(ax + 3.5, top_y + 8.0), pos2(ax, top_y + 4.0)],
+            Stroke::new(1.5, line_c),
+        );
     } else {
         // Bottom base solid, middle + top descending from above.
-        ui.painter().rect_filled(Rect::from_center_size(pos2(cx - 8.0, top_y + 27.0), vec2(32.0, 7.0)), 1.5, brick_fill);
-        ui.painter().rect_filled(Rect::from_center_size(pos2(cx - 8.0, top_y + 18.0), vec2(28.0, 7.0)), 1.5, brick_fill);
-        ui.painter().rect_filled(Rect::from_center_size(pos2(cx - 8.0, top_y + 6.0), vec2(22.0, 7.0)), 1.5, brick_fill);
+        ui.painter().rect_filled(
+            Rect::from_center_size(pos2(cx - 8.0, top_y + 27.0), vec2(32.0, 7.0)),
+            1.5,
+            brick_fill,
+        );
+        ui.painter().rect_filled(
+            Rect::from_center_size(pos2(cx - 8.0, top_y + 18.0), vec2(28.0, 7.0)),
+            1.5,
+            brick_fill,
+        );
+        ui.painter().rect_filled(
+            Rect::from_center_size(pos2(cx - 8.0, top_y + 6.0), vec2(22.0, 7.0)),
+            1.5,
+            brick_fill,
+        );
         let ax = cx + 18.0;
-        let line_c = if selected && enabled { t.accent } else { t.text3 };
-        ui.painter().line_segment([pos2(ax, top_y + 4.0), pos2(ax, top_y + 27.0)], Stroke::new(1.5, line_c));
-        ui.painter().line_segment([pos2(ax - 3.5, top_y + 23.0), pos2(ax, top_y + 27.0)], Stroke::new(1.5, line_c));
-        ui.painter().line_segment([pos2(ax + 3.5, top_y + 23.0), pos2(ax, top_y + 27.0)], Stroke::new(1.5, line_c));
+        let line_c = if selected && enabled {
+            t.accent
+        } else {
+            t.text3
+        };
+        ui.painter().line_segment(
+            [pos2(ax, top_y + 4.0), pos2(ax, top_y + 27.0)],
+            Stroke::new(1.5, line_c),
+        );
+        ui.painter().line_segment(
+            [pos2(ax - 3.5, top_y + 23.0), pos2(ax, top_y + 27.0)],
+            Stroke::new(1.5, line_c),
+        );
+        ui.painter().line_segment(
+            [pos2(ax + 3.5, top_y + 23.0), pos2(ax, top_y + 27.0)],
+            Stroke::new(1.5, line_c),
+        );
     }
 
     let title_fg = if enabled { t.text1 } else { t.text3 };
-    ui.painter().text(pos2(rect.left() + 8.0, rect.top() + 54.0), Align2::LEFT_CENTER, title, FontId::proportional(12.0), title_fg);
+    ui.painter().text(
+        pos2(rect.left() + 8.0, rect.top() + 54.0),
+        Align2::LEFT_CENTER,
+        title,
+        FontId::proportional(12.0),
+        title_fg,
+    );
     ui.painter().text(
         pos2(rect.left() + 8.0, rect.top() + 73.0),
         Align2::LEFT_CENTER,

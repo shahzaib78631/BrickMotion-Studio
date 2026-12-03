@@ -206,10 +206,18 @@ pub struct AssemblySpot {
 
 impl AssemblySpot {
     pub(crate) fn from_raw(r: sys::BmAssemblySpot) -> Self {
-        Self { x: r.x, z: r.z, angle: r.angle }
+        Self {
+            x: r.x,
+            z: r.z,
+            angle: r.angle,
+        }
     }
     pub(crate) fn to_raw(self) -> sys::BmAssemblySpot {
-        sys::BmAssemblySpot { x: self.x, z: self.z, angle: self.angle }
+        sys::BmAssemblySpot {
+            x: self.x,
+            z: self.z,
+            angle: self.angle,
+        }
     }
 }
 
@@ -285,7 +293,12 @@ impl AssemblyPlanesState {
             })
             .collect();
         unsafe { sys::bm_assembly_planes_free(h) };
-        Self { rows, loose_pieces_follow, show_model_at_spot, focused_is_root }
+        Self {
+            rows,
+            loose_pieces_follow,
+            show_model_at_spot,
+            focused_is_root,
+        }
     }
 }
 
@@ -462,12 +475,19 @@ pub fn snap_mix_preset(name: &str) -> SnapMix {
 }
 
 /// Renders one example snap WAV to `file`. Safe to call on a worker thread.
-pub fn write_snap_preview(mix: &SnapMix, example: SnapExample, recordings: &Path, file: &Path) -> bool {
+pub fn write_snap_preview(
+    mix: &SnapMix,
+    example: SnapExample,
+    recordings: &Path,
+    file: &Path,
+) -> bool {
     let Ok(rec) = CString::new(recordings.to_string_lossy().as_bytes()) else {
         return false;
     };
     let Ok(dst) = CString::new(file.to_string_lossy().as_bytes()) else {
         return false;
     };
-    unsafe { sys::bm_write_snap_preview(mix.to_raw(), example.to_raw(), rec.as_ptr(), dst.as_ptr()) }
+    unsafe {
+        sys::bm_write_snap_preview(mix.to_raw(), example.to_raw(), rec.as_ptr(), dst.as_ptr())
+    }
 }

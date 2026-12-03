@@ -9,7 +9,10 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 
 const CAR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../samples/8880-1.mpd");
-const HELI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../samples/helicopter/helicopter.mpd");
+const HELI: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../samples/helicopter/helicopter.mpd"
+);
 
 fn harness_for(path: &str) -> Harness<'static, BrickMotionApp> {
     let p = path.to_owned();
@@ -28,7 +31,8 @@ fn harness_for(path: &str) -> Harness<'static, BrickMotionApp> {
 #[test]
 fn steps_tab_lists_steps() {
     let mut h = harness_for(CAR);
-    h.get_by_role_and_label(egui::accesskit::Role::Tab, "Steps").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Tab, "Steps")
+        .click();
     h.run_steps(2);
     assert!(h.state().session().steps().len() >= 2);
     assert!(h.query_by_label("Step 1").is_some());
@@ -38,7 +42,8 @@ fn steps_tab_lists_steps() {
 #[test]
 fn clicking_a_step_selects_its_pieces() {
     let mut h = harness_for(CAR);
-    h.get_by_role_and_label(egui::accesskit::Role::Tab, "Steps").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Tab, "Steps")
+        .click();
     h.run_steps(2);
     h.get_by_label("Step 1").click();
     h.run_steps(2);
@@ -66,10 +71,16 @@ fn gather_selection_moves_pieces_to_the_chosen_step() {
     let mut h = harness_for(CAR);
     let item1 = h.state().session().step_items(1)[0].pieces.clone();
     let before = h.state().session().pieces_of_step(0).len();
-    h.state_mut().doc.session().select(&item1, bm::SelectMode::Replace);
+    h.state_mut()
+        .doc
+        .session()
+        .select(&item1, bm::SelectMode::Replace);
     h.state_mut().edit.step = Some(0);
     assert!(run(h.state_mut(), "model.to_step"));
-    assert_eq!(h.state().session().pieces_of_step(0).len(), before + item1.len());
+    assert_eq!(
+        h.state().session().pieces_of_step(0).len(),
+        before + item1.len()
+    );
 }
 
 #[test]
@@ -86,14 +97,20 @@ fn step_title_typing_is_one_undo_step() {
     assert!(h.state().steps.editor.is_none());
     assert_eq!(h.state().session().steps()[0].title, "Wheels");
     assert!(run(h.state_mut(), "edit.undo"));
-    assert!(!h.state().session().can_undo(), "typing a step title must be one undo step");
+    assert!(
+        !h.state().session().can_undo(),
+        "typing a step title must be one undo step"
+    );
     assert_eq!(h.state().session().steps()[0].title, orig);
 }
 
 #[test]
 fn typing_in_step_title_does_not_edit() {
     let mut h = harness_for(CAR);
-    h.state_mut().doc.session().select(&[0], bm::SelectMode::Replace);
+    h.state_mut()
+        .doc
+        .session()
+        .select(&[0], bm::SelectMode::Replace);
     let piece_before = h.state().session().copy(&[0]);
     h.state_mut().edit.step = Some(0);
     assert!(run(h.state_mut(), "step.edit"));
@@ -103,13 +120,18 @@ fn typing_in_step_title_does_not_edit() {
     h.get_by_label("Done").click();
     h.run_steps(2);
     assert_eq!(h.state().session().steps()[0].title, "eqrc");
-    assert_eq!(h.state().session().copy(&[0]), piece_before, "typing eqrc in step title must not move/clone/turn piece 0");
+    assert_eq!(
+        h.state().session().copy(&[0]),
+        piece_before,
+        "typing eqrc in step title must not move/clone/turn piece 0"
+    );
 }
 
 #[test]
 fn parts_tab_counts_parts() {
     let mut h = harness_for(HELI);
-    h.get_by_role_and_label(egui::accesskit::Role::Tab, "Parts").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Tab, "Parts")
+        .click();
     h.run_steps(2);
     let total: usize = h.state().parts.rows().iter().map(|r| r.pieces.len()).sum();
     assert_eq!(total, h.state().piece_count());
@@ -128,7 +150,12 @@ fn parts_tab_counts_parts() {
 fn click(h: &mut Harness<'static, BrickMotionApp>, pos: Pos2) {
     h.event(Event::PointerMoved(pos));
     for pressed in [true, false] {
-        h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+        h.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
     }
 }
 
@@ -141,7 +168,11 @@ fn new_parts_go_into_the_chosen_step() {
     h.state_mut().edit.step = Some(0);
     let before = h.state().session().pieces_of_step(0).len();
     let centre = h.state().viewport_rect().unwrap().center();
-    let brick = PartMatch { name: "3001.dat".into(), description: "Brick 2 x 4".into(), category: "Brick".into() };
+    let brick = PartMatch {
+        name: "3001.dat".into(),
+        description: "Brick 2 x 4".into(),
+        category: "Brick".into(),
+    };
     h.state_mut().begin_placement(brick);
 
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -151,7 +182,10 @@ fn new_parts_go_into_the_chosen_step() {
     while Instant::now() < deadline {
         h.step();
         if let Some(p) = &h.state().edit.placement
-            && !matches!(p.state, PlacementState::Inactive | PlacementState::Preparing)
+            && !matches!(
+                p.state,
+                PlacementState::Inactive | PlacementState::Preparing
+            )
         {
             if p.state.is_placeable() {
                 settled = true;
@@ -198,8 +232,14 @@ fn big_model_steps_and_parts_layout() {
         slowest_parts = slowest_parts.max(h.state().parts.last_show);
     }
     eprintln!("big model steps={slowest_steps:?}, parts={slowest_parts:?}");
-    assert!(slowest_steps < Duration::from_millis(16), "steps layout too slow: {slowest_steps:?}");
-    assert!(slowest_parts < Duration::from_millis(16), "parts layout too slow: {slowest_parts:?}");
+    assert!(
+        slowest_steps < Duration::from_millis(16),
+        "steps layout too slow: {slowest_steps:?}"
+    );
+    assert!(
+        slowest_parts < Duration::from_millis(16),
+        "parts layout too slow: {slowest_parts:?}"
+    );
 }
 
 #[test]
@@ -213,7 +253,10 @@ fn chosen_step_survives_undo_of_its_insert() {
     h.run_steps(2);
     let chosen = h.state().edit.step;
     let count = h.state().session().steps().len();
-    assert!(chosen.is_none_or(|i| i < count), "edit.step = {chosen:?} but only {count} steps");
+    assert!(
+        chosen.is_none_or(|i| i < count),
+        "edit.step = {chosen:?} but only {count} steps"
+    );
 }
 
 #[test]
@@ -227,7 +270,10 @@ fn step_editor_closes_when_its_step_goes() {
     // Delete the edited step from the menu path while its editor is open.
     assert!(run(h.state_mut(), "step.delete"));
     h.run_steps(2);
-    assert!(h.state().steps.editor.is_none(), "editor still open on a deleted step");
+    assert!(
+        h.state().steps.editor.is_none(),
+        "editor still open on a deleted step"
+    );
     assert_eq!(h.state().session().steps().len(), n - 1);
     assert!(run(h.state_mut(), "edit.undo"));
     assert_eq!(h.state().session().steps().len(), n);

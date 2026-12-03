@@ -80,10 +80,18 @@ impl History {
 
     /// Up to 8 parts used more than once, ordered by count descending then recency.
     pub fn frequent_parts(&self) -> Vec<&PartEntry> {
-        let mut indexed: Vec<(usize, &PartEntry)> =
-            self.parts.iter().enumerate().filter(|(_, p)| p.count > 1).collect();
+        let mut indexed: Vec<(usize, &PartEntry)> = self
+            .parts
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.count > 1)
+            .collect();
         indexed.sort_by(|(ia, a), (ib, b)| b.count.cmp(&a.count).then_with(|| ia.cmp(ib)));
-        indexed.into_iter().take(SECTION_LIMIT).map(|(_, p)| p).collect()
+        indexed
+            .into_iter()
+            .take(SECTION_LIMIT)
+            .map(|(_, p)| p)
+            .collect()
     }
 
     /// Records a chosen colour: newest first, no repeats, at most 8 entries.

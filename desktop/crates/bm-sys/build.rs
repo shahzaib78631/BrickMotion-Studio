@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn run(cmd: &mut Command) {
-    let status = cmd.status().unwrap_or_else(|e| panic!("could not run {cmd:?}: {e}"));
+    let status = cmd
+        .status()
+        .unwrap_or_else(|e| panic!("could not run {cmd:?}: {e}"));
     assert!(status.success(), "{cmd:?} failed with {status}");
 }
 
@@ -34,9 +36,17 @@ fn main() {
     let native = repo.join("native");
     let build = native.join("build-rust");
     if !build.join("CMakeCache.txt").exists() {
-        run(Command::new("cmake").arg("-S").arg(&native).arg("-B").arg(&build).args(["-G", "Ninja", "-DBM_APP_LIB=ON"]));
+        run(Command::new("cmake")
+            .arg("-S")
+            .arg(&native)
+            .arg("-B")
+            .arg(&build)
+            .args(["-G", "Ninja", "-DBM_APP_LIB=ON"]));
     }
-    run(Command::new("cmake").arg("--build").arg(&build).args(["--target", "bmffi"]));
+    run(Command::new("cmake")
+        .arg("--build")
+        .arg(&build)
+        .args(["--target", "bmffi"]));
 
     let lib = build.join("bmffi");
     println!("cargo:rustc-link-search=native={}", lib.display());

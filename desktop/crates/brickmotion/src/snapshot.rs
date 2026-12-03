@@ -12,10 +12,17 @@ pub fn snapshot(path: &Path, out: &Path, size: (u32, u32)) -> Result<(), String>
     }
     let (s, _) = crate::loader::open_model(path).map_err(|e| e.to_string())?;
     if s.piece_count() == 0 {
-        return Err(format!("{}: no pieces were found in this file", path.display()));
+        return Err(format!(
+            "{}: no pieces were found in this file",
+            path.display()
+        ));
     }
     let mut doc = bm::Document::new(s);
-    let no_view = if bm::metal_available() { "the 3D view could not start" } else { "this Mac has no Metal device, so nothing can be drawn" };
+    let no_view = if bm::metal_available() {
+        "the 3D view could not start"
+    } else {
+        "this Mac has no Metal device, so nothing can be drawn"
+    };
     let vp = doc.viewport().ok_or(no_view)?;
     let bg = Theme::DARK.bg1;
     vp.set_background([bg.r(), bg.g(), bg.b()].map(|c| c as f64 / 255.0));
@@ -29,8 +36,17 @@ pub fn snapshot(path: &Path, out: &Path, size: (u32, u32)) -> Result<(), String>
     let mut frame = bm::Frame::default();
     vp.read_frame(&mut frame);
     if (frame.width, frame.height) != size {
-        return Err(format!("the engine drew {}x{} instead of {}x{}", frame.width, frame.height, size.0, size.1));
+        return Err(format!(
+            "the engine drew {}x{} instead of {}x{}",
+            frame.width, frame.height, size.0, size.1
+        ));
     }
-    image::save_buffer(out, &frame.rgba, frame.width, frame.height, image::ExtendedColorType::Rgba8)
-        .map_err(|e| format!("{}: {e}", out.display()))
+    image::save_buffer(
+        out,
+        &frame.rgba,
+        frame.width,
+        frame.height,
+        image::ExtendedColorType::Rgba8,
+    )
+    .map_err(|e| format!("{}: {e}", out.display()))
 }

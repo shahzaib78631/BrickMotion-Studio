@@ -178,6 +178,23 @@ const char* movieSourceTitle(MovieSource source) {
   return "Build";
 }
 
+const char* movieDeviceTitle(MovieDevice device) {
+  switch (device) {
+    case MovieDevice::Desktop: return "Desktop";
+    case MovieDevice::IPhone: return "iPhone";
+    case MovieDevice::Android: return "Android";
+  }
+  return "Desktop";
+}
+
+bool movieDeviceAllows(MovieDevice device, MovieQuality quality) {
+  return device != MovieDevice::Android || (quality != MovieQuality::HighHevc && quality != MovieQuality::MasterHevc);
+}
+
+MovieQuality movieQualityFor(MovieDevice device, MovieQuality quality) {
+  return movieDeviceAllows(device, quality) ? quality : MovieQuality::High;
+}
+
 MovieCamera defaultMovieCamera(const Session& session, bool batch, bool hasViewportAngle) {
   if (!batch) {
     const auto scene = session.sceneCameras();
@@ -205,10 +222,11 @@ StringList movieArguments(const MovieChoice& choice) {
                        : choice.source == MovieSource::Keyframes ? "keyframes"
                                                                  : "turntable";
   StringList out{"--size", sizeText(size), "--fps", std::to_string(choice.fps), "--source", source};
-  if (choice.quality == MovieQuality::HighHevc) out.insert(out.end(), {"--codec", "hevc"});
-  else if (choice.quality == MovieQuality::MasterHevc) out.insert(out.end(), {"--codec", "hevc-master"});
-  else if (choice.quality != MovieQuality::Standard)
-    out.insert(out.end(), {"--bitrate", std::to_string(movieBitRate(size.width, size.height, choice.fps, choice.quality))});
+  const auto quality = movieQualityFor(choice.device, choice.quality);
+  if (quality == MovieQuality::HighHevc) out.insert(out.end(), {"--codec", "hevc"});
+  else if (quality == MovieQuality::MasterHevc) out.insert(out.end(), {"--codec", "hevc-master"});
+  else if (quality != MovieQuality::Standard)
+    out.insert(out.end(), {"--bitrate", std::to_string(movieBitRate(size.width, size.height, choice.fps, quality))});
   if (choice.source == MovieSource::Turntable) out.insert(out.end(), {"--duration", std::to_string(choice.turntableSeconds)});
   if (choice.standardPreview) out.push_back("--standard-preview");
   if (choice.source == MovieSource::Build && !choice.standardPreview && choice.snapAudio) out.push_back("--snap-audio");
@@ -228,7 +246,9 @@ StringList movieArguments(const MovieChoice& choice) {
 std::string movieSummary(const MovieChoice& choice) {
   std::string out = std::string(movieSourceTitle(choice.source)) + " \xC2\xB7 " +
                     sizeLabel(movieSize(choice.shape, choice.resolution)) + " \xC2\xB7 " + std::to_string(choice.fps) + " fps";
-  if (choice.quality != MovieQuality::Standard) out += std::string(" \xC2\xB7 ") + qualityTitle(choice.quality);
+  const auto quality = movieQualityFor(choice.device, choice.quality);
+  if (quality != MovieQuality::Standard) out += std::string(" \xC2\xB7 ") + qualityTitle(quality);
+  if (choice.device != MovieDevice::Desktop) out += std::string(" \xC2\xB7 ") + movieDeviceTitle(choice.device);
   if (!choice.logo.empty()) out += " \xC2\xB7 Logo";
   return out;
 }

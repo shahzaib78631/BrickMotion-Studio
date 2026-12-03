@@ -25,7 +25,9 @@ fn take_strings(h: *mut sys::BmStrings) -> Vec<String> {
         return Vec::new();
     }
     let n = unsafe { sys::bm_strings_len(h) };
-    let out = (0..n).map(|i| borrowed(unsafe { sys::bm_strings_at(h, i) })).collect();
+    let out = (0..n)
+        .map(|i| borrowed(unsafe { sys::bm_strings_at(h, i) }))
+        .collect();
     unsafe { sys::bm_strings_free(h) };
     out
 }
@@ -254,6 +256,11 @@ ordinal_enum!(
     MovieQuality { Compact, Standard, High, HighHevc, MasterHevc } default Standard
 );
 ordinal_enum!(
+    /// Where the video will be watched. Android phones often cannot play 10-bit H.265, so an
+    /// Android video is always H.264.
+    MovieDevice { Desktop, IPhone, Android } default Desktop
+);
+ordinal_enum!(
     /// Who films a video: the automatic camera, the Camera track, the viewport's heading or a
     /// saved scene camera.
     MovieCamera { Director, Track, Viewport, Saved } default Director
@@ -298,6 +305,21 @@ impl MovieQuality {
             Self::HighHevc => "High H.265",
             Self::MasterHevc => "Master H.265",
         }
+    }
+}
+
+impl MovieDevice {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Desktop => "Desktop",
+            Self::IPhone => "iPhone",
+            Self::Android => "Android",
+        }
+    }
+    /// The qualities this device plays: Android takes only the H.264 ones.
+    pub fn allows(self, quality: MovieQuality) -> bool {
+        self != Self::Android
+            || !matches!(quality, MovieQuality::HighHevc | MovieQuality::MasterHevc)
     }
 }
 
@@ -403,9 +425,25 @@ pub enum FilmCamera {
 impl crate::Viewport {
     /// Looks through an export's camera framed for `aspect`; the output frame is the middle
     /// `share` of the view's height. Until `end_film`, which puts the view back.
-    pub fn film(&mut self, camera: FilmCamera, aspect: f64, share: f64, a: ViewAngles, scene_camera: &str) {
+    pub fn film(
+        &mut self,
+        camera: FilmCamera,
+        aspect: f64,
+        share: f64,
+        a: ViewAngles,
+        scene_camera: &str,
+    ) {
         let mut keep = Keep::default();
-        unsafe { sys::bm_viewport_film(self.raw, camera as i32, aspect, share, a.to_raw(), keep.add(scene_camera)) }
+        unsafe {
+            sys::bm_viewport_film(
+                self.raw,
+                camera as i32,
+                aspect,
+                share,
+                a.to_raw(),
+                keep.add(scene_camera),
+            )
+        }
     }
 
     pub fn end_film(&mut self) {
@@ -434,6 +472,7 @@ pub struct MovieChoice {
     /// "" draws no logo.
     pub logo: String,
     pub logo_corner: LogoCorner,
+    pub device: MovieDevice,
 }
 
 impl Default for MovieChoice {
@@ -454,6 +493,7 @@ impl Default for MovieChoice {
             model_path: Vec::new(),
             logo: String::new(),
             logo_corner: LogoCorner::BottomRight,
+            device: MovieDevice::Desktop,
         }
     }
 }
@@ -486,8 +526,13 @@ impl MovieChoice {
             model_path_len: path.len(),
             logo: keep.add(&self.logo),
             logo_corner: self.logo_corner.to_raw(),
+            device: self.device.to_raw(),
         };
-        RawMovie { _keep: keep, _path: path, raw }
+        RawMovie {
+            _keep: keep,
+            _path: path,
+            raw,
+        }
     }
 }
 
@@ -555,7 +600,12 @@ pub fn default_movie_camera(session: &Session, batch: bool, has_angle: bool) -> 
     MovieCamera::from_raw(unsafe { sys::bm_default_movie_camera(session.raw, batch, has_angle) })
 }
 
-pub fn movie_allows_track(session: &Session, choice: &MovieChoice, batch: bool, focused_model_chosen: bool) -> bool {
+pub fn movie_allows_track(
+    session: &Session,
+    choice: &MovieChoice,
+    batch: bool,
+    focused_model_chosen: bool,
+) -> bool {
     let raw = choice.raw();
     unsafe { sys::bm_movie_allows_track(session.raw, raw.raw, batch, focused_model_chosen) }
 }
@@ -572,7 +622,9 @@ pub struct VideoTarget {
 pub fn submodel_video_targets(session: &Session, ids: Option<&[String]>) -> Vec<VideoTarget> {
     let mut keep = Keep::default();
     let list: Vec<*const c_char> = ids.unwrap_or(&[]).iter().map(|i| keep.add(i)).collect();
-    let h = unsafe { sys::bm_submodel_video_targets(session.raw, list.as_ptr(), list.len(), ids.is_some()) };
+    let h = unsafe {
+        sys::bm_submodel_video_targets(session.raw, list.as_ptr(), list.len(), ids.is_some())
+    };
     if h.is_null() {
         return Vec::new();
     }
@@ -609,7 +661,11 @@ pub fn stamp_logo(png: &Path, logo: &Path, corner: LogoCorner) -> Result<(), Str
     let p = keep.add(&png.to_string_lossy());
     let l = keep.add(&logo.to_string_lossy());
     let failure = take_string(unsafe { sys::bm_stamp_logo(p, l, corner.to_raw()) });
-    if failure.is_empty() { Ok(()) } else { Err(failure) }
+    if failure.is_empty() {
+        Ok(())
+    } else {
+        Err(failure)
+    }
 }
 
 /// The movie helper (`project --out file options…`): renders the movie, 0 on success.

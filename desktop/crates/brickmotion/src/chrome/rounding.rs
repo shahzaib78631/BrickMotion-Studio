@@ -30,6 +30,10 @@ pub fn section(ui: &mut Ui, t: &Theme, look: &RenderLook) -> Option<RenderLook> 
             changed |= switch_row(ui, t, label, field(&mut next), true);
         }
     });
-    footnote(ui, t, "Rounder studs, softer edges and the raised logo on every stud. Off draws the parts as plain LDraw geometry; plain studs are lighter for very large models.");
+    footnote(
+        ui,
+        t,
+        "Rounder studs, softer edges and the raised logo on every stud. Off draws the parts as plain LDraw geometry; plain studs are lighter for very large models.",
+    );
     changed.then_some(next)
 }

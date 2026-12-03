@@ -57,8 +57,30 @@ fn step_fields_typing_is_one_undo_step() {
     let s = car();
     let orig = s.steps()[0].title.clone();
     s.end_gesture();
-    assert_eq!(s.set_step_fields(0, &StepFields { title: "A".into(), ..Default::default() }, true).refused, None);
-    assert_eq!(s.set_step_fields(0, &StepFields { title: "AB".into(), ..Default::default() }, true).refused, None);
+    assert_eq!(
+        s.set_step_fields(
+            0,
+            &StepFields {
+                title: "A".into(),
+                ..Default::default()
+            },
+            true
+        )
+        .refused,
+        None
+    );
+    assert_eq!(
+        s.set_step_fields(
+            0,
+            &StepFields {
+                title: "AB".into(),
+                ..Default::default()
+            },
+            true
+        )
+        .refused,
+        None
+    );
     s.end_gesture();
     assert_eq!(s.steps()[0].title, "AB");
     s.undo();

@@ -4,10 +4,13 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use bm::Vec3;
 use bm::library::{PartMatch, common_parts, library_parts};
 use bm::motion::{HabitFit, Inspection};
-use bm::Vec3;
-use egui::{Color32, CornerRadius, Frame, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use egui::{
+    Color32, CornerRadius, Frame, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui,
+    WidgetInfo, pos2, vec2,
+};
 
 use super::float_panel::{self, Head, PanelKind};
 use super::library::short_name;
@@ -104,7 +107,11 @@ pub fn toggle(app: &mut BrickMotionApp) {
         return;
     }
     let m = app.doc.session().part_at(piece);
-    let raw = if m.description.is_empty() { &m.name } else { &m.description };
+    let raw = if m.description.is_empty() {
+        &m.name
+    } else {
+        &m.description
+    };
     app.fits.reset();
     app.fits.open = true;
     app.fits.piece = Some(piece);
@@ -123,7 +130,9 @@ fn start_search(app: &mut BrickMotionApp, query: String) {
     let key = (dkey, piece, query.clone());
     app.fits.job.cancel();
     app.fits.started = None;
-    let Some(mut inspection) = Inspection::capture(app.doc.session()) else { return };
+    let Some(mut inspection) = Inspection::capture(app.doc.session()) else {
+        return;
+    };
     let cached_habits = app
         .fits
         .cached_habits
@@ -149,7 +158,10 @@ fn start_search(app: &mut BrickMotionApp, query: String) {
             .into_iter()
             .filter_map(|fp| {
                 let part = by_name.get(&fp.name)?.clone();
-                Some(FitMatch { part, contact: fp.contact })
+                Some(FitMatch {
+                    part,
+                    contact: fp.contact,
+                })
             })
             .collect();
         if let Some(ctx) = wake {
@@ -216,7 +228,11 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect, next_top: &mut f3
         area,
         next_top,
         PanelKind::Fits,
-        Head { icon: Icon::Search, title: "", subtitle: &subtitle },
+        Head {
+            icon: Icon::Search,
+            title: "",
+            subtitle: &subtitle,
+        },
         body,
     );
     if out.close {
@@ -237,7 +253,11 @@ struct PartRow<'a> {
 
 fn part_row(ui: &mut Ui, app: &mut BrickMotionApp, row: &PartRow<'_>) -> bool {
     let t = app.theme;
-    let fill = if row.selected { t.accent_bg() } else { Color32::TRANSPARENT };
+    let fill = if row.selected {
+        t.accent_bg()
+    } else {
+        Color32::TRANSPARENT
+    };
     let inner = Frame::NONE
         .fill(fill)
         .inner_margin(Margin::symmetric(10, 6))
@@ -246,11 +266,22 @@ fn part_row(ui: &mut Ui, app: &mut BrickMotionApp, row: &PartRow<'_>) -> bool {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let (thumb_rect, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
-                ui.painter().rect(thumb_rect, 6.0, t.bg1, Stroke::new(1.0, t.border), StrokeKind::Inside);
+                ui.painter().rect(
+                    thumb_rect,
+                    6.0,
+                    t.bg1,
+                    Stroke::new(1.0, t.border),
+                    StrokeKind::Inside,
+                );
                 match app.previews.get(ui.ctx(), row.part_name, row.color) {
                     Preview::Ready(tex) => {
                         let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-                        ui.painter().image(tex.id(), thumb_rect.shrink(2.0), uv, crate::theme::NO_TINT);
+                        ui.painter().image(
+                            tex.id(),
+                            thumb_rect.shrink(2.0),
+                            uv,
+                            crate::theme::NO_TINT,
+                        );
                     }
                     Preview::Pending => {
                         icons::paint(ui, Icon::Brick, thumb_rect.shrink(10.0), 16.0, t.text3);
@@ -266,34 +297,58 @@ fn part_row(ui: &mut Ui, app: &mut BrickMotionApp, row: &PartRow<'_>) -> bool {
                 });
             });
         });
-    let resp = ui.interact(inner.response.rect, ui.make_persistent_id(row.id_salt), Sense::click());
-    resp.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, row.selected, format!("{} — {}", row.title, row.detail)));
+    let resp = ui.interact(
+        inner.response.rect,
+        ui.make_persistent_id(row.id_salt),
+        Sense::click(),
+    );
+    resp.widget_info(|| {
+        WidgetInfo::selected(
+            egui::Role::Button,
+            true,
+            row.selected,
+            format!("{} — {}", row.title, row.detail),
+        )
+    });
     if !row.selected && resp.hovered() {
-        ui.painter().rect_filled(inner.response.rect, CornerRadius::ZERO, t.ink(8));
+        ui.painter()
+            .rect_filled(inner.response.rect, CornerRadius::ZERO, t.ink(8));
     }
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
 }
 
 fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
     let t = app.theme;
 
     // Search field.
-    Frame::NONE.inner_margin(Margin { left: 12, right: 12, top: 8, bottom: 4 }).show(ui, |ui| {
-        let edit = ui.add_sized(
-            vec2(ui.available_width(), 26.0),
-            egui::TextEdit::singleline(&mut app.fits.query)
-                .hint_text("Search by part name or number"),
-        );
-        edit.widget_info(|| {
-            let mut info = WidgetInfo::labeled(egui::Role::TextInput, true, "Search by part name or number");
-            info.current_text_value = Some(app.fits.query.clone());
-            info
+    Frame::NONE
+        .inner_margin(Margin {
+            left: 12,
+            right: 12,
+            top: 8,
+            bottom: 4,
+        })
+        .show(ui, |ui| {
+            let edit = ui.add_sized(
+                vec2(ui.available_width(), 26.0),
+                egui::TextEdit::singleline(&mut app.fits.query)
+                    .hint_text("Search by part name or number"),
+            );
+            edit.widget_info(|| {
+                let mut info = WidgetInfo::labeled(
+                    egui::Role::TextInput,
+                    true,
+                    "Search by part name or number",
+                );
+                info.current_text_value = Some(app.fits.query.clone());
+                info
+            });
+            if app.fits.focus_search {
+                edit.request_focus();
+                app.fits.focus_search = false;
+            }
         });
-        if app.fits.focus_search {
-            edit.request_focus();
-            app.fits.focus_search = false;
-        }
-    });
 
     let trimmed = app.fits.query.trim().to_owned();
     if trimmed != app.fits.last_query {
@@ -302,15 +357,22 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
         app.fits.pending_query = Some((trimmed.clone(), Instant::now()));
     }
 
-    let loading = app.fits.job.busy() || app.fits.pending_query.is_some() || app.fits.result.is_none();
+    let loading =
+        app.fits.job.busy() || app.fits.pending_query.is_some() || app.fits.result.is_none();
     if loading {
-        Frame::NONE.inner_margin(Margin::symmetric(16, 24)).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.add_space(6.0);
-                ui.label(RichText::new("Checking free connections…").size(12.5).color(t.text2));
+        Frame::NONE
+            .inner_margin(Margin::symmetric(16, 24))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new("Checking free connections…")
+                            .size(12.5)
+                            .color(t.text2),
+                    );
+                });
             });
-        });
         return;
     }
 
@@ -318,19 +380,30 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
         let (k, _, q, r) = app.fits.result.as_ref().unwrap();
         (*k, q.clone(), r.clone())
     };
-    let shown_habits: &[HabitFit] = if res_query.is_empty() { &res.habits } else { &[] };
+    let shown_habits: &[HabitFit] = if res_query.is_empty() {
+        &res.habits
+    } else {
+        &[]
+    };
 
     if shown_habits.is_empty() && res.matches.is_empty() {
-        Frame::NONE.inner_margin(Margin::symmetric(16, 22)).show(ui, |ui| {
-            ui.label(RichText::new("No Matching Parts").strong().size(13.0).color(t.text1));
-            ui.add_space(4.0);
-            let hint = if res_query.is_empty() {
-                "Search the library for other parts."
-            } else {
-                "Try a different name or part number."
-            };
-            ui.label(RichText::new(hint).size(11.5).color(t.text3));
-        });
+        Frame::NONE
+            .inner_margin(Margin::symmetric(16, 22))
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new("No Matching Parts")
+                        .strong()
+                        .size(13.0)
+                        .color(t.text1),
+                );
+                ui.add_space(4.0);
+                let hint = if res_query.is_empty() {
+                    "Search the library for other parts."
+                } else {
+                    "Try a different name or part number."
+                };
+                ui.label(RichText::new(hint).size(11.5).color(t.text3));
+            });
         return;
     }
 
@@ -349,8 +422,13 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
                         if idx > 0 {
                             hairline(ui);
                         }
-                        let title = bm::export::display_name(if h.description.is_empty() { &h.name } else { &h.description });
-                        let is_sel = matches!(&next_sel, Some(FitSelection::Habit(n)) if n == &h.name);
+                        let title = bm::export::display_name(if h.description.is_empty() {
+                            &h.name
+                        } else {
+                            &h.description
+                        });
+                        let is_sel =
+                            matches!(&next_sel, Some(FitSelection::Habit(n)) if n == &h.name);
                         let id_salt = format!("habit:{}", h.name);
                         if part_row(
                             ui,
@@ -378,8 +456,13 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
                         if idx > 0 {
                             hairline(ui);
                         }
-                        let title = bm::export::display_name(if m.part.description.is_empty() { &m.part.name } else { &m.part.description });
-                        let is_sel = matches!(&next_sel, Some(FitSelection::Part(n)) if n == &m.part.name);
+                        let title = bm::export::display_name(if m.part.description.is_empty() {
+                            &m.part.name
+                        } else {
+                            &m.part.description
+                        });
+                        let is_sel =
+                            matches!(&next_sel, Some(FitSelection::Part(n)) if n == &m.part.name);
                         let id_salt = format!("part:{}", m.part.name);
                         if part_row(
                             ui,
@@ -407,31 +490,44 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
         _ => None,
     };
     let selected_part = match &next_sel {
-        Some(FitSelection::Part(name)) => res.matches.iter().find(|m| &m.part.name == name).cloned(),
+        Some(FitSelection::Part(name)) => {
+            res.matches.iter().find(|m| &m.part.name == name).cloned()
+        }
         _ => None,
     };
 
-    let btn_label = if selected_habit.is_some() { "Add Part" } else { "Preview Placement" };
+    let btn_label = if selected_habit.is_some() {
+        "Add Part"
+    } else {
+        "Preview Placement"
+    };
     let can_act = selected_habit.is_some() || selected_part.is_some();
     let mut act = false;
     ui.add_space(10.0);
-    Frame::NONE.inner_margin(Margin::symmetric(16, 0)).show(ui, |ui| {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if accent_button(ui, &t, btn_label, can_act).clicked() {
-                act = true;
-            }
+    Frame::NONE
+        .inner_margin(Margin::symmetric(16, 0))
+        .show(ui, |ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if accent_button(ui, &t, btn_label, can_act).clicked() {
+                    act = true;
+                }
+            });
         });
-    });
 
     if act {
         if let Some(h) = selected_habit {
             if let Some(vp) = app.doc.viewport() {
                 vp.show_rest();
             }
-            let c = app
-                .doc
-                .session()
-                .place_part(&h.name, h.color, &h.pose, app.edit.step, None, res_key.0, res_key.1);
+            let c = app.doc.session().place_part(
+                &h.name,
+                h.color,
+                &h.pose,
+                app.edit.step,
+                None,
+                res_key.0,
+                res_key.1,
+            );
             let ok = c.refused.is_none();
             app.edited(c);
             if ok {
@@ -453,8 +549,14 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
             let at = app.viewport.last_rect.and_then(|rect| {
                 let cam = app.doc.viewport()?.camera();
                 let view = bm::Vec2::new(f64::from(rect.width()), f64::from(rect.height()));
-                bm::gizmo::project(&cam, view, m.contact)
-                    .filter(|p| p.x.is_finite() && p.y.is_finite() && p.x >= 0.0 && p.x <= view.x && p.y >= 0.0 && p.y <= view.y)
+                bm::gizmo::project(&cam, view, m.contact).filter(|p| {
+                    p.x.is_finite()
+                        && p.y.is_finite()
+                        && p.x >= 0.0
+                        && p.x <= view.x
+                        && p.y >= 0.0
+                        && p.y <= view.y
+                })
             });
             app.fits.open = false;
             app.begin_placement_from(m.part, at);

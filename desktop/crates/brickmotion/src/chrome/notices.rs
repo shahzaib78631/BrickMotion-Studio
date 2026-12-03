@@ -25,25 +25,40 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
                     Notice::Error { .. } => (Icon::Close, t.danger),
                     Notice::Warning { .. } => (Icon::Help, t.warning),
                 };
-                float_frame(&t).corner_radius(8).inner_margin(Margin { left: 12, right: 6, top: 10, bottom: 10 }).show(ui, |ui| {
-                    ui.set_width(WIDTH - 18.0);
-                    ui.horizontal_top(|ui| {
-                        let (r, _) = ui.allocate_exact_size(vec2(20.0, 20.0), egui::Sense::hover());
-                        ui.painter().circle_stroke(r.center(), 9.0, Stroke::new(1.5, tint));
-                        icons::paint(ui, icon, r, 12.0, tint);
-                        ui.vertical(|ui| {
-                            ui.set_width(WIDTH - 18.0 - 20.0 - 40.0);
-                            ui.spacing_mut().item_spacing.y = 3.0;
-                            ui.label(RichText::new(n.title()).strong().color(t.text1));
-                            ui.add(egui::Label::new(RichText::new(n.detail()).color(t.text2)).wrap());
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                            if icon_button(ui, &t, Icon::Close, "Dismiss", true, false, 24.0).clicked() {
-                                dismiss = Some(k);
-                            }
+                float_frame(&t)
+                    .corner_radius(8)
+                    .inner_margin(Margin {
+                        left: 12,
+                        right: 6,
+                        top: 10,
+                        bottom: 10,
+                    })
+                    .show(ui, |ui| {
+                        ui.set_width(WIDTH - 18.0);
+                        ui.horizontal_top(|ui| {
+                            let (r, _) =
+                                ui.allocate_exact_size(vec2(20.0, 20.0), egui::Sense::hover());
+                            ui.painter()
+                                .circle_stroke(r.center(), 9.0, Stroke::new(1.5, tint));
+                            icons::paint(ui, icon, r, 12.0, tint);
+                            ui.vertical(|ui| {
+                                ui.set_width(WIDTH - 18.0 - 20.0 - 40.0);
+                                ui.spacing_mut().item_spacing.y = 3.0;
+                                ui.label(RichText::new(n.title()).strong().color(t.text1));
+                                ui.add(
+                                    egui::Label::new(RichText::new(n.detail()).color(t.text2))
+                                        .wrap(),
+                                );
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                                if icon_button(ui, &t, Icon::Close, "Dismiss", true, false, 24.0)
+                                    .clicked()
+                                {
+                                    dismiss = Some(k);
+                                }
+                            });
                         });
                     });
-                });
             }
         });
     if let Some(k) = dismiss {

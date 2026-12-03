@@ -1,12 +1,15 @@
 // The command registry, its single dispatcher, and keyboard shortcuts.
 use std::collections::HashSet;
 
-use brickmotion::commands::{Shortcut, enabled, find, registry, run, title};
 use brickmotion::BrickMotionApp;
+use brickmotion::commands::{Shortcut, enabled, find, registry, run, title};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 
-const HELI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../samples/helicopter/helicopter.mpd");
+const HELI: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../samples/helicopter/helicopter.mpd"
+);
 
 fn heli_app() -> BrickMotionApp {
     let mut app = BrickMotionApp::new_for_test(Some(HELI.into()));
@@ -30,7 +33,13 @@ fn heli_harness() -> Harness<'static, BrickMotionApp> {
 
 fn key(h: &mut Harness<'static, BrickMotionApp>, key: egui::Key, modifiers: egui::Modifiers) {
     for pressed in [true, false] {
-        h.event(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
+        h.event(egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        });
     }
 }
 
@@ -39,12 +48,20 @@ fn every_shortcut_parses_and_is_unique() {
     let mut seen = HashSet::new();
     for c in registry() {
         if let Some(k) = c.keys {
-            let s = Shortcut::parse(k).unwrap_or_else(|| panic!("{} has unparseable keys {k}", c.id));
-            assert!(seen.insert((s.key, s.mods.command, s.mods.shift, s.mods.alt, s.mods.ctrl)), "{} shares {k}", c.id);
+            let s =
+                Shortcut::parse(k).unwrap_or_else(|| panic!("{} has unparseable keys {k}", c.id));
+            assert!(
+                seen.insert((s.key, s.mods.command, s.mods.shift, s.mods.alt, s.mods.ctrl)),
+                "{} shares {k}",
+                c.id
+            );
             assert_eq!(s.label(), k, "label round-trips for {}", c.id);
         }
     }
-    assert!(Shortcut::parse("⇧⌘Z").is_some_and(|s| s.mods.shift && s.mods.command && s.key == egui::Key::Z));
+    assert!(
+        Shortcut::parse("⇧⌘Z")
+            .is_some_and(|s| s.mods.shift && s.mods.command && s.key == egui::Key::Z)
+    );
     assert!(Shortcut::parse("⌫").is_some_and(|s| s.key == egui::Key::Backspace));
     assert!(Shortcut::parse("Esc").is_some_and(|s| s.key == egui::Key::Escape));
     assert!(Shortcut::parse("⌘").is_none());
@@ -75,10 +92,19 @@ fn undo_title_names_the_edit() {
     assert!(run(&mut app, "edit.delete"));
     assert_eq!(app.piece_count(), n - 1);
     let undo = find("edit.undo").unwrap();
-    assert!(title(undo, &app.ctx()).starts_with("Undo "), "{}", title(undo, &app.ctx()));
+    assert!(
+        title(undo, &app.ctx()).starts_with("Undo "),
+        "{}",
+        title(undo, &app.ctx())
+    );
     assert!(run(&mut app, "edit.undo"));
     assert_eq!(app.piece_count(), n);
-    assert_eq!(title(find("edit.redo").unwrap(), &app.ctx()).split(' ').next(), Some("Redo"));
+    assert_eq!(
+        title(find("edit.redo").unwrap(), &app.ctx())
+            .split(' ')
+            .next(),
+        Some("Redo")
+    );
 }
 
 #[test]
@@ -96,21 +122,32 @@ fn single_key_shortcut_ignored_while_typing() {
     let before = h.state().viewport.queued_total;
     key(&mut h, egui::Key::F, egui::Modifiers::NONE);
     h.run_steps(2);
-    assert_eq!(h.state().viewport.queued_total, before + 1, "F fits when nothing has focus");
+    assert_eq!(
+        h.state().viewport.queued_total,
+        before + 1,
+        "F fits when nothing has focus"
+    );
     // The Browser's filter field takes the key instead.
     h.get_by_label("Filter models and parts").click();
     h.run_steps(2);
     h.get_by_label("Filter models and parts").type_text("f");
     key(&mut h, egui::Key::F, egui::Modifiers::NONE);
     h.run_steps(2);
-    assert_eq!(h.state().viewport.queued_total, before + 1, "F fitted while typing");
+    assert_eq!(
+        h.state().viewport.queued_total,
+        before + 1,
+        "F fitted while typing"
+    );
 }
 
 #[test]
 fn cmd_z_undoes() {
     let mut h = heli_harness();
     let n = h.state().piece_count();
-    h.state_mut().doc.session().select(&[0], bm::SelectMode::Replace);
+    h.state_mut()
+        .doc
+        .session()
+        .select(&[0], bm::SelectMode::Replace);
     h.run_steps(1);
     key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
     h.run_steps(2);
@@ -118,7 +155,11 @@ fn cmd_z_undoes() {
     key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
     h.run_steps(2);
     assert_eq!(h.state().piece_count(), n);
-    key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
+    key(
+        &mut h,
+        egui::Key::Z,
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+    );
     h.run_steps(2);
     assert_eq!(h.state().piece_count(), n - 1, "⇧⌘Z redoes, not undoes");
 }
@@ -136,7 +177,11 @@ fn palette_rank_prefers_prefix() {
 
 #[test]
 fn palette_rank_subsequence() {
-    assert!(rank("svas", &Ctx::default()).iter().any(|c| c.id == "file.save_as"));
+    assert!(
+        rank("svas", &Ctx::default())
+            .iter()
+            .any(|c| c.id == "file.save_as")
+    );
     assert!(rank("zzzq", &Ctx::default()).is_empty());
 }
 
@@ -157,16 +202,21 @@ fn palette_enter_runs() {
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(3);
     assert!(!h.state().palette.open);
-    assert_eq!(h.state().session().selection().len(), h.state().piece_count());
+    assert_eq!(
+        h.state().session().selection().len(),
+        h.state().piece_count()
+    );
 }
 
 #[test]
 fn palette_disabled_row_says_why() {
-    let mut h = Harness::builder().with_size([1440.0, 900.0]).build_eframe(|cc| {
-        let mut app = BrickMotionApp::new_for_test_cc(cc, None);
-        app.new_document();
-        app
-    });
+    let mut h = Harness::builder()
+        .with_size([1440.0, 900.0])
+        .build_eframe(|cc| {
+            let mut app = BrickMotionApp::new_for_test_cc(cc, None);
+            app.new_document();
+            app
+        });
     h.run();
     h.get_by_label("Search commands").click();
     h.run_steps(2);

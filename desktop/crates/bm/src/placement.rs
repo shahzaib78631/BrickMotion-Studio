@@ -29,7 +29,10 @@ impl PlacementState {
     }
 
     pub fn is_placeable(self) -> bool {
-        matches!(self, PlacementState::Free | PlacementState::Snapped | PlacementState::Reference)
+        matches!(
+            self,
+            PlacementState::Free | PlacementState::Snapped | PlacementState::Reference
+        )
     }
 }
 
@@ -84,7 +87,10 @@ impl PlacementPreview {
         let reason = take_string(p.reason);
         Self {
             state: PlacementState::from_raw(p.state),
-            pose: Pose { rotation: Mat3::from_raw(p.rotation), position: Vec3::from_raw(p.position) },
+            pose: Pose {
+                rotation: Mat3::from_raw(p.rotation),
+                position: Vec3::from_raw(p.position),
+            },
             contact: Vec3::from_raw(p.contact),
             grip: p.grip,
             grip_count: p.grip_count,

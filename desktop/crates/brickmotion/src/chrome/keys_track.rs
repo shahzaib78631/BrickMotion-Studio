@@ -49,7 +49,11 @@ impl KeysView {
 
     pub fn reset(&mut self) {
         let (auto_key, group_rows) = (self.auto_key, self.group_rows);
-        *self = Self { auto_key, group_rows, ..Self::default() };
+        *self = Self {
+            auto_key,
+            group_rows,
+            ..Self::default()
+        };
     }
 
     /// The one chosen object, if exactly one is chosen.
@@ -89,13 +93,21 @@ impl KeysView {
             self.objects = Rc::new(objects);
             self.for_version = Some(now);
             self.builds += 1;
-            let known: HashSet<ObjectId> = self.objects.iter().map(|o| (o.piece, o.submodel)).collect();
+            let known: HashSet<ObjectId> =
+                self.objects.iter().map(|o| (o.piece, o.submodel)).collect();
             self.active.retain(|id| known.contains(id));
-            let target = self.target().and_then(|id| self.object(id)).map(|o| o.keys.clone()).unwrap_or_default();
-            self.picks.retain(|(c, f)| target.iter().any(|k| k.channel == *c && k.frame == *f));
+            let target = self
+                .target()
+                .and_then(|id| self.object(id))
+                .map(|o| o.keys.clone())
+                .unwrap_or_default();
+            self.picks
+                .retain(|(c, f)| target.iter().any(|k| k.channel == *c && k.frame == *f));
             let objects = Rc::clone(&self.objects);
             self.row_picks.retain(|(p, s, f)| {
-                objects.iter().any(|o| o.piece == *p && o.submodel == *s && o.markers.iter().any(|m| m.frame == *f))
+                objects.iter().any(|o| {
+                    o.piece == *p && o.submodel == *s && o.markers.iter().any(|m| m.frame == *f)
+                })
             });
         }
         let selection = session.selection();
@@ -112,14 +124,23 @@ impl KeysView {
 
     /// Swift's `syncObjects`: whole submodels first, then single pieces, then submodels touched.
     fn follow_selection(&mut self, pieces: &[u32]) {
-        let chosen: HashSet<u32> = self.active.iter().filter_map(|id| self.object(*id)).flat_map(|o| o.members.iter().copied()).collect();
+        let chosen: HashSet<u32> = self
+            .active
+            .iter()
+            .filter_map(|id| self.object(*id))
+            .flat_map(|o| o.members.iter().copied())
+            .collect();
         let wanted: HashSet<u32> = pieces.iter().copied().collect();
         if chosen == wanted {
             return;
         }
         let mut remaining = wanted;
         let mut next = HashSet::new();
-        for o in self.objects.iter().filter(|o| o.submodel && o.members.len() > 1) {
+        for o in self
+            .objects
+            .iter()
+            .filter(|o| o.submodel && o.members.len() > 1)
+        {
             if o.members.iter().all(|m| remaining.contains(m)) {
                 next.insert((o.piece, true));
                 for m in &o.members {
@@ -146,7 +167,11 @@ impl KeysView {
 
     /// A chosen piece with no keys is read again next frame so its row gets its part's name.
     fn name_new_rows(&mut self) {
-        if self.active.iter().any(|id| !id.1 && self.object(*id).is_some_and(|o| !o.keyed)) {
+        if self
+            .active
+            .iter()
+            .any(|id| !id.1 && self.object(*id).is_some_and(|o| !o.keyed))
+        {
             self.for_version = None;
         }
     }
@@ -162,7 +187,12 @@ impl KeysView {
         }
         self.picks.clear();
         self.name_new_rows();
-        let pieces: Vec<u32> = self.active.iter().filter_map(|id| self.object(*id)).flat_map(|o| o.members.iter().copied()).collect();
+        let pieces: Vec<u32> = self
+            .active
+            .iter()
+            .filter_map(|id| self.object(*id))
+            .flat_map(|o| o.members.iter().copied())
+            .collect();
         session.select(&pieces, bm::SelectMode::Replace);
         self.selection_seen = session.selection();
     }
@@ -172,7 +202,11 @@ impl KeysView {
         if self.active.is_empty() {
             return self.objects.iter().filter(|o| o.keyed).cloned().collect();
         }
-        self.objects.iter().filter(|o| self.active.contains(&(o.piece, o.submodel))).cloned().collect()
+        self.objects
+            .iter()
+            .filter(|o| self.active.contains(&(o.piece, o.submodel)))
+            .cloned()
+            .collect()
     }
 }
 
@@ -188,11 +222,17 @@ pub struct FrameScale {
 impl FrameScale {
     pub fn new(app: &BrickMotionApp, lane: Rect) -> Self {
         let scene = app.transport.key_scene;
-        Self { lane, first: scene.first, fps: f64::from(scene.fps.max(1)), dur: app.transport.duration() }
+        Self {
+            lane,
+            first: scene.first,
+            fps: f64::from(scene.fps.max(1)),
+            dur: app.transport.duration(),
+        }
     }
 
     pub fn x(&self, view: &bm::timeline::TimelineView, frame: f64) -> f32 {
-        self.lane.left() + view.screen_x((frame - f64::from(self.first)) / self.fps, self.dur) as f32
+        self.lane.left()
+            + view.screen_x((frame - f64::from(self.first)) / self.fps, self.dur) as f32
     }
 
     /// Frames per logical pixel.
@@ -216,18 +256,48 @@ pub fn row(ui: &mut Ui, app: &mut BrickMotionApp, hr: Rect, lr: Rect, object: &K
     let id = (object.piece, object.submodel);
     let chosen = app.keys.active.contains(&id);
     let head = ui.interact(hr, ui.scope_id().with(("key-obj", id)), Sense::click());
-    head.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, chosen, format!("{} object", object.name)));
+    head.widget_info(|| {
+        WidgetInfo::selected(
+            egui::Role::Button,
+            true,
+            chosen,
+            format!("{} object", object.name),
+        )
+    });
     if chosen {
-        ui.painter().rect_filled(hr.shrink2(vec2(6.0, 2.0)), 6.0, t.accent_bg());
+        ui.painter()
+            .rect_filled(hr.shrink2(vec2(6.0, 2.0)), 6.0, t.accent_bg());
     } else if head.hovered() {
-        ui.painter().rect_filled(hr.shrink2(vec2(6.0, 2.0)), 6.0, t.ink(10));
+        ui.painter()
+            .rect_filled(hr.shrink2(vec2(6.0, 2.0)), 6.0, t.ink(10));
     }
     // 3-px accent/object bar on the left (m6-controls.html).
-    let bar_color = if object.baked { t.accent } else if chosen { t.text1 } else { t.text3 };
-    ui.painter().rect_filled(Rect::from_center_size(pos2(hr.left() + 24.0, hr.center().y), vec2(3.0, 14.0)), 1.5, bar_color);
-    let name = ui.painter().layout_no_wrap(object.name.clone(), FontId::proportional(12.0), if chosen { t.text1 } else { t.text2 });
-    let clip = Rect::from_min_max(pos2(hr.left() + 34.0, hr.top()), pos2(hr.right() - 8.0, hr.bottom()));
-    ui.painter().with_clip_rect(clip).galley(pos2(clip.left(), hr.center().y - name.size().y / 2.0), name, t.text2);
+    let bar_color = if object.baked {
+        t.accent
+    } else if chosen {
+        t.text1
+    } else {
+        t.text3
+    };
+    ui.painter().rect_filled(
+        Rect::from_center_size(pos2(hr.left() + 24.0, hr.center().y), vec2(3.0, 14.0)),
+        1.5,
+        bar_color,
+    );
+    let name = ui.painter().layout_no_wrap(
+        object.name.clone(),
+        FontId::proportional(12.0),
+        if chosen { t.text1 } else { t.text2 },
+    );
+    let clip = Rect::from_min_max(
+        pos2(hr.left() + 34.0, hr.top()),
+        pos2(hr.right() - 8.0, hr.bottom()),
+    );
+    ui.painter().with_clip_rect(clip).galley(
+        pos2(clip.left(), hr.center().y - name.size().y / 2.0),
+        name,
+        t.text2,
+    );
     if head.clicked() {
         let extend = ui.input(|i| i.modifiers.command || i.modifiers.shift);
         app.keys.choose(app.doc.session(), id, extend);
@@ -247,7 +317,10 @@ pub fn row(ui: &mut Ui, app: &mut BrickMotionApp, hr: Rect, lr: Rect, object: &K
     };
     let y = lr.center().y;
     if let (Some(a), Some(b)) = (object.markers.first(), object.markers.last()) {
-        let (xa, xb) = (scale.x(&view, f64::from(shift(a.frame))), scale.x(&view, f64::from(shift(b.frame))));
+        let (xa, xb) = (
+            scale.x(&view, f64::from(shift(a.frame))),
+            scale.x(&view, f64::from(shift(b.frame))),
+        );
         let (x0, x1) = (xa.min(xb), xa.max(xb));
         if x1 > x0 + 2.0 {
             let band = Rect::from_min_max(pos2(x0, lr.top() + 3.0), pos2(x1, lr.bottom() - 3.0));
@@ -262,7 +335,8 @@ pub fn row(ui: &mut Ui, app: &mut BrickMotionApp, hr: Rect, lr: Rect, object: &K
                 );
             }
         }
-        ui.painter_at(lr).line_segment([pos2(x0, y), pos2(x1, y)], Stroke::new(1.5, t.accent_a(90)));
+        ui.painter_at(lr)
+            .line_segment([pos2(x0, y), pos2(x1, y)], Stroke::new(1.5, t.accent_a(90)));
     }
     let lo = lr.left() - 18.0;
     let hi = lr.right() + 18.0;
@@ -271,16 +345,31 @@ pub fn row(ui: &mut Ui, app: &mut BrickMotionApp, hr: Rect, lr: Rect, object: &K
         if x < lo || x > hi {
             continue;
         }
-        let picked = app.keys.row_picks.contains(&(object.piece, object.submodel, m.frame));
+        let picked = app
+            .keys
+            .row_picks
+            .contains(&(object.piece, object.submodel, m.frame));
         let r = if m.channels > 3 { 4.5 } else { 3.2 };
         let hit = Rect::from_center_size(pos2(x, y), vec2(12.0, ROW_H));
-        let resp = ui.interact(hit, ui.scope_id().with(("key-dot", id, m.frame)), Sense::click_and_drag());
-        resp.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, picked, format!("{}, frame {}", object.name, m.frame)));
+        let resp = ui.interact(
+            hit,
+            ui.scope_id().with(("key-dot", id, m.frame)),
+            Sense::click_and_drag(),
+        );
+        resp.widget_info(|| {
+            WidgetInfo::selected(
+                egui::Role::Button,
+                true,
+                picked,
+                format!("{}, frame {}", object.name, m.frame),
+            )
+        });
         // A picked key reads as the selection (orange belongs to the playhead alone).
         let fill = if picked { t.text1 } else { t.accent };
         ui.painter().circle_filled(pos2(x, y), r, fill);
         if resp.hovered() {
-            ui.painter().circle_stroke(pos2(x, y), r + 2.0, Stroke::new(1.0, t.text2));
+            ui.painter()
+                .circle_stroke(pos2(x, y), r + 2.0, Stroke::new(1.0, t.text2));
         }
         let pick = (object.piece, object.submodel, m.frame);
         if resp.clicked() {
@@ -293,7 +382,11 @@ pub fn row(ui: &mut Ui, app: &mut BrickMotionApp, hr: Rect, lr: Rect, object: &K
                 pick_row(app, pick, false);
             }
             let start_x = ui.input(|i| i.pointer.press_origin()).map_or(x, |p| p.x);
-            app.timeline.drag = Some(TimelineDrag::KeyRows { picks: app.keys.row_picks.iter().copied().collect(), start_x, offset: 0 });
+            app.timeline.drag = Some(TimelineDrag::KeyRows {
+                picks: app.keys.row_picks.iter().copied().collect(),
+                start_x,
+                offset: 0,
+            });
         }
         resp.context_menu(|ui| row_menu(ui, app, pick));
     }
@@ -321,15 +414,25 @@ fn pick_row(app: &mut BrickMotionApp, pick: (u32, bool, i32), extend: bool) {
 }
 
 fn row_menu(ui: &mut Ui, app: &mut BrickMotionApp, pick: (u32, bool, i32)) {
-    let picks: Vec<(u32, bool, i32)> =
-        if app.keys.row_picks.contains(&pick) { app.keys.row_picks.iter().copied().collect() } else { vec![pick] };
+    let picks: Vec<(u32, bool, i32)> = if app.keys.row_picks.contains(&pick) {
+        app.keys.row_picks.iter().copied().collect()
+    } else {
+        vec![pick]
+    };
     let frame = app.transport.key_frame(&app.transport.key_scene);
-    if ui.add_enabled(frame != pick.2, egui::Button::new("Move to Playhead")).clicked() {
+    if ui
+        .add_enabled(frame != pick.2, egui::Button::new("Move to Playhead"))
+        .clicked()
+    {
         commit_rows(app, &picks, frame - pick.2);
         ui.close();
     }
     ui.separator();
-    let label = if picks.len() == 1 { "Delete Keys at Frame" } else { "Delete Keys at Selected Frames" };
+    let label = if picks.len() == 1 {
+        "Delete Keys at Frame"
+    } else {
+        "Delete Keys at Selected Frames"
+    };
     if ui.button(label).clicked() {
         delete_rows(app, &picks);
         ui.close();
@@ -337,12 +440,24 @@ fn row_menu(ui: &mut Ui, app: &mut BrickMotionApp, pick: (u32, bool, i32)) {
 }
 
 fn native(picks: &[(u32, bool, i32)]) -> Vec<KeyRowPick> {
-    picks.iter().map(|&(piece, submodel, frame)| KeyRowPick { piece, frame, submodel }).collect()
+    picks
+        .iter()
+        .map(|&(piece, submodel, frame)| KeyRowPick {
+            piece,
+            frame,
+            submodel,
+        })
+        .collect()
 }
 
 /// How far row picks may move and stay in the scene.
 pub fn row_limits(app: &BrickMotionApp, picks: &[(u32, bool, i32)]) -> (i32, i32) {
-    let (Some(lo), Some(hi)) = (picks.iter().map(|p| p.2).min(), picks.iter().map(|p| p.2).max()) else { return (0, 0) };
+    let (Some(lo), Some(hi)) = (
+        picks.iter().map(|p| p.2).min(),
+        picks.iter().map(|p| p.2).max(),
+    ) else {
+        return (0, 0);
+    };
     bm::keys::key_offset_limits(app.transport.key_scene, lo, hi)
 }
 
@@ -391,7 +506,8 @@ pub fn delete_key(app: &mut BrickMotionApp, ctx: &egui::Context) {
         return;
     }
     let pressed = ctx.input_mut(|i| {
-        i.consume_key(egui::Modifiers::NONE, egui::Key::Delete) || i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
+        i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
+            || i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
     });
     if !pressed {
         return;
@@ -433,7 +549,13 @@ fn name_pieces(session: &bm::Session, objects: &mut [KeyObject], active: &HashSe
                 continue;
             }
             for p in item.pieces.iter().filter(|p| wanted.contains(p)) {
-                names.insert(*p, item.description.split_whitespace().collect::<Vec<_>>().join(" "));
+                names.insert(
+                    *p,
+                    item.description
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                );
             }
         }
         if names.len() == wanted.len() {

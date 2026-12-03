@@ -4,12 +4,14 @@
 //! `body()` so the panel never collapses or flashes mid-frame.
 use bm::export::{RenderLook, SceneCollection, ScenePreset, Shading, scenes};
 use egui::{
-    Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Frame, Layout, Margin, Rect, RichText, Role, Sense,
-    Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Frame, Layout, Margin, Rect,
+    RichText, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
 use super::float_panel::{self, Head, PanelKind, group_heading};
-use super::widgets::{SliderEvent, footnote, parse_number, pill_switch, segmented, slider_row, switch_row};
+use super::widgets::{
+    SliderEvent, footnote, parse_number, pill_switch, segmented, slider_row, switch_row,
+};
 use crate::BrickMotionApp;
 use crate::icons::Icon;
 use crate::theme::Theme;
@@ -61,7 +63,11 @@ impl LookPanel {
     }
 }
 
-const COLLECTIONS: [SceneCollection; 3] = [SceneCollection::Photo, SceneCollection::Render, SceneCollection::Classic];
+const COLLECTIONS: [SceneCollection; 3] = [
+    SceneCollection::Photo,
+    SceneCollection::Render,
+    SceneCollection::Classic,
+];
 const COLLECTION_LABELS: [&str; 3] = ["Photo", "Render", "Classic"];
 const EDITOR_HINT: &str = "The editor's own backdrop, which follows Light and Dark appearance";
 
@@ -101,7 +107,9 @@ pub fn shading_detail(s: Shading) -> &'static str {
         Shading::HybridRt => "Hardware ray-traced glass and reflections over raster",
         Shading::ScreenSpaceGi => "Coloured bounce light and glossy reflections",
         Shading::PathTraced => "Final-render quality, refined while the view is still",
-        Shading::RealTimePathTraced => "Real-time ReSTIR + SHaRC path tracing with SVGF denoising, always live",
+        Shading::RealTimePathTraced => {
+            "Real-time ReSTIR + SHaRC path tracing with SVGF denoising, always live"
+        }
     }
 }
 
@@ -123,16 +131,12 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect, next_top: &mut f3
         Section::Scene => (Icon::Sun, "Scene"),
         Section::Renderer => (Icon::Layers, "Renderer"),
     };
-    let head = Head { icon, title, subtitle: "Project" };
-    let out = float_panel::show(
-        ui,
-        app,
-        area,
-        next_top,
-        PanelKind::Look,
-        head,
-        body,
-    );
+    let head = Head {
+        icon,
+        title,
+        subtitle: "Project",
+    };
+    let out = float_panel::show(ui, app, area, next_top, PanelKind::Look, head, body);
     if out.close {
         app.look.open = false;
     }
@@ -147,7 +151,13 @@ fn rgb(v: bm::Vec3) -> Color32 {
 /// studio sweeps read clearly as a studio backdrop with a floor rather than a blank box.
 fn floor_band(v: bm::Vec3) -> Color32 {
     let lum = 0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z;
-    let shift = |x: f64| if lum > 0.25 { (x * 0.90).clamp(0.0, 1.0) } else { (x + 0.09).clamp(0.0, 1.0) };
+    let shift = |x: f64| {
+        if lum > 0.25 {
+            (x * 0.90).clamp(0.0, 1.0)
+        } else {
+            (x + 0.09).clamp(0.0, 1.0)
+        }
+    };
     let b = |x: f64| (shift(x) * 255.0).round() as u8;
     Color32::from_rgb(b(v.x), b(v.y), b(v.z)) // data colour
 }
@@ -169,14 +179,29 @@ fn custom_scene(colour: Color32, theme: bool) -> ScenePreset {
     let v = |c: u8| f64::from(c) / 255.0;
     ScenePreset {
         id: colour_scene(colour),
-        label: if theme { "Theme colour" } else { "Custom colour" }.to_owned(),
-        hint: if theme {
-            format!("The current theme's viewport colour {}, fixed so videos keep it", colour_scene(colour))
+        label: if theme {
+            "Theme colour"
         } else {
-            format!("Your own backdrop colour {}, with a floor", colour_scene(colour))
+            "Custom colour"
+        }
+        .to_owned(),
+        hint: if theme {
+            format!(
+                "The current theme's viewport colour {}, fixed so videos keep it",
+                colour_scene(colour)
+            )
+        } else {
+            format!(
+                "Your own backdrop colour {}, with a floor",
+                colour_scene(colour)
+            )
         },
         collection: SceneCollection::Classic,
-        background: bm::Vec3 { x: v(colour.r()), y: v(colour.g()), z: v(colour.b()) },
+        background: bm::Vec3 {
+            x: v(colour.r()),
+            y: v(colour.g()),
+            z: v(colour.b()),
+        },
         floor: true,
     }
 }
@@ -235,7 +260,7 @@ fn colour_picker(ui: &mut Ui, t: &Theme, hsv: &mut [f32; 3], hex: &mut String) -
         (sq.left_top(), Color32::WHITE), // data colour: gradient end
         (sq.right_top(), pure),
         (sq.right_bottom(), Color32::BLACK), // data colour: gradient end
-        (sq.left_bottom(), Color32::BLACK), // data colour: gradient end
+        (sq.left_bottom(), Color32::BLACK),  // data colour: gradient end
     ] {
         mesh.colored_vertex(corner, colour);
     }
@@ -243,8 +268,16 @@ fn colour_picker(ui: &mut Ui, t: &Theme, hsv: &mut [f32; 3], hex: &mut String) -
     mesh.add_triangle(0, 2, 3);
     let p = ui.painter();
     p.add(mesh);
-    p.rect_stroke(sq, CornerRadius::same(4), Stroke::new(1.0, t.border2), StrokeKind::Inside);
-    let knob = pos2(sq.left() + hsv[1] * sq.width(), sq.top() + (1.0 - hsv[2]) * sq.height());
+    p.rect_stroke(
+        sq,
+        CornerRadius::same(4),
+        Stroke::new(1.0, t.border2),
+        StrokeKind::Inside,
+    );
+    let knob = pos2(
+        sq.left() + hsv[1] * sq.width(),
+        sq.top() + (1.0 - hsv[2]) * sq.height(),
+    );
     p.circle_stroke(knob, 6.0, Stroke::new(2.0, Color32::WHITE)); // data colour: knob over any colour
     p.circle_stroke(knob, 7.0, Stroke::new(1.0, Color32::from_black_alpha(120))); // data colour: knob over any colour
 
@@ -270,22 +303,46 @@ fn colour_picker(ui: &mut Ui, t: &Theme, hsv: &mut [f32; 3], hex: &mut String) -
     }
     let p = ui.painter();
     p.add(mesh);
-    p.rect_stroke(bar, CornerRadius::same(3), Stroke::new(1.0, t.border2), StrokeKind::Inside);
+    p.rect_stroke(
+        bar,
+        CornerRadius::same(3),
+        Stroke::new(1.0, t.border2),
+        StrokeKind::Inside,
+    );
     let x = bar.left() + hsv[0] * bar.width();
     let handle = Rect::from_center_size(pos2(x, bar.center().y), vec2(5.0, bar.height() + 4.0));
     p.rect_filled(handle, CornerRadius::same(2), Color32::WHITE); // data colour: knob over any colour
-    p.rect_stroke(handle, CornerRadius::same(2), Stroke::new(1.0, Color32::from_black_alpha(120)), StrokeKind::Outside); // data colour: knob over any colour
+    p.rect_stroke(
+        handle,
+        CornerRadius::same(2),
+        Stroke::new(1.0, Color32::from_black_alpha(120)),
+        StrokeKind::Outside,
+    ); // data colour: knob over any colour
 
     // Hex, typed.
     let mut typed = None;
     ui.horizontal(|ui| {
         let (chip, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
-        ui.painter().rect_filled(chip, CornerRadius::same(4), colour_of(*hsv));
-        ui.painter().rect_stroke(chip, CornerRadius::same(4), Stroke::new(1.0, t.border2), StrokeKind::Inside);
-        let edit = ui.add(egui::TextEdit::singleline(hex).desired_width(84.0).font(FontId::monospace(12.0)));
+        ui.painter()
+            .rect_filled(chip, CornerRadius::same(4), colour_of(*hsv));
+        ui.painter().rect_stroke(
+            chip,
+            CornerRadius::same(4),
+            Stroke::new(1.0, t.border2),
+            StrokeKind::Inside,
+        );
+        let edit = ui.add(
+            egui::TextEdit::singleline(hex)
+                .desired_width(84.0)
+                .font(FontId::monospace(12.0)),
+        );
         if edit.changed() {
             let text = hex.trim();
-            let text = if text.starts_with('#') { text.to_owned() } else { format!("#{text}") };
+            let text = if text.starts_with('#') {
+                text.to_owned()
+            } else {
+                format!("#{text}")
+            };
             typed = scene_colour(&text);
         }
         ui.label(RichText::new("Hex").size(10.5).color(t.text3));
@@ -303,21 +360,58 @@ fn colour_picker(ui: &mut Ui, t: &Theme, hsv: &mut [f32; 3], hex: &mut String) -
 }
 
 /// A small backdrop chip button (colour over a floor band) for the Colour row.
-fn colour_chip(ui: &mut Ui, t: &Theme, colour: Color32, selected: bool, label: &str) -> egui::Response {
+fn colour_chip(
+    ui: &mut Ui,
+    t: &Theme,
+    colour: Color32,
+    selected: bool,
+    label: &str,
+) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(34.0, 26.0), Sense::click());
     resp.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label));
     let p = ui.painter();
     let inner = r.shrink(2.5);
     p.rect_filled(inner, CornerRadius::same(5), colour);
     let v = |c: u8| f64::from(c) / 255.0;
-    let band = Rect::from_min_max(pos2(inner.left(), inner.bottom() - inner.height() * 0.34), inner.max);
-    let tone = floor_band(bm::Vec3 { x: v(colour.r()), y: v(colour.g()), z: v(colour.b()) });
-    p.rect_filled(band, CornerRadius { nw: 0, ne: 0, sw: 5, se: 5 }, tone);
-    p.rect_stroke(inner, CornerRadius::same(5), Stroke::new(1.0, t.border2), StrokeKind::Inside);
+    let band = Rect::from_min_max(
+        pos2(inner.left(), inner.bottom() - inner.height() * 0.34),
+        inner.max,
+    );
+    let tone = floor_band(bm::Vec3 {
+        x: v(colour.r()),
+        y: v(colour.g()),
+        z: v(colour.b()),
+    });
+    p.rect_filled(
+        band,
+        CornerRadius {
+            nw: 0,
+            ne: 0,
+            sw: 5,
+            se: 5,
+        },
+        tone,
+    );
+    p.rect_stroke(
+        inner,
+        CornerRadius::same(5),
+        Stroke::new(1.0, t.border2),
+        StrokeKind::Inside,
+    );
     if selected {
-        p.rect_stroke(r, CornerRadius::same(7), Stroke::new(2.0, t.accent), StrokeKind::Inside);
+        p.rect_stroke(
+            r,
+            CornerRadius::same(7),
+            Stroke::new(2.0, t.accent),
+            StrokeKind::Inside,
+        );
     } else if resp.hovered() {
-        p.rect_stroke(r, CornerRadius::same(7), Stroke::new(1.0, t.text3), StrokeKind::Inside);
+        p.rect_stroke(
+            r,
+            CornerRadius::same(7),
+            Stroke::new(1.0, t.text3),
+            StrokeKind::Inside,
+        );
     }
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
@@ -325,8 +419,22 @@ fn colour_chip(ui: &mut Ui, t: &Theme, colour: Color32, selected: bool, label: &
 fn paint_editor_chip(p: &egui::Painter, rect: Rect, t: &Theme, radius: u8) {
     p.rect_filled(rect, CornerRadius::same(radius), Color32::from_gray(236)); // data colour: light backdrop
     let half = Rect::from_min_max(pos2(rect.center().x, rect.top()), rect.max);
-    p.rect_filled(half, CornerRadius { nw: 0, sw: 0, ne: radius, se: radius }, Color32::from_gray(34)); // data colour: dark backdrop
-    p.rect_stroke(rect, CornerRadius::same(radius), Stroke::new(1.0, t.border2), StrokeKind::Inside);
+    p.rect_filled(
+        half,
+        CornerRadius {
+            nw: 0,
+            sw: 0,
+            ne: radius,
+            se: radius,
+        },
+        Color32::from_gray(34),
+    ); // data colour: dark backdrop
+    p.rect_stroke(
+        rect,
+        CornerRadius::same(radius),
+        Stroke::new(1.0, t.border2),
+        StrokeKind::Inside,
+    );
 }
 
 fn paint_radio(p: &egui::Painter, center: egui::Pos2, t: &Theme, on: bool) {
@@ -353,11 +461,21 @@ fn look_card(ui: &mut Ui, t: &Theme, content: impl FnOnce(&mut Ui)) {
 
 fn card_hairline(ui: &mut Ui, t: &Theme, inset: f32) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().hline((r.left() + inset)..=(r.right() - inset), r.center().y, Stroke::new(1.0, t.border));
+    ui.painter().hline(
+        (r.left() + inset)..=(r.right() - inset),
+        r.center().y,
+        Stroke::new(1.0, t.border),
+    );
 }
 
 /// One landscape studio-backdrop swatch inside the 5-column scene grid.
-fn scene_swatch(ui: &mut Ui, t: &Theme, scene: &ScenePreset, size: egui::Vec2, selected: bool) -> egui::Response {
+fn scene_swatch(
+    ui: &mut Ui,
+    t: &Theme,
+    scene: &ScenePreset,
+    size: egui::Vec2,
+    selected: bool,
+) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(size, Sense::click());
     resp.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &scene.label));
     let p = ui.painter();
@@ -365,29 +483,86 @@ fn scene_swatch(ui: &mut Ui, t: &Theme, scene: &ScenePreset, size: egui::Vec2, s
     let fill = rgb(scene.background);
     p.rect_filled(inner, CornerRadius::same(5), fill);
     if scene.floor {
-        let band = Rect::from_min_max(pos2(inner.left(), inner.bottom() - inner.height() * 0.34), inner.max);
-        p.rect_filled(band, CornerRadius { nw: 0, ne: 0, sw: 5, se: 5 }, floor_band(scene.background));
+        let band = Rect::from_min_max(
+            pos2(inner.left(), inner.bottom() - inner.height() * 0.34),
+            inner.max,
+        );
+        p.rect_filled(
+            band,
+            CornerRadius {
+                nw: 0,
+                ne: 0,
+                sw: 5,
+                se: 5,
+            },
+            floor_band(scene.background),
+        );
     }
-    p.rect_stroke(inner, CornerRadius::same(5), Stroke::new(1.0, t.border2), StrokeKind::Inside);
+    p.rect_stroke(
+        inner,
+        CornerRadius::same(5),
+        Stroke::new(1.0, t.border2),
+        StrokeKind::Inside,
+    );
     if selected {
-        p.rect_stroke(r, CornerRadius::same(7), Stroke::new(2.0, t.accent), StrokeKind::Inside);
+        p.rect_stroke(
+            r,
+            CornerRadius::same(7),
+            Stroke::new(2.0, t.accent),
+            StrokeKind::Inside,
+        );
     } else if resp.hovered() {
-        p.rect_stroke(r, CornerRadius::same(7), Stroke::new(1.0, t.text3), StrokeKind::Inside);
+        p.rect_stroke(
+            r,
+            CornerRadius::same(7),
+            Stroke::new(1.0, t.text3),
+            StrokeKind::Inside,
+        );
     }
-    resp.on_hover_text(format!("{}: {}", scene.label, scene.hint)).on_hover_cursor(CursorIcon::PointingHand)
+    resp.on_hover_text(format!("{}: {}", scene.label, scene.hint))
+        .on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// A two-line switch row (title + muted note vertically centred beside the pill switch).
-fn switch_note_row(ui: &mut Ui, t: &Theme, label: &str, note: &str, on: &mut bool, enabled: bool) -> bool {
+fn switch_note_row(
+    ui: &mut Ui,
+    t: &Theme,
+    label: &str,
+    note: &str,
+    on: &mut bool,
+    enabled: bool,
+) -> bool {
     let w = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(w, 46.0), Sense::hover());
-    let text_rect = Rect::from_min_max(pos2(rect.left() + 12.0, rect.top() + 6.0), pos2(rect.right() - 50.0, rect.bottom() - 6.0));
+    let text_rect = Rect::from_min_max(
+        pos2(rect.left() + 12.0, rect.top() + 6.0),
+        pos2(rect.right() - 50.0, rect.bottom() - 6.0),
+    );
     let fg = if enabled { t.text1 } else { t.text3 };
     let p = ui.painter().with_clip_rect(text_rect);
-    p.text(pos2(text_rect.left(), rect.center().y - 7.5), Align2::LEFT_CENTER, label, FontId::proportional(12.5), fg);
-    p.text(pos2(text_rect.left(), rect.center().y + 8.5), Align2::LEFT_CENTER, note, FontId::proportional(10.5), t.text3);
-    let ctrl_rect = Rect::from_min_max(pos2(rect.right() - 46.0, rect.top()), pos2(rect.right() - 12.0, rect.bottom()));
-    let mut ctrl_ui = ui.new_child(UiBuilder::new().max_rect(ctrl_rect).layout(Layout::right_to_left(Align::Center)));
+    p.text(
+        pos2(text_rect.left(), rect.center().y - 7.5),
+        Align2::LEFT_CENTER,
+        label,
+        FontId::proportional(12.5),
+        fg,
+    );
+    p.text(
+        pos2(text_rect.left(), rect.center().y + 8.5),
+        Align2::LEFT_CENTER,
+        note,
+        FontId::proportional(10.5),
+        t.text3,
+    );
+    let ctrl_rect = Rect::from_min_max(
+        pos2(rect.right() - 46.0, rect.top()),
+        pos2(rect.right() - 12.0, rect.bottom()),
+    );
+    let mut ctrl_ui = ui.new_child(
+        UiBuilder::new()
+            .max_rect(ctrl_rect)
+            .layout(Layout::right_to_left(Align::Center)),
+    );
     pill_switch(&mut ctrl_ui, t, label, on, enabled)
 }
 
@@ -406,9 +581,20 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
     }
     let mut pending: Option<RenderLook> = None;
 
-    Frame::NONE.inner_margin(Margin { left: 16, right: 16, top: 8, bottom: 2 }).show(ui, |ui| {
-        ui.label(RichText::new("Saved with the project and used by every video.").size(11.0).color(t.text3));
-    });
+    Frame::NONE
+        .inner_margin(Margin {
+            left: 16,
+            right: 16,
+            top: 8,
+            bottom: 2,
+        })
+        .show(ui, |ui| {
+            ui.label(
+                RichText::new("Saved with the project and used by every video.")
+                    .size(11.0)
+                    .color(t.text3),
+            );
+        });
 
     if app.look.section != Section::Renderer {
         scene(ui, app, &t, &look, &mut pending);
@@ -424,7 +610,13 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
     }
 }
 
-fn scene(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, look: &RenderLook, pending: &mut Option<RenderLook>) {
+fn scene(
+    ui: &mut Ui,
+    app: &mut BrickMotionApp,
+    t: &Theme,
+    look: &RenderLook,
+    pending: &mut Option<RenderLook>,
+) {
     let t = *t;
     let theme_colour = t.bg1;
     let theme_id = colour_scene(theme_colour);
@@ -436,7 +628,12 @@ fn scene(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, look: &RenderLook, pe
         .find(|s| s.id == look.scene)
         .cloned()
         .or_else(|| custom.map(|c| custom_scene(c, look.scene == theme_id)));
-    group_heading(ui, &t, "Scene", current.as_ref().map_or("Editor", |s| s.label.as_str()));
+    group_heading(
+        ui,
+        &t,
+        "Scene",
+        current.as_ref().map_or("Editor", |s| s.label.as_str()),
+    );
 
     let mut hovered_scene: Option<Option<ScenePreset>> = None;
     let mut tab = app.look.tab.min(COLLECTIONS.len() - 1);
@@ -448,7 +645,12 @@ fn scene(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, look: &RenderLook, pe
         let (er, eresp) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::click());
         eresp.widget_info(|| WidgetInfo::selected(Role::Button, true, editor_on, "Editor"));
         let p = ui.painter();
-        let top_rad = CornerRadius { nw: 9, ne: 9, sw: 0, se: 0 };
+        let top_rad = CornerRadius {
+            nw: 9,
+            ne: 9,
+            sw: 0,
+            se: 0,
+        };
         if editor_on {
             p.rect_filled(er.shrink(1.0), top_rad, t.accent_bg());
         } else if eresp.hovered() {
@@ -474,41 +676,67 @@ fn scene(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, look: &RenderLook, pe
         if eresp.hovered() {
             hovered_scene = Some(None);
         }
-        if eresp.on_hover_text(format!("Editor: {EDITOR_HINT}")).on_hover_cursor(CursorIcon::PointingHand).clicked() && !editor_on {
+        if eresp
+            .on_hover_text(format!("Editor: {EDITOR_HINT}"))
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .clicked()
+            && !editor_on
+        {
             chosen_scene = Some(String::new());
         }
 
         card_hairline(ui, &t, 0.0);
 
         // Collection tabs + 5-column studio backdrop swatches.
-        Frame::NONE.inner_margin(Margin { left: 10, right: 10, top: 8, bottom: 8 }).show(ui, |ui| {
-            segmented(ui, &t, "look-scene-collection", &COLLECTION_LABELS, &mut tab, true);
-            ui.add_space(8.0);
-            let active_collection = COLLECTIONS[tab];
-            let items: Vec<&ScenePreset> = app.look.scenes.iter().filter(|s| s.collection == active_collection).collect();
-            let cols = 5;
-            let gap = 6.0;
-            let sw = ((ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32).floor().max(32.0);
-            let sh = 28.0;
-            ui.spacing_mut().item_spacing = vec2(gap, gap);
-            for (row_idx, chunk) in items.chunks(cols).enumerate() {
-                if row_idx > 0 {
-                    ui.add_space(gap);
-                }
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap;
-                    for s in chunk {
-                        let resp = scene_swatch(ui, &t, s, vec2(sw, sh), s.id == look.scene);
-                        if resp.hovered() {
-                            hovered_scene = Some(Some((*s).clone()));
-                        }
-                        if resp.clicked() && s.id != look.scene {
-                            chosen_scene = Some(s.id.clone());
-                        }
+        Frame::NONE
+            .inner_margin(Margin {
+                left: 10,
+                right: 10,
+                top: 8,
+                bottom: 8,
+            })
+            .show(ui, |ui| {
+                segmented(
+                    ui,
+                    &t,
+                    "look-scene-collection",
+                    &COLLECTION_LABELS,
+                    &mut tab,
+                    true,
+                );
+                ui.add_space(8.0);
+                let active_collection = COLLECTIONS[tab];
+                let items: Vec<&ScenePreset> = app
+                    .look
+                    .scenes
+                    .iter()
+                    .filter(|s| s.collection == active_collection)
+                    .collect();
+                let cols = 5;
+                let gap = 6.0;
+                let sw = ((ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32)
+                    .floor()
+                    .max(32.0);
+                let sh = 28.0;
+                ui.spacing_mut().item_spacing = vec2(gap, gap);
+                for (row_idx, chunk) in items.chunks(cols).enumerate() {
+                    if row_idx > 0 {
+                        ui.add_space(gap);
                     }
-                });
-            }
-        });
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        for s in chunk {
+                            let resp = scene_swatch(ui, &t, s, vec2(sw, sh), s.id == look.scene);
+                            if resp.hovered() {
+                                hovered_scene = Some(Some((*s).clone()));
+                            }
+                            if resp.clicked() && s.id != look.scene {
+                                chosen_scene = Some(s.id.clone());
+                            }
+                        }
+                    });
+                }
+            });
 
         card_hairline(ui, &t, 0.0);
 
@@ -517,7 +745,13 @@ fn scene(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, look: &RenderLook, pe
         let custom_on = custom.is_some() && !theme_on;
         let (cr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
         let p = ui.painter();
-        p.text(pos2(cr.left() + 12.0, cr.center().y - 7.0), Align2::LEFT_CENTER, "Colour", FontId::proportional(12.5), t.text1);
+        p.text(
+            pos2(cr.left() + 12.0, cr.center().y - 7.0),
+            Align2::LEFT_CENTER,
+            "Colour",
+            FontId::proportional(12.5),
+            t.text1,
+        );
         p.text(
             pos2(cr.left() + 12.0, cr.center().y + 8.0),
             Align2::LEFT_CENTER,
@@ -525,8 +759,15 @@ fn scene(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, look: &RenderLook, pe
             FontId::proportional(10.5),
             t.text3,
         );
-        let chips = Rect::from_min_max(pos2(cr.right() - 92.0, cr.top()), pos2(cr.right() - 10.0, cr.bottom()));
-        let mut chips_ui = ui.new_child(UiBuilder::new().max_rect(chips).layout(Layout::left_to_right(Align::Center)));
+        let chips = Rect::from_min_max(
+            pos2(cr.right() - 92.0, cr.top()),
+            pos2(cr.right() - 10.0, cr.bottom()),
+        );
+        let mut chips_ui = ui.new_child(
+            UiBuilder::new()
+                .max_rect(chips)
+                .layout(Layout::left_to_right(Align::Center)),
+        );
         chips_ui.spacing_mut().item_spacing.x = 8.0;
         let theme_resp = colour_chip(&mut chips_ui, &t, theme_colour, theme_on, "Theme colour");
         if theme_resp.hovered() {
@@ -554,7 +795,8 @@ fn scene(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, look: &RenderLook, pe
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .gap(4.0)
             .show(|ui| {
-                let picked = colour_picker(ui, &t, &mut app.look.colour_hsv, &mut app.look.colour_hex);
+                let picked =
+                    colour_picker(ui, &t, &mut app.look.colour_hsv, &mut app.look.colour_hex);
                 if let Some(c) = picked {
                     app.look.colour_draft = Some(c);
                 }
@@ -563,7 +805,10 @@ fn scene(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, look: &RenderLook, pe
         // Commit the picked colour when the pointer is up, so a drag is one undo step.
         if let Some(c) = app.look.colour_draft {
             let id = colour_scene(c);
-            if id != look.scene && Some(c) != app.look.colour_base && !ui.input(|i| i.pointer.any_down()) {
+            if id != look.scene
+                && Some(c) != app.look.colour_base
+                && !ui.input(|i| i.pointer.any_down())
+            {
                 chosen_scene = Some(id);
             }
             if !app.look.colour_open {
@@ -578,10 +823,23 @@ fn scene(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, look: &RenderLook, pe
             Some(opt) => opt.as_ref(),
             None => current.as_ref(),
         };
-        let (preview_r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
+        let (preview_r, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
         let p = ui.painter();
-        let foot_bg = Rect::from_min_max(pos2(preview_r.left() + 1.0, preview_r.top()), pos2(preview_r.right() - 1.0, preview_r.bottom() - 1.0));
-        p.rect_filled(foot_bg, CornerRadius { nw: 0, ne: 0, sw: 9, se: 9 }, t.bg0);
+        let foot_bg = Rect::from_min_max(
+            pos2(preview_r.left() + 1.0, preview_r.top()),
+            pos2(preview_r.right() - 1.0, preview_r.bottom() - 1.0),
+        );
+        p.rect_filled(
+            foot_bg,
+            CornerRadius {
+                nw: 0,
+                ne: 0,
+                sw: 9,
+                se: 9,
+            },
+            t.bg0,
+        );
         if shown_scene.is_none() && hovered_scene.is_none() {
             // Editor is already highlighted at the top of the card; avoid repeating it.
             p.text(
@@ -592,15 +850,35 @@ fn scene(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, look: &RenderLook, pe
                 t.text3,
             );
         } else {
-            let chip_r = Rect::from_center_size(pos2(preview_r.left() + 21.0, preview_r.center().y), vec2(20.0, 20.0));
+            let chip_r = Rect::from_center_size(
+                pos2(preview_r.left() + 21.0, preview_r.center().y),
+                vec2(20.0, 20.0),
+            );
             match shown_scene {
                 Some(s) => {
                     p.rect_filled(chip_r, CornerRadius::same(4), rgb(s.background));
                     if s.floor {
-                        let band = Rect::from_min_max(pos2(chip_r.left(), chip_r.bottom() - 7.0), chip_r.max);
-                        p.rect_filled(band, CornerRadius { nw: 0, ne: 0, sw: 4, se: 4 }, floor_band(s.background));
+                        let band = Rect::from_min_max(
+                            pos2(chip_r.left(), chip_r.bottom() - 7.0),
+                            chip_r.max,
+                        );
+                        p.rect_filled(
+                            band,
+                            CornerRadius {
+                                nw: 0,
+                                ne: 0,
+                                sw: 4,
+                                se: 4,
+                            },
+                            floor_band(s.background),
+                        );
                     }
-                    p.rect_stroke(chip_r, CornerRadius::same(4), Stroke::new(1.0, t.border2), StrokeKind::Inside);
+                    p.rect_stroke(
+                        chip_r,
+                        CornerRadius::same(4),
+                        Stroke::new(1.0, t.border2),
+                        StrokeKind::Inside,
+                    );
                 }
                 None => paint_editor_chip(p, chip_r, &t, 4),
             }
@@ -610,11 +888,23 @@ fn scene(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, look: &RenderLook, pe
                 Some(s) => (s.label.as_str(), s.hint.as_str()),
                 None => ("Editor", EDITOR_HINT),
             };
-            let title_g = ui.painter().layout_no_wrap(title_text.to_owned(), FontId::proportional(11.5), t.text1);
-            let hint_g = ui.painter().layout(hint_text.to_owned(), FontId::proportional(10.0), t.text3, text_w);
+            let title_g = ui.painter().layout_no_wrap(
+                title_text.to_owned(),
+                FontId::proportional(11.5),
+                t.text1,
+            );
+            let hint_g = ui.painter().layout(
+                hint_text.to_owned(),
+                FontId::proportional(10.0),
+                t.text3,
+                text_w,
+            );
             let total_h = (title_g.size().y + 1.0 + hint_g.size().y).min(preview_r.height() - 6.0);
             let text_top = (preview_r.center().y - total_h * 0.5).max(preview_r.top() + 3.0);
-            let clip_r = Rect::from_min_max(pos2(text_left, preview_r.top() + 2.0), pos2(preview_r.right() - 10.0, preview_r.bottom() - 2.0));
+            let clip_r = Rect::from_min_max(
+                pos2(text_left, preview_r.top() + 2.0),
+                pos2(preview_r.right() - 10.0, preview_r.bottom() - 2.0),
+            );
             let cp = p.with_clip_rect(clip_r);
             cp.galley(pos2(text_left, text_top), title_g, t.text1);
             cp.galley(pos2(text_left, text_top + 14.0), hint_g, t.text3);
@@ -622,9 +912,11 @@ fn scene(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, look: &RenderLook, pe
     });
     app.look.tab = tab;
     if let Some(scene) = chosen_scene {
-        *pending = Some(RenderLook { scene, ..look.clone() });
+        *pending = Some(RenderLook {
+            scene,
+            ..look.clone()
+        });
     }
-
 }
 
 fn renderer(
@@ -647,8 +939,17 @@ fn renderer(
             let on = s == look.shading;
             let row_w = ui.available_width();
             let text_w = (row_w - 42.0).max(120.0);
-            let title_g = ui.painter().layout_no_wrap(shading_title(s).to_owned(), FontId::proportional(12.5), t.text1);
-            let detail_g = ui.painter().layout(shading_detail(s).to_owned(), FontId::proportional(10.5), t.text3, text_w);
+            let title_g = ui.painter().layout_no_wrap(
+                shading_title(s).to_owned(),
+                FontId::proportional(12.5),
+                t.text1,
+            );
+            let detail_g = ui.painter().layout(
+                shading_detail(s).to_owned(),
+                FontId::proportional(10.5),
+                t.text3,
+                text_w,
+            );
             let content_h = title_g.size().y + 2.0 + detail_g.size().y;
             let row_h = (content_h + 14.0).max(44.0);
             let (r, resp) = ui.allocate_exact_size(vec2(row_w, row_h), Sense::click());
@@ -673,8 +974,16 @@ fn renderer(
             paint_radio(p, pos2(r.left() + 17.0, r.center().y), &t, on);
             let text_left = r.left() + 32.0;
             let text_top = r.center().y - content_h * 0.5;
-            let title_color = if on || resp.hovered() { t.text1 } else { t.text2 };
-            let title_g = p.layout_no_wrap(shading_title(s).to_owned(), FontId::proportional(12.5), title_color);
+            let title_color = if on || resp.hovered() {
+                t.text1
+            } else {
+                t.text2
+            };
+            let title_g = p.layout_no_wrap(
+                shading_title(s).to_owned(),
+                FontId::proportional(12.5),
+                title_color,
+            );
             p.galley(pos2(text_left, text_top), title_g, title_color);
             p.galley(pos2(text_left, text_top + 16.0), detail_g, t.text3);
             if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() && !on {
@@ -683,7 +992,10 @@ fn renderer(
         }
     });
     if let Some(s) = chosen_shading {
-        *pending = Some(RenderLook { shading: s, ..look.clone() });
+        *pending = Some(RenderLook {
+            shading: s,
+            ..look.clone()
+        });
     }
 
     if look.shading == Shading::Studio {
@@ -691,11 +1003,17 @@ fn renderer(
         look_card(ui, &t, |ui| {
             let mut on = look.world_gi_occlusion;
             if switch_row(ui, &t, "Baked studio visibility", &mut on, true) {
-                *pending = Some(RenderLook { world_gi_occlusion: on, ..look.clone() });
+                *pending = Some(RenderLook {
+                    world_gi_occlusion: on,
+                    ..look.clone()
+                });
             }
         });
     }
-    if matches!(look.shading, Shading::PathTraced | Shading::RealTimePathTraced) {
+    if matches!(
+        look.shading,
+        Shading::PathTraced | Shading::RealTimePathTraced
+    ) {
         let shown_samples = samples_draft.unwrap_or(look.path_samples);
         group_heading(ui, &t, "Path tracing", &format!("{shown_samples} spp"));
         look_card(ui, &t, |ui| {
@@ -722,7 +1040,10 @@ fn renderer(
                 }
                 SliderEvent::Committed(x) => {
                     *samples_draft = None;
-                    *pending = Some(RenderLook { path_samples: x.round() as i32, ..look.clone() });
+                    *pending = Some(RenderLook {
+                        path_samples: x.round() as i32,
+                        ..look.clone()
+                    });
                 }
                 SliderEvent::None => {
                     if samples_draft.take().is_some() {
@@ -751,8 +1072,14 @@ fn renderer(
             ("Shadows", None, |l| &mut l.shadows),
             ("Ambient occlusion", None, |l| &mut l.ambient_occlusion),
             ("Floor", None, |l| &mut l.floor),
-            ("Ray-traced glass", Some("Drawn when the view is still"), |l| &mut l.raytraced_glass),
-            ("Lights follow the camera", None, |l| &mut l.lights_follow_camera),
+            (
+                "Ray-traced glass",
+                Some("Drawn when the view is still"),
+                |l| &mut l.raytraced_glass,
+            ),
+            ("Lights follow the camera", None, |l| {
+                &mut l.lights_follow_camera
+            }),
         ];
         for (i, (label, note, field)) in rows.into_iter().enumerate() {
             if i > 0 {

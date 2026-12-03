@@ -4,7 +4,10 @@ use std::time::Duration;
 
 use bm::Pose;
 use bm::motion::{Inspection, LoosePieces};
-use egui::{CornerRadius, Frame, Margin, Rect, RichText, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use egui::{
+    CornerRadius, Frame, Margin, Rect, RichText, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2,
+    vec2,
+};
 
 use super::float_panel::{self, Head, PanelKind};
 use super::icon_button_tip;
@@ -69,7 +72,9 @@ fn start_check(app: &mut BrickMotionApp) {
     let key = doc_key(app);
     app.loose.job.cancel();
     app.loose.started = None;
-    let Some(mut inspection) = Inspection::capture(app.doc.session()) else { return };
+    let Some(mut inspection) = Inspection::capture(app.doc.session()) else {
+        return;
+    };
     let wake = app.ctx_handle();
     if app.loose.job.start(key, move || {
         let out = inspection.loose_pieces();
@@ -117,7 +122,11 @@ pub fn sync(app: &mut BrickMotionApp, ctx: &egui::Context) {
 /// "Red Brick 2 x 4": colour name plus display name, matching Swift `LoosePiecesSheet.name(_:)`.
 pub(crate) fn piece_name(app: &mut BrickMotionApp, piece: u32) -> String {
     let m = app.doc.session().part_at(piece);
-    let raw = if m.description.is_empty() { &m.name } else { &m.description };
+    let raw = if m.description.is_empty() {
+        &m.name
+    } else {
+        &m.description
+    };
     let part = bm::export::display_name(raw);
     let code = app.doc.session().part_color(piece);
     let colors = app.colors();
@@ -137,7 +146,11 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect, next_top: &mut f3
         area,
         next_top,
         PanelKind::Loose,
-        Head { icon: Icon::Seat, title: "", subtitle: "" },
+        Head {
+            icon: Icon::Seat,
+            title: "",
+            subtitle: "",
+        },
         body,
     );
     if out.close {
@@ -148,21 +161,30 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect, next_top: &mut f3
 }
 
 fn checkbox(ui: &mut Ui, t: &Theme, label: &str, checked: bool, enabled: bool) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(vec2(16.0, 16.0), if enabled { Sense::click() } else { Sense::hover() });
+    let (rect, resp) = ui.allocate_exact_size(
+        vec2(16.0, 16.0),
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
     resp.widget_info(|| WidgetInfo::selected(egui::Role::CheckBox, enabled, checked, label));
     let p = ui.painter();
     let r = CornerRadius::same(4);
     if checked {
-        let fill = if enabled {
-            t.accent
-        } else {
-            t.accent_a(100)
-        };
+        let fill = if enabled { t.accent } else { t.accent_a(100) };
         p.rect_filled(rect, r, fill);
         let c = rect.center();
         let stroke = Stroke::new(1.8, t.knob);
-        p.line_segment([pos2(c.x - 3.8, c.y + 0.2), pos2(c.x - 1.0, c.y + 3.0)], stroke);
-        p.line_segment([pos2(c.x - 1.0, c.y + 3.0), pos2(c.x + 4.0, c.y - 2.8)], stroke);
+        p.line_segment(
+            [pos2(c.x - 3.8, c.y + 0.2), pos2(c.x - 1.0, c.y + 3.0)],
+            stroke,
+        );
+        p.line_segment(
+            [pos2(c.x - 1.0, c.y + 3.0), pos2(c.x + 4.0, c.y - 2.8)],
+            stroke,
+        );
     } else {
         let border = if enabled {
             if resp.hovered() { t.text2 } else { t.border2 }
@@ -172,7 +194,8 @@ fn checkbox(ui: &mut Ui, t: &Theme, label: &str, checked: bool, enabled: bool) -
         p.rect(rect, r, t.bg1, Stroke::new(1.2, border), StrokeKind::Inside);
     }
     if enabled {
-        resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
     } else {
         false
     }
@@ -190,16 +213,26 @@ struct RowDisplay {
 
 fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
     let t = app.theme;
-    footnote(ui, &t, "Pieces placed a little off their studs, pins or clips, set exactly in place.");
+    footnote(
+        ui,
+        &t,
+        "Pieces placed a little off their studs, pins or clips, set exactly in place.",
+    );
 
     if app.loose.result.is_none() {
-        Frame::NONE.inner_margin(Margin::symmetric(16, 24)).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.add_space(6.0);
-                ui.label(RichText::new("Looking for loose pieces…").size(12.5).color(t.text2));
+        Frame::NONE
+            .inner_margin(Margin::symmetric(16, 24))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new("Looking for loose pieces…")
+                            .size(12.5)
+                            .color(t.text2),
+                    );
+                });
             });
-        });
         return;
     }
 
@@ -209,20 +242,38 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
     };
 
     if let Some(err) = error {
-        Frame::NONE.inner_margin(Margin::symmetric(16, 20)).show(ui, |ui| {
-            ui.label(RichText::new("Couldn’t Check the Model").strong().size(13.0).color(t.text1));
-            ui.add_space(4.0);
-            ui.label(RichText::new(err).size(11.5).color(t.text3));
-        });
+        Frame::NONE
+            .inner_margin(Margin::symmetric(16, 20))
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new("Couldn’t Check the Model")
+                        .strong()
+                        .size(13.0)
+                        .color(t.text1),
+                );
+                ui.add_space(4.0);
+                ui.label(RichText::new(err).size(11.5).color(t.text3));
+            });
         return;
     }
 
     if row_count == 0 {
-        Frame::NONE.inner_margin(Margin::symmetric(16, 22)).show(ui, |ui| {
-            ui.label(RichText::new("Every Piece Is Seated").strong().size(13.0).color(t.text1));
-            ui.add_space(4.0);
-            ui.label(RichText::new("No piece sits off the connector that holds it.").size(11.5).color(t.text3));
-        });
+        Frame::NONE
+            .inner_margin(Margin::symmetric(16, 22))
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new("Every Piece Is Seated")
+                        .strong()
+                        .size(13.0)
+                        .color(t.text1),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new("No piece sits off the connector that holds it.")
+                        .size(11.5)
+                        .color(t.text3),
+                );
+            });
         return;
     }
 
@@ -242,7 +293,13 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
     let mut rows = Vec::with_capacity(raw_rows.len());
     for (idx, piece, onto, safe) in raw_rows {
         let name = piece_name(app, piece);
-        let waiting_id = app.loose.result.as_ref().unwrap().1.waiting_on(piece, &chosen_snapshot);
+        let waiting_id = app
+            .loose
+            .result
+            .as_ref()
+            .unwrap()
+            .1
+            .waiting_on(piece, &chosen_snapshot);
         let subtitle = match waiting_id {
             Some(holder) => format!("Seated onto {}: check it first", piece_name(app, holder)),
             None => {
@@ -277,43 +334,60 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
                     if i > 0 {
                         hairline(ui);
                     }
-                    Frame::NONE.inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
-                            if checkbox(ui, &t, &format!("Seat {}", r.name), r.checked, !r.waiting) {
-                                toggle_piece = Some((r.piece, !r.checked));
-                            }
-                            let text_w = (ui.available_width() - 32.0).max(100.0);
-                            ui.vertical(|ui| {
-                                ui.set_max_width(text_w);
-                                ui.spacing_mut().item_spacing.y = 2.0;
-                                ui.label(
-                                    RichText::new(&r.name)
-                                        .size(12.0)
-                                        .strong()
-                                        .color(if r.waiting { t.text3 } else { t.text1 }),
-                                );
-                                let detail_color = if r.safe || r.waiting { t.text3 } else { t.warning };
-                                ui.label(RichText::new(&r.subtitle).size(11.0).color(detail_color));
-                            });
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if icon_button_tip(
+                    Frame::NONE
+                        .inner_margin(Margin::symmetric(12, 8))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                if checkbox(
                                     ui,
                                     &t,
-                                    Icon::Fit,
-                                    &format!("Show {}", r.name),
-                                    "Select and frame it with what holds it",
-                                    true,
-                                    false,
-                                    24.0,
-                                )
-                                .clicked()
-                                {
-                                    reveal = Some([r.piece, r.onto]);
+                                    &format!("Seat {}", r.name),
+                                    r.checked,
+                                    !r.waiting,
+                                ) {
+                                    toggle_piece = Some((r.piece, !r.checked));
                                 }
+                                let text_w = (ui.available_width() - 32.0).max(100.0);
+                                ui.vertical(|ui| {
+                                    ui.set_max_width(text_w);
+                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                    ui.label(
+                                        RichText::new(&r.name)
+                                            .size(12.0)
+                                            .strong()
+                                            .color(if r.waiting { t.text3 } else { t.text1 }),
+                                    );
+                                    let detail_color = if r.safe || r.waiting {
+                                        t.text3
+                                    } else {
+                                        t.warning
+                                    };
+                                    ui.label(
+                                        RichText::new(&r.subtitle).size(11.0).color(detail_color),
+                                    );
+                                });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if icon_button_tip(
+                                            ui,
+                                            &t,
+                                            Icon::Fit,
+                                            &format!("Show {}", r.name),
+                                            "Select and frame it with what holds it",
+                                            true,
+                                            false,
+                                            24.0,
+                                        )
+                                        .clicked()
+                                        {
+                                            reveal = Some([r.piece, r.onto]);
+                                        }
+                                    },
+                                );
                             });
                         });
-                    });
                 }
             });
         });
@@ -328,7 +402,9 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
         }
     }
 
-    if let Some(ids) = reveal && doc_key(app) == res_key {
+    if let Some(ids) = reveal
+        && doc_key(app) == res_key
+    {
         if let Some(vp) = app.doc.viewport() {
             vp.show_rest();
         }
@@ -341,19 +417,25 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
     // Footer: "n of m selected" + "Seat Piece" / "Seat n Pieces".
     let n_chosen = app.loose.chosen.len();
     let note = format!("{n_chosen} of {row_count} selected");
-    let action = if n_chosen == 1 { "Seat Piece".to_owned() } else { format!("Seat {n_chosen} Pieces") };
+    let action = if n_chosen == 1 {
+        "Seat Piece".to_owned()
+    } else {
+        format!("Seat {n_chosen} Pieces")
+    };
     let mut do_seat = false;
     ui.add_space(10.0);
-    Frame::NONE.inner_margin(Margin::symmetric(16, 0)).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(&note).size(11.5).color(t.text3));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if accent_button(ui, &t, &action, n_chosen > 0).clicked() {
-                    do_seat = true;
-                }
+    Frame::NONE
+        .inner_margin(Margin::symmetric(16, 0))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&note).size(11.5).color(t.text3));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if accent_button(ui, &t, &action, n_chosen > 0).clicked() {
+                        do_seat = true;
+                    }
+                });
             });
         });
-    });
 
     if do_seat {
         let moves: Vec<(u32, Pose)> = app

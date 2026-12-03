@@ -32,8 +32,12 @@ fn take_parts(h: *mut sys::BmParts) -> Vec<PartMatch> {
 }
 
 pub fn library_parts(query: &str, category: &str, limit: usize) -> Vec<PartMatch> {
-    let Ok(q) = CString::new(query) else { return Vec::new() };
-    let Ok(c) = CString::new(category) else { return Vec::new() };
+    let Ok(q) = CString::new(query) else {
+        return Vec::new();
+    };
+    let Ok(c) = CString::new(category) else {
+        return Vec::new();
+    };
     take_parts(unsafe { sys::bm_library_parts(q.as_ptr(), c.as_ptr(), limit) })
 }
 
@@ -47,7 +51,9 @@ pub fn part_categories() -> Vec<String> {
         return Vec::new();
     }
     let n = unsafe { sys::bm_strings_len(h) };
-    let out = (0..n).map(|i| borrowed(unsafe { sys::bm_strings_at(h, i) })).collect();
+    let out = (0..n)
+        .map(|i| borrowed(unsafe { sys::bm_strings_at(h, i) }))
+        .collect();
     unsafe { sys::bm_strings_free(h) };
     out
 }
@@ -78,7 +84,11 @@ impl PartPreview {
         let frame = if w > 0 && h > 0 && !ptr.is_null() {
             let len = w as usize * h as usize * 4;
             let rgba = unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec();
-            Some(Frame { width: w as u32, height: h as u32, rgba })
+            Some(Frame {
+                width: w as u32,
+                height: h as u32,
+                rgba,
+            })
         } else {
             None
         };

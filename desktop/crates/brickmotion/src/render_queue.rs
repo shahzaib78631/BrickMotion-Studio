@@ -54,10 +54,16 @@ impl Helpers {
     /// build tree: `native/build-rust/render/bmexport` and this executable.
     pub fn locate() -> Helpers {
         let exe = std::env::current_exe().unwrap_or_default();
-        let bundled = exe.parent().and_then(Path::parent).map(|c| c.join("Helpers/bmexport"));
+        let bundled = exe
+            .parent()
+            .and_then(Path::parent)
+            .map(|c| c.join("Helpers/bmexport"));
         let still = match bundled {
             Some(p) if p.exists() => p,
-            _ => PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../native/build-rust/render/bmexport")),
+            _ => PathBuf::from(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../native/build-rust/render/bmexport"
+            )),
         };
         Helpers { still, movie: exe }
     }
@@ -83,7 +89,10 @@ pub enum JobStatus {
 
 impl JobStatus {
     pub fn finished(&self) -> bool {
-        !matches!(self, JobStatus::Queued | JobStatus::Rendering { .. } | JobStatus::Cancelling)
+        !matches!(
+            self,
+            JobStatus::Queued | JobStatus::Rendering { .. } | JobStatus::Cancelling
+        )
     }
 }
 
@@ -116,13 +125,23 @@ pub type Finish = Box<dyn FnOnce(&Path) -> Result<(), String> + Send>;
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Version {
     Missing,
-    File { device: u64, inode: u64, modified: (i64, i64), bytes: u64 },
+    File {
+        device: u64,
+        inode: u64,
+        modified: (i64, i64),
+        bytes: u64,
+    },
 }
 
 impl Version {
     fn read(path: &Path) -> Result<Version, String> {
         match std::fs::symlink_metadata(path) {
-            Ok(m) => Ok(Version::File { device: m.dev(), inode: m.ino(), modified: (m.mtime(), m.mtime_nsec()), bytes: m.len() }),
+            Ok(m) => Ok(Version::File {
+                device: m.dev(),
+                inode: m.ino(),
+                modified: (m.mtime(), m.mtime_nsec()),
+                bytes: m.len(),
+            }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Version::Missing),
             Err(e) => Err(e.to_string()),
         }
@@ -178,11 +197,16 @@ impl RenderQueue {
     /// Reads the history; jobs that were running when the app quit are Interrupted and their
     /// staging folders are removed.
     pub fn load(history: PathBuf, helpers: Helpers) -> Self {
-        let records: Vec<Job> = std::fs::read(&history).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let records: Vec<Job> = std::fs::read(&history)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         let mut abandoned: HashSet<PathBuf> = HashSet::new();
         let mut named: Vec<PathBuf> = Vec::new();
         for j in records.iter().filter(|j| !j.status.finished()) {
-            let Some(folder) = j.destination.parent() else { continue };
+            let Some(folder) = j.destination.parent() else {
+                continue;
+            };
             match &j.staging {
                 Some(name) => named.push(folder.join(name)),
                 // A record from before staging names were kept: every staging folder there.
@@ -200,7 +224,14 @@ impl RenderQueue {
                 j
             })
             .collect();
-        let queue = RenderQueue { history, helpers, jobs, pending: VecDeque::new(), active: None, waker: None };
+        let queue = RenderQueue {
+            history,
+            helpers,
+            jobs,
+            pending: VecDeque::new(),
+            active: None,
+            waker: None,
+        };
         // Before any new job stages beside the same destinations.
         remove_staging(&abandoned);
         remove_named_staging(&named);
@@ -239,12 +270,25 @@ impl RenderQueue {
         finish: Option<Finish>,
     ) -> Result<String, String> {
         let path = key(&destination);
-        if self.jobs.iter().any(|j| !j.status.finished() && key(&j.destination) == path) {
+        if self
+            .jobs
+            .iter()
+            .any(|j| !j.status.finished() && key(&j.destination) == path)
+        {
             return Err(RESERVED.to_owned());
         }
         let expected = Version::read(&destination)?;
         let staging = format!("{STAGING}{}", uuid());
-        let request = Request { project, op, options, library: library.to_path_buf(), destination, expected, finish, staging };
+        let request = Request {
+            project,
+            op,
+            options,
+            library: library.to_path_buf(),
+            destination,
+            expected,
+            finish,
+            staging,
+        };
         let id = self.add(request, summary);
         self.save_history();
         self.start_next();
@@ -252,11 +296,22 @@ impl RenderQueue {
     }
 
     /// Folder selection authorizes new files: numbered names leave existing movies in place.
-    pub fn enqueue_movies(&mut self, movies: Vec<BatchMovie>, project: Vec<u8>, library: &Path, folder: &Path) {
+    pub fn enqueue_movies(
+        &mut self,
+        movies: Vec<BatchMovie>,
+        project: Vec<u8>,
+        library: &Path,
+        folder: &Path,
+    ) {
         if movies.is_empty() {
             return;
         }
-        let mut reserved: HashSet<String> = self.jobs.iter().filter(|j| !j.status.finished()).map(|j| key(&j.destination)).collect();
+        let mut reserved: HashSet<String> = self
+            .jobs
+            .iter()
+            .filter(|j| !j.status.finished())
+            .map(|j| key(&j.destination))
+            .collect();
         for movie in movies {
             let stem = bm::export::safe_file_stem(&movie.name);
             let mut destination = folder.join(format!("{stem}.mp4"));
@@ -284,13 +339,16 @@ impl RenderQueue {
 
     fn add(&mut self, request: Request, summary: String) -> String {
         let id = hex(&random_bytes());
-        self.jobs.insert(0, Job {
-            id: id.clone(),
-            destination: request.destination.clone(),
-            summary,
-            status: JobStatus::Queued,
-            staging: Some(request.staging.clone()),
-        });
+        self.jobs.insert(
+            0,
+            Job {
+                id: id.clone(),
+                destination: request.destination.clone(),
+                summary,
+                status: JobStatus::Queued,
+                staging: Some(request.staging.clone()),
+            },
+        );
         self.pending.push_back((id.clone(), request));
         id
     }
@@ -300,7 +358,9 @@ impl RenderQueue {
     }
 
     pub fn cancel(&mut self, id: &str) {
-        let Some(status) = self.job_mut(id).map(|j| j.status.clone()) else { return };
+        let Some(status) = self.job_mut(id).map(|j| j.status.clone()) else {
+            return;
+        };
         match status {
             JobStatus::Queued => {
                 self.pending.retain(|(p, _)| p != id);
@@ -383,12 +443,17 @@ impl RenderQueue {
         if self.active.is_some() {
             return;
         }
-        let Some((id, request)) = self.pending.pop_front() else { return };
+        let Some((id, request)) = self.pending.pop_front() else {
+            return;
+        };
         let control = Arc::new(Mutex::new(Control::default()));
         let (tx, rx) = channel();
         let executable = self.helpers.executable(request.op).to_path_buf();
         let worker = control.clone();
-        let news = News { tx, wake: self.waker.clone() };
+        let news = News {
+            tx,
+            wake: self.waker.clone(),
+        };
         std::thread::Builder::new()
             .name("render-queue".into())
             .spawn(move || {
@@ -407,13 +472,21 @@ impl RenderQueue {
             })
             .expect("a render thread");
         self.set(&id, JobStatus::Rendering { done: 0, total: 0 });
-        self.active = Some(Active { id, control, events: rx });
+        self.active = Some(Active {
+            id,
+            control,
+            events: rx,
+        });
         self.save_history();
     }
 
     fn save_history(&self) {
         let active = self.jobs.iter().filter(|j| !j.status.finished());
-        let recent = self.jobs.iter().filter(|j| j.status.finished()).take(KEEP_FINISHED);
+        let recent = self
+            .jobs
+            .iter()
+            .filter(|j| j.status.finished())
+            .take(KEEP_FINISHED);
         let records: Vec<&Job> = active.chain(recent).collect();
         if let Ok(bytes) = serde_json::to_vec(&records) {
             if let Some(dir) = self.history.parent() {
@@ -426,7 +499,10 @@ impl RenderQueue {
 
 /// macOS volumes are case-insensitive by default: two spellings of one name are one file.
 fn key(path: &Path) -> String {
-    let resolved = match (path.parent().and_then(|p| p.canonicalize().ok()), path.file_name()) {
+    let resolved = match (
+        path.parent().and_then(|p| p.canonicalize().ok()),
+        path.file_name(),
+    ) {
         (Some(dir), Some(name)) => dir.join(name),
         _ => path.to_path_buf(),
     };
@@ -455,14 +531,18 @@ struct LiveStaging(String);
 
 impl LiveStaging {
     fn new(name: String) -> LiveStaging {
-        LIVE.lock().unwrap_or_else(|e| e.into_inner()).push(name.clone());
+        LIVE.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(name.clone());
         LiveStaging(name)
     }
 }
 
 impl Drop for LiveStaging {
     fn drop(&mut self) {
-        LIVE.lock().unwrap_or_else(|e| e.into_inner()).retain(|n| *n != self.0);
+        LIVE.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|n| *n != self.0);
     }
 }
 
@@ -470,7 +550,9 @@ impl Drop for LiveStaging {
 fn remove_staging(folders: &HashSet<PathBuf>) {
     let live = LIVE.lock().unwrap_or_else(|e| e.into_inner()).clone();
     for folder in folders {
-        let Ok(entries) = std::fs::read_dir(folder) else { continue };
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             if let Some(rest) = name.strip_prefix(STAGING)
@@ -487,7 +569,9 @@ fn remove_staging(folders: &HashSet<PathBuf>) {
 fn remove_named_staging(folders: &[PathBuf]) {
     let live = LIVE.lock().unwrap_or_else(|e| e.into_inner()).clone();
     for folder in folders {
-        let Some(name) = folder.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue };
+        let Some(name) = folder.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            continue;
+        };
         if name.strip_prefix(STAGING).is_some_and(is_uuid) && !live.contains(&name) {
             let _ = std::fs::remove_dir_all(folder);
         }
@@ -496,16 +580,28 @@ fn remove_named_staging(folders: &[PathBuf]) {
 
 fn is_uuid(s: &str) -> bool {
     s.len() == 36
-        && s.char_indices().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { c == '-' } else { c.is_ascii_hexdigit() })
+        && s.char_indices().all(|(i, c)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                c == '-'
+            } else {
+                c.is_ascii_hexdigit()
+            }
+        })
 }
 
 fn random_bytes() -> [u8; 16] {
     let mut b = [0u8; 16];
-    if std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).is_err() {
+    if std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut b))
+        .is_err()
+    {
         // Never expected; a time-and-counter id is still unique in this process.
         use std::sync::atomic::{AtomicU64, Ordering};
         static N: AtomicU64 = AtomicU64::new(0);
-        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64;
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos() as u64;
         b[..8].copy_from_slice(&t.to_le_bytes());
         b[8..].copy_from_slice(&N.fetch_add(1, Ordering::Relaxed).to_le_bytes());
     }
@@ -522,7 +618,14 @@ pub(crate) fn uuid() -> String {
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     let h = hex(&b).to_uppercase();
-    format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
+    format!(
+        "{}-{}-{}-{}-{}",
+        &h[0..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..32]
+    )
 }
 
 /// Removes a folder when dropped.
@@ -601,8 +704,20 @@ fn consume(bytes: &[u8], diagnostics: &mut VecDeque<String>, events: &News) {
 }
 
 fn render(request: Request, executable: &Path, control: &Mutex<Control>, events: &News) -> Outcome {
-    let Request { project, op, options, library, destination, expected, finish, staging: staging_name } = request;
-    if std::fs::metadata(executable).map(|m| !m.is_file() || m.mode() & 0o111 == 0).unwrap_or(true) {
+    let Request {
+        project,
+        op,
+        options,
+        library,
+        destination,
+        expected,
+        finish,
+        staging: staging_name,
+    } = request;
+    if std::fs::metadata(executable)
+        .map(|m| !m.is_file() || m.mode() & 0o111 == 0)
+        .unwrap_or(true)
+    {
         return Outcome::Failed(MISSING.to_owned());
     }
     let result = (|| -> Result<Outcome, String> {
@@ -611,9 +726,19 @@ fn render(request: Request, executable: &Path, control: &Mutex<Control>, events:
             return Ok(Outcome::Failed(CHANGED.to_owned()));
         }
         let directory = std::env::temp_dir().join(format!("BrickMotion-{}", uuid()));
-        let ext = destination.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
-        let staging = destination.parent().unwrap_or(Path::new(".")).join(&staging_name);
-        let output = staging.join(if ext.is_empty() { "Render".to_owned() } else { format!("Render.{ext}") });
+        let ext = destination
+            .extension()
+            .map(|e| e.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let staging = destination
+            .parent()
+            .unwrap_or(Path::new("."))
+            .join(&staging_name);
+        let output = staging.join(if ext.is_empty() {
+            "Render".to_owned()
+        } else {
+            format!("Render.{ext}")
+        });
         std::fs::create_dir(&directory).map_err(|e| e.to_string())?;
         let _temp = Remove(directory.clone());
         let _live = LiveStaging::new(staging_name);
@@ -680,8 +805,12 @@ fn render(request: Request, executable: &Path, control: &Mutex<Control>, events:
             return Ok(Outcome::Cancelled);
         }
         if !status.success() {
-            let code = status.code().map_or_else(|| "a signal".to_owned(), |c| c.to_string());
-            return Ok(Outcome::Failed(diagnostics.pop_back().unwrap_or_else(|| format!("The exporter stopped with status {code}."))));
+            let code = status
+                .code()
+                .map_or_else(|| "a signal".to_owned(), |c| c.to_string());
+            return Ok(Outcome::Failed(diagnostics.pop_back().unwrap_or_else(
+                || format!("The exporter stopped with status {code}."),
+            )));
         }
         if let Some(finish) = finish {
             finish(&output)?;
@@ -707,7 +836,10 @@ mod tests {
         let (staged, dest) = (dir.join("staged.png"), dir.join("out.png"));
         std::fs::write(&staged, "new").unwrap();
         std::fs::write(&dest, "appeared").unwrap();
-        assert_eq!(move_in(&staged, &dest, &Version::Missing), Err(CHANGED.to_owned()));
+        assert_eq!(
+            move_in(&staged, &dest, &Version::Missing),
+            Err(CHANGED.to_owned())
+        );
         assert_eq!(std::fs::read_to_string(&dest).unwrap(), "appeared");
         std::fs::remove_file(&dest).unwrap();
         assert_eq!(move_in(&staged, &dest, &Version::Missing), Ok(()));
@@ -729,11 +861,23 @@ mod tests {
         let (tx, rx) = channel();
         let news = News { tx, wake: None };
         let mut d = VecDeque::new();
-        for line in ["frame 1 2", "frame 0 2", "frame 3 2", "x", "y", "z", "w", "v"] {
+        for line in [
+            "frame 1 2",
+            "frame 0 2",
+            "frame 3 2",
+            "x",
+            "y",
+            "z",
+            "w",
+            "v",
+        ] {
             consume(line.as_bytes(), &mut d, &news);
         }
         assert!(matches!(rx.try_recv(), Ok(Event::Progress(1, 2))));
         assert!(rx.try_recv().is_err());
-        assert_eq!(d.iter().map(String::as_str).collect::<Vec<_>>(), ["y", "z", "w", "v"]);
+        assert_eq!(
+            d.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["y", "z", "w", "v"]
+        );
     }
 }

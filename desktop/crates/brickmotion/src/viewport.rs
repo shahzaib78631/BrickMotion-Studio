@@ -1,6 +1,9 @@
 //! The engine's picture in the central area, and the mapping from pointer gestures to view ops.
 use bm::gizmo::{GizmoKind, GizmoShape, Handle};
-use egui::{Color32, ColorImage, Modifiers, Pos2, Rect, Sense, TextureHandle, TextureOptions, Ui, Vec2, pos2};
+use egui::{
+    Color32, ColorImage, Modifiers, Pos2, Rect, Sense, TextureHandle, TextureOptions, Ui, Vec2,
+    pos2,
+};
 
 use crate::edit::{EditState, PickScope, Tool};
 use crate::gizmo::{self, GizmoDrag};
@@ -64,7 +67,11 @@ pub fn ops_for(g: &Gesture) -> Vec<ViewOp> {
     }
     if g.secondary_drag != Vec2::ZERO {
         let (dx, dy) = (g.secondary_drag.x as f64, g.secondary_drag.y as f64);
-        ops.push(if g.modifiers.shift || g.modifiers.alt { ViewOp::Pan(dx, dy) } else { ViewOp::Orbit(dx, dy) });
+        ops.push(if g.modifiers.shift || g.modifiers.alt {
+            ViewOp::Pan(dx, dy)
+        } else {
+            ViewOp::Orbit(dx, dy)
+        });
     }
     if g.middle_drag != Vec2::ZERO {
         ops.push(ViewOp::Pan(g.middle_drag.x as f64, g.middle_drag.y as f64));
@@ -92,7 +99,10 @@ pub fn ops_for(g: &Gesture) -> Vec<ViewOp> {
 /// The engine picture's size in pixels for a view rect, and the scale; None when either side is
 /// under one pixel (a collapsed window or panel).
 pub fn target_size(rect: Rect, pixels_per_point: f32) -> Option<(u32, u32, f64)> {
-    let (w, h) = (rect.width() * pixels_per_point, rect.height() * pixels_per_point);
+    let (w, h) = (
+        rect.width() * pixels_per_point,
+        rect.height() * pixels_per_point,
+    );
     if !(w >= 1.0 && h >= 1.0) {
         return None;
     }
@@ -131,7 +141,8 @@ pub(crate) fn beep() {
 /// Whether any of `pieces` is drawn away from its seat. Such a piece gets no gizmo and no
 /// snap-drag: both would edit the built model instead of what is on screen.
 fn off_seat(doc: &mut bm::Document, pieces: &[u32]) -> bool {
-    doc.viewport().is_some_and(|vp| pieces.iter().any(|&p| vp.is_piece_unseated(p)))
+    doc.viewport()
+        .is_some_and(|vp| pieces.iter().any(|&p| vp.is_piece_unseated(p)))
 }
 
 /// What a right-click in the viewport landed on.
@@ -228,7 +239,10 @@ impl ViewportWidget {
 
     pub fn new(background: Color32) -> Self {
         let c = |v: u8| v as f64 / 255.0;
-        ViewportWidget { background: [c(background.r()), c(background.g()), c(background.b())], ..Default::default() }
+        ViewportWidget {
+            background: [c(background.r()), c(background.g()), c(background.b())],
+            ..Default::default()
+        }
     }
 
     /// Asks for an op on the next frame.
@@ -276,7 +290,10 @@ impl ViewportWidget {
 
     /// The size and background the next document should be drawn at, once known.
     pub fn warm(&self) -> Option<crate::loader::Warm> {
-        self.view_size.map(|size| crate::loader::Warm { size, background: self.background })
+        self.view_size.map(|size| crate::loader::Warm {
+            size,
+            background: self.background,
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -292,7 +309,11 @@ impl ViewportWidget {
     ) {
         let rect = ui.max_rect();
         self.last_rect = Some(rect);
-        let resp = ui.interact(rect, ui.scope_id().with("viewport"), Sense::click_and_drag());
+        let resp = ui.interact(
+            rect,
+            ui.scope_id().with("viewport"),
+            Sense::click_and_drag(),
+        );
         let Some(size) = target_size(rect, ui.ctx().pixels_per_point()) else {
             return;
         };
@@ -305,10 +326,19 @@ impl ViewportWidget {
             self.drag = None;
             let text = no_view_text(empty, bm::metal_available());
             let hint = egui::Label::new(egui::RichText::new(text).size(13.0).color(theme.text2));
-            ui.put(Rect::from_center_size(rect.center(), egui::vec2(rect.width(), 24.0)), hint);
+            ui.put(
+                Rect::from_center_size(rect.center(), egui::vec2(rect.width(), 24.0)),
+                hint,
+            );
             if empty {
                 let k = egui::RichText::new("⌘O").size(11.0).color(theme.text3);
-                ui.put(Rect::from_center_size(rect.center() + egui::vec2(0.0, 22.0), egui::vec2(60.0, 18.0)), egui::Label::new(k));
+                ui.put(
+                    Rect::from_center_size(
+                        rect.center() + egui::vec2(0.0, 22.0),
+                        egui::vec2(60.0, 18.0),
+                    ),
+                    egui::Label::new(k),
+                );
             }
             return;
         }
@@ -370,13 +400,18 @@ impl ViewportWidget {
             }
         };
         let sel = doc.session().selection();
-        let show_gizmo = !playing && gizmo_kind.is_some() && !sel.is_empty() && !off_seat(doc, &sel);
+        let show_gizmo =
+            !playing && gizmo_kind.is_some() && !sel.is_empty() && !off_seat(doc, &sel);
 
         // Build the gizmo shape before input so a press on frame 1 hits immediately.
         if show_gizmo {
             let kind = gizmo_kind.unwrap();
             let (cam, origin, axes) = if let Some(d) = &self.drag {
-                let o = if kind == GizmoKind::Move { d.origin + d.moved() } else { d.origin };
+                let o = if kind == GizmoKind::Move {
+                    d.origin + d.moved()
+                } else {
+                    d.origin
+                };
                 (doc.viewport().unwrap().camera(), o, d.axes)
             } else {
                 let ax = gizmo::axes(doc.session(), edit);
@@ -462,12 +497,19 @@ impl ViewportWidget {
                                         bm::Vec3::new(bm::STUD, bm::PLATE, bm::STUD)
                                     };
                                     let total = bm::gizmo::drag_move(
-                                        &cam, view_pt, d.origin, d.axes, d.handle, d.start, curr, snap,
+                                        &cam, view_pt, d.origin, d.axes, d.handle, d.start, curr,
+                                        snap,
                                     );
                                     if let Some(delta) = d.step_move(total) {
                                         if let Some(a) = self.auto_drag {
-                                            let keys = bm::keys::auto_key_values(bm::keys::GizmoTool::Move, a.origin, total, a.frame);
-                                            doc.session().set_keys(a.piece, &keys, true, a.submodel);
+                                            let keys = bm::keys::auto_key_values(
+                                                bm::keys::GizmoTool::Move,
+                                                a.origin,
+                                                total,
+                                                a.frame,
+                                            );
+                                            doc.session()
+                                                .set_keys(a.piece, &keys, true, a.submodel);
                                             self.last_auto_change = Some(total);
                                         } else {
                                             doc.session().translate(&d.pieces, delta, true);
@@ -477,31 +519,65 @@ impl ViewportWidget {
                                 }
                                 GizmoKind::Rotate => {
                                     let deg = bm::gizmo::drag_rotate(
-                                        &cam, view_pt, d.origin, d.axes, d.handle, d.start, curr, modifiers.shift,
+                                        &cam,
+                                        view_pt,
+                                        d.origin,
+                                        d.axes,
+                                        d.handle,
+                                        d.start,
+                                        curr,
+                                        modifiers.shift,
                                     );
                                     if let Some(step) = d.step_rotate(deg) {
                                         let axis = bm::gizmo::handle_axis(&cam, d.axes, d.handle);
                                         if let Some(a) = self.auto_drag {
-                                            let total = bm::Vec3::new(axis.x * deg, axis.y * deg, axis.z * deg);
-                                            let keys = bm::keys::auto_key_values(bm::keys::GizmoTool::Rotate, a.origin, total, a.frame);
-                                            doc.session().set_keys(a.piece, &keys, true, a.submodel);
+                                            let total = bm::Vec3::new(
+                                                axis.x * deg,
+                                                axis.y * deg,
+                                                axis.z * deg,
+                                            );
+                                            let keys = bm::keys::auto_key_values(
+                                                bm::keys::GizmoTool::Rotate,
+                                                a.origin,
+                                                total,
+                                                a.frame,
+                                            );
+                                            doc.session()
+                                                .set_keys(a.piece, &keys, true, a.submodel);
                                             self.last_auto_change = Some(total);
                                         } else {
-                                            doc.session().rotate(&d.pieces, axis, step, d.origin, true);
+                                            doc.session()
+                                                .rotate(&d.pieces, axis, step, d.origin, true);
                                         }
                                         changed = true;
                                     }
                                 }
                                 GizmoKind::Scale => {
                                     let (o, tip) = self.scale_stalk.unwrap_or_default();
-                                    let f = gizmo::scale_factor(o, tip, d.handle, d.start, curr, modifiers.shift);
+                                    let f = gizmo::scale_factor(
+                                        o,
+                                        tip,
+                                        d.handle,
+                                        d.start,
+                                        curr,
+                                        modifiers.shift,
+                                    );
                                     if let Some(ratio) = d.step_scale(f) {
-                                        let k = |h| if d.handle == Handle::View || d.handle == h { ratio } else { 1.0 };
-                                        let factor = bm::Vec3::new(k(Handle::X), k(Handle::Y), k(Handle::Z));
-                                        doc.session().scale(&d.pieces, factor, d.axes, d.origin, true);
+                                        let k = |h| {
+                                            if d.handle == Handle::View || d.handle == h {
+                                                ratio
+                                            } else {
+                                                1.0
+                                            }
+                                        };
+                                        let factor =
+                                            bm::Vec3::new(k(Handle::X), k(Handle::Y), k(Handle::Z));
+                                        doc.session()
+                                            .scale(&d.pieces, factor, d.axes, d.origin, true);
                                         changed = true;
                                     }
-                                    self.scale_label = Some(gizmo::format_scale(d.handle, d.scaled()));
+                                    self.scale_label =
+                                        Some(gizmo::format_scale(d.handle, d.scaled()));
                                 }
                             }
                         }
@@ -512,13 +588,18 @@ impl ViewportWidget {
                     self.scale_label = None;
                     doc.session().end_gesture();
                 }
-            } else if primary_pressed && !gizmo_consumed_primary
+            } else if primary_pressed
+                && !gizmo_consumed_primary
                 && let Some(pos) = latest_pos.filter(|p| rect.contains(*p))
                 && (resp.hovered() || resp.is_pointer_button_down_on())
                 && let Some(shape) = &self.gizmo
             {
                 let pt = to_bm(pos);
-                let hit = if kind == GizmoKind::Scale { gizmo::scale_hit(shape, pt) } else { shape.hit(pt, 8.0) };
+                let hit = if kind == GizmoKind::Scale {
+                    gizmo::scale_hit(shape, pt)
+                } else {
+                    shape.hit(pt, 8.0)
+                };
                 if hit != Handle::None {
                     gizmo_consumed_primary = true;
                     if kind == GizmoKind::Scale {
@@ -530,8 +611,10 @@ impl ViewportWidget {
                     // Scaling is not keyed: with Auto Key on it does nothing.
                     let auto = match self.auto_key {
                         Some(_) if kind == GizmoKind::Scale => None,
-                        Some(ak) => bm::keys::auto_key_target(doc.session(), &sel, true, ak.key_submodel)
-                            .map(|(piece, submodel)| Some((piece, submodel, ak.frame))),
+                        Some(ak) => {
+                            bm::keys::auto_key_target(doc.session(), &sel, true, ak.key_submodel)
+                                .map(|(piece, submodel)| Some((piece, submodel, ak.frame)))
+                        }
                         None => Some(None),
                     };
                     if let Some(auto) = auto {
@@ -540,17 +623,31 @@ impl ViewportWidget {
                         doc.session().end_gesture();
                         // Suppress auto-plan immediately before the first drag step mutates the session.
                         if self.last_auto_plan != Some(false) {
-                            doc.viewport().unwrap().set_preferences(bm::playback::ViewportPreferences {
-                                auto_plan: false,
-                                ..Default::default()
-                            });
+                            doc.viewport().unwrap().set_preferences(
+                                bm::playback::ViewportPreferences {
+                                    auto_plan: false,
+                                    ..Default::default()
+                                },
+                            );
                             self.last_auto_plan = Some(false);
                         }
                         self.auto_drag = auto.map(|(piece, submodel, frame)| {
                             use bm::keys::KeyChannel as C;
-                            let chans = if kind == GizmoKind::Move { [C::PositionX, C::PositionY, C::PositionZ] } else { [C::RotationX, C::RotationY, C::RotationZ] };
-                            let v = |c| doc.session().key_value(piece, c, f64::from(frame), submodel);
-                            AutoDrag { piece, submodel, origin: bm::Vec3::new(v(chans[0]), v(chans[1]), v(chans[2])), frame }
+                            let chans = if kind == GizmoKind::Move {
+                                [C::PositionX, C::PositionY, C::PositionZ]
+                            } else {
+                                [C::RotationX, C::RotationY, C::RotationZ]
+                            };
+                            let v = |c| {
+                                doc.session()
+                                    .key_value(piece, c, f64::from(frame), submodel)
+                            };
+                            AutoDrag {
+                                piece,
+                                submodel,
+                                origin: bm::Vec3::new(v(chans[0]), v(chans[1]), v(chans[2])),
+                                frame,
+                            }
                         });
                         self.drag = Some(GizmoDrag::new(hit, pt, origin, axes, sel.clone()));
                     } else {
@@ -586,7 +683,9 @@ impl ViewportWidget {
                     }
                 } else {
                     self.waiting_drag = None;
-                    let delta = doc.viewport().map_or(bm::Vec3::ZERO, |vp| vp.end_waiting_drag());
+                    let delta = doc
+                        .viewport()
+                        .map_or(bm::Vec3::ZERO, |vp| vp.end_waiting_drag());
                     if delta.x.abs() > 1e-6 || delta.y.abs() > 1e-6 || delta.z.abs() > 1e-6 {
                         self.waiting_changed = Some(doc.session().shift_waiting_part(piece, delta));
                         changed = true;
@@ -656,25 +755,25 @@ impl ViewportWidget {
                             self.refused_staged = Some(pieces);
                             beep();
                         } else {
-                        if doc.session().selection() != pieces {
-                            doc.session().select(&pieces, bm::SelectMode::Replace);
-                        }
-                        let (session, vp) = doc.parts();
-                        if let Some(vp) = vp
-                            && let Some(p) = crate::placement::Placement::begin_move(
-                                anchor,
-                                pieces,
-                                to_bm(start_pos),
-                                to_bm(curr),
-                                modifiers.alt,
-                                edit.collision,
-                                session,
-                                vp,
-                            )
-                        {
-                            edit.placement = Some(p);
-                            changed = true;
-                        }
+                            if doc.session().selection() != pieces {
+                                doc.session().select(&pieces, bm::SelectMode::Replace);
+                            }
+                            let (session, vp) = doc.parts();
+                            if let Some(vp) = vp
+                                && let Some(p) = crate::placement::Placement::begin_move(
+                                    anchor,
+                                    pieces,
+                                    to_bm(start_pos),
+                                    to_bm(curr),
+                                    modifiers.alt,
+                                    edit.collision,
+                                    session,
+                                    vp,
+                                )
+                            {
+                                edit.placement = Some(p);
+                                changed = true;
+                            }
                         }
                     }
                 } else {
@@ -741,12 +840,20 @@ impl ViewportWidget {
                     // also takes pieces the box only touches (Swift's marquee).
                     let held = ui.input(|i| {
                         i.events.iter().rev().find_map(|ev| match ev {
-                            egui::Event::PointerButton { button: egui::PointerButton::Primary, pressed: false, modifiers, .. } => Some(*modifiers),
+                            egui::Event::PointerButton {
+                                button: egui::PointerButton::Primary,
+                                pressed: false,
+                                modifiers,
+                                ..
+                            } => Some(*modifiers),
                             _ => None,
                         })
                     });
                     let held = held.unwrap_or(modifiers);
-                    let found = doc.viewport().map(|vp| vp.marquee(to_bm(a), to_bm(b), held.alt)).unwrap_or_default();
+                    let found = doc
+                        .viewport()
+                        .map(|vp| vp.marquee(to_bm(a), to_bm(b), held.alt))
+                        .unwrap_or_default();
                     let mut pieces: Vec<u32> = Vec::new();
                     let mut seen = std::collections::HashSet::new();
                     for p in found {
@@ -756,7 +863,11 @@ impl ViewportWidget {
                             }
                         }
                     }
-                    let mode = if held.shift { bm::SelectMode::Add } else { bm::SelectMode::Replace };
+                    let mode = if held.shift {
+                        bm::SelectMode::Add
+                    } else {
+                        bm::SelectMode::Replace
+                    };
                     doc.session().select(&pieces, mode);
                     changed = true;
                 }
@@ -782,7 +893,9 @@ impl ViewportWidget {
             });
             self.context_target = Some(match hit {
                 Some(piece) => {
-                    let waiting = doc.viewport().is_some_and(|vp| vp.can_turn_waiting_part(piece));
+                    let waiting = doc
+                        .viewport()
+                        .is_some_and(|vp| vp.can_turn_waiting_part(piece));
                     let sel = doc.session().selection();
                     if !waiting && !sel.contains(&piece) {
                         let pieces = pick_targets(doc.session(), piece, edit.pick_scope, false);
@@ -797,13 +910,22 @@ impl ViewportWidget {
         self.response = Some(resp.clone());
 
         // Read the response first: its methods lock the context, so they cannot run inside ui.input.
-        let primary_drag = if !gizmo_consumed_primary && resp.dragged_by(egui::PointerButton::Primary) {
+        let primary_drag =
+            if !gizmo_consumed_primary && resp.dragged_by(egui::PointerButton::Primary) {
+                resp.drag_delta()
+            } else {
+                Vec2::ZERO
+            };
+        let secondary_drag = if resp.dragged_by(egui::PointerButton::Secondary) {
             resp.drag_delta()
         } else {
             Vec2::ZERO
         };
-        let secondary_drag = if resp.dragged_by(egui::PointerButton::Secondary) { resp.drag_delta() } else { Vec2::ZERO };
-        let middle_drag = if resp.dragged_by(egui::PointerButton::Middle) { resp.drag_delta() } else { Vec2::ZERO };
+        let middle_drag = if resp.dragged_by(egui::PointerButton::Middle) {
+            resp.drag_delta()
+        } else {
+            Vec2::ZERO
+        };
         let click_at = if !gizmo_consumed_primary && resp.clicked() {
             resp.interact_pointer_pos().map(local)
         } else {
@@ -812,9 +934,11 @@ impl ViewportWidget {
         self.double_clicked_piece = None;
         let mut double_click = false;
         if !gizmo_consumed_primary && resp.double_clicked() {
-            let hit = resp
-                .interact_pointer_pos()
-                .and_then(|pos| doc.viewport().and_then(|vp| vp.pick((pos.x - rect.left()) as f64, (pos.y - rect.top()) as f64)));
+            let hit = resp.interact_pointer_pos().and_then(|pos| {
+                doc.viewport().and_then(|vp| {
+                    vp.pick((pos.x - rect.left()) as f64, (pos.y - rect.top()) as f64)
+                })
+            });
             if let Some(piece) = hit {
                 self.double_clicked_piece = Some(piece);
             } else {
@@ -827,9 +951,12 @@ impl ViewportWidget {
                 .iter()
                 .rev()
                 .find_map(|ev| match ev {
-                    egui::Event::PointerButton { button: egui::PointerButton::Primary, pressed: false, modifiers, .. } => {
-                        Some(*modifiers)
-                    }
+                    egui::Event::PointerButton {
+                        button: egui::PointerButton::Primary,
+                        pressed: false,
+                        modifiers,
+                        ..
+                    } => Some(*modifiers),
                     _ => None,
                 })
                 .unwrap_or(i.modifiers);
@@ -837,7 +964,11 @@ impl ViewportWidget {
                 primary_drag,
                 secondary_drag,
                 middle_drag,
-                scroll: if hovered { i.smooth_scroll_delta() } else { Vec2::ZERO },
+                scroll: if hovered {
+                    i.smooth_scroll_delta()
+                } else {
+                    Vec2::ZERO
+                },
                 pinch: if hovered { i.zoom_delta() - 1.0 } else { 0.0 },
                 click: click_at.map(|p| (p, click_mods)),
                 double_click,
@@ -880,8 +1011,11 @@ impl ViewportWidget {
         let Some(vp) = doc.viewport() else { return };
         let only_planning_poll = planning && !playing && !changed && self.texture.is_some();
         let poll_due = !only_planning_poll
-            || self.last_plan_poll.is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(120));
-        if poll_due && (changed || playing || planning || vp.needs_draw() || self.texture.is_none()) {
+            || self
+                .last_plan_poll
+                .is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(120));
+        if poll_due && (changed || playing || planning || vp.needs_draw() || self.texture.is_none())
+        {
             let want_more = vp.draw();
             if only_planning_poll {
                 self.last_plan_poll = Some(std::time::Instant::now());
@@ -892,14 +1026,24 @@ impl ViewportWidget {
                 ui.ctx().request_repaint();
             }
             // Skip 20 MB readback + upload while still planning an unchanged frame.
-            let still_planning = only_planning_poll && vp.playback_state().plan == bm::playback::PlanState::Planning;
+            let still_planning =
+                only_planning_poll && vp.playback_state().plan == bm::playback::PlanState::Planning;
             if !still_planning {
                 vp.read_frame(&mut self.frame);
                 if self.frame.width > 0 && self.frame.height > 0 {
-                    let image = ColorImage::from_rgba_unmultiplied([self.frame.width as usize, self.frame.height as usize], &self.frame.rgba);
+                    let image = ColorImage::from_rgba_unmultiplied(
+                        [self.frame.width as usize, self.frame.height as usize],
+                        &self.frame.rgba,
+                    );
                     match &mut self.texture {
                         Some(t) => t.set(image, TextureOptions::LINEAR),
-                        None => self.texture = Some(ui.ctx().load_texture("viewport", image, TextureOptions::LINEAR)),
+                        None => {
+                            self.texture = Some(ui.ctx().load_texture(
+                                "viewport",
+                                image,
+                                TextureOptions::LINEAR,
+                            ))
+                        }
                     }
                 }
             }
@@ -915,16 +1059,26 @@ impl ViewportWidget {
             let stroke = egui::Stroke::new(1.0, theme.accent);
             if modifiers.alt {
                 // Dashed: ⌥ takes pieces the box only touches.
-                let c = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
-                ui.painter().extend(egui::Shape::dashed_line(&c, stroke, 4.0, 3.0));
+                let c = [
+                    r.left_top(),
+                    r.right_top(),
+                    r.right_bottom(),
+                    r.left_bottom(),
+                    r.left_top(),
+                ];
+                ui.painter()
+                    .extend(egui::Shape::dashed_line(&c, stroke, 4.0, 3.0));
             } else {
-                ui.painter().rect_stroke(r, 0.0, stroke, egui::StrokeKind::Inside);
+                ui.painter()
+                    .rect_stroke(r, 0.0, stroke, egui::StrokeKind::Inside);
             }
         }
 
         // Refresh and paint the gizmo after any camera/selection change this frame.
         let sel_now = doc.session().selection();
-        if let Some(kind) = gizmo_kind.filter(|_| !playing && !sel_now.is_empty() && !off_seat(doc, &sel_now)) {
+        if let Some(kind) =
+            gizmo_kind.filter(|_| !playing && !sel_now.is_empty() && !off_seat(doc, &sel_now))
+        {
             let axes = match &self.drag {
                 Some(d) => d.axes,
                 None => gizmo::axes(doc.session(), edit),
@@ -938,7 +1092,13 @@ impl ViewportWidget {
             let shape = GizmoShape::new(&cam, view_pt, origin, axes, kind);
             self.hovered = hover_pos
                 .filter(|p| rect.contains(*p))
-                .map(|p| if kind == GizmoKind::Scale { gizmo::scale_hit(&shape, to_bm(p)) } else { shape.hit(to_bm(p), 8.0) })
+                .map(|p| {
+                    if kind == GizmoKind::Scale {
+                        gizmo::scale_hit(&shape, to_bm(p))
+                    } else {
+                        shape.hit(to_bm(p), 8.0)
+                    }
+                })
                 .unwrap_or(Handle::None);
             let active = self.drag.as_ref().map(|d| d.handle).unwrap_or(Handle::None);
             if kind == GizmoKind::Scale {
@@ -948,9 +1108,24 @@ impl ViewportWidget {
             }
             if let (Some(d), Some(ptr)) = (&self.drag, latest_pos) {
                 match kind {
-                    GizmoKind::Move => gizmo::paint_readout(ui.painter(), theme, ptr, &gizmo::format_move(d.moved())),
-                    GizmoKind::Rotate => gizmo::paint_readout(ui.painter(), theme, ptr, &gizmo::format_rotate(d.turned())),
-                    GizmoKind::Scale => gizmo::paint_chip(ui.painter(), theme, rect, &gizmo::format_scale(d.handle, d.scaled())),
+                    GizmoKind::Move => gizmo::paint_readout(
+                        ui.painter(),
+                        theme,
+                        ptr,
+                        &gizmo::format_move(d.moved()),
+                    ),
+                    GizmoKind::Rotate => gizmo::paint_readout(
+                        ui.painter(),
+                        theme,
+                        ptr,
+                        &gizmo::format_rotate(d.turned()),
+                    ),
+                    GizmoKind::Scale => gizmo::paint_chip(
+                        ui.painter(),
+                        theme,
+                        rect,
+                        &gizmo::format_scale(d.handle, d.scaled()),
+                    ),
                 }
             }
             self.gizmo = Some(shape);
@@ -972,47 +1147,114 @@ mod tests {
 
     #[test]
     fn drag_orbits_and_option_drag_pans() {
-        let d = Gesture { primary_drag: vec2(10.0, -4.0), ..g() };
+        let d = Gesture {
+            primary_drag: vec2(10.0, -4.0),
+            ..g()
+        };
         assert_eq!(ops_for(&d), vec![ViewOp::Orbit(10.0, -4.0)]);
-        let d = Gesture { modifiers: Modifiers::ALT, ..d };
+        let d = Gesture {
+            modifiers: Modifiers::ALT,
+            ..d
+        };
         assert_eq!(ops_for(&d), vec![ViewOp::Pan(10.0, -4.0)]);
-        let d = Gesture { secondary_drag: vec2(3.0, 2.0), ..g() };
-        assert_eq!(ops_for(&d), vec![ViewOp::Orbit(3.0, 2.0)], "right-drag orbits");
-        let d = Gesture { modifiers: Modifiers::SHIFT, ..d };
-        assert_eq!(ops_for(&d), vec![ViewOp::Pan(3.0, 2.0)], "⇧ right-drag pans");
-        let d = Gesture { middle_drag: vec2(3.0, 2.0), ..g() };
+        let d = Gesture {
+            secondary_drag: vec2(3.0, 2.0),
+            ..g()
+        };
+        assert_eq!(
+            ops_for(&d),
+            vec![ViewOp::Orbit(3.0, 2.0)],
+            "right-drag orbits"
+        );
+        let d = Gesture {
+            modifiers: Modifiers::SHIFT,
+            ..d
+        };
+        assert_eq!(
+            ops_for(&d),
+            vec![ViewOp::Pan(3.0, 2.0)],
+            "⇧ right-drag pans"
+        );
+        let d = Gesture {
+            middle_drag: vec2(3.0, 2.0),
+            ..g()
+        };
         assert_eq!(ops_for(&d), vec![ViewOp::Pan(3.0, 2.0)]);
     }
 
     #[test]
     fn view_bar_mode_changes_primary_drag() {
-        let d = Gesture { primary_drag: vec2(10.0, -4.0), mode: DragMode::Pan, ..g() };
+        let d = Gesture {
+            primary_drag: vec2(10.0, -4.0),
+            mode: DragMode::Pan,
+            ..g()
+        };
         assert_eq!(ops_for(&d), vec![ViewOp::Pan(10.0, -4.0)]);
-        let d = Gesture { primary_drag: vec2(0.0, -10.0), mode: DragMode::Zoom, origin: Pos2::new(5.0, 6.0), ..g() };
-        assert_eq!(ops_for(&d), vec![ViewOp::ZoomToward(1.01f64.powf(10.0), 5.0, 6.0)]);
+        let d = Gesture {
+            primary_drag: vec2(0.0, -10.0),
+            mode: DragMode::Zoom,
+            origin: Pos2::new(5.0, 6.0),
+            ..g()
+        };
+        assert_eq!(
+            ops_for(&d),
+            vec![ViewOp::ZoomToward(1.01f64.powf(10.0), 5.0, 6.0)]
+        );
     }
 
     #[test]
     fn scroll_zooms_toward_pointer() {
-        let s = Gesture { scroll: vec2(0.0, 100.0), origin: Pos2::new(50.0, 60.0), ..g() };
-        assert_eq!(ops_for(&s), vec![ViewOp::ZoomToward(1.0015f64.powf(100.0), 50.0, 60.0)]);
-        let p = Gesture { pinch: 0.25, origin: Pos2::new(50.0, 60.0), ..g() };
+        let s = Gesture {
+            scroll: vec2(0.0, 100.0),
+            origin: Pos2::new(50.0, 60.0),
+            ..g()
+        };
+        assert_eq!(
+            ops_for(&s),
+            vec![ViewOp::ZoomToward(1.0015f64.powf(100.0), 50.0, 60.0)]
+        );
+        let p = Gesture {
+            pinch: 0.25,
+            origin: Pos2::new(50.0, 60.0),
+            ..g()
+        };
         assert_eq!(ops_for(&p), vec![ViewOp::ZoomToward(1.25, 50.0, 60.0)]);
     }
 
     #[test]
     fn click_picks_with_modifiers() {
         let at = Pos2::new(7.0, 8.0);
-        let c = |m| Gesture { click: Some((at, m)), ..g() };
-        assert_eq!(ops_for(&c(Modifiers::NONE)), vec![ViewOp::Pick(7.0, 8.0, bm::SelectMode::Replace, false)]);
-        assert_eq!(ops_for(&c(Modifiers::SHIFT)), vec![ViewOp::Pick(7.0, 8.0, bm::SelectMode::Add, false)]);
-        assert_eq!(ops_for(&c(Modifiers::MAC_CMD)), vec![ViewOp::Pick(7.0, 8.0, bm::SelectMode::Toggle, false)]);
-        assert_eq!(ops_for(&c(Modifiers::ALT)), vec![ViewOp::Pick(7.0, 8.0, bm::SelectMode::Replace, true)]);
+        let c = |m| Gesture {
+            click: Some((at, m)),
+            ..g()
+        };
+        assert_eq!(
+            ops_for(&c(Modifiers::NONE)),
+            vec![ViewOp::Pick(7.0, 8.0, bm::SelectMode::Replace, false)]
+        );
+        assert_eq!(
+            ops_for(&c(Modifiers::SHIFT)),
+            vec![ViewOp::Pick(7.0, 8.0, bm::SelectMode::Add, false)]
+        );
+        assert_eq!(
+            ops_for(&c(Modifiers::MAC_CMD)),
+            vec![ViewOp::Pick(7.0, 8.0, bm::SelectMode::Toggle, false)]
+        );
+        assert_eq!(
+            ops_for(&c(Modifiers::ALT)),
+            vec![ViewOp::Pick(7.0, 8.0, bm::SelectMode::Replace, true)]
+        );
     }
 
     #[test]
     fn double_click_fits() {
-        assert_eq!(ops_for(&Gesture { double_click: true, ..g() }), vec![ViewOp::Fit]);
+        assert_eq!(
+            ops_for(&Gesture {
+                double_click: true,
+                ..g()
+            }),
+            vec![ViewOp::Fit]
+        );
     }
 
     #[test]
@@ -1022,20 +1264,37 @@ mod tests {
 
     #[test]
     fn zero_size_viewport_skips_draw() {
-        assert_eq!(target_size(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 0.0)), 2.0), None);
-        assert_eq!(target_size(Rect::from_min_size(Pos2::ZERO, vec2(0.3, 300.0)), 2.0), None);
+        assert_eq!(
+            target_size(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 0.0)), 2.0),
+            None
+        );
+        assert_eq!(
+            target_size(Rect::from_min_size(Pos2::ZERO, vec2(0.3, 300.0)), 2.0),
+            None
+        );
     }
 
     #[test]
     fn resize_tracks_pixels_per_point() {
-        assert_eq!(target_size(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0)), 2.0), Some((800, 600, 2.0)));
-        assert_eq!(target_size(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0)), 1.0), Some((400, 300, 1.0)));
+        assert_eq!(
+            target_size(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0)), 2.0),
+            Some((800, 600, 2.0))
+        );
+        assert_eq!(
+            target_size(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0)), 1.0),
+            Some((400, 300, 1.0))
+        );
     }
 }
 
 /// Expands a clicked piece to its whole submodel instance when picking submodels in a parent model,
 /// or keeps the single piece when inside the submodel itself or when holding ⌥ Option (web parity).
-fn pick_targets(session: &bm::Session, piece: u32, scope: PickScope, alt_override: bool) -> Vec<u32> {
+fn pick_targets(
+    session: &bm::Session,
+    piece: u32,
+    scope: PickScope,
+    alt_override: bool,
+) -> Vec<u32> {
     let whole_submodel = (scope == PickScope::Submodels) ^ alt_override;
     if whole_submodel {
         let group = session.use_pieces(piece);

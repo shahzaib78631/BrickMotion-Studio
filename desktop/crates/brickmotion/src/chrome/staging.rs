@@ -1,10 +1,12 @@
 //! Build Staging Properties page (m4-rulings.md: v3 without the preview).
 use bm::settings::{GROUPS, LAYOUTS, MATCHES, SIDES, StagingSettings};
-use egui::{CornerRadius, Frame, Margin, Rect, RichText, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use egui::{
+    CornerRadius, Frame, Margin, Rect, RichText, Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
+};
 
 use super::widgets::{
-    SliderEvent, accent_button, footnote, hairline, inset_group, page_footer, parse_number, popup_row,
-    secondary_button, section_header, slider_row, switch_row,
+    SliderEvent, accent_button, footnote, hairline, inset_group, page_footer, parse_number,
+    popup_row, secondary_button, section_header, slider_row, switch_row,
 };
 use crate::BrickMotionApp;
 use crate::theme::Theme;
@@ -55,7 +57,8 @@ impl StagingState {
     }
 
     fn is_edited(&self, saved: &StagingSettings) -> bool {
-        let aspect_diff = self.draft.layout == "camera-frame" && (self.draft.aspect - saved.aspect).abs() > 1e-3;
+        let aspect_diff =
+            self.draft.layout == "camera-frame" && (self.draft.aspect - saved.aspect).abs() > 1e-3;
         self.draft.layout != saved.layout
             || self.draft.group != saved.group
             || self.draft.sides != saved.sides
@@ -79,7 +82,13 @@ const LAYOUT_TITLES: [&str; 9] = [
 ];
 
 const GROUP_TITLES: [&str; 5] = ["By Step", "By Colour", "By Part", "By Size", "All at Once"];
-const SIDE_TITLES: [&str; 5] = ["Front and Back", "Front", "Behind", "Left and Right", "All Around"];
+const SIDE_TITLES: [&str; 5] = [
+    "Front and Back",
+    "Front",
+    "Behind",
+    "Left and Right",
+    "All Around",
+];
 const MATCH_TITLES: [&str; 2] = ["Fill in Order", "Nearest to Final Position"];
 
 const FRAME_PRESETS: [(&str, f64); 4] = [
@@ -185,7 +194,10 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
     let saved = app.doc.session().staging_settings();
     let adjusted = app.doc.session().moved_waiting_parts();
     // "From Output": the frame shape last chosen for a movie.
-    let output_shape = bm::export::FrameShape::ALL.iter().copied().find(|s| s.title() == app.prefs.movie_frame_shape);
+    let output_shape = bm::export::FrameShape::ALL
+        .iter()
+        .copied()
+        .find(|s| s.title() == app.prefs.movie_frame_shape);
 
     let mut do_apply = false;
     let mut do_revert = false;
@@ -380,7 +392,14 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
     }
 }
 
-fn layout_tile(ui: &mut Ui, t: &Theme, id: &str, title: &str, selected: bool, size: egui::Vec2) -> bool {
+fn layout_tile(
+    ui: &mut Ui,
+    t: &Theme,
+    id: &str,
+    title: &str,
+    selected: bool,
+    size: egui::Vec2,
+) -> bool {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     resp.widget_info(|| WidgetInfo::selected(egui::Role::RadioButton, true, selected, title));
     let fill = if selected {
@@ -395,19 +414,24 @@ fn layout_tile(ui: &mut Ui, t: &Theme, id: &str, title: &str, selected: bool, si
     } else {
         Stroke::new(0.5, t.ink(15))
     };
-    ui.painter().rect(rect, CornerRadius::same(7), fill, stroke, egui::StrokeKind::Inside);
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(7),
+        fill,
+        stroke,
+        egui::StrokeKind::Inside,
+    );
 
     // Draw layout rectangles mapped from 25×15 grid into inset tile rect.
     let inner = rect.shrink2(vec2(10.0, 9.0));
     let sx = inner.width() / 25.0;
     let sy = inner.height() / 15.0;
-    let block_fill = if selected {
-        t.accent_a(130)
-    } else {
-        t.ink(36)
-    };
+    let block_fill = if selected { t.accent_a(130) } else { t.ink(36) };
     for &(x, y, w, h) in layout_rects(id) {
-        let r = Rect::from_min_size(pos2(inner.left() + x * sx, inner.top() + y * sy), vec2(w * sx, h * sy));
+        let r = Rect::from_min_size(
+            pos2(inner.left() + x * sx, inner.top() + y * sy),
+            vec2(w * sx, h * sy),
+        );
         ui.painter().rect_filled(r, 1.5, block_fill);
     }
 

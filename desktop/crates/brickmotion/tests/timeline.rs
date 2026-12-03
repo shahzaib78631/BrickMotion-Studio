@@ -5,7 +5,10 @@ use brickmotion::{BrickMotionApp, Workspace, run};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 
-const HELI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../samples/helicopter/helicopter.mpd");
+const HELI: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../samples/helicopter/helicopter.mpd"
+);
 
 fn animate_harness() -> Harness<'static, BrickMotionApp> {
     let mut h = Harness::builder()
@@ -31,7 +34,11 @@ fn plan_ready(h: &mut Harness<'static, BrickMotionApp>, timeout: Duration) {
         if tr.ready() && tr.version == Some(ver) && !tr.state.stale {
             return;
         }
-        assert!(Instant::now() < deadline, "plan never became ready (state={:?})", tr.state);
+        assert!(
+            Instant::now() < deadline,
+            "plan never became ready (state={:?})",
+            tr.state
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -89,7 +96,11 @@ fn ruler_click_seeks() {
     h.run_steps(2);
     let frame = 1.0 / h.state().transport.fps().max(1.0);
     let got = h.state().transport.time();
-    assert!((got - dur * 0.25).abs() <= frame + 0.05, "got {got}, expected {}", dur * 0.25);
+    assert!(
+        (got - dur * 0.25).abs() <= frame + 0.05,
+        "got {got}, expected {}",
+        dur * 0.25
+    );
 }
 
 #[test]
@@ -120,7 +131,10 @@ fn scrub_release_outside_ends_scrub() {
         modifiers: egui::Modifiers::NONE,
     });
     h.run_steps(2);
-    assert!(!h.state().timeline.scrubbing, "scrub must end on release outside window");
+    assert!(
+        !h.state().timeline.scrubbing,
+        "scrub must end on release outside window"
+    );
     assert!(!h.state().transport.state.playing);
 }
 
@@ -140,7 +154,10 @@ fn pinch_zoom_keeps_time_under_pointer() {
     h.run_steps(2);
     assert!(h.state().timeline.view.zoom > 3.5);
     let t_after = h.state().timeline.view.time_at(local_x, dur);
-    assert!((t_after - t_before).abs() < 1e-6, "anchor drifted: before={t_before}, after={t_after}");
+    assert!(
+        (t_after - t_before).abs() < 1e-6,
+        "anchor drifted: before={t_before}, after={t_after}"
+    );
 }
 
 #[test]
@@ -207,8 +224,15 @@ fn hold_drag_is_one_undo_step() {
     drag(&mut h, from, to, 8);
 
     let after_pause = h.state().session().steps()[0].pause_after;
-    assert!(after_pause > before_pause + 0.5, "pause did not grow: before={before_pause}, after={after_pause}");
-    assert_eq!(h.state().session().undo_depth(), before_depth + 1, "hold drag must be one undo step");
+    assert!(
+        after_pause > before_pause + 0.5,
+        "pause did not grow: before={before_pause}, after={after_pause}"
+    );
+    assert_eq!(
+        h.state().session().undo_depth(),
+        before_depth + 1,
+        "hold drag must be one undo step"
+    );
 
     // Replan finishes with one new plan version.
     plan_ready(&mut h, Duration::from_secs(60));
@@ -253,13 +277,23 @@ fn intro_and_hero_stay_wide_enough_to_hold_in_a_long_video() {
         return;
     }
     let mut h = animate_harness();
-    h.state().session().set_sequence_duration(bm::playback::Segment::Build, 600.0);
+    h.state()
+        .session()
+        .set_sequence_duration(bm::playback::Segment::Build, 600.0);
     plan_ready(&mut h, Duration::from_secs(60));
     h.run_steps(3);
-    let hero = |h: &Harness<'static, BrickMotionApp>| h.state().transport.duration() - h.state().transport.build_end();
+    let hero = |h: &Harness<'static, BrickMotionApp>| {
+        h.state().transport.duration() - h.state().transport.build_end()
+    };
     let (before, depth) = (hero(&h), h.state().session().undo_depth());
     for label in ["Intro", "Hero"] {
-        assert!(h.get_by_role_and_label(egui::accesskit::Role::Button, label).rect().width() > 24.0, "{label}");
+        assert!(
+            h.get_by_role_and_label(egui::accesskit::Role::Button, label)
+                .rect()
+                .width()
+                > 24.0,
+            "{label}"
+        );
     }
     // The Hero is held by its front, so it can grow although the lane ends there.
     let from = h.get_by_label("Trim Hero").rect().center();
@@ -276,9 +310,12 @@ fn a_click_on_intro_or_hero_says_what_its_camera_does() {
         return;
     }
     let mut h = animate_harness();
-    for (title, choice, segment) in [("Intro", "Camera Moves In", Segment::Intro), ("Hero", "Still", Segment::Hero)]
-    {
-        h.get_by_role_and_label(egui::accesskit::Role::Button, title).click();
+    for (title, choice, segment) in [
+        ("Intro", "Camera Moves In", Segment::Intro),
+        ("Hero", "Still", Segment::Hero),
+    ] {
+        h.get_by_role_and_label(egui::accesskit::Role::Button, title)
+            .click();
         h.run_steps(4);
         assert!(h.state().session().sequence_move(segment));
         h.get_all_by_label(choice).last().unwrap().click();
@@ -296,23 +333,35 @@ fn the_hero_menu_turns_the_model_and_closes_in_on_it() {
         return;
     }
     let mut h = animate_harness();
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Hero").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Hero")
+        .click();
     h.run_steps(4);
     assert!(!h.state().session().hero_settings().turn_model);
     assert!(h.query_by_label("Height").is_none());
     h.get_by_label("Turn Model").click();
     h.run_steps(4);
     assert!(h.state().session().hero_settings().turn_model);
-    h.get_all_by_label("Close In on the Model").last().unwrap().click();
+    h.get_all_by_label("Close In on the Model")
+        .last()
+        .unwrap()
+        .click();
     h.run_steps(4);
     assert!(h.state().session().hero_settings().frame);
     assert!(h.query_by_label("Height").is_some());
     let depth = h.state().session().undo_depth();
     let rect = h.get_by_label("Turn").rect();
-    drag(&mut h, rect.center(), egui::pos2(rect.center().x + 30.0, rect.center().y), 6);
+    drag(
+        &mut h,
+        rect.center(),
+        egui::pos2(rect.center().x + 30.0, rect.center().y),
+        6,
+    );
     h.run_steps(3);
     let hero = h.state().session().hero_settings();
-    assert!(hero.degrees != 120.0 && hero.turn_model && hero.frame, "{hero:?}");
+    assert!(
+        hero.degrees != 120.0 && hero.turn_model && hero.frame,
+        "{hero:?}"
+    );
     assert_eq!(h.state().session().undo_depth(), depth + 1);
 }
 
@@ -324,7 +373,10 @@ fn failed_plan_shows_try_again() {
     let mut h = animate_harness();
     h.state_mut().transport.forced_failure = Some("Piece 3710 has no clear path.".into());
     h.run_steps(2);
-    assert!(h.query_by_label("The build could not be planned.").is_some());
+    assert!(
+        h.query_by_label("The build could not be planned.")
+            .is_some()
+    );
     assert!(h.query_by_label("Piece 3710 has no clear path.").is_some());
     assert!(h.query_by_label("Try Again").is_some());
     assert!(h.query_by_label("Try Standard Preview").is_some());
@@ -333,7 +385,9 @@ fn failed_plan_shows_try_again() {
 #[test]
 #[ignore]
 fn big_model_timeline_frame() {
-    let Some(big) = std::env::var_os("BM_BIG_MODEL") else { return };
+    let Some(big) = std::env::var_os("BM_BIG_MODEL") else {
+        return;
+    };
     if !bm::metal_available() {
         return;
     }
@@ -363,7 +417,10 @@ fn big_model_timeline_frame() {
         slowest = slowest.max(h.state().timeline.last_frame_time);
     }
     eprintln!("big_model_timeline_frame (10294-1): slowest timeline frame = {slowest:?}");
-    assert!(slowest < Duration::from_millis(16), "timeline frame {slowest:?} >= 16 ms");
+    assert!(
+        slowest < Duration::from_millis(16),
+        "timeline frame {slowest:?} >= 16 ms"
+    );
 }
 
 // ---- Task 7: Parts lane tests ----
@@ -373,7 +430,10 @@ fn zoom_in_parts(h: &mut Harness<'static, BrickMotionApp>) {
     h.state_mut().timeline.view.zoom_by(32.0, 2.0, dur);
     h.state_mut().timeline.view.reveal(2.0, dur, true);
     h.run_steps(3);
-    assert!(h.state().timeline.parts_lane.zoomed_in, "expected zoomed-in clips");
+    assert!(
+        h.state().timeline.parts_lane.zoomed_in,
+        "expected zoomed-in clips"
+    );
 }
 
 #[test]
@@ -387,14 +447,20 @@ fn lane_clips_match_flights() {
     let lane = &h.state().timeline.parts_lane;
     assert_eq!(lane.clips.len(), flights_len);
     // No two clips in the same row may overlap.
-    let mut by_row: std::collections::HashMap<u32, Vec<(f32, f32)>> = std::collections::HashMap::new();
+    let mut by_row: std::collections::HashMap<u32, Vec<(f32, f32)>> =
+        std::collections::HashMap::new();
     for c in &lane.clips {
         by_row.entry(c.row).or_default().push((c.x, c.x + c.width));
     }
     for (row, mut spans) in by_row {
         spans.sort_by(|a, b| a.0.total_cmp(&b.0));
         for w in spans.windows(2) {
-            assert!(w[0].1 <= w[1].0 + 1e-3, "row {row} overlaps: {:?} vs {:?}", w[0], w[1]);
+            assert!(
+                w[0].1 <= w[1].0 + 1e-3,
+                "row {row} overlaps: {:?} vs {:?}",
+                w[0],
+                w[1]
+            );
         }
     }
 }
@@ -416,11 +482,27 @@ fn visible_range_keeps_long_clips_that_start_off_screen() {
     };
     // A 4000-px clip from x = 0, then short clips far to the right (sorted by x).
     let mut lane = PartsLane::default();
-    lane.set_clips(vec![clip(0, 0.0, 4000.0), clip(1, 3000.0, 60.0), clip(2, 5000.0, 60.0)], true, 3);
-    let view = bm::timeline::TimelineView { zoom: 64.0, offset: 3012.0, viewport_width: 800.0, ..Default::default() };
+    lane.set_clips(
+        vec![
+            clip(0, 0.0, 4000.0),
+            clip(1, 3000.0, 60.0),
+            clip(2, 5000.0, 60.0),
+        ],
+        true,
+        3,
+    );
+    let view = bm::timeline::TimelineView {
+        zoom: 64.0,
+        offset: 3012.0,
+        viewport_width: 800.0,
+        ..Default::default()
+    };
     // Visible content is [3000, 3800]: clip 0 (0..4000) and clip 1 overlap it, clip 2 does not.
     let vis = lane.visible_range(&view);
-    assert!(vis.contains(&0), "the long clip under the view was culled: {vis:?}");
+    assert!(
+        vis.contains(&0),
+        "the long clip under the view was culled: {vis:?}"
+    );
     assert!(vis.contains(&1));
     assert!(!vis.contains(&2));
 }
@@ -491,12 +573,17 @@ fn arrival_drag_moves_the_piece_once() {
         .clone();
     let from = clip.rect_in(parts_r, view.lead_inset, view.offset).center();
     let target_t = (step1_start - 1.5).max(1.0);
-    let to_x = (parts_r.left() + view.screen_x(target_t, dur) as f32).clamp(parts_r.left() + 8.0, parts_r.right() - 8.0);
+    let to_x = (parts_r.left() + view.screen_x(target_t, dur) as f32)
+        .clamp(parts_r.left() + 8.0, parts_r.right() - 8.0);
     let to = egui::pos2(to_x, parts_r.center().y);
 
     let depth_before = h.state().session().undo_depth();
     drag(&mut h, from, to, 6);
-    assert_eq!(h.state().session().undo_depth(), depth_before + 1, "arrival drag must be one undo step");
+    assert_eq!(
+        h.state().session().undo_depth(),
+        depth_before + 1,
+        "arrival drag must be one undo step"
+    );
 }
 
 #[test]
@@ -514,7 +601,11 @@ fn arrival_drag_released_outside_commits_nothing() {
     let outside = egui::pos2(-50.0, -50.0);
     let depth_before = h.state().session().undo_depth();
     drag(&mut h, from, outside, 5);
-    assert_eq!(h.state().session().undo_depth(), depth_before, "releasing outside must commit nothing");
+    assert_eq!(
+        h.state().session().undo_depth(),
+        depth_before,
+        "releasing outside must commit nothing"
+    );
     assert!(h.state().timeline.drag.is_none());
 }
 
@@ -548,18 +639,17 @@ fn alt_drag_forces_order() {
         .clips
         .iter()
         .find(|c| {
-            c.step == 1
-                && local_step1.contains(&c.piece)
-                && {
-                    let cr = c.rect_in(parts_r, view.lead_inset, view.offset);
-                    cr.left() >= parts_r.left() + 4.0 && cr.right() <= parts_r.right() - 4.0
-                }
+            c.step == 1 && local_step1.contains(&c.piece) && {
+                let cr = c.rect_in(parts_r, view.lead_inset, view.offset);
+                cr.left() >= parts_r.left() + 4.0 && cr.right() <= parts_r.right() - 4.0
+            }
         })
         .expect("visible local step 1 clip")
         .clone();
     let from = clip.rect_in(parts_r, view.lead_inset, view.offset).center();
     let target_t = (step1_start - 1.5).max(1.0);
-    let to_x = (parts_r.left() + view.screen_x(target_t, dur) as f32).clamp(parts_r.left() + 8.0, parts_r.right() - 8.0);
+    let to_x = (parts_r.left() + view.screen_x(target_t, dur) as f32)
+        .clamp(parts_r.left() + 8.0, parts_r.right() - 8.0);
     let to = egui::pos2(to_x, parts_r.center().y);
     let alt = egui::Modifiers::ALT;
 
@@ -616,12 +706,10 @@ fn pin_from_menu_round_trips() {
     let clip = h.state().timeline.parts_lane.clips[vis]
         .iter()
         .find(|c| {
-            c.step == 1
-                && local_step1.contains(&c.piece)
-                && {
-                    let cr = c.rect_in(parts_r, view.lead_inset, view.offset);
-                    cr.left() >= parts_r.left() + 4.0 && cr.right() <= parts_r.right() - 4.0
-                }
+            c.step == 1 && local_step1.contains(&c.piece) && {
+                let cr = c.rect_in(parts_r, view.lead_inset, view.offset);
+                cr.left() >= parts_r.left() + 4.0 && cr.right() <= parts_r.right() - 4.0
+            }
         })
         .expect("visible local step 1 clip")
         .clone();
@@ -643,7 +731,12 @@ fn pin_from_menu_round_trips() {
             .expect("item still in step 1")
             .pieces[0]
     };
-    assert!(!h.state().session().arrival_pins().contains(&piece_of_item(&h)));
+    assert!(
+        !h.state()
+            .session()
+            .arrival_pins()
+            .contains(&piece_of_item(&h))
+    );
 
     // Right-click the clip and choose "Pin This Arrival".
     h.event(egui::Event::PointerMoved(center));
@@ -697,7 +790,12 @@ fn pin_from_menu_round_trips() {
     h.run_steps(2);
     h.get_by_label("Release Arrival Pins").click();
     h.run_steps(2);
-    assert!(!h.state().session().arrival_pins().contains(&piece_of_item(&h)));
+    assert!(
+        !h.state()
+            .session()
+            .arrival_pins()
+            .contains(&piece_of_item(&h))
+    );
 }
 
 #[test]
@@ -715,7 +813,9 @@ fn library_drop_inserts_before_target() {
     let view = h.state().timeline.view;
     let vis = h.state().timeline.parts_lane.visible_range(&view);
     let target_clip = h.state().timeline.parts_lane.clips[vis.start + 1].clone();
-    let drop_at = target_clip.rect_in(parts_r, view.lead_inset, view.offset).left_center();
+    let drop_at = target_clip
+        .rect_in(parts_r, view.lead_inset, view.offset)
+        .left_center();
 
     // Compute what arrival_target predicts for `drop_at`.
     let dur = h.state().transport.duration();
@@ -736,7 +836,10 @@ fn library_drop_inserts_before_target() {
 
     // Drag the 3001 tile from Library onto the Parts lane and release.
     drag(&mut h, tile_center, drop_at, 6);
-    assert!(h.state().edit.placement.is_some(), "drop onto Parts lane must start placement");
+    assert!(
+        h.state().edit.placement.is_some(),
+        "drop onto Parts lane must start placement"
+    );
 
     // Move pointer into viewport center, wait for placeable preview, click to commit.
     let vp_center = h.state().viewport_rect().unwrap().center();
@@ -769,7 +872,10 @@ fn library_drop_inserts_before_target() {
         h.step();
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert!(h.state().edit.placement.is_none(), "placement should have committed");
+    assert!(
+        h.state().edit.placement.is_none(),
+        "placement should have committed"
+    );
     let items = h.state().session().step_items(expected.step as usize);
     assert_eq!(items[expected.before].name, "3001.dat");
 }
@@ -777,7 +883,9 @@ fn library_drop_inserts_before_target() {
 #[test]
 #[ignore]
 fn big_model_parts_lane() {
-    let Some(big) = std::env::var_os("BM_BIG_MODEL") else { return };
+    let Some(big) = std::env::var_os("BM_BIG_MODEL") else {
+        return;
+    };
     if !bm::metal_available() {
         return;
     }
@@ -814,11 +922,26 @@ fn big_model_parts_lane() {
     eprintln!(
         "big_model_parts_lane (10294-1, {total} flights): fit_layout={fit_layout:?}, fit_show={fit_slowest:?}, z64_layout={z64_layout:?}, z64_show={z64_slowest:?}, z64_visited={z64_visited}"
     );
-    assert!(fit_layout < Duration::from_millis(50), "fit layout {fit_layout:?} >= 50 ms");
-    assert!(z64_layout < Duration::from_millis(50), "z64 layout {z64_layout:?} >= 50 ms");
-    assert!(fit_slowest < Duration::from_millis(16), "fit frame {fit_slowest:?} >= 16 ms");
-    assert!(z64_slowest < Duration::from_millis(16), "z64 frame {z64_slowest:?} >= 16 ms");
-    assert!(z64_visited < total / 10, "z64 visited {z64_visited} out of {total}");
+    assert!(
+        fit_layout < Duration::from_millis(50),
+        "fit layout {fit_layout:?} >= 50 ms"
+    );
+    assert!(
+        z64_layout < Duration::from_millis(50),
+        "z64 layout {z64_layout:?} >= 50 ms"
+    );
+    assert!(
+        fit_slowest < Duration::from_millis(16),
+        "fit frame {fit_slowest:?} >= 16 ms"
+    );
+    assert!(
+        z64_slowest < Duration::from_millis(16),
+        "z64 frame {z64_slowest:?} >= 16 ms"
+    );
+    assert!(
+        z64_visited < total / 10,
+        "z64 visited {z64_visited} out of {total}"
+    );
 }
 
 #[test]
@@ -827,7 +950,10 @@ fn dot_menu_stays_open_when_the_pointer_leaves_the_dot() {
         return;
     }
     let mut h = animate_harness();
-    assert!(!h.state().timeline.parts_lane.zoomed_in, "fit zoom shows dots");
+    assert!(
+        !h.state().timeline.parts_lane.zoomed_in,
+        "fit zoom shows dots"
+    );
     let parts_r = h.state().timeline.last_parts_rect.expect("parts rect");
     let view = h.state().timeline.view;
     let vis = h.state().timeline.parts_lane.visible_range(&view);
@@ -854,9 +980,15 @@ fn dot_menu_stays_open_when_the_pointer_leaves_the_dot() {
     h.run_steps(2);
     assert!(h.query_by_label("Frame in View").is_some(), "menu opened");
     // Move toward the menu, away from the dot (and out of the 7-px hit range).
-    h.event(egui::Event::PointerMoved(egui::pos2(center.x + 40.0, center.y - 40.0)));
+    h.event(egui::Event::PointerMoved(egui::pos2(
+        center.x + 40.0,
+        center.y - 40.0,
+    )));
     h.run_steps(3);
-    assert!(h.query_by_label("Frame in View").is_some(), "menu closed when the pointer left the dot");
+    assert!(
+        h.query_by_label("Frame in View").is_some(),
+        "menu closed when the pointer left the dot"
+    );
 }
 
 #[test]
@@ -873,7 +1005,10 @@ fn playhead_flag_shows_timecode() {
     h.run_steps(3);
     let flag = h.get_by_label("Playhead 0:01.5");
     let ruler = h.get_by_label("Timeline Ruler").rect();
-    assert!(flag.rect().top() < ruler.center().y, "the flag sits in the ruler");
+    assert!(
+        flag.rect().top() < ruler.center().y,
+        "the flag sits in the ruler"
+    );
 }
 
 #[test]
@@ -887,15 +1022,29 @@ fn clip_hover_shows_name_chip() {
     let view = h.state().timeline.view;
     let vis = h.state().timeline.parts_lane.visible_range(&view);
     let clip = h.state().timeline.parts_lane.clips[vis.start + 1].clone();
-    let name = clip.part_name(h.state().transport.timeline.as_ref().expect("timeline")).to_owned();
+    let name = clip
+        .part_name(h.state().transport.timeline.as_ref().expect("timeline"))
+        .to_owned();
     let center = clip.rect_in(parts_r, view.lead_inset, view.offset).center();
     h.event(egui::Event::PointerMoved(center));
     h.run_steps(3);
-    assert!(h.query_by_label(&format!("Part name {name}")).is_some(), "hover chip names {name}");
+    assert!(
+        h.query_by_label(&format!("Part name {name}")).is_some(),
+        "hover chip names {name}"
+    );
 }
 
 fn gap_after(h: &Harness<'static, BrickMotionApp>, step: i32) -> f64 {
-    let run = *h.state().transport.lanes.as_ref().unwrap().runs.iter().rfind(|r| r.step == step).unwrap();
+    let run = *h
+        .state()
+        .transport
+        .lanes
+        .as_ref()
+        .unwrap()
+        .runs
+        .iter()
+        .rfind(|r| r.step == step)
+        .unwrap();
     run.next - run.end
 }
 
@@ -911,23 +1060,51 @@ fn a_pause_is_deleted_with_the_key_and_comes_back() {
     h.event(egui::Event::PointerMoved(at));
     h.step();
     for pressed in [true, false] {
-        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
         h.step();
     }
-    let pieces = (0..h.state().session().steps().len()).map(|i| h.state().session().pieces_of_step(i).len()).sum::<usize>();
+    let pieces = (0..h.state().session().steps().len())
+        .map(|i| h.state().session().pieces_of_step(i).len())
+        .sum::<usize>();
     h.key_press(egui::Key::Backspace);
     h.run_steps(2);
-    assert_eq!((0..h.state().session().steps().len()).map(|i| h.state().session().pieces_of_step(i).len()).sum::<usize>(), pieces);
+    assert_eq!(
+        (0..h.state().session().steps().len())
+            .map(|i| h.state().session().pieces_of_step(i).len())
+            .sum::<usize>(),
+        pieces
+    );
     assert_eq!(h.state().session().undo_depth(), depth + 1);
     plan_ready(&mut h, Duration::from_secs(60));
     let after = gap_after(&h, 0);
     assert!(after < 0.13 && after < before, "{before} -> {after}");
 
     // A chosen pause is the whole pause; Automatic is what there was.
-    assert!(h.state_mut().session().set_step_pause(0, 1.5).refused.is_none());
+    assert!(
+        h.state_mut()
+            .session()
+            .set_step_pause(0, 1.5)
+            .refused
+            .is_none()
+    );
     plan_ready(&mut h, Duration::from_secs(60));
-    assert!((gap_after(&h, 0) - 1.5).abs() < 0.06, "{}", gap_after(&h, 0));
-    assert!(h.state_mut().session().set_step_pause(0, -1.0).refused.is_none());
+    assert!(
+        (gap_after(&h, 0) - 1.5).abs() < 0.06,
+        "{}",
+        gap_after(&h, 0)
+    );
+    assert!(
+        h.state_mut()
+            .session()
+            .set_step_pause(0, -1.0)
+            .refused
+            .is_none()
+    );
     plan_ready(&mut h, Duration::from_secs(60));
     assert!((gap_after(&h, 0) - before).abs() < 0.06);
 }
@@ -939,22 +1116,45 @@ fn a_step_dragged_past_the_next_one_changes_places() {
     }
     let mut h = animate_harness();
     let depth = h.state().session().undo_depth();
-    let titles = |h: &Harness<'static, BrickMotionApp>| (0..3).map(|i| h.state().session().pieces_of_step(i).len()).collect::<Vec<_>>();
-    let items = |h: &Harness<'static, BrickMotionApp>, i| h.state().session().step_items(i).iter().map(|x| x.name.clone()).collect::<Vec<_>>();
+    let titles = |h: &Harness<'static, BrickMotionApp>| {
+        (0..3)
+            .map(|i| h.state().session().pieces_of_step(i).len())
+            .collect::<Vec<_>>()
+    };
+    let items = |h: &Harness<'static, BrickMotionApp>, i| {
+        h.state()
+            .session()
+            .step_items(i)
+            .iter()
+            .map(|x| x.name.clone())
+            .collect::<Vec<_>>()
+    };
     let before = titles(&h);
     let (a, b) = (items(&h, 0), items(&h, 1));
     let (run, next) = {
         let runs = &h.state().transport.lanes.as_ref().unwrap().runs;
         (runs[0], *runs.iter().find(|r| r.step == 1).unwrap())
     };
-    let lane = h.get_all_by_label("Step 1").map(|n| n.rect()).max_by(|p, q| p.top().total_cmp(&q.top())).unwrap();
-    let (dur, lw) = (h.state().transport.duration(), h.state().timeline.view.logical_width());
+    let lane = h
+        .get_all_by_label("Step 1")
+        .map(|n| n.rect())
+        .max_by(|p, q| p.top().total_cmp(&q.top()))
+        .unwrap();
+    let (dur, lw) = (
+        h.state().transport.duration(),
+        h.state().timeline.view.logical_width(),
+    );
     let px = |s: f64| (s / dur * lw) as f32;
     let from = egui::pos2(lane.left() + 3.0, lane.center().y);
     let to = egui::pos2(from.x + px(next.end - run.start) - 4.0, from.y);
     drag(&mut h, from, to, 8);
     assert_eq!(h.state().session().undo_depth(), depth + 1);
-    assert_eq!((items(&h, 0), items(&h, 1)), (b, a), "{before:?} -> {:?}", titles(&h));
+    assert_eq!(
+        (items(&h, 0), items(&h, 1)),
+        (b, a),
+        "{before:?} -> {:?}",
+        titles(&h)
+    );
     assert_eq!(h.state().edit.step, Some(1));
 }
 
@@ -967,12 +1167,29 @@ fn a_step_list_row_drags_to_another_place() {
     h.state_mut().set_workspace(Workspace::Build);
     h.state_mut().browser_tab = 1;
     h.run_steps(5);
-    let items = |h: &Harness<'static, BrickMotionApp>, i| h.state().session().step_items(i).iter().map(|x| x.name.clone()).collect::<Vec<_>>();
+    let items = |h: &Harness<'static, BrickMotionApp>, i| {
+        h.state()
+            .session()
+            .step_items(i)
+            .iter()
+            .map(|x| x.name.clone())
+            .collect::<Vec<_>>()
+    };
     let (a, b, c) = (items(&h, 0), items(&h, 1), items(&h, 2));
-    let row = |h: &Harness<'static, BrickMotionApp>, l: &str| h.get_all_by_label(l).map(|n| n.rect()).min_by(|p, q| p.top().total_cmp(&q.top())).unwrap();
+    let row = |h: &Harness<'static, BrickMotionApp>, l: &str| {
+        h.get_all_by_label(l)
+            .map(|n| n.rect())
+            .min_by(|p, q| p.top().total_cmp(&q.top()))
+            .unwrap()
+    };
     let (from, over) = (row(&h, "Step 1"), row(&h, "Step 3"));
     let depth = h.state().session().undo_depth();
-    drag(&mut h, from.center(), over.center() + egui::vec2(0.0, 6.0), 8);
+    drag(
+        &mut h,
+        from.center(),
+        over.center() + egui::vec2(0.0, 6.0),
+        8,
+    );
     assert_eq!(h.state().session().undo_depth(), depth + 1);
     assert_eq!((items(&h, 0), items(&h, 1), items(&h, 2)), (b, c, a));
 }
@@ -988,7 +1205,10 @@ fn a_steps_end_drags_its_duration() {
         r.end - r.start
     };
     let (before, depth) = (length(&h), h.state().session().undo_depth());
-    let (dur, lw) = (h.state().transport.duration(), h.state().timeline.view.logical_width());
+    let (dur, lw) = (
+        h.state().transport.duration(),
+        h.state().timeline.view.logical_width(),
+    );
     let from = h.get_by_label("Duration of Step 1").rect().center();
     let to = egui::pos2(from.x + (before * 0.5 / dur * lw) as f32, from.y);
     drag(&mut h, from, to, 8);
@@ -1022,7 +1242,11 @@ fn pinned_arrival_order_is_kept_after_replan() {
                 continue;
             }
             items.sort_by_key(|it| rank.get(&it.pieces[0]).copied().unwrap_or(usize::MAX));
-            chosen = Some((s, order.clone(), items.into_iter().map(|it| it.item).collect()));
+            chosen = Some((
+                s,
+                order.clone(),
+                items.into_iter().map(|it| it.item).collect(),
+            ));
             break;
         }
         chosen.expect("step with >=3 local single-piece items")
@@ -1031,21 +1255,31 @@ fn pinned_arrival_order_is_kept_after_replan() {
     // Pin the last item in timeline order to arrive first in that step.
     let target_item = *item_order_before.last().unwrap();
     let from_idx = item_order_before.len() - 1;
-    let c = h.state_mut().session().reorder_arrival_in_order(step_idx, from_idx, 0, &order_pieces);
+    let c = h
+        .state_mut()
+        .session()
+        .reorder_arrival_in_order(step_idx, from_idx, 0, &order_pieces);
     assert!(c.refused.is_none(), "reorder refused: {:?}", c.refused);
     plan_ready(&mut h, Duration::from_secs(60));
 
     let item_arrival_rank = |h: &Harness<'static, BrickMotionApp>| -> Vec<u64> {
         let tl = h.state().transport.timeline.as_ref().expect("timeline");
-        let rank: std::collections::HashMap<u32, usize> =
-            tl.flights.iter().enumerate().map(|(i, f)| (f.piece, i)).collect();
+        let rank: std::collections::HashMap<u32, usize> = tl
+            .flights
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (f.piece, i))
+            .collect();
         let mut items = h.state().session().step_items(step_idx);
         items.sort_by_key(|it| rank.get(&it.pieces[0]).copied().unwrap_or(usize::MAX));
         items.into_iter().map(|it| it.item).collect()
     };
 
     let after = item_arrival_rank(&h);
-    assert_eq!(after[0], target_item, "pinned item must arrive first after replan: {after:?}");
+    assert_eq!(
+        after[0], target_item,
+        "pinned item must arrive first after replan: {after:?}"
+    );
     let target_piece = h
         .state()
         .session()
@@ -1057,8 +1291,20 @@ fn pinned_arrival_order_is_kept_after_replan() {
     assert!(h.state().session().arrival_pins().contains(&target_piece));
 
     // Releasing the pin clears it cleanly.
-    let cur_order: Vec<u32> = h.state().transport.timeline.as_ref().unwrap().flights.iter().map(|f| f.piece).collect();
-    let c2 = h.state_mut().session().set_arrival_pinned_in_order(&[target_piece], false, &cur_order);
+    let cur_order: Vec<u32> = h
+        .state()
+        .transport
+        .timeline
+        .as_ref()
+        .unwrap()
+        .flights
+        .iter()
+        .map(|f| f.piece)
+        .collect();
+    let c2 =
+        h.state_mut()
+            .session()
+            .set_arrival_pinned_in_order(&[target_piece], false, &cur_order);
     assert!(c2.refused.is_none(), "release refused: {:?}", c2.refused);
     plan_ready(&mut h, Duration::from_secs(60));
     assert!(h.state().session().arrival_pins().is_empty());

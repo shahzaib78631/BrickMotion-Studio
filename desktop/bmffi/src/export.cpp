@@ -77,6 +77,7 @@ bmapp::MovieChoice toMovie(const BmMovieChoice& c) {
   for (size_t i = 0; c.model_path && i < c.model_path_len; ++i) out.modelPath.push_back(str(c.model_path[i]));
   out.logo = str(c.logo);
   out.logoCorner = pick(c.logo_corner, 4, bmapp::LogoCorner::BottomRight);
+  out.device = pick(c.device, 3, bmapp::MovieDevice::Desktop);
   return out;
 }
 

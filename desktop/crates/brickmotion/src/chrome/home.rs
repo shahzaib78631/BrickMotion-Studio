@@ -25,7 +25,12 @@ pub fn samples_dir() -> Option<PathBuf> {
     if bundled.is_dir() {
         return Some(bundled);
     }
-    let roots = exe.ancestors().map(Path::to_path_buf).chain(std::env::current_dir().ok().into_iter().flat_map(|c| c.ancestors().map(Path::to_path_buf).collect::<Vec<_>>()));
+    let roots = exe.ancestors().map(Path::to_path_buf).chain(
+        std::env::current_dir()
+            .ok()
+            .into_iter()
+            .flat_map(|c| c.ancestors().map(Path::to_path_buf).collect::<Vec<_>>()),
+    );
     for anc in roots {
         let candidate = anc.join("samples");
         if candidate.join("helicopter").is_dir() {
@@ -37,7 +42,9 @@ pub fn samples_dir() -> Option<PathBuf> {
 
 /// The samples that exist on this Mac, as (title, file). A folder sample opens its first model.
 pub fn samples() -> Vec<(&'static str, PathBuf)> {
-    let Some(dir) = samples_dir() else { return Vec::new() };
+    let Some(dir) = samples_dir() else {
+        return Vec::new();
+    };
     SAMPLES
         .iter()
         .filter_map(|(title, rel)| {
@@ -59,8 +66,13 @@ pub fn samples() -> Vec<(&'static str, PathBuf)> {
 
 /// When the file was last changed, the way Finder says it: "Today", "Yesterday", or the date.
 fn when(path: &Path) -> String {
-    let Ok(modified) = std::fs::metadata(path).and_then(|m| m.modified()) else { return String::new() };
-    let age = std::time::SystemTime::now().duration_since(modified).unwrap_or_default().as_secs();
+    let Ok(modified) = std::fs::metadata(path).and_then(|m| m.modified()) else {
+        return String::new();
+    };
+    let age = std::time::SystemTime::now()
+        .duration_since(modified)
+        .unwrap_or_default()
+        .as_secs();
     match age {
         0..=59 => "Just now".to_owned(),
         60..=3599 => format!("{} min ago", age / 60),
@@ -77,18 +89,32 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
         ui.painter().rect_filled(rect, 0.0, t.bg0);
         let side = Rect::from_min_max(rect.min, pos2(rect.left() + 220.0, rect.bottom()));
         ui.painter().rect_filled(side, 0.0, t.bg1);
-        ui.painter().vline(side.right(), side.y_range(), Stroke::new(1.0, t.border));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(side.shrink2(vec2(12.0, 16.0))), |ui| sidebar(ui, app, &t));
+        ui.painter()
+            .vline(side.right(), side.y_range(), Stroke::new(1.0, t.border));
+        ui.scope_builder(
+            egui::UiBuilder::new().max_rect(side.shrink2(vec2(12.0, 16.0))),
+            |ui| sidebar(ui, app, &t),
+        );
         let main = Rect::from_min_max(pos2(side.right() + 1.0, rect.top()), rect.max);
         ui.scope_builder(egui::UiBuilder::new().max_rect(main), |ui| {
-            egui::ScrollArea::vertical().id_salt("home").auto_shrink([false, false]).show(ui, |ui| {
-                let w = ui.available_width().min(880.0);
-                let pad = ((ui.available_width() - w) / 2.0).max(32.0);
-                egui::Frame::new().inner_margin(egui::Margin { left: pad as i8, right: 32, top: 36, bottom: 40 }).show(ui, |ui| {
-                    ui.set_max_width(w);
-                    page(ui, app, &t);
+            egui::ScrollArea::vertical()
+                .id_salt("home")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let w = ui.available_width().min(880.0);
+                    let pad = ((ui.available_width() - w) / 2.0).max(32.0);
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin {
+                            left: pad as i8,
+                            right: 32,
+                            top: 36,
+                            bottom: 40,
+                        })
+                        .show(ui, |ui| {
+                            ui.set_max_width(w);
+                            page(ui, app, &t);
+                        });
                 });
-            });
         });
     });
 }
@@ -103,8 +129,20 @@ fn nav(ui: &mut Ui, t: &Theme, icon: Icon, label: &str, on: bool) -> bool {
         p.rect_filled(r, CornerRadius::same(7), t.ink(12));
     }
     let fg = if on { t.text1 } else { t.text2 };
-    icons::paint(ui, icon, Rect::from_center_size(pos2(r.left() + 18.0, r.center().y), vec2(16.0, 16.0)), 16.0, fg);
-    ui.painter().text(pos2(r.left() + 34.0, r.center().y), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(12.5), fg);
+    icons::paint(
+        ui,
+        icon,
+        Rect::from_center_size(pos2(r.left() + 18.0, r.center().y), vec2(16.0, 16.0)),
+        16.0,
+        fg,
+    );
+    ui.painter().text(
+        pos2(r.left() + 34.0, r.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(12.5),
+        fg,
+    );
     resp.clicked()
 }
 
@@ -130,8 +168,18 @@ fn page(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme) {
     heading(ui, t, "Start something");
     let starts: [(Icon, &str, &str, &str); 3] = [
         (Icon::Plus, "New Project", "An empty model · ⌘N", "file.new"),
-        (Icon::File, "Open…", "Project or LDraw model · ⌘O", "file.open"),
-        (Icon::Inventory, "Import Parts List…", "Rebrickable CSV or Studio bin", "file.import_inventory"),
+        (
+            Icon::File,
+            "Open…",
+            "Project or LDraw model · ⌘O",
+            "file.open",
+        ),
+        (
+            Icon::Inventory,
+            "Import Parts List…",
+            "Rebrickable CSV or Studio bin",
+            "file.import_inventory",
+        ),
     ];
     let cw = ((ui.available_width() - 24.0) / 3.0).floor();
     ui.horizontal(|ui| {
@@ -150,9 +198,19 @@ fn page(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme) {
     ui.add_space(32.0);
 
     heading(ui, t, "Recent");
-    let recents: Vec<PathBuf> = app.recents.existing().into_iter().take(6).map(Path::to_path_buf).collect();
+    let recents: Vec<PathBuf> = app
+        .recents
+        .existing()
+        .into_iter()
+        .take(6)
+        .map(Path::to_path_buf)
+        .collect();
     if recents.is_empty() {
-        ui.label(RichText::new("Files you open or save appear here.").size(12.5).color(t.text2));
+        ui.label(
+            RichText::new("Files you open or save appear here.")
+                .size(12.5)
+                .color(t.text2),
+        );
     } else {
         let mut open = None;
         super::widgets::flush_group(ui, |ui| {
@@ -202,34 +260,93 @@ fn start_card(ui: &mut Ui, t: &Theme, w: f32, icon: Icon, title: &str, note: &st
     resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, title));
     let p = ui.painter();
     let fill = if resp.hovered() { t.bg3 } else { t.bg2 };
-    p.rect(r, CornerRadius::same(10), fill, Stroke::new(1.0, t.border), StrokeKind::Inside);
+    p.rect(
+        r,
+        CornerRadius::same(10),
+        fill,
+        Stroke::new(1.0, t.border),
+        StrokeKind::Inside,
+    );
     let chip = Rect::from_center_size(pos2(r.left() + 34.0, r.center().y), vec2(36.0, 36.0));
     p.rect_filled(chip, CornerRadius::same(9), t.accent_a(36));
-    icons::paint(ui, icon, Rect::from_center_size(chip.center(), vec2(18.0, 18.0)), 18.0, t.accent);
+    icons::paint(
+        ui,
+        icon,
+        Rect::from_center_size(chip.center(), vec2(18.0, 18.0)),
+        18.0,
+        t.accent,
+    );
     let x = chip.right() + 14.0;
-    ui.painter().text(pos2(x, r.center().y - 9.0), egui::Align2::LEFT_CENTER, title, egui::FontId::proportional(13.0), t.text1);
-    ui.painter().text(pos2(x, r.center().y + 10.0), egui::Align2::LEFT_CENTER, note, egui::FontId::proportional(11.5), t.text2);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    ui.painter().text(
+        pos2(x, r.center().y - 9.0),
+        egui::Align2::LEFT_CENTER,
+        title,
+        egui::FontId::proportional(13.0),
+        t.text1,
+    );
+    ui.painter().text(
+        pos2(x, r.center().y + 10.0),
+        egui::Align2::LEFT_CENTER,
+        note,
+        egui::FontId::proportional(11.5),
+        t.text2,
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
 }
 
 fn recent_row(ui: &mut Ui, t: &Theme, path: &Path) -> bool {
-    let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    let folder = path.parent().and_then(|p| p.file_name()).map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let folder = path
+        .parent()
+        .and_then(|p| p.file_name())
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
     resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &name));
     if resp.hovered() {
         ui.painter().rect_filled(r, CornerRadius::same(8), t.ink(8));
     }
-    icons::paint(ui, Icon::File, Rect::from_center_size(pos2(r.left() + 26.0, r.center().y), vec2(18.0, 18.0)), 18.0, t.text2);
+    icons::paint(
+        ui,
+        Icon::File,
+        Rect::from_center_size(pos2(r.left() + 26.0, r.center().y), vec2(18.0, 18.0)),
+        18.0,
+        t.text2,
+    );
     let p = ui.painter();
-    p.text(pos2(r.left() + 48.0, r.center().y - 8.0), egui::Align2::LEFT_CENTER, &name, egui::FontId::proportional(12.5), t.text1);
-    let meta = [when(path), folder].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
-    p.text(pos2(r.left() + 48.0, r.center().y + 9.0), egui::Align2::LEFT_CENTER, meta, egui::FontId::proportional(11.5), t.text2);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    p.text(
+        pos2(r.left() + 48.0, r.center().y - 8.0),
+        egui::Align2::LEFT_CENTER,
+        &name,
+        egui::FontId::proportional(12.5),
+        t.text1,
+    );
+    let meta = [when(path), folder]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    p.text(
+        pos2(r.left() + 48.0, r.center().y + 9.0),
+        egui::Align2::LEFT_CENTER,
+        meta,
+        egui::FontId::proportional(11.5),
+        t.text2,
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
 }
 
 /// A sample: its picture (the brick icon until it is drawn) and its title under it.
-fn sample_card(ui: &mut Ui, t: &Theme, w: f32, title: &str, thumb: Option<&egui::TextureHandle>) -> bool {
+fn sample_card(
+    ui: &mut Ui,
+    t: &Theme,
+    w: f32,
+    title: &str,
+    thumb: Option<&egui::TextureHandle>,
+) -> bool {
     let (r, resp) = ui.allocate_exact_size(vec2(w, 112.0), Sense::click());
     resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, title));
     let art = Rect::from_min_size(r.min, vec2(w, 80.0));
@@ -247,10 +364,28 @@ fn sample_card(ui: &mut Ui, t: &Theme, w: f32, title: &str, thumb: Option<&egui:
                 .corner_radius(10)
                 .paint_at(ui, art);
         }
-        None => icons::paint(ui, Icon::Brick, Rect::from_center_size(art.center(), vec2(28.0, 28.0)), 28.0, t.text3),
+        None => icons::paint(
+            ui,
+            Icon::Brick,
+            Rect::from_center_size(art.center(), vec2(28.0, 28.0)),
+            28.0,
+            t.text3,
+        ),
     }
     let p = ui.painter();
-    p.rect_stroke(art, CornerRadius::same(10), Stroke::new(1.0, ring), StrokeKind::Inside);
-    ui.painter().text(pos2(r.left() + 2.0, art.bottom() + 16.0), egui::Align2::LEFT_CENTER, title, egui::FontId::proportional(12.5), t.text1);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    p.rect_stroke(
+        art,
+        CornerRadius::same(10),
+        Stroke::new(1.0, ring),
+        StrokeKind::Inside,
+    );
+    ui.painter().text(
+        pos2(r.left() + 2.0, art.bottom() + 16.0),
+        egui::Align2::LEFT_CENTER,
+        title,
+        egui::FontId::proportional(12.5),
+        t.text1,
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
 }

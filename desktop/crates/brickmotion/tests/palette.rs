@@ -19,7 +19,21 @@ fn no_literal_colours_outside_the_theme() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
     rust_files(&src, &mut files);
-    let literal = ["Color32::from_rgb", "Color32::from_rgba", "Color32::from_gray", "Color32::from_white_alpha", "Color32::from_black_alpha", "Color32::WHITE", "Color32::BLACK", "Color32::LIGHT_", "Color32::DARK_", "Color32::GRAY", "Color32::RED", "Color32::YELLOW", "Color32::GREEN"];
+    let literal = [
+        "Color32::from_rgb",
+        "Color32::from_rgba",
+        "Color32::from_gray",
+        "Color32::from_white_alpha",
+        "Color32::from_black_alpha",
+        "Color32::WHITE",
+        "Color32::BLACK",
+        "Color32::LIGHT_",
+        "Color32::DARK_",
+        "Color32::GRAY",
+        "Color32::RED",
+        "Color32::YELLOW",
+        "Color32::GREEN",
+    ];
     let mut found = Vec::new();
     for f in files {
         if f.ends_with("theme.rs") || f.ends_with("theme_catalogue.rs") {
@@ -30,11 +44,21 @@ fn no_literal_colours_outside_the_theme() {
         let body = text.split("#[cfg(test)]").next().unwrap_or_default();
         for (i, line) in body.lines().enumerate() {
             if literal.iter().any(|l| line.contains(l)) && !line.contains("// data colour") {
-                found.push(format!("{}:{}: {}", f.strip_prefix(&src).unwrap().display(), i + 1, line.trim()));
+                found.push(format!(
+                    "{}:{}: {}",
+                    f.strip_prefix(&src).unwrap().display(),
+                    i + 1,
+                    line.trim()
+                ));
             }
         }
     }
-    assert!(found.is_empty(), "{} literal colours outside theme.rs:\n{}", found.len(), found.join("\n"));
+    assert!(
+        found.is_empty(),
+        "{} literal colours outside theme.rs:\n{}",
+        found.len(),
+        found.join("\n")
+    );
 }
 
 #[test]
@@ -42,7 +66,11 @@ fn every_theme_keeps_text_readable() {
     fn lum(c: egui::Color32) -> f32 {
         let f = |v: u8| {
             let v = f32::from(v) / 255.0;
-            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
         };
         0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
     }
@@ -57,8 +85,16 @@ fn every_theme_keeps_text_readable() {
         assert!(ids.insert(d.id), "duplicate id {}", d.id);
         let t = d.theme;
         assert!(contrast(t.text1, t.bg1) >= 7.0, "{}: body text", d.name);
-        assert!(contrast(t.text2, t.bg1) >= 3.0, "{}: secondary text", d.name);
-        assert!(contrast(t.on_accent, t.accent) >= 3.0, "{}: text on the accent", d.name);
+        assert!(
+            contrast(t.text2, t.bg1) >= 3.0,
+            "{}: secondary text",
+            d.name
+        );
+        assert!(
+            contrast(t.on_accent, t.accent) >= 3.0,
+            "{}: text on the accent",
+            d.name
+        );
     }
     assert_eq!(all[0].id, "dark");
     assert_eq!(all[1].id, "light");
@@ -78,7 +114,11 @@ fn orange_is_only_the_playhead() {
     // The playhead colour may be used by the timeline's playhead and flag, the flight-path marker
     // at the current time, and the theme previews; nothing else (logo, icons, buttons).
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let allowed = ["chrome/timeline.rs", "flight_path.rs", "chrome/preferences.rs"];
+    let allowed = [
+        "chrome/timeline.rs",
+        "flight_path.rs",
+        "chrome/preferences.rs",
+    ];
     let mut files = Vec::new();
     rust_files(&src, &mut files);
     let mut found = Vec::new();
@@ -97,5 +137,9 @@ fn orange_is_only_the_playhead() {
             }
         }
     }
-    assert!(found.is_empty(), "playhead orange used outside the playhead:\n{}", found.join("\n"));
+    assert!(
+        found.is_empty(),
+        "playhead orange used outside the playhead:\n{}",
+        found.join("\n")
+    );
 }

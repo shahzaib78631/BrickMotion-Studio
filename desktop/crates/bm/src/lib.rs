@@ -1,8 +1,8 @@
 //! Safe wrappers over the BrickMotion engine (bmffi).
-mod error;
-pub mod geom;
 pub mod camera;
+mod error;
 pub mod export;
+pub mod geom;
 pub mod gizmo;
 pub mod inventory;
 pub mod keys;
@@ -13,9 +13,9 @@ pub mod placement;
 pub mod playback;
 pub mod recorder;
 mod session;
-mod submodels;
 pub mod settings;
 pub mod steps;
+mod submodels;
 pub mod timeline;
 mod viewport;
 
@@ -46,7 +46,9 @@ pub(crate) fn borrowed(p: *const std::ffi::c_char) -> String {
     if p.is_null() {
         return String::new();
     }
-    unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned()
+    unsafe { std::ffi::CStr::from_ptr(p) }
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Where the LDraw parts library was found, if anywhere.

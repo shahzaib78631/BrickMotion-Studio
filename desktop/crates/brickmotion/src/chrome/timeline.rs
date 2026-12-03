@@ -13,10 +13,10 @@ use egui::{
 use super::widgets::{SliderEvent, slider_row};
 use super::{float_frame, icon_button, icon_button_tip, menu};
 use crate::BrickMotionApp;
-use crate::transport::Clock;
 use crate::commands::{enabled, find};
 use crate::icons::{self, Icon};
 use crate::theme::Theme;
+use crate::transport::Clock;
 
 const HEAD_W: f32 = 248.0;
 const HEADER_H: f32 = 40.0;
@@ -186,9 +186,16 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
         app.timeline.side_build_height = extra;
     }
     let minimized = app.timeline.minimized;
-    let h = if minimized { HEADER_H } else { app.timeline.height.clamp(180.0, max_h) };
+    let h = if minimized {
+        HEADER_H
+    } else {
+        app.timeline.height.clamp(180.0, max_h)
+    };
     let w = (area.width() - 16.0).max(320.0);
-    let card_pos = pos2(area.left() + 8.0, (area.bottom() - h - 8.0).max(area.top() + super::ribbon::SPACE + 8.0));
+    let card_pos = pos2(
+        area.left() + 8.0,
+        (area.bottom() - h - 8.0).max(area.top() + super::ribbon::SPACE + 8.0),
+    );
 
     Area::new(Id::unique("timeline"))
         .order(Order::Middle)
@@ -200,8 +207,15 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
             ui.set_max_size(full.size());
             let line = Stroke::new(1.0, t.border);
             let card = super::float_frame(&t);
-            ui.painter().add(card.shadow.as_shape(full, card.corner_radius));
-            ui.painter().rect(full, card.corner_radius, card.fill, card.stroke, StrokeKind::Inside);
+            ui.painter()
+                .add(card.shadow.as_shape(full, card.corner_radius));
+            ui.painter().rect(
+                full,
+                card.corner_radius,
+                card.fill,
+                card.stroke,
+                StrokeKind::Inside,
+            );
 
             if minimized {
                 header_row(ui, app, full);
@@ -214,16 +228,19 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
                 .interact(grip, ui.scope_id().with("tl-resize"), Sense::drag())
                 .on_hover_cursor(CursorIcon::ResizeVertical);
             if grip_resp.dragged() {
-                app.timeline.height = (app.timeline.height - grip_resp.drag_delta().y).clamp(180.0, max_h);
+                app.timeline.height =
+                    (app.timeline.height - grip_resp.drag_delta().y).clamp(180.0, max_h);
             }
 
             let header = Rect::from_min_size(full.min, vec2(full.width(), HEADER_H));
-            ui.painter().hline(full.x_range().shrink(1.0), header.bottom() - 0.5, line);
+            ui.painter()
+                .hline(full.x_range().shrink(1.0), header.bottom() - 0.5, line);
             header_row(ui, app, header);
 
             let body = Rect::from_min_max(pos2(full.left(), header.bottom()), full.max);
             let heads = Rect::from_min_max(body.min, pos2(body.left() + HEAD_W, body.bottom()));
-            ui.painter().vline(heads.right() - 0.5, body.y_range(), line);
+            ui.painter()
+                .vline(heads.right() - 0.5, body.y_range(), line);
             let lanes = Rect::from_min_max(pos2(heads.right(), body.top()), body.max);
             app.timeline.last_lanes_rect = Some(lanes);
             app.timeline.view.viewport_width = lanes.width().max(1.0) as f64;
@@ -244,7 +261,11 @@ fn header_row(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
     let keyframes = app.transport.clock() == Clock::Keyframes;
     let ready = app.transport.ready() && !keyframes;
     let dur = app.transport.duration();
-    let can_nav = if keyframes { dur > 0.0 } else { ready || app.transport.stale_shown() };
+    let can_nav = if keyframes {
+        dur > 0.0
+    } else {
+        ready || app.transport.stale_shown()
+    };
     let cur = app.transport.time();
     let fps = app.transport.clock_fps();
 
@@ -286,7 +307,18 @@ fn header_row(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
     // Jump to Start
     let prev_r = Rect::from_center_size(c + vec2(-36.0, 0.0), vec2(28.0, 28.0));
     ui.scope_builder(UiBuilder::new().max_rect(prev_r), |ui| {
-        if icon_button_tip(ui, &t, Icon::Prev, "Jump to Start", "Jump to Start (Home)", ready, false, 28.0).clicked() {
+        if icon_button_tip(
+            ui,
+            &t,
+            Icon::Prev,
+            "Jump to Start",
+            "Jump to Start (Home)",
+            ready,
+            false,
+            28.0,
+        )
+        .clicked()
+        {
             app.requested.push("transport.start");
         }
     });
@@ -297,7 +329,11 @@ fn header_row(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
     let play_resp = ui.interact(
         play_r,
         ui.scope_id().with("tl-play"),
-        if has_pieces { Sense::click() } else { Sense::hover() },
+        if has_pieces {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
     );
     let play_label = if playing { "Pause" } else { "Play" };
     play_resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, has_pieces, play_label));
@@ -308,7 +344,8 @@ fn header_row(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
     } else {
         t.text1
     };
-    ui.painter().circle_filled(play_r.center(), 15.0, circle_fill);
+    ui.painter()
+        .circle_filled(play_r.center(), 15.0, circle_fill);
     icons::paint(
         ui,
         if playing { Icon::Pause } else { Icon::Play },
@@ -327,7 +364,18 @@ fn header_row(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
     // Jump to End
     let next_r = Rect::from_center_size(c + vec2(36.0, 0.0), vec2(28.0, 28.0));
     ui.scope_builder(UiBuilder::new().max_rect(next_r), |ui| {
-        if icon_button_tip(ui, &t, Icon::Next, "Jump to End", "Jump to End (End)", ready, false, 28.0).clicked() {
+        if icon_button_tip(
+            ui,
+            &t,
+            Icon::Next,
+            "Jump to End",
+            "Jump to End (End)",
+            ready,
+            false,
+            28.0,
+        )
+        .clicked()
+        {
             app.requested.push("transport.end");
         }
     });
@@ -341,7 +389,10 @@ fn header_row(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
     );
 
     // Right: Auto Key & Curves (on Keyframes clock), rate menu, Loop, Fit, zoom - / slider / +, overflow ⋯ menu.
-    let right_r = Rect::from_min_max(pos2(c.x + 140.0, r.top() + 4.0), pos2(r.right() - 8.0, r.bottom() - 4.0));
+    let right_r = Rect::from_min_max(
+        pos2(c.x + 140.0, r.top() + 4.0),
+        pos2(r.right() - 8.0, r.bottom() - 4.0),
+    );
     ui.scope_builder(
         UiBuilder::new()
             .max_rect(right_r)
@@ -349,8 +400,23 @@ fn header_row(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
         |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
 
-            let (icon, label) = if minimized { (Icon::Up, "Expand Timeline") } else { (Icon::Down, "Minimize Timeline") };
-            if icon_button_tip(ui, &t, icon, label, &format!("{label} (T)"), true, false, 24.0).clicked() {
+            let (icon, label) = if minimized {
+                (Icon::Up, "Expand Timeline")
+            } else {
+                (Icon::Down, "Minimize Timeline")
+            };
+            if icon_button_tip(
+                ui,
+                &t,
+                icon,
+                label,
+                &format!("{label} (T)"),
+                true,
+                false,
+                24.0,
+            )
+            .clicked()
+            {
                 app.requested.push("view.timeline");
             }
 
@@ -362,19 +428,36 @@ fn header_row(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
             if !minimized {
                 // Zoom +
                 let can_zoom_in = can_nav && app.timeline.view.zoom < 64.0 - 1e-3;
-                if icon_button_tip(ui, &t, Icon::Plus, "Zoom In", "Zoom Timeline In", can_zoom_in, false, 24.0).clicked() {
+                if icon_button_tip(
+                    ui,
+                    &t,
+                    Icon::Plus,
+                    "Zoom In",
+                    "Zoom Timeline In",
+                    can_zoom_in,
+                    false,
+                    24.0,
+                )
+                .clicked()
+                {
                     app.timeline.view.zoom_by(1.6, cur, dur);
                 }
 
                 // Zoom slider (log scale 1..=64)
                 let (trk_slot, trk_resp) = ui.allocate_exact_size(
                     vec2(64.0, 20.0),
-                    if can_nav { Sense::click_and_drag() } else { Sense::hover() },
+                    if can_nav {
+                        Sense::click_and_drag()
+                    } else {
+                        Sense::hover()
+                    },
                 );
                 let trk = Rect::from_center_size(trk_slot.center(), vec2(58.0, 3.0));
                 let primary_down = ui.input(|i| i.pointer.primary_down());
                 if can_nav
-                    && ((primary_down && trk_resp.is_pointer_button_down_on()) || trk_resp.dragged() || trk_resp.clicked())
+                    && ((primary_down && trk_resp.is_pointer_button_down_on())
+                        || trk_resp.dragged()
+                        || trk_resp.clicked())
                     && let Some(pos) = trk_resp.interact_pointer_pos()
                 {
                     let f = ((pos.x - trk.left()) / trk.width().max(1.0)).clamp(0.0, 1.0) as f64;
@@ -383,19 +466,33 @@ fn header_row(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
                     app.timeline.view.zoom_by(factor, cur, dur);
                 }
                 ui.painter().rect_filled(trk, 1.5, t.border2);
-                let frac = (app.timeline.view.zoom.max(1.0).ln() / 64.0_f64.ln()).clamp(0.0, 1.0) as f32;
+                let frac =
+                    (app.timeline.view.zoom.max(1.0).ln() / 64.0_f64.ln()).clamp(0.0, 1.0) as f32;
                 let kx = trk.left() + frac * trk.width();
                 ui.painter().rect_filled(
                     Rect::from_min_max(trk.min, pos2(kx, trk.bottom())),
                     1.5,
                     if can_nav { t.accent } else { t.text3 },
                 );
-                ui.painter()
-                    .circle_filled(pos2(kx, trk.center().y), 5.0, if can_nav { t.text1 } else { t.text3 });
+                ui.painter().circle_filled(
+                    pos2(kx, trk.center().y),
+                    5.0,
+                    if can_nav { t.text1 } else { t.text3 },
+                );
 
                 // Zoom −
                 let can_zoom_out = can_nav && app.timeline.view.zoom > 1.0 + 1e-3;
-                if icon_button_tip(ui, &t, Icon::Minus, "Zoom Out", "Zoom Timeline Out", can_zoom_out, false, 24.0).clicked()
+                if icon_button_tip(
+                    ui,
+                    &t,
+                    Icon::Minus,
+                    "Zoom Out",
+                    "Zoom Timeline Out",
+                    can_zoom_out,
+                    false,
+                    24.0,
+                )
+                .clicked()
                 {
                     app.timeline.view.zoom_by(1.0 / 1.6, cur, dur);
                 }
@@ -408,11 +505,17 @@ fn header_row(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
                 };
                 let fit_btn = ui.add_enabled(
                     can_nav,
-                    egui::Button::new(RichText::new(fit_label).size(11.5).color(if can_nav { t.text2 } else { t.text3 }))
-                        .frame(false)
-                        .min_size(vec2(34.0, 24.0)),
+                    egui::Button::new(RichText::new(fit_label).size(11.5).color(if can_nav {
+                        t.text2
+                    } else {
+                        t.text3
+                    }))
+                    .frame(false)
+                    .min_size(vec2(34.0, 24.0)),
                 );
-                fit_btn.widget_info(|| WidgetInfo::labeled(egui::Role::Button, can_nav, "Fit Timeline"));
+                fit_btn.widget_info(|| {
+                    WidgetInfo::labeled(egui::Role::Button, can_nav, "Fit Timeline")
+                });
                 if fit_btn.on_hover_text("Fit the entire timeline").clicked() {
                     app.timeline.view.fit();
                 }
@@ -420,7 +523,17 @@ fn header_row(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
 
             // Loop toggle
             let loop_on = app.transport.looping;
-            if icon_button_tip(ui, &t, Icon::Loop, "Loop Playback", "Loop Playback", true, loop_on, 26.0).clicked()
+            if icon_button_tip(
+                ui,
+                &t,
+                Icon::Loop,
+                "Loop Playback",
+                "Loop Playback",
+                true,
+                loop_on,
+                26.0,
+            )
+            .clicked()
                 && let Some(vp) = app.doc.viewport()
             {
                 app.transport.set_looping(vp, !loop_on);
@@ -459,7 +572,8 @@ fn header_row(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
                 let on = app.keys.auto_key;
                 let red = t.danger;
                 let (ak_r, ak_resp) = ui.allocate_exact_size(vec2(78.0, 24.0), Sense::click());
-                ak_resp.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, on, "Auto Key"));
+                ak_resp
+                    .widget_info(|| WidgetInfo::selected(egui::Role::Button, true, on, "Auto Key"));
                 let fill = if on {
                     Theme::alpha(t.danger, 44)
                 } else if ak_resp.hovered() {
@@ -468,9 +582,19 @@ fn header_row(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
                     t.ink(12)
                 };
                 let stroke = Stroke::new(1.0, if on { red } else { t.border });
-                ui.painter().rect(ak_r, CornerRadius::same(6), fill, stroke, StrokeKind::Inside);
+                ui.painter().rect(
+                    ak_r,
+                    CornerRadius::same(6),
+                    fill,
+                    stroke,
+                    StrokeKind::Inside,
+                );
                 let dot_c = pos2(ak_r.left() + 13.0, ak_r.center().y);
-                ui.painter().circle_filled(dot_c, 4.0, if on { red } else { red.gamma_multiply(0.55) });
+                ui.painter().circle_filled(
+                    dot_c,
+                    4.0,
+                    if on { red } else { red.gamma_multiply(0.55) },
+                );
                 ui.painter().text(
                     pos2(ak_r.left() + 23.0, ak_r.center().y),
                     Align2::LEFT_CENTER,
@@ -495,7 +619,10 @@ fn clock_switch(ui: &mut Ui, t: &Theme, r: Rect, clock: Clock) -> Option<Clock> 
     let p = ui.painter();
     p.rect_filled(r, 7.0, t.ink(18));
     let inner = r.shrink(2.0);
-    let options = [(Clock::Build, "Build", 58.0), (Clock::Keyframes, "Keyframes", inner.width() - 58.0)];
+    let options = [
+        (Clock::Build, "Build", 58.0),
+        (Clock::Keyframes, "Keyframes", inner.width() - 58.0),
+    ];
     let mut x = inner.left();
     let mut picked = None;
     for (value, label, w) in options {
@@ -503,7 +630,9 @@ fn clock_switch(ui: &mut Ui, t: &Theme, r: Rect, clock: Clock) -> Option<Clock> 
         x += w;
         let resp = ui.interact(seg, ui.scope_id().with(("tl-clock", label)), Sense::click());
         let on = clock == value;
-        resp.widget_info(|| WidgetInfo::selected(egui::Role::RadioButton, true, on, format!("{label} clock")));
+        resp.widget_info(|| {
+            WidgetInfo::selected(egui::Role::RadioButton, true, on, format!("{label} clock"))
+        });
         if on {
             ui.painter().rect_filled(seg, 5.5, t.ink(44));
         } else if resp.hovered() {
@@ -538,10 +667,16 @@ fn timeline_overflow_menu(ui: &mut Ui, app: &mut BrickMotionApp) {
         }
     }
     ui.separator();
-    if ui.checkbox(&mut app.prefs.play_snap_sounds, "Play snap sounds").changed() {
+    if ui
+        .checkbox(&mut app.prefs.play_snap_sounds, "Play snap sounds")
+        .changed()
+    {
         let _ = app.prefs.save(&app.support);
     }
-    if ui.checkbox(&mut app.prefs.auto_plan, "Plan automatically").changed() {
+    if ui
+        .checkbox(&mut app.prefs.auto_plan, "Plan automatically")
+        .changed()
+    {
         let _ = app.prefs.save(&app.support);
         app.apply_viewport_prefs();
     }
@@ -551,7 +686,11 @@ fn timeline_overflow_menu(ui: &mut Ui, app: &mut BrickMotionApp) {
 impl TimelineState {
     /// How much of the view's foot the card takes: just its header while minimized.
     pub fn shown_height(&self) -> f32 {
-        if self.minimized { HEADER_H } else { self.height }
+        if self.minimized {
+            HEADER_H
+        } else {
+            self.height
+        }
     }
 
     /// Minimizes the card to its header, or puts it back as it was.
@@ -586,7 +725,8 @@ impl RowLayout {
             .lanes
             .as_ref()
             .map(|l| {
-                let mut ds: Vec<(bool, i32)> = l.submodels.iter().map(|s| (s.scheduled, s.depth)).collect();
+                let mut ds: Vec<(bool, i32)> =
+                    l.submodels.iter().map(|s| (s.scheduled, s.depth)).collect();
                 ds.sort_unstable_by_key(|&(scheduled, depth)| (!scheduled, depth));
                 ds.dedup();
                 ds.into_iter()
@@ -629,10 +769,16 @@ fn timeline_body(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect
     let head_ruler = Rect::from_min_size(heads.min, vec2(heads.width(), RULER_H));
     let lane_ruler = Rect::from_min_size(lanes.min, vec2(lanes.width(), RULER_H));
     app.timeline.last_ruler_rect = Some(lane_ruler);
-    ui.painter()
-        .hline(head_ruler.x_range(), head_ruler.bottom() - 0.5, Stroke::new(1.0, t.border));
-    ui.painter()
-        .hline(lane_ruler.x_range(), lane_ruler.bottom() - 0.5, Stroke::new(1.0, t.border));
+    ui.painter().hline(
+        head_ruler.x_range(),
+        head_ruler.bottom() - 0.5,
+        Stroke::new(1.0, t.border),
+    );
+    ui.painter().hline(
+        lane_ruler.x_range(),
+        lane_ruler.bottom() - 0.5,
+        Stroke::new(1.0, t.border),
+    );
 
     // Handle ruler zoom/pan, scrub, follow playhead, and global drag release (Review Focus 5).
     let dur = app.transport.duration();
@@ -654,10 +800,24 @@ fn timeline_body(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect
             let shade = t.shade(64);
             let sp = ui.painter_at(tracks_lanes);
             if x0 > tracks_lanes.left() {
-                sp.rect_filled(Rect::from_min_max(tracks_lanes.min, pos2(x0.min(tracks_lanes.right()), tracks_lanes.bottom())), 0.0, shade);
+                sp.rect_filled(
+                    Rect::from_min_max(
+                        tracks_lanes.min,
+                        pos2(x0.min(tracks_lanes.right()), tracks_lanes.bottom()),
+                    ),
+                    0.0,
+                    shade,
+                );
             }
             if x1 < tracks_lanes.right() {
-                sp.rect_filled(Rect::from_min_max(pos2(x1.max(tracks_lanes.left()), tracks_lanes.top()), tracks_lanes.max), 0.0, shade);
+                sp.rect_filled(
+                    Rect::from_min_max(
+                        pos2(x1.max(tracks_lanes.left()), tracks_lanes.top()),
+                        tracks_lanes.max,
+                    ),
+                    0.0,
+                    shade,
+                );
             }
             paint_playhead(ui, app, lanes, dur);
         }
@@ -665,13 +825,23 @@ fn timeline_body(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect
     }
 
     if app.transport.state.plan == PlanState::Failed {
-        draw_collapsed_heads(ui, app, Rect::from_min_max(pos2(heads.left(), head_ruler.bottom()), heads.max), row_sep);
+        draw_collapsed_heads(
+            ui,
+            app,
+            Rect::from_min_max(pos2(heads.left(), head_ruler.bottom()), heads.max),
+            row_sep,
+        );
         failed_row(ui, app, tracks_lanes);
         return;
     }
 
     if app.transport.lanes.is_none() {
-        draw_collapsed_heads(ui, app, Rect::from_min_max(pos2(heads.left(), head_ruler.bottom()), heads.max), row_sep);
+        draw_collapsed_heads(
+            ui,
+            app,
+            Rect::from_min_max(pos2(heads.left(), head_ruler.bottom()), heads.max),
+            row_sep,
+        );
         empty_placeholder(ui, app, tracks_lanes);
         return;
     }
@@ -694,8 +864,16 @@ fn timeline_body(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect
                 // 2. Build header row
                 let has_diag = app.transport.standard_preview()
                     || !app.transport.notes().is_empty()
-                    || app.transport.lanes.as_ref().is_some_and(|l| !l.diagnostics.is_empty());
-                let diag_count = app.transport.lanes.as_ref().map_or(0, |l| l.diagnostics.len());
+                    || app
+                        .transport
+                        .lanes
+                        .as_ref()
+                        .is_some_and(|l| !l.diagnostics.is_empty());
+                let diag_count = app
+                    .transport
+                    .lanes
+                    .as_ref()
+                    .map_or(0, |l| l.diagnostics.len());
                 let diag_badge = if has_diag {
                     Some(if app.transport.standard_preview() {
                         "Standard Preview".to_owned()
@@ -716,8 +894,16 @@ fn timeline_body(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect
                     TRACK_H,
                     row_sep,
                     |ui, hr| {
-                        let (toggled, diag_clicked) =
-                            track_head(ui, &t, hr, Icon::Layers, "Build", true, layout.build_open, diag_badge.as_deref());
+                        let (toggled, diag_clicked) = track_head(
+                            ui,
+                            &t,
+                            hr,
+                            Icon::Layers,
+                            "Build",
+                            true,
+                            layout.build_open,
+                            diag_badge.as_deref(),
+                        );
                         toggle_build = toggled;
                         toggle_diag = diag_clicked;
                     },
@@ -781,8 +967,16 @@ fn timeline_body(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect
                     for (scheduled, depth, packed) in &layout.submodel_lanes {
                         let scheduled = *scheduled;
                         let depth = *depth;
-                        let kind = if scheduled { "Side builds" } else { "Submodels" };
-                        let head_label = if depth == 0 { kind.to_owned() } else { format!("{kind} ({})", depth + 1) };
+                        let kind = if scheduled {
+                            "Side builds"
+                        } else {
+                            "Submodels"
+                        };
+                        let head_label = if depth == 0 {
+                            kind.to_owned()
+                        } else {
+                            format!("{kind} ({})", depth + 1)
+                        };
                         let lane_h = super::side_builds::lane_height(packed.rows);
                         split_row(
                             ui,
@@ -866,7 +1060,14 @@ fn timeline_body(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect
 }
 
 /// The Keyframes clock: Camera and Keys only; the Build track and Snaps are hidden (m5-rulings.md).
-fn keyframes_body(ui: &mut Ui, app: &mut BrickMotionApp, body: Rect, head_w: f32, lane_w: f32, sep: Stroke) {
+fn keyframes_body(
+    ui: &mut Ui,
+    app: &mut BrickMotionApp,
+    body: Rect,
+    head_w: f32,
+    lane_w: f32,
+    sep: Stroke,
+) {
     let dur = app.transport.duration();
     ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
         egui::ScrollArea::vertical()
@@ -891,7 +1092,13 @@ fn keys_rows(ui: &mut Ui, app: &mut BrickMotionApp, head_w: f32, lane_w: f32, se
     let (toggled, _) = track_head(ui, &t, hr, Icon::Keys, "Keys", true, open, None);
     let note = super::keys_track::count_note(app);
     if !note.is_empty() {
-        ui.painter().text(pos2(hr.right() - 12.0, hr.center().y), Align2::RIGHT_CENTER, note, FontId::proportional(11.0), t.text3);
+        ui.painter().text(
+            pos2(hr.right() - 12.0, hr.center().y),
+            Align2::RIGHT_CENTER,
+            note,
+            FontId::proportional(11.0),
+            t.text3,
+        );
     }
     if toggled && !app.timeline.open.remove(&Track::Keys) {
         app.timeline.open.insert(Track::Keys);
@@ -923,7 +1130,11 @@ fn camera_head(ui: &mut Ui, app: &mut BrickMotionApp, hr: Rect, clock: bm::camer
         ui.painter().text(
             pos2(hr.right() - 12.0, hr.center().y),
             Align2::RIGHT_CENTER,
-            if n == 1 { "1 key".to_owned() } else { format!("{n} keys") },
+            if n == 1 {
+                "1 key".to_owned()
+            } else {
+                format!("{n} keys")
+            },
             FontId::proportional(11.0),
             t.text3,
         );
@@ -938,7 +1149,11 @@ fn split_rects(ui: &mut Ui, head_w: f32, lane_w: f32, height: f32, sep: Stroke) 
     let hr = Rect::from_min_size(row.min, vec2(head_w, height));
     let lr = Rect::from_min_size(pos2(row.left() + head_w, row.top()), vec2(lane_w, height));
     ui.painter().hline(row.x_range(), row.bottom() - 0.5, sep);
-    ui.painter().vline(hr.right() - 0.5, row.y_range(), Stroke::new(1.0, crate::theme::of(ui.ctx()).border));
+    ui.painter().vline(
+        hr.right() - 0.5,
+        row.y_range(),
+        Stroke::new(1.0, crate::theme::of(ui.ctx()).border),
+    );
     (hr, lr)
 }
 
@@ -957,7 +1172,11 @@ fn split_row(
     head(ui, hr);
     lane(ui, lr);
     ui.painter().hline(row.x_range(), row.bottom() - 0.5, sep);
-    ui.painter().vline(hr.right() - 0.5, row.y_range(), Stroke::new(1.0, crate::theme::of(ui.ctx()).border));
+    ui.painter().vline(
+        hr.right() - 0.5,
+        row.y_range(),
+        Stroke::new(1.0, crate::theme::of(ui.ctx()).border),
+    );
 }
 
 fn draw_collapsed_heads(ui: &mut Ui, app: &BrickMotionApp, heads: Rect, sep: Stroke) {
@@ -994,8 +1213,14 @@ fn track_head(
         .widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, format!("{name} track")));
     let chev_r = Rect::from_center_size(pos2(r.left() + 16.0, y), vec2(16.0, 16.0));
     if expandable {
-        let resp = ui.interact(chev_r, ui.scope_id().with(("tl-chev", name)), Sense::click());
-        resp.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, open, format!("Toggle {name}")));
+        let resp = ui.interact(
+            chev_r,
+            ui.scope_id().with(("tl-chev", name)),
+            Sense::click(),
+        );
+        resp.widget_info(|| {
+            WidgetInfo::selected(egui::Role::Button, true, open, format!("Toggle {name}"))
+        });
         if resp.clicked() {
             toggled = true;
         }
@@ -1007,36 +1232,52 @@ fn track_head(
         12.0,
         t.text3,
     );
-    icons::paint(ui, icon, Rect::from_center_size(pos2(r.left() + 36.0, y), vec2(16.0, 16.0)), 16.0, t.text3);
+    icons::paint(
+        ui,
+        icon,
+        Rect::from_center_size(pos2(r.left() + 36.0, y), vec2(16.0, 16.0)),
+        16.0,
+        t.text3,
+    );
     let lr = Rect::from_min_max(pos2(r.left() + 52.0, r.top()), r.max);
-    ui.scope_builder(UiBuilder::new().max_rect(lr).layout(Layout::left_to_right(Align::Center)), |ui| {
-        ui.label(RichText::new(name).color(t.text1));
-        if let Some(b) = badge {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add_space(8.0);
-                let resp = ui
-                    .add(
-                        egui::Button::new(RichText::new(b).size(11.0).color(t.accent))
-                            .fill(t.accent_a(28))
-                            .stroke(Stroke::NONE)
-                            .corner_radius(4),
-                    )
-                    .on_hover_text("Show planner diagnostics");
-                if resp.clicked() {
-                    badge_clicked = true;
-                }
-            });
-        }
-    });
+    ui.scope_builder(
+        UiBuilder::new()
+            .max_rect(lr)
+            .layout(Layout::left_to_right(Align::Center)),
+        |ui| {
+            ui.label(RichText::new(name).color(t.text1));
+            if let Some(b) = badge {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(8.0);
+                    let resp = ui
+                        .add(
+                            egui::Button::new(RichText::new(b).size(11.0).color(t.accent))
+                                .fill(t.accent_a(28))
+                                .stroke(Stroke::NONE)
+                                .corner_radius(4),
+                        )
+                        .on_hover_text("Show planner diagnostics");
+                    if resp.clicked() {
+                        badge_clicked = true;
+                    }
+                });
+            }
+        },
+    );
     (toggled, badge_clicked)
 }
 
 fn sub_head(ui: &mut Ui, t: &Theme, r: Rect, bg: Color32, name: &str) {
     ui.painter().rect_filled(r, 0.0, bg);
     let lr = Rect::from_min_max(pos2(r.left() + 34.0, r.top()), r.max);
-    ui.scope_builder(UiBuilder::new().max_rect(lr).layout(Layout::left_to_right(Align::Center)), |ui| {
-        ui.label(RichText::new(name).size(11.5).color(t.text3));
-    });
+    ui.scope_builder(
+        UiBuilder::new()
+            .max_rect(lr)
+            .layout(Layout::left_to_right(Align::Center)),
+        |ui| {
+            ui.label(RichText::new(name).size(11.5).color(t.text3));
+        },
+    );
 }
 
 fn empty_lane(ui: &Ui, t: &Theme, r: Rect, text: &str) {
@@ -1055,7 +1296,11 @@ fn empty_placeholder(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
         ui.vertical_centered(|ui| {
             ui.add_space((r.height() * 0.32).max(16.0));
             if app.transport.busy() {
-                ui.label(RichText::new(app.transport.stage_label()).size(13.0).color(t.text1));
+                ui.label(
+                    RichText::new(app.transport.stage_label())
+                        .size(13.0)
+                        .color(t.text1),
+                );
                 ui.add_space(6.0);
                 let (slot, _) = ui.allocate_exact_size(vec2(120.0, 4.0), Sense::hover());
                 ui.painter().rect_filled(slot, 2.0, t.bg3);
@@ -1071,9 +1316,17 @@ fn empty_placeholder(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
                     );
                 }
             } else if app.piece_count() == 0 {
-                ui.label(RichText::new("Add parts to animate").size(12.5).color(t.text3));
+                ui.label(
+                    RichText::new("Add parts to animate")
+                        .size(12.5)
+                        .color(t.text3),
+                );
             } else {
-                ui.label(RichText::new("The build hasn't been planned yet.").size(12.5).color(t.text2));
+                ui.label(
+                    RichText::new("The build hasn't been planned yet.")
+                        .size(12.5)
+                        .color(t.text2),
+                );
                 ui.add_space(8.0);
                 let btn = egui::Button::new(RichText::new("Plan Build").color(t.on_accent))
                     .fill(t.accent)
@@ -1089,36 +1342,52 @@ fn empty_placeholder(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
 
 fn failed_row(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
     let t = app.theme;
-    let card = Rect::from_min_size(r.min + vec2(12.0, 10.0), vec2((r.width() - 24.0).max(200.0), 44.0));
-    ui.painter()
-        .rect(card, CornerRadius::same(8), t.bg2, Stroke::new(1.0, t.border2), StrokeKind::Inside);
-    ui.scope_builder(UiBuilder::new().max_rect(card.shrink2(vec2(12.0, 6.0))), |ui| {
-        ui.horizontal_centered(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            icons::icon(ui, Icon::Help, 16.0, t.warning);
-            ui.label(RichText::new("The build could not be planned.").strong().color(t.text1));
-            if !app.transport.failure.is_empty() {
-                ui.label(RichText::new(&app.transport.failure).color(t.text2));
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+    let card = Rect::from_min_size(
+        r.min + vec2(12.0, 10.0),
+        vec2((r.width() - 24.0).max(200.0), 44.0),
+    );
+    ui.painter().rect(
+        card,
+        CornerRadius::same(8),
+        t.bg2,
+        Stroke::new(1.0, t.border2),
+        StrokeKind::Inside,
+    );
+    ui.scope_builder(
+        UiBuilder::new().max_rect(card.shrink2(vec2(12.0, 6.0))),
+        |ui| {
+            ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                let again = egui::Button::new(RichText::new("Try Again").color(t.on_accent))
-                    .fill(t.accent)
-                    .stroke(Stroke::NONE)
-                    .corner_radius(6);
-                if ui.add(again).clicked() {
-                    app.requested.push("video.regenerate");
+                icons::icon(ui, Icon::Help, 16.0, t.warning);
+                ui.label(
+                    RichText::new("The build could not be planned.")
+                        .strong()
+                        .color(t.text1),
+                );
+                if !app.transport.failure.is_empty() {
+                    ui.label(RichText::new(&app.transport.failure).color(t.text2));
                 }
-                let std_btn = egui::Button::new(RichText::new("Try Standard Preview").color(t.text1))
-                    .fill(t.bg3)
-                    .stroke(Stroke::new(1.0, t.border2))
-                    .corner_radius(6);
-                if ui.add(std_btn).clicked() {
-                    app.requested.push("video.standard_preview");
-                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let again = egui::Button::new(RichText::new("Try Again").color(t.on_accent))
+                        .fill(t.accent)
+                        .stroke(Stroke::NONE)
+                        .corner_radius(6);
+                    if ui.add(again).clicked() {
+                        app.requested.push("video.regenerate");
+                    }
+                    let std_btn =
+                        egui::Button::new(RichText::new("Try Standard Preview").color(t.text1))
+                            .fill(t.bg3)
+                            .stroke(Stroke::new(1.0, t.border2))
+                            .corner_radius(6);
+                    if ui.add(std_btn).clicked() {
+                        app.requested.push("video.standard_preview");
+                    }
+                });
             });
-        });
-    });
+        },
+    );
 }
 
 fn handle_navigation_and_drags(
@@ -1130,7 +1399,11 @@ fn handle_navigation_and_drags(
     can_nav: bool,
 ) {
     // Follow playhead while playing.
-    if can_nav && app.transport.state.playing && app.timeline.follows_playhead && !app.timeline.scrubbing {
+    if can_nav
+        && app.transport.state.playing
+        && app.timeline.follows_playhead
+        && !app.timeline.scrubbing
+    {
         app.timeline.view.reveal(app.transport.time(), dur, false);
     }
 
@@ -1164,7 +1437,8 @@ fn handle_navigation_and_drags(
             };
             if pan_dx.abs() > 0.1 {
                 let max_off = app.timeline.view.maximum_offset();
-                app.timeline.view.offset = (app.timeline.view.offset - pan_dx as f64).clamp(0.0, max_off);
+                app.timeline.view.offset =
+                    (app.timeline.view.offset - pan_dx as f64).clamp(0.0, max_off);
             }
         }
     }
@@ -1173,16 +1447,26 @@ fn handle_navigation_and_drags(
     let ruler_resp = ui.interact(
         ruler,
         ui.scope_id().with("tl-ruler"),
-        if can_nav { Sense::click_and_drag() } else { Sense::hover() },
+        if can_nav {
+            Sense::click_and_drag()
+        } else {
+            Sense::hover()
+        },
     );
     ruler_resp.widget_info(|| WidgetInfo::labeled(egui::Role::Slider, can_nav, "Timeline Ruler"));
     if can_nav
         && !matches!(app.timeline.drag, Some(TimelineDrag::Scrub))
-        && (ruler_resp.is_pointer_button_down_on() || ruler_resp.clicked() || ruler_resp.drag_started()) {
+        && (ruler_resp.is_pointer_button_down_on()
+            || ruler_resp.clicked()
+            || ruler_resp.drag_started())
+    {
         app.timeline.scrubbing = true;
         app.timeline.drag = Some(TimelineDrag::Scrub);
         if let Some(pos) = ruler_resp.interact_pointer_pos().or(latest_pos) {
-            let t = app.timeline.view.time_at((pos.x - lanes.left()) as f64, dur);
+            let t = app
+                .timeline
+                .view
+                .time_at((pos.x - lanes.left()) as f64, dur);
             if let Some(vp) = app.doc.viewport() {
                 app.transport.seek(vp, t);
             }
@@ -1210,7 +1494,15 @@ fn handle_navigation_and_drags(
 
     // Active drag continuation & global release (even outside the window — Review Focus 5).
     if matches!(app.timeline.drag, Some(TimelineDrag::Arrival { .. })) {
-        super::parts_lane::tick_arrival_drag(ui, app, lanes, dur, primary_down, latest_pos, mods.alt);
+        super::parts_lane::tick_arrival_drag(
+            ui,
+            app,
+            lanes,
+            dur,
+            primary_down,
+            latest_pos,
+            mods.alt,
+        );
     } else if let Some(drag) = app.timeline.drag.clone() {
         if primary_down {
             if let Some(pos) = latest_pos {
@@ -1231,58 +1523,126 @@ fn handle_navigation_and_drags(
                             ui.ctx().request_repaint();
                         }
                     }
-                    TimelineDrag::Hold { run, step, start_x, original, .. } => {
+                    TimelineDrag::Hold {
+                        run,
+                        step,
+                        start_x,
+                        original,
+                        ..
+                    } => {
                         let lw = app.timeline.view.logical_width().max(1.0);
                         let dx = (pos.x - start_x) as f64;
                         let raw = original + dx / lw * dur;
                         let seconds = ((raw * 10.0).round() / 10.0).clamp(0.0, 10.0);
-                        app.timeline.drag = Some(TimelineDrag::Hold { run, step, start_x, original, seconds });
+                        app.timeline.drag = Some(TimelineDrag::Hold {
+                            run,
+                            step,
+                            start_x,
+                            original,
+                            seconds,
+                        });
                     }
                     TimelineDrag::Step { step, .. } => {
                         let at = app.transport.lanes.as_ref().and_then(|lanes| {
                             let s = app.timeline.view.time_at(local_x, dur);
-                            let run = lanes.runs.iter().filter(|r| r.step >= 0).min_by(|a, b| {
-                                let away = |r: &bm::timeline::LaneRun| (r.start - s).max(s - r.end).max(0.0);
-                                away(a).total_cmp(&away(b))
-                            })?;
+                            let run =
+                                lanes.runs.iter().filter(|r| r.step >= 0).min_by(|a, b| {
+                                    let away = |r: &bm::timeline::LaneRun| {
+                                        (r.start - s).max(s - r.end).max(0.0)
+                                    };
+                                    away(a).total_cmp(&away(b))
+                                })?;
                             Some(run.step as usize + usize::from(s > (run.start + run.end) / 2.0))
                         });
                         app.timeline.drag = Some(TimelineDrag::Step { step, at });
                     }
-                    TimelineDrag::StepTime { run, step, start_x, original, from_time, .. } => {
+                    TimelineDrag::StepTime {
+                        run,
+                        step,
+                        start_x,
+                        original,
+                        from_time,
+                        ..
+                    } => {
                         let lw = app.timeline.view.logical_width().max(1.0);
                         let seconds = original + (pos.x - start_x) as f64 / lw * dur;
-                        let time = ((from_time * seconds / original * 100.0).round() / 100.0).clamp(0.25, 4.0);
-                        app.timeline.drag = Some(TimelineDrag::StepTime { run, step, start_x, original, from_time, time });
+                        let time = ((from_time * seconds / original * 100.0).round() / 100.0)
+                            .clamp(0.25, 4.0);
+                        app.timeline.drag = Some(TimelineDrag::StepTime {
+                            run,
+                            step,
+                            start_x,
+                            original,
+                            from_time,
+                            time,
+                        });
                     }
-                    TimelineDrag::Trim { segment, start_x, original, .. } => {
+                    TimelineDrag::Trim {
+                        segment,
+                        start_x,
+                        original,
+                        ..
+                    } => {
                         let lw = app.timeline.view.logical_width().max(1.0);
                         let dx = (pos.x - start_x) as f64;
                         // the Hero is held by its front: the video ends where the lane does
                         let dx = if segment == Segment::Hero { -dx } else { dx };
                         let raw = original + dx / lw * dur;
-                        let (lo, hi) = if segment == Segment::Build { (1.0, 1800.0) } else { (0.2, 120.0) };
+                        let (lo, hi) = if segment == Segment::Build {
+                            (1.0, 1800.0)
+                        } else {
+                            (0.2, 120.0)
+                        };
                         let seconds = ((raw * 10.0).round() / 10.0).clamp(lo, hi);
-                        app.timeline.drag = Some(TimelineDrag::Trim { segment, start_x, original, seconds });
+                        app.timeline.drag = Some(TimelineDrag::Trim {
+                            segment,
+                            start_x,
+                            original,
+                            seconds,
+                        });
                     }
-                    TimelineDrag::CameraKey { clock, id, start_x, original, .. } => {
+                    TimelineDrag::CameraKey {
+                        clock,
+                        id,
+                        start_x,
+                        original,
+                        ..
+                    } => {
                         let lw = app.timeline.view.logical_width().max(1.0);
                         let fps = super::camera_lane::clock_info(app, clock).fps.max(1.0);
                         let raw = original + (pos.x - start_x) as f64 / lw * dur;
                         let seconds = ((raw.clamp(0.0, dur)) * fps).round() / fps;
-                        app.timeline.drag = Some(TimelineDrag::CameraKey { clock, id, start_x, original, seconds });
+                        app.timeline.drag = Some(TimelineDrag::CameraKey {
+                            clock,
+                            id,
+                            start_x,
+                            original,
+                            seconds,
+                        });
                     }
                     TimelineDrag::Keys { picks, start_x, .. } => {
-                        let fpp = super::keys_track::FrameScale::new(app, lanes).frames_per_px(&app.timeline.view);
+                        let fpp = super::keys_track::FrameScale::new(app, lanes)
+                            .frames_per_px(&app.timeline.view);
                         let raw = ((pos.x - start_x) as f64 * fpp).round() as i32;
-                        let offset = bm::keys::clamp_offset(super::dope_sheet::limits(app, &picks), raw);
-                        app.timeline.drag = Some(TimelineDrag::Keys { picks, start_x, offset });
+                        let offset =
+                            bm::keys::clamp_offset(super::dope_sheet::limits(app, &picks), raw);
+                        app.timeline.drag = Some(TimelineDrag::Keys {
+                            picks,
+                            start_x,
+                            offset,
+                        });
                     }
                     TimelineDrag::KeyRows { picks, start_x, .. } => {
-                        let fpp = super::keys_track::FrameScale::new(app, lanes).frames_per_px(&app.timeline.view);
+                        let fpp = super::keys_track::FrameScale::new(app, lanes)
+                            .frames_per_px(&app.timeline.view);
                         let raw = ((pos.x - start_x) as f64 * fpp).round() as i32;
-                        let offset = bm::keys::clamp_offset(super::keys_track::row_limits(app, &picks), raw);
-                        app.timeline.drag = Some(TimelineDrag::KeyRows { picks, start_x, offset });
+                        let offset =
+                            bm::keys::clamp_offset(super::keys_track::row_limits(app, &picks), raw);
+                        app.timeline.drag = Some(TimelineDrag::KeyRows {
+                            picks,
+                            start_x,
+                            offset,
+                        });
                     }
                     TimelineDrag::Arrival { .. } => {}
                 }
@@ -1299,12 +1659,27 @@ fn handle_navigation_and_drags(
                     }
                 }
                 TimelineDrag::Arrival { .. } => {}
-                TimelineDrag::CameraKey { clock, id, original, seconds, .. } => {
+                TimelineDrag::CameraKey {
+                    clock,
+                    id,
+                    original,
+                    seconds,
+                    ..
+                } => {
                     super::camera_lane::commit_drag(app, clock, &id, original, seconds);
                 }
-                TimelineDrag::Keys { picks, offset, .. } => super::dope_sheet::commit(app, &picks, offset),
-                TimelineDrag::KeyRows { picks, offset, .. } => super::keys_track::commit_rows(app, &picks, offset),
-                TimelineDrag::Hold { step, original, seconds, .. } => {
+                TimelineDrag::Keys { picks, offset, .. } => {
+                    super::dope_sheet::commit(app, &picks, offset)
+                }
+                TimelineDrag::KeyRows { picks, offset, .. } => {
+                    super::keys_track::commit_rows(app, &picks, offset)
+                }
+                TimelineDrag::Hold {
+                    step,
+                    original,
+                    seconds,
+                    ..
+                } => {
                     if (seconds - original).abs() >= 0.05 {
                         commit_hold(app, step, seconds);
                     }
@@ -1314,16 +1689,29 @@ fn handle_navigation_and_drags(
                         super::steps::drop_step(app, step, at);
                     }
                 }
-                TimelineDrag::StepTime { step, from_time, time, .. } => {
+                TimelineDrag::StepTime {
+                    step,
+                    from_time,
+                    time,
+                    ..
+                } => {
                     if (time - from_time).abs() >= 0.005 {
                         let scope = bm::motion::MotionScope::Step;
                         let s = app.doc.session();
-                        let fields = bm::motion::MotionFields { time, ..s.motion_fields(scope, step, &[]) };
+                        let fields = bm::motion::MotionFields {
+                            time,
+                            ..s.motion_fields(scope, step, &[])
+                        };
                         let c = s.set_motion_fields(scope, step, &[], fields);
                         app.edited(c);
                     }
                 }
-                TimelineDrag::Trim { segment, original, seconds, .. } => {
+                TimelineDrag::Trim {
+                    segment,
+                    original,
+                    seconds,
+                    ..
+                } => {
                     if (seconds - original).abs() >= 0.05 {
                         let c = app.doc.session().set_sequence_duration(segment, seconds);
                         app.edited(c);
@@ -1343,7 +1731,11 @@ fn handle_navigation_and_drags(
         let left = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowLeft));
         let right = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowRight));
         if left || right {
-            let run = app.transport.lanes.as_ref().and_then(|l| l.runs.iter().find(|r| r.id == run_id).copied());
+            let run = app
+                .transport
+                .lanes
+                .as_ref()
+                .and_then(|l| l.runs.iter().find(|r| r.id == run_id).copied());
             let cur = run.map_or(0.0, |r| r.next - r.end);
             let next = ((cur + if right { 0.1 } else { -0.1 }) * 10.0).round() / 10.0;
             commit_hold(app, step, next.clamp(0.0, 10.0));
@@ -1352,14 +1744,23 @@ fn handle_navigation_and_drags(
 }
 
 fn commit_hold(app: &mut BrickMotionApp, step: usize, seconds: f64) {
-    let c = app.doc.session().set_step_pause(step, seconds.clamp(0.0, 10.0));
+    let c = app
+        .doc
+        .session()
+        .set_step_pause(step, seconds.clamp(0.0, 10.0));
     app.edited(c);
 }
 
 /// Delete or Backspace takes the chosen pause out.
 pub fn delete_key(app: &mut BrickMotionApp, ctx: &egui::Context) {
-    let Some((_, step)) = app.timeline.focused_hold else { return };
-    if app.text_focus || app.timeline.drag.is_some() || app.workspace != crate::Workspace::Animate || app.transport.clock() != Clock::Build {
+    let Some((_, step)) = app.timeline.focused_hold else {
+        return;
+    };
+    if app.text_focus
+        || app.timeline.drag.is_some()
+        || app.workspace != crate::Workspace::Animate
+        || app.transport.clock() != Clock::Build
+    {
         return;
     }
     let none = egui::Modifiers::NONE;
@@ -1412,7 +1813,9 @@ fn paint_ruler(ui: &Ui, app: &BrickMotionApp, r: Rect, dur: f64, can_nav: bool) 
                 pos2(sx + 4.0, r.top() + 5.0),
                 Align2::LEFT_TOP,
                 match keys {
-                    Some(scene) => (scene.first + (time * f64::from(scene.fps)).round() as i32).to_string(),
+                    Some(scene) => {
+                        (scene.first + (time * f64::from(scene.fps)).round() as i32).to_string()
+                    }
                     None => format_ruler(time),
                 },
                 FontId::monospace(10.5),
@@ -1444,7 +1847,11 @@ fn paint_playhead(ui: &Ui, app: &BrickMotionApp, lanes: Rect, dur: f64) {
     }
     let p = ui.painter_at(lanes);
     // Vertical playhead hairline from under the flag down through all tracks.
-    p.vline(sx, (lanes.top() + 18.0)..=lanes.bottom(), Stroke::new(1.5, t.playhead));
+    p.vline(
+        sx,
+        (lanes.top() + 18.0)..=lanes.bottom(),
+        Stroke::new(1.5, t.playhead),
+    );
 
     // Orange time flag pill in the ruler (m6-controls.html).
     let label = format_flag_time(app, cur);
@@ -1452,7 +1859,10 @@ fn paint_playhead(ui: &Ui, app: &BrickMotionApp, lanes: Rect, dur: f64) {
     let g = p.layout_no_wrap(label, FontId::monospace(10.5), ink);
     let flag_w = (g.size().x + 12.0).max(34.0);
     let flag_h = 17.0;
-    let flag_x = (sx - flag_w * 0.5).clamp(lanes.left() + 2.0, (lanes.right() - flag_w - 2.0).max(lanes.left() + 2.0));
+    let flag_x = (sx - flag_w * 0.5).clamp(
+        lanes.left() + 2.0,
+        (lanes.right() - flag_w - 2.0).max(lanes.left() + 2.0),
+    );
     let flag = Rect::from_min_size(pos2(flag_x, lanes.top() + 2.0), vec2(flag_w, flag_h));
     p.rect_filled(flag, CornerRadius::same(5), t.playhead);
     // Downward pointer connecting the flag to the playhead line.
@@ -1467,9 +1877,20 @@ fn paint_playhead(ui: &Ui, app: &BrickMotionApp, lanes: Rect, dur: f64) {
         Stroke::NONE,
     ));
     let spoken = format!("Playhead {}", g.text());
-    p.galley(pos2(flag.center().x - g.size().x * 0.5, flag.center().y - g.size().y * 0.5), g, ink);
-    ui.interact(flag, ui.scope_id().with("playhead-flag"), egui::Sense::hover())
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &spoken));
+    p.galley(
+        pos2(
+            flag.center().x - g.size().x * 0.5,
+            flag.center().y - g.size().y * 0.5,
+        ),
+        g,
+        ink,
+    );
+    ui.interact(
+        flag,
+        ui.scope_id().with("playhead-flag"),
+        egui::Sense::hover(),
+    )
+    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &spoken));
 }
 
 fn sequence_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
@@ -1480,11 +1901,21 @@ fn sequence_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
     let view = app.timeline.view;
     let authored = [
         (Segment::Intro, "Intro", app.transport.build_start()),
-        (Segment::Build, "Build", (app.transport.build_end() - app.transport.build_start()).max(0.0)),
-        (Segment::Hero, "Hero", (dur - app.transport.build_end()).max(0.0)),
+        (
+            Segment::Build,
+            "Build",
+            (app.transport.build_end() - app.transport.build_start()).max(0.0),
+        ),
+        (
+            Segment::Hero,
+            "Hero",
+            (dur - app.transport.build_end()).max(0.0),
+        ),
     ];
     let shown = |seg: Segment, def: f64| match &app.timeline.drag {
-        Some(TimelineDrag::Trim { segment, seconds, .. }) if *segment == seg => *seconds,
+        Some(TimelineDrag::Trim {
+            segment, seconds, ..
+        }) if *segment == seg => *seconds,
         _ => def,
     };
     let d_intro = shown(Segment::Intro, authored[0].2);
@@ -1492,8 +1923,22 @@ fn sequence_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
     let d_hero = shown(Segment::Hero, authored[2].2);
     let items = [
         (Segment::Intro, "Intro", 0.0, d_intro, authored[0].2, None),
-        (Segment::Build, "Build", d_intro, d_build, authored[1].2, Some((Segment::Intro, authored[0].2))),
-        (Segment::Hero, "Hero", (dur - d_hero).max(0.0), d_hero, authored[2].2, Some((Segment::Build, authored[1].2))),
+        (
+            Segment::Build,
+            "Build",
+            d_intro,
+            d_build,
+            authored[1].2,
+            Some((Segment::Intro, authored[0].2)),
+        ),
+        (
+            Segment::Hero,
+            "Hero",
+            (dur - d_hero).max(0.0),
+            d_hero,
+            authored[2].2,
+            Some((Segment::Build, authored[1].2)),
+        ),
     ];
     // A second or two in a long video is a few pixels: the Intro and the Hero keep a width that
     // can be read and held, and the Build gives way.
@@ -1502,7 +1947,11 @@ fn sequence_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
     let intro_x = at(d_intro).max(at(0.0) + least);
     let hero_x = at(dur - d_hero).min(at(dur) - least);
     let moving = |seg: Segment| matches!(&app.timeline.drag, Some(TimelineDrag::Trim { segment, .. }) if *segment == seg);
-    let build_x = if moving(Segment::Build) { at(d_intro + d_build) } else { hero_x };
+    let build_x = if moving(Segment::Build) {
+        at(d_intro + d_build)
+    } else {
+        hero_x
+    };
 
     let clip_p = ui.painter_at(r);
     let mut seek_to: Option<f64> = None;
@@ -1535,22 +1984,42 @@ fn sequence_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
         // The trim handle: the clip's end, or the Hero's front.
         let handle_w = w.min(10.0);
         let hero = seg == Segment::Hero;
-        let handle_x = if hero { rect.left() } else { rect.right() - handle_w };
-        let handle_r = Rect::from_min_size(pos2(handle_x, rect.top()), vec2(handle_w, rect.height()));
+        let handle_x = if hero {
+            rect.left()
+        } else {
+            rect.right() - handle_w
+        };
+        let handle_r =
+            Rect::from_min_size(pos2(handle_x, rect.top()), vec2(handle_w, rect.height()));
         let body_r = if hero {
             Rect::from_min_max(pos2(handle_r.right(), rect.top()), rect.max)
         } else {
-            Rect::from_min_max(rect.min, pos2(handle_r.left().max(rect.left()), rect.bottom()))
+            Rect::from_min_max(
+                rect.min,
+                pos2(handle_r.left().max(rect.left()), rect.bottom()),
+            )
         };
 
         let h_resp = ui
-            .interact(handle_r, ui.scope_id().with(("seq-trim", title)), Sense::drag())
+            .interact(
+                handle_r,
+                ui.scope_id().with(("seq-trim", title)),
+                Sense::drag(),
+            )
             .on_hover_cursor(CursorIcon::ResizeHorizontal);
-        h_resp.widget_info(|| WidgetInfo::labeled(egui::Role::Slider, true, format!("Trim {title}")));
+        h_resp
+            .widget_info(|| WidgetInfo::labeled(egui::Role::Slider, true, format!("Trim {title}")));
         if h_resp.hovered() || dragging_this {
             clip_p.rect_filled(
                 Rect::from_center_size(
-                    pos2(if hero { rect.left() + 3.0 } else { rect.right() - 3.0 }, rect.center().y),
+                    pos2(
+                        if hero {
+                            rect.left() + 3.0
+                        } else {
+                            rect.right() - 3.0
+                        },
+                        rect.center().y,
+                    ),
                     vec2(2.0, 10.0),
                 ),
                 1.0,
@@ -1558,13 +2027,19 @@ fn sequence_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
             );
         }
         if h_resp.drag_started()
-            && let Some(pos) = ui.input(|i| i.pointer.press_origin()).or_else(|| h_resp.interact_pointer_pos())
+            && let Some(pos) = ui
+                .input(|i| i.pointer.press_origin())
+                .or_else(|| h_resp.interact_pointer_pos())
         {
             start_trim = Some((seg, pos.x, orig));
         }
 
         if body_r.width() > 2.0 {
-            let b_resp = ui.interact(body_r, ui.scope_id().with(("seq-body", title)), Sense::click());
+            let b_resp = ui.interact(
+                body_r,
+                ui.scope_id().with(("seq-body", title)),
+                Sense::click(),
+            );
             b_resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, title));
             if b_resp.clicked() {
                 seek_to = Some(from);
@@ -1580,7 +2055,13 @@ fn sequence_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
             } else {
                 title.to_owned()
             };
-            clip_p.text(rect.center(), Align2::CENTER_CENTER, label, FontId::proportional(11.0), t.text2);
+            clip_p.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                label,
+                FontId::proportional(11.0),
+                t.text2,
+            );
         }
     }
 
@@ -1614,7 +2095,15 @@ const SEQ_CLIP_W: f32 = 46.0;
 
 /// The Intro's or the Hero's own menu, from a click on its clip: how long it lasts, and whether
 /// the camera moves.
-fn sequence_menu(app: &BrickMotionApp, resp: &egui::Response, seg: Segment, title: &str, length: f64, change: &mut Option<bm::Changed>, play: &mut Option<Segment>) {
+fn sequence_menu(
+    app: &BrickMotionApp,
+    resp: &egui::Response,
+    seg: Segment,
+    title: &str,
+    length: f64,
+    change: &mut Option<bm::Changed>,
+    play: &mut Option<Segment>,
+) {
     let t = app.theme;
     let open = (resp.clicked() || resp.secondary_clicked()).then_some(egui::SetOpenCommand::Toggle);
     egui::Popup::menu(resp)
@@ -1672,18 +2161,47 @@ fn hero_choices(ui: &mut Ui, app: &BrickMotionApp, change: &mut Option<bm::Chang
     let mut hero = ui.data(|d| d.get_temp(id)).unwrap_or(saved);
     let (mut commit, mut held) = (false, false);
 
-    let mut kind = if !hero.moves { 2 } else { usize::from(hero.turn_model) };
-    egui::Frame::NONE.inner_margin(Margin::symmetric(0, 4)).show(ui, |ui| {
-        if super::widgets::segmented(ui, &t, "hero-kind", &["Turn Camera", "Turn Model", "Still"], &mut kind, true) {
-            hero.moves = kind != 2;
-            if hero.moves {
-                hero.turn_model = kind == 1;
+    let mut kind = if !hero.moves {
+        2
+    } else {
+        usize::from(hero.turn_model)
+    };
+    egui::Frame::NONE
+        .inner_margin(Margin::symmetric(0, 4))
+        .show(ui, |ui| {
+            if super::widgets::segmented(
+                ui,
+                &t,
+                "hero-kind",
+                &["Turn Camera", "Turn Model", "Still"],
+                &mut kind,
+                true,
+            ) {
+                hero.moves = kind != 2;
+                if hero.moves {
+                    hero.turn_model = kind == 1;
+                }
+                commit = true;
             }
-            commit = true;
-        }
-    });
-    let mut row = |ui: &mut Ui, label: &str, value: &mut f64, range: std::ops::RangeInclusive<f64>, step: f64, show: fn(f64) -> String| {
-        match slider_row(ui, &t, ("hero", label), label, value, range, step, show, super::widgets::parse_number, true) {
+        });
+    let mut row = |ui: &mut Ui,
+                   label: &str,
+                   value: &mut f64,
+                   range: std::ops::RangeInclusive<f64>,
+                   step: f64,
+                   show: fn(f64) -> String| {
+        match slider_row(
+            ui,
+            &t,
+            ("hero", label),
+            label,
+            value,
+            range,
+            step,
+            show,
+            super::widgets::parse_number,
+            true,
+        ) {
             SliderEvent::Changing => held = true,
             SliderEvent::Committed(v) => {
                 *value = v;
@@ -1700,7 +2218,9 @@ fn hero_choices(ui: &mut Ui, app: &BrickMotionApp, change: &mut Option<bm::Chang
     super::widgets::switch_row(ui, &t, "Close In on the Model", &mut framed, true);
     if framed {
         row(ui, "Height", &mut hero.elevation, 5.0..=85.0, 1.0, degrees);
-        row(ui, "Margin", &mut hero.margin, 1.0..=2.0, 0.01, |v| format!("{v:.2}×"));
+        row(ui, "Margin", &mut hero.margin, 1.0..=2.0, 0.01, |v| {
+            format!("{v:.2}×")
+        });
     }
     if framed != hero.frame {
         hero.frame = framed;
@@ -1717,7 +2237,9 @@ fn hero_choices(ui: &mut Ui, app: &BrickMotionApp, change: &mut Option<bm::Chang
 }
 
 fn steps_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
-    let Some(lanes) = app.transport.lanes.clone() else { return };
+    let Some(lanes) = app.transport.lanes.clone() else {
+        return;
+    };
     if dur <= 0.0 || lanes.runs.is_empty() {
         return;
     }
@@ -1735,15 +2257,29 @@ fn steps_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
     let mut menu_action: Option<(usize, StepMenuAction)> = None;
     let mut start_drag: Option<TimelineDrag> = None;
     let flights = app.transport.flights();
-    let flown: HashMap<i32, f64> =
-        lanes.steps.iter().map(|s| (s.step, s.flights.iter().filter_map(|&i| flights.get(i)).map(|f| f.end - f.start).sum())).collect();
+    let flown: HashMap<i32, f64> = lanes
+        .steps
+        .iter()
+        .map(|s| {
+            (
+                s.step,
+                s.flights
+                    .iter()
+                    .filter_map(|&i| flights.get(i))
+                    .map(|f| f.end - f.start)
+                    .sum(),
+            )
+        })
+        .collect();
     let last_run: HashMap<i32, usize> = lanes.runs.iter().map(|r| (r.step, r.id)).collect();
 
     for run in &lanes.runs {
         if run.next < vis0 || run.start > vis1 {
             continue;
         }
-        let Ok(step) = usize::try_from(run.step) else { continue };
+        let Ok(step) = usize::try_from(run.step) else {
+            continue;
+        };
         let x0 = r.left() + view.screen_x(run.start, dur) as f32;
         let x1 = r.left() + view.screen_x(run.end, dur) as f32;
         let w = (x1 - x0 - 2.0).max(2.0);
@@ -1755,7 +2291,11 @@ fn steps_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
         let handle;
         let selected = active_run == Some(run.id) || active_step == Some(step);
 
-        let resp = ui.interact(visible_rect, ui.scope_id().with(("tl-run", run.id)), Sense::click_and_drag());
+        let resp = ui.interact(
+            visible_rect,
+            ui.scope_id().with(("tl-run", run.id)),
+            Sense::click_and_drag(),
+        );
         if resp.drag_started_by(egui::PointerButton::Primary) && app.timeline.drag.is_none() {
             start_drag = Some(TimelineDrag::Step { step, at: None });
         }
@@ -1763,17 +2303,41 @@ fn steps_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
         let seconds = flown.get(&run.step).copied().unwrap_or(0.0);
         let stretching = matches!(&app.timeline.drag, Some(TimelineDrag::StepTime { run: rid, .. }) if *rid == run.id);
         if (w >= 20.0 && seconds > 0.01 && last_run.get(&run.step) == Some(&run.id)) || stretching {
-            let edge = Rect::from_min_max(pos2(rect.right() - 7.0, rect.top()), rect.max).intersect(r);
-            let h = ui.interact(edge, ui.scope_id().with(("tl-run-end", run.id)), Sense::drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
-            h.widget_info(|| WidgetInfo::labeled(egui::Role::Slider, true, format!("Duration of Step {}", step + 1)));
+            let edge =
+                Rect::from_min_max(pos2(rect.right() - 7.0, rect.top()), rect.max).intersect(r);
+            let h = ui
+                .interact(
+                    edge,
+                    ui.scope_id().with(("tl-run-end", run.id)),
+                    Sense::drag(),
+                )
+                .on_hover_cursor(CursorIcon::ResizeHorizontal);
+            h.widget_info(|| {
+                WidgetInfo::labeled(
+                    egui::Role::Slider,
+                    true,
+                    format!("Duration of Step {}", step + 1),
+                )
+            });
             if h.drag_started()
                 && app.timeline.drag.is_none()
-                && let Some(pos) = ui.input(|i| i.pointer.press_origin()).or_else(|| h.interact_pointer_pos())
+                && let Some(pos) = ui
+                    .input(|i| i.pointer.press_origin())
+                    .or_else(|| h.interact_pointer_pos())
             {
                 let s = app.doc.session();
                 let scope = bm::motion::MotionScope::Step;
-                let now = bm::motion::effective_motion(s, scope, step, s.motion_fields(scope, step, &[])).time;
-                start_drag = Some(TimelineDrag::StepTime { run: run.id, step, start_x: pos.x, original: seconds, from_time: now, time: now });
+                let now =
+                    bm::motion::effective_motion(s, scope, step, s.motion_fields(scope, step, &[]))
+                        .time;
+                start_drag = Some(TimelineDrag::StepTime {
+                    run: run.id,
+                    step,
+                    start_x: pos.x,
+                    original: seconds,
+                    from_time: now,
+                    time: now,
+                });
             }
             handle = h.hovered() || stretching;
         } else {
@@ -1790,7 +2354,13 @@ fn steps_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
             t.ink(15)
         };
         let stroke = Stroke::new(1.0, if selected { t.accent } else { t.ink(14) });
-        clip_p.rect(rect, CornerRadius::same(6), fill, stroke, StrokeKind::Inside);
+        clip_p.rect(
+            rect,
+            CornerRadius::same(6),
+            fill,
+            stroke,
+            StrokeKind::Inside,
+        );
 
         if w >= 22.0 {
             let title = app.steps.row(step).map(|s| s.title.as_str()).unwrap_or("");
@@ -1814,24 +2384,57 @@ fn steps_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
         }
 
         if handle {
-            clip_p.rect_filled(Rect::from_center_size(pos2(rect.right() - 4.0, rect.center().y), vec2(2.0, 12.0)), 1.0, t.text2);
+            clip_p.rect_filled(
+                Rect::from_center_size(pos2(rect.right() - 4.0, rect.center().y), vec2(2.0, 12.0)),
+                1.0,
+                t.text2,
+            );
         }
         match &app.timeline.drag {
-            Some(TimelineDrag::StepTime { run: rid, original, from_time, time, .. }) if *rid == run.id => {
+            Some(TimelineDrag::StepTime {
+                run: rid,
+                original,
+                from_time,
+                time,
+                ..
+            }) if *rid == run.id => {
                 let grown = original * time / from_time;
                 let x = (x1 as f64 + (grown - original) / dur * view.logical_width()) as f32;
                 clip_p.vline(x, r.y_range(), Stroke::new(1.5, t.accent));
-                badge(&clip_p, &t, pos2(x, r.center().y), r, &format!("{grown:.1} s · {time:.2}×"));
+                badge(
+                    &clip_p,
+                    &t,
+                    pos2(x, r.center().y),
+                    r,
+                    &format!("{grown:.1} s · {time:.2}×"),
+                );
             }
-            Some(TimelineDrag::Step { step: from, at: Some(at) }) => {
+            Some(TimelineDrag::Step {
+                step: from,
+                at: Some(at),
+            }) => {
                 if *from == step {
                     clip_p.rect_filled(rect, 6.0, t.accent_a(50));
                 }
                 // The gap it goes in: before step `at`, or after the last one.
-                let first = lanes.runs.iter().find(|q| q.step == *at as i32).map(|q| q.id);
-                let x = if first == Some(run.id) { Some(x0) } else if first.is_none() && step + 1 == *at { Some(x1) } else { None };
+                let first = lanes
+                    .runs
+                    .iter()
+                    .find(|q| q.step == *at as i32)
+                    .map(|q| q.id);
+                let x = if first == Some(run.id) {
+                    Some(x0)
+                } else if first.is_none() && step + 1 == *at {
+                    Some(x1)
+                } else {
+                    None
+                };
                 if let Some(x) = x {
-                    clip_p.vline(x.max(r.left() + 1.0), r.y_range(), Stroke::new(2.0, t.accent));
+                    clip_p.vline(
+                        x.max(r.left() + 1.0),
+                        r.y_range(),
+                        Stroke::new(2.0, t.accent),
+                    );
                 }
             }
             _ => {}
@@ -1861,11 +2464,18 @@ fn steps_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
                 menu_action = Some((step, StepMenuAction::Motion));
             }
             menu::separator(ui, &t);
-            pause_menu(ui, &t, |seconds| menu_action = Some((step, StepMenuAction::Pause(seconds))));
+            pause_menu(ui, &t, |seconds| {
+                menu_action = Some((step, StepMenuAction::Pause(seconds)))
+            });
             menu::separator(ui, &t);
             let entries: &[(&str, Icon, &str, bool)] = &[
                 ("step.edit", Icon::Sliders, "Edit Step…", false),
-                ("step.insert_before", Icon::Plus, "Insert Step Before", false),
+                (
+                    "step.insert_before",
+                    Icon::Plus,
+                    "Insert Step Before",
+                    false,
+                ),
                 ("step.insert_after", Icon::Plus, "Insert Step After", false),
                 ("step.split", Icon::Razor, "Split at Selection", false),
                 ("step.merge", Icon::Group, "Merge with Next", false),
@@ -1924,7 +2534,11 @@ fn steps_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
                 app.doc.session().select(&pieces, bm::SelectMode::Replace);
             }
             StepMenuAction::Motion => {
-                let target = super::motion_panel::MotionTarget { scope: bm::motion::MotionScope::Step, step, pieces: Vec::new() };
+                let target = super::motion_panel::MotionTarget {
+                    scope: bm::motion::MotionScope::Step,
+                    step,
+                    pieces: Vec::new(),
+                };
                 super::motion_panel::open(app, target);
             }
             StepMenuAction::Pause(seconds) => set_pause(app, step, seconds),
@@ -1966,7 +2580,10 @@ fn pause_menu(ui: &mut Ui, t: &Theme, mut pick: impl FnMut(f64)) {
 fn badge(p: &egui::Painter, t: &Theme, at: egui::Pos2, lane: Rect, text: &str) {
     let g = p.layout_no_wrap(text.to_owned(), FontId::monospace(10.0), t.text1);
     let w = g.size().x + 10.0;
-    let x = at.x.clamp(lane.left() + w / 2.0, (lane.right() - w / 2.0).max(lane.left() + w / 2.0));
+    let x = at.x.clamp(
+        lane.left() + w / 2.0,
+        (lane.right() - w / 2.0).max(lane.left() + w / 2.0),
+    );
     let r = Rect::from_center_size(pos2(x, at.y), vec2(w, 16.0));
     p.rect_filled(r, 4.0, t.bg2);
     p.rect_stroke(r, 4.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
@@ -1974,7 +2591,9 @@ fn badge(p: &egui::Painter, t: &Theme, at: egui::Pos2, lane: Rect, text: &str) {
 }
 
 fn pauses_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
-    let Some(lanes) = app.transport.lanes.clone() else { return };
+    let Some(lanes) = app.transport.lanes.clone() else {
+        return;
+    };
     if dur <= 0.0 || lanes.runs.is_empty() {
         return;
     }
@@ -2004,11 +2623,15 @@ fn pauses_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
         if !dragging_this && gap < 0.12 {
             continue;
         }
-        let step_opt = usize::try_from(run.step).ok().filter(|&s| app.steps.row(s).is_some());
+        let step_opt = usize::try_from(run.step)
+            .ok()
+            .filter(|&s| app.steps.row(s).is_some());
         let editable = step_opt.is_some() && last_run.get(&run.step) == Some(&run.id);
 
         let shown_secs = match &app.timeline.drag {
-            Some(TimelineDrag::Hold { run: rid, seconds, .. }) if *rid == run.id => *seconds,
+            Some(TimelineDrag::Hold {
+                run: rid, seconds, ..
+            }) if *rid == run.id => *seconds,
             _ => gap,
         };
         let x0 = r.left() + view.screen_x(run.end, dur) as f32;
@@ -2018,7 +2641,10 @@ fn pauses_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
         if strip.right() < r.left() || strip.left() > r.right() {
             continue;
         }
-        let focused = app.timeline.focused_hold.is_some_and(|(rid, _)| rid == run.id);
+        let focused = app
+            .timeline
+            .focused_hold
+            .is_some_and(|(rid, _)| rid == run.id);
         let fill = if dragging_this || focused {
             t.accent_a(110)
         } else {
@@ -2027,15 +2653,31 @@ fn pauses_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
         clip_p.rect_filled(strip, 2.0, fill);
 
         if editable && let Some(step) = step_opt {
-            let hit = Rect::from_min_size(pos2(strip.left(), r.top() + 2.0), vec2(w.max(12.0), r.height() - 4.0))
-                .intersect(r);
+            let hit = Rect::from_min_size(
+                pos2(strip.left(), r.top() + 2.0),
+                vec2(w.max(12.0), r.height() - 4.0),
+            )
+            .intersect(r);
             let resp = ui
-                .interact(hit, ui.scope_id().with(("tl-hold", run.id)), Sense::click_and_drag())
+                .interact(
+                    hit,
+                    ui.scope_id().with(("tl-hold", run.id)),
+                    Sense::click_and_drag(),
+                )
                 .on_hover_cursor(CursorIcon::ResizeHorizontal);
-            resp.widget_info(|| WidgetInfo::labeled(egui::Role::Slider, true, format!("Hold after Step {}", step + 1)));
+            resp.widget_info(|| {
+                WidgetInfo::labeled(
+                    egui::Role::Slider,
+                    true,
+                    format!("Hold after Step {}", step + 1),
+                )
+            });
             if w >= 6.0 {
                 clip_p.rect_filled(
-                    Rect::from_center_size(pos2(strip.right() - 2.5, strip.center().y), vec2(2.0, 8.0)),
+                    Rect::from_center_size(
+                        pos2(strip.right() - 2.5, strip.center().y),
+                        vec2(2.0, 8.0),
+                    ),
                     1.0,
                     Theme::alpha(t.text1, 90),
                 );
@@ -2048,16 +2690,27 @@ fn pauses_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
                 pause_menu(ui, &t, |seconds| menu_pause = Some((step, seconds)));
             });
             if resp.drag_started()
-                && let Some(pos) = ui.input(|i| i.pointer.press_origin()).or_else(|| resp.interact_pointer_pos())
+                && let Some(pos) = ui
+                    .input(|i| i.pointer.press_origin())
+                    .or_else(|| resp.interact_pointer_pos())
             {
                 start_hold = Some((run.id, step, pos.x, gap));
             }
             if dragging_this {
                 let badge = format!("{shown_secs:.1} s");
-                let bg = Rect::from_center_size(pos2(strip.right().min(r.right() - 20.0), r.center().y), vec2(36.0, 16.0));
+                let bg = Rect::from_center_size(
+                    pos2(strip.right().min(r.right() - 20.0), r.center().y),
+                    vec2(36.0, 16.0),
+                );
                 clip_p.rect_filled(bg, 4.0, t.bg2);
                 clip_p.rect_stroke(bg, 4.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
-                clip_p.text(bg.center(), Align2::CENTER_CENTER, badge, FontId::monospace(10.0), t.text1);
+                clip_p.text(
+                    bg.center(),
+                    Align2::CENTER_CENTER,
+                    badge,
+                    FontId::monospace(10.0),
+                    t.text1,
+                );
             }
         }
     }
@@ -2128,7 +2781,16 @@ fn diagnostics_popover(ui: &mut Ui, app: &mut BrickMotionApp) {
             l.diagnostics
                 .iter()
                 .filter_map(|&idx| flights.get(idx))
-                .map(|f| (f.piece, f.start, f.name.clone(), f.flag.clone(), f.blocker.clone(), f.step))
+                .map(|f| {
+                    (
+                        f.piece,
+                        f.start,
+                        f.name.clone(),
+                        f.flag.clone(),
+                        f.blocker.clone(),
+                        f.step,
+                    )
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -2136,43 +2798,67 @@ fn diagnostics_popover(ui: &mut Ui, app: &mut BrickMotionApp) {
 
     let area = egui::Area::new(Id::unique("tl-diagnostics"))
         .order(Order::Foreground)
-        .anchor(Align2::LEFT_BOTTOM, vec2(12.0, -(app.timeline.shown_height() + 10.0)))
+        .anchor(
+            Align2::LEFT_BOTTOM,
+            vec2(12.0, -(app.timeline.shown_height() + 10.0)),
+        )
         .show(ui.ctx(), |ui| {
-            float_frame(&t).inner_margin(Margin::same(12)).show(ui, |ui| {
-                ui.set_width(320.0);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Planner Diagnostics").strong().color(t.text1));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if icon_button_tip(ui, &t, Icon::Close, "Close", "Close", true, false, 22.0).clicked() {
-                            close = true;
-                        }
-                    });
-                });
-                ui.add_space(6.0);
-                for n in &notes {
-                    ui.label(RichText::new(n).size(11.5).color(t.text2));
-                }
-                if !diag_rows.is_empty() {
-                    ui.add_space(4.0);
-                    egui::ScrollArea::vertical()
-                        .max_height(220.0)
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| {
-                            for (piece, start, name, flag, blocker, step) in &diag_rows {
-                                let detail = if blocker.is_empty() {
-                                    flag.clone()
-                                } else {
-                                    format!("{flag} · {blocker}")
-                                };
-                                let label = format!("Step {} · {name} — {detail}", step + 1);
-                                if ui.add(egui::Button::new(RichText::new(label).size(11.5).color(t.text2)).frame(false)).clicked() {
-                                    pick = Some((*piece, *start));
-                                    close = true;
-                                }
+            float_frame(&t)
+                .inner_margin(Margin::same(12))
+                .show(ui, |ui| {
+                    ui.set_width(320.0);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Planner Diagnostics").strong().color(t.text1));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if icon_button_tip(
+                                ui,
+                                &t,
+                                Icon::Close,
+                                "Close",
+                                "Close",
+                                true,
+                                false,
+                                22.0,
+                            )
+                            .clicked()
+                            {
+                                close = true;
                             }
                         });
-                }
-            });
+                    });
+                    ui.add_space(6.0);
+                    for n in &notes {
+                        ui.label(RichText::new(n).size(11.5).color(t.text2));
+                    }
+                    if !diag_rows.is_empty() {
+                        ui.add_space(4.0);
+                        egui::ScrollArea::vertical()
+                            .max_height(220.0)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                for (piece, start, name, flag, blocker, step) in &diag_rows {
+                                    let detail = if blocker.is_empty() {
+                                        flag.clone()
+                                    } else {
+                                        format!("{flag} · {blocker}")
+                                    };
+                                    let label = format!("Step {} · {name} — {detail}", step + 1);
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                RichText::new(label).size(11.5).color(t.text2),
+                                            )
+                                            .frame(false),
+                                        )
+                                        .clicked()
+                                    {
+                                        pick = Some((*piece, *start));
+                                        close = true;
+                                    }
+                                }
+                            });
+                    }
+                });
         });
 
     if area.response.clicked_elsewhere() {

@@ -6,7 +6,10 @@ use brickmotion::{Answer, BrickMotionApp, DialogRequest, Notice};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 
-const HELI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../samples/helicopter/helicopter.mpd");
+const HELI: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../samples/helicopter/helicopter.mpd"
+);
 
 fn tmp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("bm-doc-{}-{name}", std::process::id()));
@@ -28,7 +31,11 @@ fn delete_first(app: &mut BrickMotionApp) {
 }
 
 fn errors(app: &BrickMotionApp) -> Vec<String> {
-    app.notices().iter().filter(|n| matches!(n, Notice::Error { .. })).map(|n| format!("{}: {}", n.title(), n.detail())).collect()
+    app.notices()
+        .iter()
+        .filter(|n| matches!(n, Notice::Error { .. }))
+        .map(|n| format!("{}: {}", n.title(), n.detail()))
+        .collect()
 }
 
 #[test]
@@ -65,7 +72,10 @@ fn save_never_overwrites_imported_source() {
     assert!(run(&mut app, "file.save"));
     assert_eq!(
         app.dialog_requests.last(),
-        Some(&DialogRequest { kind: "save_as", suggested: Some("helicopter.brickmotion".into()) })
+        Some(&DialogRequest {
+            kind: "save_as",
+            suggested: Some("helicopter.brickmotion".into())
+        })
     );
     assert_eq!(std::fs::read(&src).unwrap(), before);
     assert!(app.session().dirty());
@@ -104,9 +114,14 @@ fn failed_save_keeps_dirty_and_no_partial_file() {
     let mut app = opened(Path::new(HELI));
     delete_first(&mut app);
     app.save_as_path(ro.join("x.brickmotion"));
-    let left: Vec<_> = std::fs::read_dir(&ro).unwrap().map(|e| e.unwrap().file_name()).collect();
+    let left: Vec<_> = std::fs::read_dir(&ro)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
     std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(matches!(app.notices().last(), Some(Notice::Error { title, .. }) if title == "Couldn't save x.brickmotion"));
+    assert!(
+        matches!(app.notices().last(), Some(Notice::Error { title, .. }) if title == "Couldn't save x.brickmotion")
+    );
     assert!(app.session().dirty());
     assert!(left.is_empty(), "left {left:?}");
 }
@@ -131,7 +146,10 @@ fn dirty_document_asks_before_replace() {
     app.open(other.clone());
     app.answer_confirm(Answer::DontSave);
     app.wait_loaded();
-    assert!(app.confirm.is_none(), "the load the person agreed to arrives without asking again");
+    assert!(
+        app.confirm.is_none(),
+        "the load the person agreed to arrives without asking again"
+    );
     assert_eq!(app.title(), "other");
     assert!(!app.session().dirty());
 }
@@ -148,20 +166,30 @@ fn new_on_dirty_asks() {
 
 #[test]
 fn quit_with_changes_asks() {
-    let mut h = Harness::builder().with_size([1440.0, 900.0]).build_eframe(|cc| {
-        let mut app = BrickMotionApp::new_for_test_cc(cc, Some(HELI.into()));
-        app.wait_loaded();
-        app.dialogs_off();
-        app
-    });
+    let mut h = Harness::builder()
+        .with_size([1440.0, 900.0])
+        .build_eframe(|cc| {
+            let mut app = BrickMotionApp::new_for_test_cc(cc, Some(HELI.into()));
+            app.wait_loaded();
+            app.dialogs_off();
+            app
+        });
     h.run_steps(2);
     delete_first(h.state_mut());
     h.run_steps(2);
     // The close a window gets from its red button or ⌘Q (kittest does not turn
     // ViewportCommand::Close into one).
-    h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+    h.input_mut()
+        .viewports
+        .entry(egui::ViewportId::ROOT)
+        .or_default()
+        .events
+        .push(egui::ViewportEvent::Close);
     h.run_steps(3);
-    assert!(h.query_by_label("Save changes to helicopter?").is_some(), "the confirm dialog shows");
+    assert!(
+        h.query_by_label("Save changes to helicopter?").is_some(),
+        "the confirm dialog shows"
+    );
     assert!(h.state().confirm.is_some());
     h.get_by_label("Cancel").click();
     h.run_steps(2);
@@ -190,7 +218,11 @@ fn app_autosaves_backups_and_warns_once() {
         app.autosave(t0 + std::time::Duration::from_secs(i));
         app.wait_autosaved();
     }
-    let warnings = app.notices().iter().filter(|n| n.title() == "Couldn't autosave").count();
+    let warnings = app
+        .notices()
+        .iter()
+        .filter(|n| n.title() == "Couldn't autosave")
+        .count();
     assert_eq!(warnings, 1);
 }
 
@@ -202,7 +234,11 @@ fn relative_open_is_remembered_absolute() {
     let mut app = BrickMotionApp::new_for_test(None);
     app.open(rel);
     app.wait_loaded();
-    assert!(app.state.path.as_ref().is_some_and(|p| p.is_absolute()), "{:?}", app.state.path);
+    assert!(
+        app.state.path.as_ref().is_some_and(|p| p.is_absolute()),
+        "{:?}",
+        app.state.path
+    );
     assert!(app.recents.0[0].is_absolute(), "{:?}", app.recents.0);
 }
 
@@ -218,7 +254,11 @@ fn load_finishing_after_an_edit_asks() {
     let n = app.piece_count();
     app.wait_loaded();
     assert!(matches!(app.confirm, Some(brickmotion::Pending::Adopt(_))));
-    assert_eq!(app.piece_count(), n, "the edited document stays until the answer");
+    assert_eq!(
+        app.piece_count(),
+        n,
+        "the edited document stays until the answer"
+    );
     app.answer_confirm(Answer::DontSave);
     assert_eq!(app.title(), "other");
 }
@@ -231,23 +271,33 @@ fn commands_wait_while_asking() {
     assert!(run(&mut app, "file.new"));
     assert!(app.confirm.is_some());
     app.doc.session().select(&[0], bm::SelectMode::Replace);
-    assert!(!run(&mut app, "edit.delete"), "nothing runs behind Save changes?");
+    assert!(
+        !run(&mut app, "edit.delete"),
+        "nothing runs behind Save changes?"
+    );
     assert!(!run(&mut app, "edit.select_none"));
     assert_eq!(app.piece_count(), n);
     assert_eq!(app.doc.session().selection().len(), 1);
 }
 
 fn close_window(h: &mut Harness<'_, BrickMotionApp>) {
-    h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+    h.input_mut()
+        .viewports
+        .entry(egui::ViewportId::ROOT)
+        .or_default()
+        .events
+        .push(egui::ViewportEvent::Close);
 }
 
 fn dirty_harness() -> Harness<'static, BrickMotionApp> {
-    let mut h = Harness::builder().with_size([1440.0, 900.0]).build_eframe(|cc| {
-        let mut app = BrickMotionApp::new_for_test_cc(cc, Some(HELI.into()));
-        app.wait_loaded();
-        app.dialogs_off();
-        app
-    });
+    let mut h = Harness::builder()
+        .with_size([1440.0, 900.0])
+        .build_eframe(|cc| {
+            let mut app = BrickMotionApp::new_for_test_cc(cc, Some(HELI.into()));
+            app.wait_loaded();
+            app.dialogs_off();
+            app
+        });
     h.run_steps(2);
     delete_first(h.state_mut());
     h.run_steps(2);
@@ -258,7 +308,10 @@ fn dirty_harness() -> Harness<'static, BrickMotionApp> {
 fn closing_while_asking_about_an_open_quits_after_the_answer() {
     let mut h = dirty_harness();
     h.state_mut().open(HELI.into());
-    assert!(matches!(h.state().confirm, Some(brickmotion::Pending::Open(_))));
+    assert!(matches!(
+        h.state().confirm,
+        Some(brickmotion::Pending::Open(_))
+    ));
     close_window(&mut h);
     h.run_steps(2);
     assert!(h.state().confirm.is_some(), "still asking");
@@ -286,7 +339,11 @@ fn agreement_to_replace_belongs_to_one_document() {
     a.new_blank().unwrap();
     let mut b = bm::Session::new();
     b.new_blank().unwrap();
-    assert_eq!(a.version(), b.version(), "same version, different documents");
+    assert_eq!(
+        a.version(),
+        b.version(),
+        "same version, different documents"
+    );
     let ok = brickmotion::ReplaceOk::of(&a);
     assert!(ok.covers(&a));
     assert!(!ok.covers(&b));
@@ -309,7 +366,11 @@ fn app_autosave_writes_off_the_ui_thread_and_keeps_newer_edits() {
     let n = app.piece_count();
     let mut back = bm::Session::new();
     back.open(&project).unwrap();
-    assert_eq!(back.piece_count(), n + 1, "the file has the first edit only");
+    assert_eq!(
+        back.piece_count(),
+        n + 1,
+        "the file has the first edit only"
+    );
 }
 
 #[test]

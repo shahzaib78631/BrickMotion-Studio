@@ -27,7 +27,9 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect, obj
     let scale = FrameScale::new(app, lanes);
     let view = app.timeline.view;
     let preview = match &app.timeline.drag {
-        Some(TimelineDrag::Keys { picks, offset, .. }) => Some((picks.iter().copied().collect::<HashSet<_>>(), *offset)),
+        Some(TimelineDrag::Keys { picks, offset, .. }) => {
+            Some((picks.iter().copied().collect::<HashSet<_>>(), *offset))
+        }
         _ => None,
     };
     let at = |k: &Keyframe| -> f64 {
@@ -38,14 +40,19 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect, obj
     };
 
     // The box select sits under the keys: a press on empty lane starts it.
-    let area = ui.interact(lanes, ui.scope_id().with(("dope-box", id)), Sense::click_and_drag());
+    let area = ui.interact(
+        lanes,
+        ui.scope_id().with(("dope-box", id)),
+        Sense::click_and_drag(),
+    );
     if area.drag_started() {
         app.keys.box_from = ui.input(|i| i.pointer.press_origin());
     }
     if let (Some(from), Some(now)) = (app.keys.box_from, ui.input(|i| i.pointer.latest_pos())) {
         let r = Rect::from_two_pos(from, now);
         ui.painter().rect_filled(r, 2.0, t.accent_a(30));
-        ui.painter().rect_stroke(r, 2.0, Stroke::new(1.0, t.accent), egui::StrokeKind::Inside);
+        ui.painter()
+            .rect_stroke(r, 2.0, Stroke::new(1.0, t.accent), egui::StrokeKind::Inside);
         if area.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
             let bounds = r.expand(4.0);
             let mut hit = HashSet::new();
@@ -80,7 +87,10 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect, obj
         _ => None,
     };
     for (i, ch) in KeyChannel::ALL.iter().enumerate() {
-        let hr = Rect::from_min_size(pos2(heads.left(), heads.top() + i as f32 * LANE_H), vec2(heads.width(), LANE_H));
+        let hr = Rect::from_min_size(
+            pos2(heads.left(), heads.top() + i as f32 * LANE_H),
+            vec2(heads.width(), LANE_H),
+        );
         let lr = Rect::from_min_size(pos2(lanes.left(), hr.top()), vec2(lanes.width(), LANE_H));
         if i % 2 == 0 {
             ui.painter().rect_filled(lr, 0.0, t.ink(4));
@@ -92,25 +102,52 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect, obj
         }
         let head = ui.interact(hr, ui.scope_id().with(("dope-head", id, i)), Sense::click());
         let current = app.keys.property == *ch;
-        head.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, current, format!("{} channel", ch.title())));
+        head.widget_info(|| {
+            WidgetInfo::selected(
+                egui::Role::Button,
+                true,
+                current,
+                format!("{} channel", ch.title()),
+            )
+        });
         if head.clicked() {
             app.keys.property = *ch;
         }
         let fg = if current { t.text1 } else { t.text3 };
-        ui.painter().text(pos2(hr.left() + 46.0, hr.center().y), Align2::LEFT_CENTER, ch.title(), FontId::proportional(11.5), fg);
+        ui.painter().text(
+            pos2(hr.left() + 46.0, hr.center().y),
+            Align2::LEFT_CENTER,
+            ch.title(),
+            FontId::proportional(11.5),
+            fg,
+        );
         // Live channel value at the playhead, right-aligned (m6-controls.html).
         let live_v = app.doc.session().key_value(id.0, *ch, playhead_frame, id.1);
         let val_txt = match ch {
-            KeyChannel::RotationX | KeyChannel::RotationY | KeyChannel::RotationZ => format!("{live_v:.0}°"),
+            KeyChannel::RotationX | KeyChannel::RotationY | KeyChannel::RotationZ => {
+                format!("{live_v:.0}°")
+            }
             _ => format!("{live_v:.1}"),
         };
-        ui.painter().text(pos2(hr.right() - 10.0, hr.center().y), Align2::RIGHT_CENTER, val_txt, FontId::monospace(10.5), t.text2);
+        ui.painter().text(
+            pos2(hr.right() - 10.0, hr.center().y),
+            Align2::RIGHT_CENTER,
+            val_txt,
+            FontId::monospace(10.5),
+            t.text2,
+        );
 
         // Connect keys on this channel with a soft accent line behind the markers (m6-controls.html).
         let ch_keys: Vec<&Keyframe> = object.keys.iter().filter(|k| k.channel == *ch).collect();
         if ch_keys.len() >= 2 {
-            let x_min = ch_keys.iter().map(|k| scale.x(&view, at(k))).fold(f32::INFINITY, f32::min);
-            let x_max = ch_keys.iter().map(|k| scale.x(&view, at(k))).fold(f32::NEG_INFINITY, f32::max);
+            let x_min = ch_keys
+                .iter()
+                .map(|k| scale.x(&view, at(k)))
+                .fold(f32::INFINITY, f32::min);
+            let x_max = ch_keys
+                .iter()
+                .map(|k| scale.x(&view, at(k)))
+                .fold(f32::NEG_INFINITY, f32::max);
             if x_max > x_min + 1.0 {
                 ui.painter_at(lr).line_segment(
                     [pos2(x_min, lr.center().y), pos2(x_max, lr.center().y)],
@@ -120,7 +157,9 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect, obj
         }
 
         for k in ch_keys {
-            let dragged = preview.as_ref().is_some_and(|(p, _)| p.contains(&(k.channel, k.frame)));
+            let dragged = preview
+                .as_ref()
+                .is_some_and(|(p, _)| p.contains(&(k.channel, k.frame)));
             let x = scale.x(&view, at(k));
             if !dragged && (x < lo || x > hi) {
                 continue;
@@ -128,11 +167,23 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect, obj
             let pick = (k.channel, k.frame);
             let picked = app.keys.picks.contains(&pick);
             let c = pos2(x, lr.center().y);
-            let resp = ui.interact(Rect::from_center_size(c, vec2(12.0, LANE_H)), ui.scope_id().with(("dope-key", id, i, k.frame)), Sense::click_and_drag());
-            resp.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, picked, format!("{} key at frame {}", ch.title(), k.frame)));
+            let resp = ui.interact(
+                Rect::from_center_size(c, vec2(12.0, LANE_H)),
+                ui.scope_id().with(("dope-key", id, i, k.frame)),
+                Sense::click_and_drag(),
+            );
+            resp.widget_info(|| {
+                WidgetInfo::selected(
+                    egui::Role::Button,
+                    true,
+                    picked,
+                    format!("{} key at frame {}", ch.title(), k.frame),
+                )
+            });
             paint_key(ui, &t, c, k.interpolation, picked);
             if picked {
-                ui.painter().circle_stroke(c, 7.0, Stroke::new(1.2, t.accent));
+                ui.painter()
+                    .circle_stroke(c, 7.0, Stroke::new(1.2, t.accent));
             }
             if resp.clicked() {
                 app.keys.property = *ch;
@@ -151,7 +202,11 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect, obj
                 }
                 let start_x = ui.input(|i| i.pointer.press_origin()).map_or(x, |p| p.x);
                 let picks: Vec<_> = app.keys.picks.iter().copied().collect();
-                app.timeline.drag = Some(TimelineDrag::Keys { picks, start_x, offset: 0 });
+                app.timeline.drag = Some(TimelineDrag::Keys {
+                    picks,
+                    start_x,
+                    offset: 0,
+                });
             }
             resp.context_menu(|ui| key_menu(ui, app, id, pick));
         }
@@ -162,17 +217,32 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect, obj
     }
 }
 
-fn paint_key(ui: &Ui, t: &crate::theme::Theme, c: egui::Pos2, interpolation: Interpolation, picked: bool) {
+fn paint_key(
+    ui: &Ui,
+    t: &crate::theme::Theme,
+    c: egui::Pos2,
+    interpolation: Interpolation,
+    picked: bool,
+) {
     let p = ui.painter();
     let fill = if picked { t.accent } else { t.key };
     match interpolation {
         Interpolation::Smooth => {
             let r = 4.8;
-            let pts = vec![pos2(c.x, c.y - r), pos2(c.x + r, c.y), pos2(c.x, c.y + r), pos2(c.x - r, c.y)];
+            let pts = vec![
+                pos2(c.x, c.y - r),
+                pos2(c.x + r, c.y),
+                pos2(c.x, c.y + r),
+                pos2(c.x - r, c.y),
+            ];
             if picked {
                 p.add(Shape::convex_polygon(pts, t.accent, Stroke::NONE));
             } else {
-                p.add(Shape::convex_polygon(pts, t.bg1, Stroke::new(1.5, t.accent)));
+                p.add(Shape::convex_polygon(
+                    pts,
+                    t.bg1,
+                    Stroke::new(1.5, t.accent),
+                ));
             }
         }
         Interpolation::Linear => {
@@ -185,8 +255,11 @@ fn paint_key(ui: &Ui, t: &crate::theme::Theme, c: egui::Pos2, interpolation: Int
 }
 
 fn key_menu(ui: &mut Ui, app: &mut BrickMotionApp, id: ObjectId, pick: (KeyChannel, i32)) {
-    let picks: Vec<(KeyChannel, i32)> =
-        if app.keys.picks.contains(&pick) { app.keys.picks.iter().copied().collect() } else { vec![pick] };
+    let picks: Vec<(KeyChannel, i32)> = if app.keys.picks.contains(&pick) {
+        app.keys.picks.iter().copied().collect()
+    } else {
+        vec![pick]
+    };
     for it in Interpolation::ALL {
         if ui.button(it.title()).clicked() {
             set_interpolation(app, id, &picks, it);
@@ -194,18 +267,42 @@ fn key_menu(ui: &mut Ui, app: &mut BrickMotionApp, id: ObjectId, pick: (KeyChann
         }
     }
     ui.separator();
-    if ui.button(if picks.len() == 1 { "Delete Key" } else { "Delete Keys" }).clicked() {
+    if ui
+        .button(if picks.len() == 1 {
+            "Delete Key"
+        } else {
+            "Delete Keys"
+        })
+        .clicked()
+    {
         remove(app, id, &picks);
         ui.close();
     }
 }
 
 fn keys_of(app: &BrickMotionApp, id: ObjectId, picks: &[(KeyChannel, i32)]) -> Vec<Keyframe> {
-    app.keys.object(id).map_or_else(Vec::new, |o| o.keys.iter().filter(|k| picks.contains(&(k.channel, k.frame))).copied().collect())
+    app.keys.object(id).map_or_else(Vec::new, |o| {
+        o.keys
+            .iter()
+            .filter(|k| picks.contains(&(k.channel, k.frame)))
+            .copied()
+            .collect()
+    })
 }
 
-pub fn set_interpolation(app: &mut BrickMotionApp, id: ObjectId, picks: &[(KeyChannel, i32)], it: Interpolation) {
-    let keys: Vec<Keyframe> = keys_of(app, id, picks).into_iter().map(|k| Keyframe { interpolation: it, ..k }).collect();
+pub fn set_interpolation(
+    app: &mut BrickMotionApp,
+    id: ObjectId,
+    picks: &[(KeyChannel, i32)],
+    it: Interpolation,
+) {
+    let keys: Vec<Keyframe> = keys_of(app, id, picks)
+        .into_iter()
+        .map(|k| Keyframe {
+            interpolation: it,
+            ..k
+        })
+        .collect();
     if keys.is_empty() {
         return;
     }
@@ -233,7 +330,12 @@ pub fn delete_picks(app: &mut BrickMotionApp) {
 
 /// How far picked keys may move and stay in the scene.
 pub fn limits(app: &BrickMotionApp, picks: &[(KeyChannel, i32)]) -> (i32, i32) {
-    let (Some(lo), Some(hi)) = (picks.iter().map(|p| p.1).min(), picks.iter().map(|p| p.1).max()) else { return (0, 0) };
+    let (Some(lo), Some(hi)) = (
+        picks.iter().map(|p| p.1).min(),
+        picks.iter().map(|p| p.1).max(),
+    ) else {
+        return (0, 0);
+    };
     bm::keys::key_offset_limits(app.transport.key_scene, lo, hi)
 }
 

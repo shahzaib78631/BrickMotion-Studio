@@ -59,7 +59,24 @@ pub fn menu_model() -> Vec<MenuSection> {
                 C("app.quit"),
             ],
         },
-        MenuSection { title: "File", items: vec![C("file.new"), C("file.open"), Recent, C("file.import_inventory"), Sep, C("file.save"), C("file.save_as"), Sep, C("file.export_movie"), C("file.export_still"), C("file.export_submodels"), C("file.export_ldraw"), C("file.export_plan")] },
+        MenuSection {
+            title: "File",
+            items: vec![
+                C("file.new"),
+                C("file.open"),
+                Recent,
+                C("file.import_inventory"),
+                Sep,
+                C("file.save"),
+                C("file.save_as"),
+                Sep,
+                C("file.export_movie"),
+                C("file.export_still"),
+                C("file.export_submodels"),
+                C("file.export_ldraw"),
+                C("file.export_plan"),
+            ],
+        },
         MenuSection {
             title: "Edit",
             items: vec![
@@ -139,7 +156,28 @@ pub fn menu_model() -> Vec<MenuSection> {
         },
         MenuSection {
             title: "View",
-            items: vec![C("view.fit"), C("view.home"), C("view.frame_selection"), Sep, C("view.front"), C("view.back"), C("view.left"), C("view.right"), C("view.top"), C("view.bottom"), Sep, C("view.staged_parts"), C("view.orthographic"), Sep, C("view.look"), C("view.joints"), Sep, C("view.timeline"), Sep, C("view.record")],
+            items: vec![
+                C("view.fit"),
+                C("view.home"),
+                C("view.frame_selection"),
+                Sep,
+                C("view.front"),
+                C("view.back"),
+                C("view.left"),
+                C("view.right"),
+                C("view.top"),
+                C("view.bottom"),
+                Sep,
+                C("view.staged_parts"),
+                C("view.orthographic"),
+                Sep,
+                C("view.look"),
+                C("view.joints"),
+                Sep,
+                C("view.timeline"),
+                Sep,
+                C("view.record"),
+            ],
         },
         MenuSection {
             title: "Window",
@@ -154,7 +192,10 @@ pub fn menu_model() -> Vec<MenuSection> {
                 S(SystemItem::BringAllToFront),
             ],
         },
-        MenuSection { title: "Help", items: vec![C("help.guide"), Sep, C("help.shortcuts"), C("view.palette")] },
+        MenuSection {
+            title: "Help",
+            items: vec![C("help.guide"), Sep, C("help.shortcuts"), C("view.palette")],
+        },
     ]
 }
 
@@ -225,7 +266,8 @@ impl MenuBar {
                 let _ = match e {
                     MenuEntry::Command(id) => {
                         let c = find(id).expect("menu commands are registered");
-                        let item = MenuItem::with_id(c.id, c.title, true, c.keys.and_then(accelerator));
+                        let item =
+                            MenuItem::with_id(c.id, c.title, true, c.keys.and_then(accelerator));
                         let r = sub.append(&item);
                         items.push((c, item, c.title.to_owned(), true));
                         r
@@ -244,7 +286,14 @@ impl MenuBar {
             let _ = menu.append(&sub);
         }
         menu.init_for_nsapp();
-        MenuBar { _menu: menu, items, recent, recent_items: Vec::new(), recent_shown: None, events }
+        MenuBar {
+            _menu: menu,
+            items,
+            recent,
+            recent_items: Vec::new(),
+            recent_shown: None,
+            events,
+        }
     }
 
     /// Brings titles, enabled states and Open Recent up to date; touches only what changed.
@@ -260,17 +309,35 @@ impl MenuBar {
                 *shown_on = on;
             }
         }
-        let now: Vec<std::path::PathBuf> = recents.existing().into_iter().map(|p| p.to_path_buf()).collect();
+        let now: Vec<std::path::PathBuf> = recents
+            .existing()
+            .into_iter()
+            .map(|p| p.to_path_buf())
+            .collect();
         if self.recent_shown.as_ref() != Some(&now) {
             for old in self.recent_items.drain(..) {
                 let _ = self.recent.remove(old.as_ref());
             }
             for (i, p) in now.iter().enumerate() {
-                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                self.recent_items.push(Box::new(MenuItem::with_id(format!("{RECENT_PREFIX}{i}"), name, true, None)));
+                let name = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                self.recent_items.push(Box::new(MenuItem::with_id(
+                    format!("{RECENT_PREFIX}{i}"),
+                    name,
+                    true,
+                    None,
+                )));
             }
-            self.recent_items.push(Box::new(PredefinedMenuItem::separator()));
-            self.recent_items.push(Box::new(MenuItem::with_id(RECENT_CLEAR, "Clear Menu", !now.is_empty(), None)));
+            self.recent_items
+                .push(Box::new(PredefinedMenuItem::separator()));
+            self.recent_items.push(Box::new(MenuItem::with_id(
+                RECENT_CLEAR,
+                "Clear Menu",
+                !now.is_empty(),
+                None,
+            )));
             for item in &self.recent_items {
                 let _ = self.recent.append(item.as_ref());
             }
@@ -323,7 +390,17 @@ mod tests {
     use crate::commands::{Menu, find, registry};
 
     fn ids(section: &MenuSection) -> Vec<&'static str> {
-        section.items.iter().filter_map(|e| if let MenuEntry::Command(id) = e { Some(*id) } else { None }).collect()
+        section
+            .items
+            .iter()
+            .filter_map(|e| {
+                if let MenuEntry::Command(id) = e {
+                    Some(*id)
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     #[test]
@@ -339,7 +416,12 @@ mod tests {
     fn every_menu_command_in_model() {
         let all: Vec<&str> = menu_model().iter().flat_map(ids).collect();
         for c in registry().iter().filter(|c| c.menu != Menu::None) {
-            assert_eq!(all.iter().filter(|id| **id == c.id).count(), 1, "{} appears once", c.id);
+            assert_eq!(
+                all.iter().filter(|id| **id == c.id).count(),
+                1,
+                "{} appears once",
+                c.id
+            );
         }
         for id in &all {
             assert_ne!(find(id).unwrap().menu, Menu::None, "{id} has a menu");
@@ -350,14 +432,60 @@ mod tests {
     fn edit_menu_order() {
         let m = menu_model();
         let titles: Vec<&str> = m.iter().map(|s| s.title).collect();
-        assert_eq!(titles, ["BrickMotion", "File", "Edit", "Model", "Steps", "View", "Window", "Help"]);
-        assert!(m[6].items.contains(&MenuEntry::Command("output.render_queue")), "Window › Render Queue");
-        assert_eq!(m[7].items, vec![MenuEntry::Command("help.guide"), MenuEntry::Separator, MenuEntry::Command("help.shortcuts"), MenuEntry::Command("view.palette")]);
-        assert_eq!(m[0].items[..3], [MenuEntry::Command("app.about"), MenuEntry::Separator, MenuEntry::Command("app.settings")], "About, then Settings…");
-        for id in ["model.make_submodel", "model.extract", "model.make_unique", "model.new_submodel", "model.group", "model.ungroup"] {
+        assert_eq!(
+            titles,
+            [
+                "BrickMotion",
+                "File",
+                "Edit",
+                "Model",
+                "Steps",
+                "View",
+                "Window",
+                "Help"
+            ]
+        );
+        assert!(
+            m[6].items
+                .contains(&MenuEntry::Command("output.render_queue")),
+            "Window › Render Queue"
+        );
+        assert_eq!(
+            m[7].items,
+            vec![
+                MenuEntry::Command("help.guide"),
+                MenuEntry::Separator,
+                MenuEntry::Command("help.shortcuts"),
+                MenuEntry::Command("view.palette")
+            ]
+        );
+        assert_eq!(
+            m[0].items[..3],
+            [
+                MenuEntry::Command("app.about"),
+                MenuEntry::Separator,
+                MenuEntry::Command("app.settings")
+            ],
+            "About, then Settings…"
+        );
+        for id in [
+            "model.make_submodel",
+            "model.extract",
+            "model.make_unique",
+            "model.new_submodel",
+            "model.group",
+            "model.ungroup",
+        ] {
             assert!(m[3].items.contains(&MenuEntry::Command(id)), "Model › {id}");
         }
-        for id in ["step.edit", "step.split", "step.merge", "step.play_to_end", "step.appearance_exploded", "model.to_step"] {
+        for id in [
+            "step.edit",
+            "step.split",
+            "step.merge",
+            "step.play_to_end",
+            "step.appearance_exploded",
+            "model.to_step",
+        ] {
             assert!(m[4].items.contains(&MenuEntry::Command(id)), "Steps › {id}");
         }
         let edit = &m[2];
@@ -420,10 +548,18 @@ mod tests {
 
     #[test]
     fn text_editing_keys_go_to_the_field() {
-        let typing = Ctx { text_focus: true, pieces: 3, can_undo: true, ..Default::default() };
+        let typing = Ctx {
+            text_focus: true,
+            pieces: 3,
+            can_undo: true,
+            ..Default::default()
+        };
         assert!(!menu_enabled(find("edit.select_all").unwrap(), &typing));
         assert!(!menu_enabled(find("edit.undo").unwrap(), &typing));
-        let idle = Ctx { text_focus: false, ..typing };
+        let idle = Ctx {
+            text_focus: false,
+            ..typing
+        };
         assert!(menu_enabled(find("edit.select_all").unwrap(), &idle));
     }
 }

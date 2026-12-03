@@ -3,7 +3,10 @@
 use std::time::{Duration, Instant};
 
 use bm::library::{PartMatch, common_parts, library_parts, part_categories};
-use egui::{Color32, FontId, Frame, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use egui::{
+    Color32, FontId, Frame, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui,
+    WidgetInfo, pos2, vec2,
+};
 
 use super::caption;
 use crate::BrickMotionApp;
@@ -71,8 +74,12 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
     let colour = app.edit.colour;
     let colors = app.colors();
     let color_info = colors.iter().find(|c| c.code == colour);
-    let swatch = color_info.map(|c| Color32::from_rgb(c.rgb[0], c.rgb[1], c.rgb[2])).unwrap_or(Color32::from_rgb(0xa0, 0xa5, 0xa9)); // data colour
-    let color_name = color_info.map(|c| c.name.as_str()).unwrap_or("Light Bluish Gray");
+    let swatch = color_info
+        .map(|c| Color32::from_rgb(c.rgb[0], c.rgb[1], c.rgb[2]))
+        .unwrap_or(Color32::from_rgb(0xa0, 0xa5, 0xa9)); // data colour
+    let color_name = color_info
+        .map(|c| c.name.as_str())
+        .unwrap_or("Light Bluish Gray");
 
     // Top controls: new-part colour chip + category selector.
     ui.horizontal(|ui| {
@@ -81,17 +88,45 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
         // Colour chip button.
         let chip_w = 112.0;
         let (cr, cresp) = ui.allocate_exact_size(vec2(chip_w, 24.0), Sense::click());
-        cresp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, format!("New part colour: {color_name}")));
+        cresp.widget_info(|| {
+            WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                format!("New part colour: {color_name}"),
+            )
+        });
         let fill = if cresp.hovered() { t.bg3 } else { t.bg1 };
-        ui.painter().rect(cr, 5.0, fill, Stroke::new(1.0, t.border), StrokeKind::Inside);
+        ui.painter().rect(
+            cr,
+            5.0,
+            fill,
+            Stroke::new(1.0, t.border),
+            StrokeKind::Inside,
+        );
         let sw = Rect::from_center_size(pos2(cr.left() + 12.0, cr.center().y), vec2(12.0, 12.0));
-        ui.painter().rect(sw, 3.0, swatch, Stroke::new(1.0, t.border2), StrokeKind::Inside);
-        let galley = ui.painter().layout_no_wrap(color_name.to_owned(), FontId::proportional(11.5), t.text1);
-        let text_clip = Rect::from_min_max(pos2(sw.right() + 5.0, cr.top()), pos2(cr.right() - 6.0, cr.bottom()));
-        ui.painter()
-            .with_clip_rect(text_clip)
-            .galley(pos2(text_clip.left(), cr.center().y - galley.size().y / 2.0), galley, t.text1);
-        if cresp.on_hover_text(format!("New part colour: {color_name} ({colour})")).clicked() {
+        ui.painter().rect(
+            sw,
+            3.0,
+            swatch,
+            Stroke::new(1.0, t.border2),
+            StrokeKind::Inside,
+        );
+        let galley =
+            ui.painter()
+                .layout_no_wrap(color_name.to_owned(), FontId::proportional(11.5), t.text1);
+        let text_clip = Rect::from_min_max(
+            pos2(sw.right() + 5.0, cr.top()),
+            pos2(cr.right() - 6.0, cr.bottom()),
+        );
+        ui.painter().with_clip_rect(text_clip).galley(
+            pos2(text_clip.left(), cr.center().y - galley.size().y / 2.0),
+            galley,
+            t.text1,
+        );
+        if cresp
+            .on_hover_text(format!("New part colour: {color_name} ({colour})"))
+            .clicked()
+        {
             app.swatches.open(super::swatches::Target::NewParts);
         }
 
@@ -126,13 +161,21 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
             .history
             .recent_parts()
             .into_iter()
-            .map(|e| PartMatch { name: e.name.clone(), description: e.description.clone(), category: e.category.clone() })
+            .map(|e| PartMatch {
+                name: e.name.clone(),
+                description: e.description.clone(),
+                category: e.category.clone(),
+            })
             .collect();
         let frequent: Vec<PartMatch> = app
             .history
             .frequent_parts()
             .into_iter()
-            .map(|e| PartMatch { name: e.name.clone(), description: e.description.clone(), category: e.category.clone() })
+            .map(|e| PartMatch {
+                name: e.name.clone(),
+                description: e.description.clone(),
+                category: e.category.clone(),
+            })
             .collect();
         let common: Vec<PartMatch> = app.library.common().to_vec();
 
@@ -142,20 +185,24 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
             .max_height(list_h)
             .auto_shrink([false, !pinned_h])
             .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            for (heading, items) in [("Recent", recent.as_slice()), ("Frequent", frequent.as_slice()), ("Common", common.as_slice())] {
-                if items.is_empty() {
-                    continue;
-                }
-                ui.label(caption(heading, &t));
-                for chunk in items.chunks(cols) {
-                    if let Some(p) = tile_row(ui, app, chunk, colour) {
-                        picked = Some(p);
+                ui.spacing_mut().item_spacing.y = 6.0;
+                for (heading, items) in [
+                    ("Recent", recent.as_slice()),
+                    ("Frequent", frequent.as_slice()),
+                    ("Common", common.as_slice()),
+                ] {
+                    if items.is_empty() {
+                        continue;
                     }
+                    ui.label(caption(heading, &t));
+                    for chunk in items.chunks(cols) {
+                        if let Some(p) = tile_row(ui, app, chunk, colour) {
+                            picked = Some(p);
+                        }
+                    }
+                    ui.add_space(2.0);
                 }
-                ui.add_space(2.0);
-            }
-        });
+            });
     } else {
         app.library.sync_results(&query);
         let results: Vec<PartMatch> = app.library.results.clone();
@@ -191,7 +238,12 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
     app.library.last_show = t0.elapsed();
 }
 
-fn tile_row(ui: &mut Ui, app: &mut BrickMotionApp, items: &[PartMatch], colour: i32) -> Option<PartMatch> {
+fn tile_row(
+    ui: &mut Ui,
+    app: &mut BrickMotionApp,
+    items: &[PartMatch],
+    colour: i32,
+) -> Option<PartMatch> {
     let mut picked = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
@@ -235,12 +287,19 @@ pub fn part_tile(ui: &mut Ui, app: &mut BrickMotionApp, part: &PartMatch, colour
     let img_rect = Rect::from_min_size(rect.min, vec2(TILE_W, TILE_W));
     let bg = if resp.hovered() { t.bg3 } else { t.bg1 };
     let border = if resp.hovered() { t.accent } else { t.border };
-    ui.painter().rect(img_rect, 6.0, bg, Stroke::new(1.0, border), StrokeKind::Inside);
+    ui.painter().rect(
+        img_rect,
+        6.0,
+        bg,
+        Stroke::new(1.0, border),
+        StrokeKind::Inside,
+    );
 
     match app.previews.get(ui.ctx(), &part.name, colour) {
         Preview::Ready(tex) => {
             let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-            ui.painter().image(tex.id(), img_rect.shrink(3.0), uv, crate::theme::NO_TINT);
+            ui.painter()
+                .image(tex.id(), img_rect.shrink(3.0), uv, crate::theme::NO_TINT);
         }
         Preview::Pending => {
             icons::paint(ui, Icon::Brick, img_rect.shrink(20.0), 20.0, t.text3);
@@ -251,11 +310,17 @@ pub fn part_tile(ui: &mut Ui, app: &mut BrickMotionApp, part: &PartMatch, colour
     }
 
     let label_rect = Rect::from_min_max(pos2(rect.left(), img_rect.bottom() + 2.0), rect.max);
-    let galley = ui.painter().layout_no_wrap(short.to_owned(), FontId::proportional(11.0), if resp.hovered() { t.text1 } else { t.text2 });
+    let galley = ui.painter().layout_no_wrap(
+        short.to_owned(),
+        FontId::proportional(11.0),
+        if resp.hovered() { t.text1 } else { t.text2 },
+    );
     let lx = (label_rect.center().x - galley.size().x / 2.0).max(label_rect.left());
-    ui.painter()
-        .with_clip_rect(label_rect)
-        .galley(pos2(lx, label_rect.center().y - galley.size().y / 2.0), galley, t.text2);
+    ui.painter().with_clip_rect(label_rect).galley(
+        pos2(lx, label_rect.center().y - galley.size().y / 2.0),
+        galley,
+        t.text2,
+    );
 
     let resp = resp.on_hover_ui(|ui| {
         Frame::NONE.inner_margin(Margin::same(2)).show(ui, |ui| {
@@ -264,7 +329,11 @@ pub fn part_tile(ui: &mut Ui, app: &mut BrickMotionApp, part: &PartMatch, colour
             ui.horizontal(|ui| {
                 ui.label(RichText::new(&part.name).size(11.0).color(t.text3));
                 if !part.category.is_empty() {
-                    ui.label(RichText::new(format!("· {}", part.category)).size(11.0).color(t.text3));
+                    ui.label(
+                        RichText::new(format!("· {}", part.category))
+                            .size(11.0)
+                            .color(t.text3),
+                    );
                 }
             });
         });

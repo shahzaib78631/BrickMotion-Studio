@@ -3,11 +3,14 @@
 //! file will show, at the chosen shape.
 use std::time::{Duration, Instant};
 
-use bm::export::{FilmCamera, FrameShape, MovieCamera, MovieResolution, MovieSource, ViewAngles, movie_size, still_size};
+use bm::export::{
+    FilmCamera, FrameShape, MovieCamera, MovieResolution, MovieSource, ViewAngles, movie_size,
+    still_size,
+};
 use egui::{Align2, FontId, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 
-use crate::{BrickMotionApp, theme};
 use crate::chrome::{export_movie, export_still, float_panel, ribbon};
+use crate::{BrickMotionApp, theme};
 
 /// Room the Browser and the export panel take beside the frame, and the view bar under it.
 const SIDE: f32 = 360.0;
@@ -63,7 +66,10 @@ impl OutputFrame {
 
     fn without_room(&self, mut a: ViewAngles) -> ViewAngles {
         if self.shot.is_some() && a.present {
-            a.fov_deg = 2.0 * ((a.fov_deg.to_radians() / 2.0).tan() * self.share).atan().to_degrees();
+            a.fov_deg = 2.0
+                * ((a.fov_deg.to_radians() / 2.0).tan() * self.share)
+                    .atan()
+                    .to_degrees();
         }
         a
     }
@@ -73,7 +79,10 @@ impl OutputFrame {
 /// bar, so the frame is never behind them.
 pub fn clear_area(all: Rect, timeline: f32) -> Rect {
     let top = all.top() + ribbon::SPACE;
-    Rect::from_min_max(pos2(all.left(), top), pos2(all.right(), (all.bottom() - timeline - BAR).max(top + 80.0)))
+    Rect::from_min_max(
+        pos2(all.left(), top),
+        pos2(all.right(), (all.bottom() - timeline - BAR).max(top + 80.0)),
+    )
 }
 
 /// The frame of `aspect`, centred in the view, between the panels at its sides.
@@ -84,7 +93,9 @@ pub fn frame_rect(view: Rect, aspect: f64) -> Rect {
     Rect::from_center_size(view.center(), vec2(h * aspect as f32, h))
 }
 
-fn wanted(app: &mut BrickMotionApp) -> Option<(FilmCamera, FrameShape, (i32, i32), ViewAngles, String)> {
+fn wanted(
+    app: &mut BrickMotionApp,
+) -> Option<(FilmCamera, FrameShape, (i32, i32), ViewAngles, String)> {
     if app.movie.open {
         // Submodel videos film another model than the one shown.
         if !app.movie.targets.is_empty() {
@@ -98,14 +109,34 @@ fn wanted(app: &mut BrickMotionApp) -> Option<(FilmCamera, FrameShape, (i32, i32
             (_, MovieCamera::Viewport) => FilmCamera::Angle,
             (_, MovieCamera::Saved) => FilmCamera::Saved,
         };
-        let angles = if c.camera == MovieCamera::Viewport { c.angles } else { ViewAngles::default() };
-        return Some((camera, c.shape, movie_size(c.shape, MovieResolution::Standard), angles, c.scene_camera_id));
+        let angles = if c.camera == MovieCamera::Viewport {
+            c.angles
+        } else {
+            ViewAngles::default()
+        };
+        return Some((
+            camera,
+            c.shape,
+            movie_size(c.shape, MovieResolution::Standard),
+            angles,
+            c.scene_camera_id,
+        ));
     }
     if app.still.open {
         let c = export_still::choice(app);
-        let mut angles = if c.viewport_angle { c.angles } else { ViewAngles::default() };
+        let mut angles = if c.viewport_angle {
+            c.angles
+        } else {
+            ViewAngles::default()
+        };
         angles.orthographic = false; // stills are always in perspective
-        return Some((FilmCamera::Still, c.shape, still_size(c.shape, false), angles, String::new()));
+        return Some((
+            FilmCamera::Still,
+            c.shape,
+            still_size(c.shape, false),
+            angles,
+            String::new(),
+        ));
     }
     None
 }
@@ -130,15 +161,41 @@ pub fn sync(ui: &Ui, app: &mut BrickMotionApp, all: Rect, timeline: f32) -> Rect
     let generation = app.doc.session().generation();
     let keyframes = app.transport.clock() == crate::transport::Clock::Keyframes;
     let planned = app.transport.version.unwrap_or(0);
-    let shot = Shot { camera, aspect, angles, scene_camera, generation, keyframes, planned };
+    let shot = Shot {
+        camera,
+        aspect,
+        angles,
+        scene_camera,
+        generation,
+        keyframes,
+        planned,
+    };
     let held = ui.input(|i| i.pointer.any_down());
-    let movable = matches!(camera, FilmCamera::Angle | FilmCamera::Still | FilmCamera::Turntable) && angles.present;
+    let movable = matches!(
+        camera,
+        FilmCamera::Angle | FilmCamera::Still | FilmCamera::Turntable
+    ) && angles.present;
     let f = &mut app.output_frame;
     // Another shape is framed afresh.
-    let reshaped = f.shot.as_ref().is_some_and(|s| (s.aspect - aspect).abs() > 1e-6);
-    let shot = if reshaped { Shot { angles: ViewAngles { framed: false, ..angles }, ..shot } } else { shot };
+    let reshaped = f
+        .shot
+        .as_ref()
+        .is_some_and(|s| (s.aspect - aspect).abs() > 1e-6);
+    let shot = if reshaped {
+        Shot {
+            angles: ViewAngles {
+                framed: false,
+                ..angles
+            },
+            ..shot
+        }
+    } else {
+        shot
+    };
     let angles = shot.angles;
-    let Some(vp) = app.doc.viewport() else { return all };
+    let Some(vp) = app.doc.viewport() else {
+        return all;
+    };
 
     // Turning the view picks the shot: once it rests, the export takes it, zoom and pan included.
     // The other cameras decide for themselves, so a fixed one goes back to where it films from.
@@ -159,8 +216,17 @@ pub fn sync(ui: &Ui, app: &mut BrickMotionApp, all: Rect, timeline: f32) -> Rect
             again = !matches!(camera, FilmCamera::Director | FilmCamera::Track);
             if movable && again {
                 let a = bm::export::view_angles(now);
-                let view = ViewAngles { yaw_deg: a.yaw_deg, pitch_deg: a.pitch_deg, target: a.target, distance: a.distance, ..angles };
-                taken = Some(ViewAngles { framed: true, ..view });
+                let view = ViewAngles {
+                    yaw_deg: a.yaw_deg,
+                    pitch_deg: a.pitch_deg,
+                    target: a.target,
+                    distance: a.distance,
+                    ..angles
+                };
+                taken = Some(ViewAngles {
+                    framed: true,
+                    ..view
+                });
             }
         }
     }
@@ -180,9 +246,16 @@ pub fn sync(ui: &Ui, app: &mut BrickMotionApp, all: Rect, timeline: f32) -> Rect
     }
     f.rect = Some(rect);
     f.label = shape.title().to_owned();
-    let kept = if app.movie.open { &mut app.movie.angles } else { &mut app.still.angles };
+    let kept = if app.movie.open {
+        &mut app.movie.angles
+    } else {
+        &mut app.still.angles
+    };
     if let Some(a) = taken {
-        *kept = ViewAngles { orthographic: kept.orthographic, ..a };
+        *kept = ViewAngles {
+            orthographic: kept.orthographic,
+            ..a
+        };
     } else if reshaped {
         kept.framed = false;
     }
@@ -191,7 +264,9 @@ pub fn sync(ui: &Ui, app: &mut BrickMotionApp, all: Rect, timeline: f32) -> Rect
 
 /// Dims what the output leaves out and outlines the rest, over the picture and under the chrome.
 pub fn paint(ui: &Ui, app: &BrickMotionApp, view: Rect) {
-    let Some(r) = app.output_frame.rect else { return };
+    let Some(r) = app.output_frame.rect else {
+        return;
+    };
     let p = ui.painter();
     let shade = theme::OUTPUT_SHADE;
     for part in [
@@ -202,6 +277,17 @@ pub fn paint(ui: &Ui, app: &BrickMotionApp, view: Rect) {
     ] {
         p.rect_filled(part, 0.0, shade);
     }
-    p.rect_stroke(r, 0.0, Stroke::new(1.0, theme::OUTPUT_LINE), StrokeKind::Outside);
-    p.text(r.left_top() + vec2(0.0, -6.0), Align2::LEFT_BOTTOM, &app.output_frame.label, FontId::proportional(11.5), theme::OUTPUT_LINE);
+    p.rect_stroke(
+        r,
+        0.0,
+        Stroke::new(1.0, theme::OUTPUT_LINE),
+        StrokeKind::Outside,
+    );
+    p.text(
+        r.left_top() + vec2(0.0, -6.0),
+        Align2::LEFT_BOTTOM,
+        &app.output_frame.label,
+        FontId::proportional(11.5),
+        theme::OUTPUT_LINE,
+    );
 }

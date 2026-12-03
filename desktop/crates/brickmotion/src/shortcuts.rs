@@ -5,8 +5,10 @@ use crate::commands::{Shortcut, registry, run};
 /// Every command's shortcut, most modifiers first: egui ignores extra ⇧ and ⌥ when matching, so
 /// ⇧⌘Z must be taken before ⌘Z sees it.
 fn ordered() -> Vec<(Shortcut, &'static str)> {
-    let mut list: Vec<(Shortcut, &'static str)> =
-        registry().iter().filter_map(|c| Some((Shortcut::parse(c.keys?)?, c.id))).collect();
+    let mut list: Vec<(Shortcut, &'static str)> = registry()
+        .iter()
+        .filter_map(|c| Some((Shortcut::parse(c.keys?)?, c.id)))
+        .collect();
     list.sort_by_key(|(s, _)| std::cmp::Reverse(s.specificity()));
     list
 }
@@ -29,7 +31,10 @@ pub fn handle(app: &mut BrickMotionApp, ctx: &egui::Context) {
         || crate::chrome::transform::editing(ctx);
 
     // Esc during a waiting-part floor drag puts the part back without saving.
-    if !typing && app.viewport.is_waiting_drag() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+    if !typing
+        && app.viewport.is_waiting_drag()
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
         app.viewport.cancel_waiting_drag(&mut app.doc);
         return;
     }

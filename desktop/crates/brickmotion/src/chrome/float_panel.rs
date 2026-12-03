@@ -3,7 +3,10 @@
 //! close it. Each panel keeps its place and fold for the session.
 use std::collections::HashMap;
 
-use egui::{Align2, Area, Color32, FontId, Frame, Id, Margin, Order, Rect, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2};
+use egui::{
+    Align2, Area, Color32, FontId, Frame, Id, Margin, Order, Rect, Sense, Stroke, Ui, Vec2,
+    WidgetInfo, pos2, vec2,
+};
 
 use super::{float_frame, icon_button};
 use crate::BrickMotionApp;
@@ -64,7 +67,13 @@ pub fn draw_header(
 
     let mut left_x = rect.left() + 8.0;
     // Drag grip always sits first so every panel feels consistently movable.
-    icons::paint(ui, Icon::Grip, Rect::from_center_size(pos2(left_x + 7.0, y), Vec2::splat(14.0)), 14.0, t.text3);
+    icons::paint(
+        ui,
+        Icon::Grip,
+        Rect::from_center_size(pos2(left_x + 7.0, y), Vec2::splat(14.0)),
+        14.0,
+        t.text3,
+    );
     left_x += 18.0;
 
     // Optional `<` Back button (placed cleanly inside a child Ui so it doesn't interfere with drag).
@@ -72,7 +81,18 @@ pub fn draw_header(
     if let Some(back_lbl) = spec.back_label {
         let back_rect = Rect::from_center_size(pos2(left_x + 12.0, y), vec2(24.0, 24.0));
         let mut back_ui = ui.new_child(egui::UiBuilder::new().max_rect(back_rect));
-        if super::icon_button_tip(&mut back_ui, t, Icon::Back, back_lbl, back_lbl, true, false, 24.0).clicked() {
+        if super::icon_button_tip(
+            &mut back_ui,
+            t,
+            Icon::Back,
+            back_lbl,
+            back_lbl,
+            true,
+            false,
+            24.0,
+        )
+        .clicked()
+        {
             out.back = true;
         }
         left_x += 28.0;
@@ -80,41 +100,92 @@ pub fn draw_header(
     }
 
     // Drag region covers the title/icon area (and grip when there is no back button).
-    let drag_rect = Rect::from_min_max(pos2(drag_start_x, rect.top()), pos2((rect.right() - right_w).max(drag_start_x + 24.0), rect.bottom()));
-    let drag = ui.interact(drag_rect, Id::unique(("panel_header_grip", spec.id_salt)), Sense::drag());
-    drag.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, format!("Move {}", spec.title)));
+    let drag_rect = Rect::from_min_max(
+        pos2(drag_start_x, rect.top()),
+        pos2(
+            (rect.right() - right_w).max(drag_start_x + 24.0),
+            rect.bottom(),
+        ),
+    );
+    let drag = ui.interact(
+        drag_rect,
+        Id::unique(("panel_header_grip", spec.id_salt)),
+        Sense::drag(),
+    );
+    drag.widget_info(|| {
+        WidgetInfo::labeled(egui::Role::Button, true, format!("Move {}", spec.title))
+    });
     if drag.dragged() {
         out.moved += drag.drag_delta();
     }
     if drag.hovered() || drag.dragged() {
-        ui.ctx().set_cursor_icon(if drag.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+        ui.ctx().set_cursor_icon(if drag.dragged() {
+            egui::CursorIcon::Grabbing
+        } else {
+            egui::CursorIcon::Grab
+        });
     }
     // If a back button sits to the right of the grip, also allow dragging directly on the grip dots.
     if spec.back_label.is_some() {
         let grip_r = Rect::from_min_max(rect.min, pos2(rect.left() + 24.0, rect.bottom()));
-        let gdrag = ui.interact(grip_r, Id::unique(("panel_header_grip_dots", spec.id_salt)), Sense::drag());
+        let gdrag = ui.interact(
+            grip_r,
+            Id::unique(("panel_header_grip_dots", spec.id_salt)),
+            Sense::drag(),
+        );
         if gdrag.dragged() {
             out.moved += gdrag.drag_delta();
         }
         if gdrag.hovered() || gdrag.dragged() {
-            ui.ctx().set_cursor_icon(if gdrag.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+            ui.ctx().set_cursor_icon(if gdrag.dragged() {
+                egui::CursorIcon::Grabbing
+            } else {
+                egui::CursorIcon::Grab
+            });
         }
     }
 
     // Panel icon + crisp title + optional muted subtitle.
-    icons::paint(ui, spec.icon, Rect::from_center_size(pos2(left_x + 8.0, y), Vec2::splat(15.0)), 15.0, t.text2);
+    icons::paint(
+        ui,
+        spec.icon,
+        Rect::from_center_size(pos2(left_x + 8.0, y), Vec2::splat(15.0)),
+        15.0,
+        t.text2,
+    );
     left_x += 22.0;
-    let text_clip = Rect::from_min_max(pos2(left_x, rect.top()), pos2((rect.right() - right_w - 4.0).max(left_x + 12.0), rect.bottom()));
+    let text_clip = Rect::from_min_max(
+        pos2(left_x, rect.top()),
+        pos2(
+            (rect.right() - right_w - 4.0).max(left_x + 12.0),
+            rect.bottom(),
+        ),
+    );
     let tp = ui.painter().with_clip_rect(text_clip);
-    let title_r = tp.text(pos2(left_x, y), Align2::LEFT_CENTER, spec.title, FontId::proportional(13.0), t.text1);
+    let title_r = tp.text(
+        pos2(left_x, y),
+        Align2::LEFT_CENTER,
+        spec.title,
+        FontId::proportional(13.0),
+        t.text1,
+    );
     if !spec.subtitle.is_empty() && title_r.right() + 10.0 < text_clip.right() {
-        tp.text(pos2(title_r.right() + 8.0, y), Align2::LEFT_CENTER, spec.subtitle, FontId::proportional(11.5), t.text3);
+        tp.text(
+            pos2(title_r.right() + 8.0, y),
+            Align2::LEFT_CENTER,
+            spec.subtitle,
+            FontId::proportional(11.5),
+            t.text3,
+        );
     }
 
     // Right-hand controls: Close (×), Collapse/Expand (^/v), then any custom extension actions.
     let mut buttons = ui.new_child(
         egui::UiBuilder::new()
-            .max_rect(Rect::from_min_max(pos2(rect.right() - right_w, rect.top()), rect.max))
+            .max_rect(Rect::from_min_max(
+                pos2(rect.right() - right_w, rect.top()),
+                rect.max,
+            ))
             .layout(egui::Layout::right_to_left(egui::Align::Center)),
     );
     buttons.spacing_mut().item_spacing.x = 2.0;
@@ -133,7 +204,8 @@ pub fn draw_header(
     extra_actions(&mut buttons);
 
     if !spec.folded {
-        ui.painter().hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, t.border));
+        ui.painter()
+            .hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, t.border));
     }
     out
 }
@@ -244,7 +316,10 @@ pub fn show(
 ) -> Outcome {
     let t = app.theme;
     let place = app.panels.places.get(&kind).copied().unwrap_or_default();
-    let anchor = pos2(area.right() - GAP - WIDTH, area.top() + super::navigator::CLEARANCE);
+    let anchor = pos2(
+        area.right() - GAP - WIDTH,
+        area.top() + super::navigator::CLEARANCE,
+    );
     let pos = match place.offset {
         Some(off) => anchor + off,
         None => pos2(area.right() - GAP - WIDTH, *next_top),
@@ -263,16 +338,41 @@ pub fn show(
                 ui.set_width(WIDTH);
                 ui.set_max_height(max_h);
                 ui.spacing_mut().item_spacing.y = 0.0;
-                let resp = ui.interact(ui.max_rect(), Id::unique(("float_panel_body", kind)), Sense::hover());
-                resp.widget_info(|| WidgetInfo::labeled(egui::Role::Group, true, format!("{} panel", kind.title())));
-                header(ui, &t, kind, &head, place.folded, &mut moved, &mut fold, &mut out.close);
+                let resp = ui.interact(
+                    ui.max_rect(),
+                    Id::unique(("float_panel_body", kind)),
+                    Sense::hover(),
+                );
+                resp.widget_info(|| {
+                    WidgetInfo::labeled(egui::Role::Group, true, format!("{} panel", kind.title()))
+                });
+                header(
+                    ui,
+                    &t,
+                    kind,
+                    &head,
+                    place.folded,
+                    &mut moved,
+                    &mut fold,
+                    &mut out.close,
+                );
                 if !place.folded {
-                    egui::ScrollArea::vertical().id_salt(("float_panel_scroll", kind)).auto_shrink([false, true]).show(ui, |ui| {
-                        Frame::NONE.inner_margin(Margin { left: 0, right: 0, top: 2, bottom: 10 }).show(ui, |ui| {
-                            ui.set_width(WIDTH);
-                            body(ui, app);
+                    egui::ScrollArea::vertical()
+                        .id_salt(("float_panel_scroll", kind))
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            Frame::NONE
+                                .inner_margin(Margin {
+                                    left: 0,
+                                    right: 0,
+                                    top: 2,
+                                    bottom: 10,
+                                })
+                                .show(ui, |ui| {
+                                    ui.set_width(WIDTH);
+                                    body(ui, app);
+                                });
                         });
-                    });
                 }
             });
         });
@@ -302,9 +402,17 @@ fn header(
     fold: &mut bool,
     close: &mut bool,
 ) {
-    let name = if head.title.is_empty() { kind.title() } else { head.title };
+    let name = if head.title.is_empty() {
+        kind.title()
+    } else {
+        head.title
+    };
     let close_lbl = format!("Close {}", kind.title());
-    let fold_lbl = if folded { format!("Unfold {}", kind.title()) } else { format!("Fold {}", kind.title()) };
+    let fold_lbl = if folded {
+        format!("Unfold {}", kind.title())
+    } else {
+        format!("Fold {}", kind.title())
+    };
     let out = draw_header(
         ui,
         t,
@@ -331,9 +439,21 @@ fn header(
 pub fn group_heading(ui: &mut Ui, t: &Theme, title: &str, note: &str) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
     let y = rect.bottom() - 8.0;
-    ui.painter().text(pos2(rect.left() + 16.0, y), Align2::LEFT_CENTER, title, FontId::proportional(11.5), t.text3);
+    ui.painter().text(
+        pos2(rect.left() + 16.0, y),
+        Align2::LEFT_CENTER,
+        title,
+        FontId::proportional(11.5),
+        t.text3,
+    );
     if !note.is_empty() {
-        ui.painter().text(pos2(rect.right() - 16.0, y), Align2::RIGHT_CENTER, note, FontId::proportional(11.0), t.text3);
+        ui.painter().text(
+            pos2(rect.right() - 16.0, y),
+            Align2::RIGHT_CENTER,
+            note,
+            FontId::proportional(11.0),
+            t.text3,
+        );
     }
 }
 
@@ -354,16 +474,22 @@ pub fn links(ui: &mut Ui, t: &Theme, labels: &[&str]) -> Option<usize> {
 /// A 34-px row inside an inset group, content left to right and centred.
 pub fn link_row(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     let w = ui.available_width();
-    ui.allocate_ui_with_layout(vec2(w, 34.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-        ui.set_min_size(vec2(w, 34.0));
-        ui.add_space(12.0);
-        content(ui);
-    });
+    ui.allocate_ui_with_layout(
+        vec2(w, 34.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_min_size(vec2(w, 34.0));
+            ui.add_space(12.0);
+            content(ui);
+        },
+    );
 }
 
 /// One text link.
 pub fn link(ui: &mut Ui, _t: &Theme, label: &str, color: Color32) -> egui::Response {
-    let r = ui.add(egui::Label::new(egui::RichText::new(label).size(12.5).color(color)).sense(Sense::click()));
+    let r = ui.add(
+        egui::Label::new(egui::RichText::new(label).size(12.5).color(color)).sense(Sense::click()),
+    );
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, label));
     r.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -371,14 +497,16 @@ pub fn link(ui: &mut Ui, _t: &Theme, label: &str, color: Color32) -> egui::Respo
 /// A panel's footer: a grey note on the left and one action button on the right.
 pub fn footer(ui: &mut Ui, t: &Theme, note: &str, action: &str, on_click: impl FnOnce()) {
     ui.add_space(10.0);
-    Frame::NONE.inner_margin(Margin::symmetric(16, 0)).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(note).size(11.5).color(t.text3));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if super::widgets::secondary_button(ui, t, action, true).clicked() {
-                    on_click();
-                }
+    Frame::NONE
+        .inner_margin(Margin::symmetric(16, 0))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(note).size(11.5).color(t.text3));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if super::widgets::secondary_button(ui, t, action, true).clicked() {
+                        on_click();
+                    }
+                });
             });
         });
-    });
 }

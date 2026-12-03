@@ -53,31 +53,41 @@ impl PartsState {
         for step in 0..step_count {
             for item in s.step_items(step) {
                 if item.submodel {
-                    let entry = by_sub.entry(item.name.clone()).or_insert_with(|| PartUsageRow {
-                        name: item.name.clone(),
-                        description: item.description.clone(),
-                        color: item.color,
-                        color_name: String::new(),
-                        submodel: true,
-                        pieces: Vec::new(),
-                    });
+                    let entry = by_sub
+                        .entry(item.name.clone())
+                        .or_insert_with(|| PartUsageRow {
+                            name: item.name.clone(),
+                            description: item.description.clone(),
+                            color: item.color,
+                            color_name: String::new(),
+                            submodel: true,
+                            pieces: Vec::new(),
+                        });
                     entry.pieces.extend_from_slice(&item.pieces);
                 } else {
-                    let entry = by_part.entry((item.name.clone(), item.color)).or_insert_with(|| PartUsageRow {
-                        name: item.name.clone(),
-                        description: item.description.clone(),
-                        color: item.color,
-                        color_name: item.color_name.clone(),
-                        submodel: false,
-                        pieces: Vec::new(),
-                    });
+                    let entry = by_part
+                        .entry((item.name.clone(), item.color))
+                        .or_insert_with(|| PartUsageRow {
+                            name: item.name.clone(),
+                            description: item.description.clone(),
+                            color: item.color,
+                            color_name: item.color_name.clone(),
+                            submodel: false,
+                            pieces: Vec::new(),
+                        });
                     entry.pieces.extend_from_slice(&item.pieces);
                 }
             }
         }
 
-        let mut rows: Vec<PartUsageRow> = by_part.into_values().chain(by_sub.into_values()).collect();
-        rows.sort_by(|a, b| b.pieces.len().cmp(&a.pieces.len()).then_with(|| a.name.cmp(&b.name)));
+        let mut rows: Vec<PartUsageRow> =
+            by_part.into_values().chain(by_sub.into_values()).collect();
+        rows.sort_by(|a, b| {
+            b.pieces
+                .len()
+                .cmp(&a.pieces.len())
+                .then_with(|| a.name.cmp(&b.name))
+        });
         self.rows = rows;
         self.built_for = Some(key);
     }
@@ -123,7 +133,11 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
     let mut clicked: Option<(usize, egui::Modifiers)> = None;
 
     let content_h = (shown.len() as f32 * ROW_H).max(ROW_H);
-    let scroll_h = if pinned_h { body_h } else { content_h.min(body_h) };
+    let scroll_h = if pinned_h {
+        body_h
+    } else {
+        content_h.min(body_h)
+    };
     egui::ScrollArea::vertical()
         .id_salt("parts-list")
         .min_scrolled_height(scroll_h)
@@ -138,7 +152,8 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
                 } else {
                     short_name(&row.name).to_owned()
                 };
-                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
+                let (rect, resp) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
                 let a11y = format!("{} ({})", display_name, row.pieces.len());
                 resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &a11y));
                 if resp.hovered() {
@@ -148,14 +163,21 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
                 let y = rect.center().y;
                 let left = rect.left() + 8.0;
                 if row.submodel {
-                    icons::paint(ui, Icon::Layers, Rect::from_center_size(pos2(left + 6.0, y), vec2(14.0, 14.0)), 14.0, t.accent);
+                    icons::paint(
+                        ui,
+                        Icon::Layers,
+                        Rect::from_center_size(pos2(left + 6.0, y), vec2(14.0, 14.0)),
+                        14.0,
+                        t.accent,
+                    );
                 } else {
                     let sw = colors
                         .iter()
                         .find(|c| c.code == row.color)
                         .map(|c| Color32::from_rgb(c.rgb[0], c.rgb[1], c.rgb[2])) // data colour
                         .unwrap_or(t.text3);
-                    ui.painter().circle(pos2(left + 6.0, y), 5.0, sw, Stroke::new(1.0, t.border2));
+                    ui.painter()
+                        .circle(pos2(left + 6.0, y), 5.0, sw, Stroke::new(1.0, t.border2));
                 }
 
                 let mut right = rect.right() - 8.0;
@@ -168,20 +190,41 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
                 );
                 right = count_r.left() - 6.0;
                 if row.submodel {
-                    let tag = ui.painter().text(pos2(right, y), Align2::RIGHT_CENTER, "submodel", FontId::proportional(10.5), t.text3);
+                    let tag = ui.painter().text(
+                        pos2(right, y),
+                        Align2::RIGHT_CENTER,
+                        "submodel",
+                        FontId::proportional(10.5),
+                        t.text3,
+                    );
                     right = tag.left() - 6.0;
                 }
 
                 let text_x = left + 18.0;
                 let clip = Rect::from_min_max(pos2(text_x, rect.top()), pos2(right, rect.bottom()));
-                let ng = ui.painter().layout_no_wrap(display_name, FontId::proportional(12.0), t.text1);
+                let ng =
+                    ui.painter()
+                        .layout_no_wrap(display_name, FontId::proportional(12.0), t.text1);
                 let desc_x = text_x + ng.size().x + 6.0;
-                ui.painter().with_clip_rect(clip).galley(pos2(text_x, y - ng.size().y / 2.0), ng, t.text1);
+                ui.painter().with_clip_rect(clip).galley(
+                    pos2(text_x, y - ng.size().y / 2.0),
+                    ng,
+                    t.text1,
+                );
 
                 if !row.description.is_empty() && desc_x < right {
-                    let dg = ui.painter().layout_no_wrap(row.description.clone(), FontId::proportional(11.0), t.text3);
-                    let dclip = Rect::from_min_max(pos2(desc_x, rect.top()), pos2(right, rect.bottom()));
-                    ui.painter().with_clip_rect(dclip).galley(pos2(desc_x, y - dg.size().y / 2.0), dg, t.text3);
+                    let dg = ui.painter().layout_no_wrap(
+                        row.description.clone(),
+                        FontId::proportional(11.0),
+                        t.text3,
+                    );
+                    let dclip =
+                        Rect::from_min_max(pos2(desc_x, rect.top()), pos2(right, rect.bottom()));
+                    ui.painter().with_clip_rect(dclip).galley(
+                        pos2(desc_x, y - dg.size().y / 2.0),
+                        dg,
+                        t.text3,
+                    );
                 }
 
                 if resp.clicked() {

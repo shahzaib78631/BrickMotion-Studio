@@ -1,46 +1,46 @@
 //! The window around the viewport: title bar, ribbon, floating panels and the timeline.
+pub mod about;
 pub mod assembly_planes;
 pub mod browser;
 pub mod build_settings;
+pub mod callout;
 pub mod camera_lane;
 pub mod camera_panel;
-pub mod callout;
 pub mod checks_panel;
 pub mod confirm;
 pub mod context_menu;
 pub mod dope_sheet;
-pub mod float_panel;
-pub mod joints;
-pub mod keys_panel;
-pub mod motion_panel;
-pub mod naming;
-pub mod preferences;
-pub mod about;
-pub mod home;
-pub mod keys_track;
-pub mod library;
 pub mod export_movie;
 pub mod export_still;
 pub mod fits_panel;
+pub mod float_panel;
+pub mod home;
+pub mod joints;
+pub mod keys_panel;
+pub mod keys_track;
+pub mod library;
 pub mod look_panel;
 pub mod loose_panel;
 pub mod menu;
-pub mod queue_panel;
+pub mod motion_panel;
+pub mod naming;
 pub mod navigator;
 pub mod notices;
 pub mod parts;
-pub mod path_group;
 pub mod parts_lane;
+pub mod path_group;
+pub mod preferences;
 pub mod properties;
+pub mod queue_panel;
 pub mod replace;
-pub mod rounding;
 pub mod ribbon;
+pub mod rounding;
 pub mod sheet;
+pub mod side_builds;
 pub mod sound;
 pub mod staging;
 pub mod steps;
 pub mod swatches;
-pub mod side_builds;
 pub mod timeline;
 pub mod titlebar;
 pub mod transform;
@@ -49,7 +49,8 @@ pub mod viewbar;
 pub mod widgets;
 
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Frame, Margin, Rect, Response, Sense, Shadow, Stroke, Ui, Vec2, WidgetInfo,
+    Align2, Color32, CornerRadius, FontId, Frame, Margin, Rect, Response, Sense, Shadow, Stroke,
+    Ui, Vec2, WidgetInfo,
 };
 
 use crate::BrickMotionApp;
@@ -65,13 +66,17 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
         ui.painter().rect_filled(rect, 0.0, t.bg1);
         let playing = app.transport.state.playing;
         let planning = app.transport.busy() || app.transport.state.waiting_to_play;
-        app.viewport.auto_key = (app.keys.auto_key && app.transport.clock() == crate::transport::Clock::Keyframes).then(|| {
-            crate::viewport::AutoKey {
+        app.viewport.auto_key = (app.keys.auto_key
+            && app.transport.clock() == crate::transport::Clock::Keyframes)
+            .then(|| crate::viewport::AutoKey {
                 frame: app.transport.key_frame(&app.transport.key_scene),
                 key_submodel: app.keys.target().filter(|id| id.1).map(|id| id.0),
-            }
-        });
-        let timeline = if app.workspace == crate::Workspace::Animate { app.timeline.shown_height() } else { 0.0 };
+            });
+        let timeline = if app.workspace == crate::Workspace::Animate {
+            app.timeline.shown_height()
+        } else {
+            0.0
+        };
         let view = crate::output_frame::sync(ui, app, rect, timeline);
         let path = crate::flight_path::handle_pointer(ui, app);
         let plane = assembly_planes::handle_pointer(ui, app);
@@ -80,7 +85,15 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
         app.viewport.suppress_auto_plan = app.joints.dragging() || app.assembly_planes.dragging();
         ui.scope_builder(egui::UiBuilder::new().max_rect(view), |ui| {
             ui.set_clip_rect(view);
-            app.viewport.show(ui, &mut app.doc, &mut app.edit, &t, app.prefs.auto_plan, playing, planning);
+            app.viewport.show(
+                ui,
+                &mut app.doc,
+                &mut app.edit,
+                &t,
+                app.prefs.auto_plan,
+                playing,
+                planning,
+            );
         });
         if let Some(c) = app.viewport.waiting_changed.take() {
             app.edited(c);
@@ -108,7 +121,12 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
                     snap.described
                         .first()
                         .filter(|p| !p.submodel_path.is_empty())
-                        .map(|p| p.submodel_path.split('/').map(str::to_owned).collect::<Vec<_>>())
+                        .map(|p| {
+                            p.submodel_path
+                                .split('/')
+                                .map(str::to_owned)
+                                .collect::<Vec<_>>()
+                        })
                 };
                 if let Some(path) = sub {
                     app.focus_submodel(&path);
@@ -129,9 +147,15 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
         };
         let safe = Rect::from_min_max(
             rect.min,
-            egui::pos2(rect.right(), (rect.bottom() - tl_clearance).max(rect.top() + ribbon::SPACE + 120.0)),
+            egui::pos2(
+                rect.right(),
+                (rect.bottom() - tl_clearance).max(rect.top() + ribbon::SPACE + 120.0),
+            ),
         );
-        let below = Rect::from_min_max(egui::pos2(safe.left(), safe.top() + ribbon::SPACE), safe.max);
+        let below = Rect::from_min_max(
+            egui::pos2(safe.left(), safe.top() + ribbon::SPACE),
+            safe.max,
+        );
         browser::show(ui, app, below);
         // Floating editors take the top right under the navigator; Properties steps aside while one is open,
         // except when an explicit Properties settings page (Build Settings, Staging, Snap Sound) is active.
@@ -203,7 +227,12 @@ fn submodel_breadcrumb(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         let root_btn = ui
-                            .add(egui::Button::new(egui::RichText::new("Main model").size(12.0).color(t.accent)).frame(false))
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new("Main model").size(12.0).color(t.accent),
+                                )
+                                .frame(false),
+                            )
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
                         if root_btn.clicked() {
                             target = Some(Vec::new());
@@ -212,9 +241,16 @@ fn submodel_breadcrumb(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
                             ui.label(egui::RichText::new("›").size(12.0).color(t.text3));
                             let is_last = idx + 1 == path.len();
                             if is_last {
-                                ui.label(egui::RichText::new(seg).strong().size(12.0).color(t.text1));
+                                ui.label(
+                                    egui::RichText::new(seg).strong().size(12.0).color(t.text1),
+                                );
                             } else if ui
-                                .add(egui::Button::new(egui::RichText::new(seg).size(12.0).color(t.accent)).frame(false))
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new(seg).size(12.0).color(t.accent),
+                                    )
+                                    .frame(false),
+                                )
                                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                                 .clicked()
                             {
@@ -222,7 +258,18 @@ fn submodel_breadcrumb(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
                             }
                         }
                         ui.add_space(4.0);
-                        if icon_button_tip(ui, &t, Icon::Close, "Exit Submodel", "Return to Main model", true, false, 20.0).clicked() {
+                        if icon_button_tip(
+                            ui,
+                            &t,
+                            Icon::Close,
+                            "Exit Submodel",
+                            "Return to Main model",
+                            true,
+                            false,
+                            20.0,
+                        )
+                        .clicked()
+                        {
                             target = Some(Vec::new());
                         }
                     });
@@ -239,19 +286,48 @@ pub fn float_frame(t: &Theme) -> Frame {
         .fill(t.float_fill())
         .stroke(Stroke::new(1.0, t.border2))
         .corner_radius(CornerRadius::same(10))
-        .shadow(Shadow { offset: [0, 10], blur: 30, spread: 0, color: t.shade(90) })
+        .shadow(Shadow {
+            offset: [0, 10],
+            blur: 30,
+            spread: 0,
+            color: t.shade(90),
+        })
 }
 
 /// A square icon button. Disabled buttons stay visible, dimmed, and keep their hover text.
-pub fn icon_button(ui: &mut Ui, t: &Theme, i: Icon, label: &str, enabled: bool, on: bool, size: f32) -> Response {
+pub fn icon_button(
+    ui: &mut Ui,
+    t: &Theme,
+    i: Icon,
+    label: &str,
+    enabled: bool,
+    on: bool,
+    size: f32,
+) -> Response {
     icon_button_tip(ui, t, i, label, label, enabled, on, size)
 }
 
 /// An icon button with its own hover text, for buttons that are disabled for a reason other
 /// than not being built yet.
 #[allow(clippy::too_many_arguments)]
-pub fn icon_button_tip(ui: &mut Ui, t: &Theme, i: Icon, label: &str, tip: &str, enabled: bool, on: bool, size: f32) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), if enabled { Sense::click() } else { Sense::hover() });
+pub fn icon_button_tip(
+    ui: &mut Ui,
+    t: &Theme,
+    i: Icon,
+    label: &str,
+    tip: &str,
+    enabled: bool,
+    on: bool,
+    size: f32,
+) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(
+        Vec2::splat(size),
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
     resp.widget_info(|| WidgetInfo::selected(egui::Role::Button, enabled, on, label));
     let hovered = enabled && resp.hovered();
     if on {
@@ -270,7 +346,11 @@ pub fn icon_button_tip(ui: &mut Ui, t: &Theme, i: Icon, label: &str, tip: &str, 
     };
     icons::paint(ui, i, rect, 16.0, tint);
     let resp = resp.on_hover_text(tip);
-    if enabled { resp } else { resp.on_hover_cursor(egui::CursorIcon::Default) }
+    if enabled {
+        resp
+    } else {
+        resp.on_hover_cursor(egui::CursorIcon::Default)
+    }
 }
 
 /// The hover card of a ribbon tool: title, shortcut and what it does.
@@ -280,7 +360,9 @@ pub fn hover_card(resp: Response, t: &Theme, c: &Command) -> Response {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(c.title).strong().color(t.text1));
             if let Some(k) = c.keys {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| kbd(ui, t, k));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    kbd(ui, t, k)
+                });
             }
         });
         ui.label(egui::RichText::new(c.tip).color(t.text2));
@@ -289,20 +371,28 @@ pub fn hover_card(resp: Response, t: &Theme, c: &Command) -> Response {
 
 /// A keyboard shortcut in a small outlined box.
 pub fn kbd(ui: &mut Ui, t: &Theme, text: &str) -> Response {
-    let galley = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(11.0), t.text3);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), FontId::proportional(11.0), t.text3);
     let (rect, resp) = ui.allocate_exact_size(galley.size() + Vec2::new(10.0, 2.0), Sense::hover());
-    ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0, t.border2), egui::StrokeKind::Inside);
-    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, t.text3);
+    ui.painter().rect_stroke(
+        rect,
+        4.0,
+        Stroke::new(1.0, t.border2),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2.0, galley, t.text3);
     resp
 }
 
 /// Text painted at `pos` without taking layout space.
 pub fn text(ui: &Ui, pos: egui::Pos2, anchor: Align2, s: &str, size: f32, color: Color32) -> Rect {
-    ui.painter().text(pos, anchor, s, FontId::proportional(size), color)
+    ui.painter()
+        .text(pos, anchor, s, FontId::proportional(size), color)
 }
 
 /// A small dimmed caption.
 pub fn caption(s: &str, t: &Theme) -> egui::RichText {
     egui::RichText::new(s).size(SMALL).color(t.text3)
 }
-

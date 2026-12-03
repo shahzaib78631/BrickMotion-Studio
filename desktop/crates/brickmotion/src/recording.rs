@@ -6,9 +6,9 @@ use std::path::PathBuf;
 
 use bm::recorder::Recorder;
 
+use crate::BrickMotionApp;
 use crate::app::DialogRequest;
 use crate::notices::Notice;
-use crate::BrickMotionApp;
 
 pub const FRAMES_PER_SECOND: f64 = 30.0;
 const ENCODER_STOPPED: &str = "The movie encoder stopped. Try a smaller window.";
@@ -68,43 +68,72 @@ impl BrickMotionApp {
         if w == 0 || h == 0 || frame.rgba.len() < w as usize * h as usize * 4 {
             crate::notices::push(
                 &mut self.notices,
-                Notice::Warning { title: "Couldn't record the viewport".into(), detail: "The viewport has not drawn a picture yet.".into() },
+                Notice::Warning {
+                    title: "Couldn't record the viewport".into(),
+                    detail: "The viewport has not drawn a picture yet.".into(),
+                },
             );
             return;
         }
-        let file = std::env::temp_dir().join(format!("BrickMotion-Recording-{}.mp4", crate::render_queue::uuid()));
+        let file = std::env::temp_dir().join(format!(
+            "BrickMotion-Recording-{}.mp4",
+            crate::render_queue::uuid()
+        ));
         match Recorder::start(&file, w, h) {
             Ok(mut recorder) => {
                 recorder.append(&frame.rgba, w, h, 0.0);
-                self.recording.active = Some(Recording { recorder, file, started: now, seconds: 0.0, frames: 1 });
+                self.recording.active = Some(Recording {
+                    recorder,
+                    file,
+                    started: now,
+                    seconds: 0.0,
+                    frames: 1,
+                });
             }
             Err(detail) => {
-                crate::notices::push(&mut self.notices, Notice::Error { title: "Couldn't record the viewport".into(), detail });
+                crate::notices::push(
+                    &mut self.notices,
+                    Notice::Error {
+                        title: "Couldn't record the viewport".into(),
+                        detail,
+                    },
+                );
             }
         }
     }
 
     /// Once a frame: hands the viewport's picture to the encoder when the next 1/30 s is due.
     pub fn tick_recording(&mut self, now: f64) {
-        let Some(r) = self.recording.active.as_mut() else { return };
+        let Some(r) = self.recording.active.as_mut() else {
+            return;
+        };
         let elapsed = (now - r.started).max(0.0);
         r.seconds = elapsed;
         if elapsed + 1e-6 < f64::from(r.frames) / FRAMES_PER_SECOND {
             return;
         }
         let frame = self.viewport.last_frame();
-        if frame.width > 0 && frame.height > 0 && r.recorder.append(&frame.rgba, frame.width, frame.height, elapsed) {
+        if frame.width > 0
+            && frame.height > 0
+            && r.recorder
+                .append(&frame.rgba, frame.width, frame.height, elapsed)
+        {
             r.frames += 1;
         }
     }
 
     fn stop_recording(&mut self) {
-        let Some(r) = self.recording.active.take() else { return };
+        let Some(r) = self.recording.active.take() else {
+            return;
+        };
         if let Err(e) = r.recorder.finish() {
             let _ = std::fs::remove_file(&r.file);
             crate::notices::push(
                 &mut self.notices,
-                Notice::Error { title: "The Recording Couldn’t Be Saved".into(), detail: format!("{ENCODER_STOPPED} ({e})") },
+                Notice::Error {
+                    title: "The Recording Couldn’t Be Saved".into(),
+                    detail: format!("{ENCODER_STOPPED} ({e})"),
+                },
             );
             return;
         }
@@ -112,7 +141,10 @@ impl BrickMotionApp {
         let name = crate::export_files::display_name(&self.doc.session().title());
         let suggested = format!("{name} Viewport.mp4");
         if !self.dialogs_enabled() {
-            self.dialog_requests.push(DialogRequest { kind: "recording", suggested: Some(suggested) });
+            self.dialog_requests.push(DialogRequest {
+                kind: "recording",
+                suggested: Some(suggested),
+            });
             return;
         }
         let picked = rfd::FileDialog::new()
@@ -140,14 +172,20 @@ impl BrickMotionApp {
 
     /// Moves the finished movie to `dest` (the save panel's answer).
     pub fn finish_recording(&mut self, dest: PathBuf) {
-        let Some(file) = self.recording.finished.take() else { return };
-        let moved = std::fs::rename(&file, &dest).or_else(|_| std::fs::copy(&file, &dest).map(|_| ()));
+        let Some(file) = self.recording.finished.take() else {
+            return;
+        };
+        let moved =
+            std::fs::rename(&file, &dest).or_else(|_| std::fs::copy(&file, &dest).map(|_| ()));
         let _ = std::fs::remove_file(&file);
         match moved {
             Ok(()) => crate::chrome::export_movie::reveal(self, dest),
             Err(e) => crate::notices::push(
                 &mut self.notices,
-                Notice::Error { title: "The Recording Couldn’t Be Saved".into(), detail: e.to_string() },
+                Notice::Error {
+                    title: "The Recording Couldn’t Be Saved".into(),
+                    detail: e.to_string(),
+                },
             ),
         }
     }

@@ -82,18 +82,35 @@ impl Viewport {
     /// Copies the last frame into `into`, growing its buffer as needed.
     pub fn read_frame(&mut self, into: &mut Frame) {
         let (mut w, mut h) = (0i32, 0i32);
-        let ok = unsafe { sys::bm_viewport_readback(self.raw, into.rgba.as_mut_ptr(), into.rgba.len(), &mut w, &mut h) };
+        let ok = unsafe {
+            sys::bm_viewport_readback(
+                self.raw,
+                into.rgba.as_mut_ptr(),
+                into.rgba.len(),
+                &mut w,
+                &mut h,
+            )
+        };
         let need = w.max(0) as usize * h.max(0) as usize * 4;
         if !ok && need > 0 {
             into.rgba.resize(need, 0);
-            if !unsafe { sys::bm_viewport_readback(self.raw, into.rgba.as_mut_ptr(), into.rgba.len(), &mut w, &mut h) } {
+            if !unsafe {
+                sys::bm_viewport_readback(
+                    self.raw,
+                    into.rgba.as_mut_ptr(),
+                    into.rgba.len(),
+                    &mut w,
+                    &mut h,
+                )
+            } {
                 w = 0;
                 h = 0;
             }
         }
         into.width = w.max(0) as u32;
         into.height = h.max(0) as u32;
-        into.rgba.truncate(into.width as usize * into.height as usize * 4);
+        into.rgba
+            .truncate(into.width as usize * into.height as usize * 4);
     }
 
     pub fn orbit(&mut self, dx: f64, dy: f64) {
@@ -146,9 +163,31 @@ impl Viewport {
     /// The shown pieces inside a rectangle (points from the top left, either corner first);
     /// `touching` also takes the ones it only overlaps.
     pub fn marquee(&mut self, a: Vec2, b: Vec2, touching: bool) -> Vec<u32> {
-        let n = unsafe { sys::bm_viewport_marquee(self.raw, a.x, a.y, b.x, b.y, touching, std::ptr::null_mut(), 0) };
+        let n = unsafe {
+            sys::bm_viewport_marquee(
+                self.raw,
+                a.x,
+                a.y,
+                b.x,
+                b.y,
+                touching,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
         let mut out = vec![0u32; n];
-        let total = unsafe { sys::bm_viewport_marquee(self.raw, a.x, a.y, b.x, b.y, touching, out.as_mut_ptr(), out.len()) };
+        let total = unsafe {
+            sys::bm_viewport_marquee(
+                self.raw,
+                a.x,
+                a.y,
+                b.x,
+                b.y,
+                touching,
+                out.as_mut_ptr(),
+                out.len(),
+            )
+        };
         out.truncate(total.min(n));
         out
     }
@@ -167,7 +206,9 @@ impl Viewport {
     }
 
     pub fn preview_part(&mut self, input: &PlacementInput, at: Vec2) -> u64 {
-        let Ok(part) = CString::new(input.part.as_str()) else { return 0 };
+        let Ok(part) = CString::new(input.part.as_str()) else {
+            return 0;
+        };
         let raw = sys::BmPlacementInput {
             part: part.as_ptr(),
             color: input.color,
@@ -300,11 +341,17 @@ impl Viewport {
     }
 
     pub fn assembly_planes(&self) -> crate::settings::AssemblyPlanesState {
-        crate::settings::AssemblyPlanesState::take_raw(unsafe { sys::bm_viewport_assembly_planes(self.raw) })
+        crate::settings::AssemblyPlanesState::take_raw(unsafe {
+            sys::bm_viewport_assembly_planes(self.raw)
+        })
     }
 
     pub fn floor_point(&self, x: f64, y: f64, level_y: f64) -> Option<Vec3> {
-        let mut out = sys::BmVec3 { x: 0.0, y: 0.0, z: 0.0 };
+        let mut out = sys::BmVec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        };
         if unsafe { sys::bm_viewport_floor_point(self.raw, x, y, level_y, &mut out) } {
             Some(Vec3::from_raw(out))
         } else {
@@ -312,11 +359,18 @@ impl Viewport {
         }
     }
 
-    pub fn write_snap_track(&mut self, file: &std::path::Path, recordings: &std::path::Path) -> Result<(), String> {
-        let dst = CString::new(file.to_string_lossy().as_bytes()).map_err(|_| "invalid file path".to_owned())?;
+    pub fn write_snap_track(
+        &mut self,
+        file: &std::path::Path,
+        recordings: &std::path::Path,
+    ) -> Result<(), String> {
+        let dst = CString::new(file.to_string_lossy().as_bytes())
+            .map_err(|_| "invalid file path".to_owned())?;
         let rec = CString::new(recordings.to_string_lossy().as_bytes())
             .map_err(|_| "invalid recordings path".to_owned())?;
-        let err = take_string(unsafe { sys::bm_viewport_write_snap_track(self.raw, dst.as_ptr(), rec.as_ptr()) });
+        let err = take_string(unsafe {
+            sys::bm_viewport_write_snap_track(self.raw, dst.as_ptr(), rec.as_ptr())
+        });
         if err.is_empty() { Ok(()) } else { Err(err) }
     }
 }

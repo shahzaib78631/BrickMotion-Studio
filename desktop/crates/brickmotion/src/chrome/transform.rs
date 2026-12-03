@@ -2,7 +2,9 @@
 //! Drag a number sideways to change it (1 stud, or 1 plate for Y; ⌥ fine, ⇧ coarse) or click it to
 //! type. With several pieces, a field that differs shows "—", and an edit moves every piece by the
 //! same amount, measured on the first.
-use egui::{CornerRadius, CursorIcon, Id, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{
+    CornerRadius, CursorIcon, Id, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
+};
 
 use crate::BrickMotionApp;
 use crate::theme::Theme;
@@ -55,7 +57,8 @@ fn col(m: &bm::Mat3, c: usize) -> [f64; 3] {
 
 fn det(r: &bm::Mat3) -> f64 {
     let m = &r.m;
-    m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6])
+    m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6])
+        + m[2] * (m[3] * m[7] - m[4] * m[6])
 }
 
 fn split(p: bm::Pose) -> Split {
@@ -78,7 +81,11 @@ fn split(p: bm::Pose) -> Split {
         }
     }
     Split {
-        position: [p.position.x / bm::STUD, -p.position.y / bm::PLATE, p.position.z / bm::STUD],
+        position: [
+            p.position.x / bm::STUD,
+            -p.position.y / bm::PLATE,
+            p.position.z / bm::STUD,
+        ],
         euler: euler(&r),
         scale,
         rotation: r,
@@ -90,10 +97,18 @@ fn split(p: bm::Pose) -> Split {
 fn euler(r: &bm::Mat3) -> [f64; 3] {
     let m = &r.m;
     let x = (-m[5]).clamp(-1.0, 1.0).asin();
-    let (y, z) = if m[5].abs() < 1.0 - 1e-9 { (m[2].atan2(m[8]), m[3].atan2(m[4])) } else { ((-m[6]).atan2(m[0]), 0.0) };
+    let (y, z) = if m[5].abs() < 1.0 - 1e-9 {
+        (m[2].atan2(m[8]), m[3].atan2(m[4]))
+    } else {
+        ((-m[6]).atan2(m[0]), 0.0)
+    };
     let tidy = |a: f64| {
         let d = a.to_degrees();
-        let d = if (d.round() - d).abs() < 1e-7 { d.round() } else { d };
+        let d = if (d.round() - d).abs() < 1e-7 {
+            d.round()
+        } else {
+            d
+        };
         if d == -0.0 { 0.0 } else { d }
     };
     [tidy(x), tidy(y), tidy(z)]
@@ -143,18 +158,37 @@ fn agree(values: impl Iterator<Item = f64>) -> Option<f64> {
 pub fn readout(s: &bm::Session, pieces: &[u32]) -> Readout {
     let all: Vec<Split> = pieces.iter().map(|&p| split(s.pose_of(p))).collect();
     let pick = |f: &dyn Fn(&Split) -> f64| agree(all.iter().map(f));
-    let scaled = all.iter().any(|p| p.scale.iter().any(|&k| (k - 1.0).abs() > 1e-6));
+    let scaled = all
+        .iter()
+        .any(|p| p.scale.iter().any(|&k| (k - 1.0).abs() > 1e-6));
     Readout {
-        position: [pick(&|p| p.position[0]), pick(&|p| p.position[1]), pick(&|p| p.position[2])],
-        rotation: [pick(&|p| p.euler[0]), pick(&|p| p.euler[1]), pick(&|p| p.euler[2])],
-        scale: scaled.then(|| [pick(&|p| p.scale[0]), pick(&|p| p.scale[1]), pick(&|p| p.scale[2])]),
+        position: [
+            pick(&|p| p.position[0]),
+            pick(&|p| p.position[1]),
+            pick(&|p| p.position[2]),
+        ],
+        rotation: [
+            pick(&|p| p.euler[0]),
+            pick(&|p| p.euler[1]),
+            pick(&|p| p.euler[2]),
+        ],
+        scale: scaled.then(|| {
+            [
+                pick(&|p| p.scale[0]),
+                pick(&|p| p.scale[1]),
+                pick(&|p| p.scale[2]),
+            ]
+        }),
     }
 }
 
 /// Where rotation and scale act: the piece's own origin, or the middle of several.
 fn pivot(s: &bm::Session, pieces: &[u32]) -> bm::Vec3 {
     let n = pieces.len().max(1) as f64;
-    pieces.iter().fold(bm::Vec3::ZERO, |acc, &p| acc + s.pose_of(p).position).scale(1.0 / n)
+    pieces
+        .iter()
+        .fold(bm::Vec3::ZERO, |acc, &p| acc + s.pose_of(p).position)
+        .scale(1.0 / n)
 }
 
 fn staged_ask(field: Field) -> crate::edit::StagedAsk {
@@ -179,14 +213,25 @@ pub fn nudge(app: &mut BrickMotionApp, field: Field, amount: f64, continuing: bo
         crate::edit::Staged::Waiting(p) => {
             match field {
                 Field::Position(0) => {
-                    let c = app.doc.session().shift_waiting_part(p, bm::Vec3::new(amount * bm::STUD, 0.0, 0.0));
+                    let c = app
+                        .doc
+                        .session()
+                        .shift_waiting_part(p, bm::Vec3::new(amount * bm::STUD, 0.0, 0.0));
                     app.edited(c);
                 }
                 Field::Position(2) => {
-                    let c = app.doc.session().shift_waiting_part(p, bm::Vec3::new(0.0, 0.0, amount * bm::STUD));
+                    let c = app
+                        .doc
+                        .session()
+                        .shift_waiting_part(p, bm::Vec3::new(0.0, 0.0, amount * bm::STUD));
                     app.edited(c);
                 }
-                Field::Rotation(1) if app.doc.viewport().is_some_and(|vp| vp.can_turn_waiting_part(p)) => {
+                Field::Rotation(1)
+                    if app
+                        .doc
+                        .viewport()
+                        .is_some_and(|vp| vp.can_turn_waiting_part(p)) =>
+                {
                     let c = app.doc.session().turn_waiting_part(p, amount);
                     app.edited(c);
                 }
@@ -201,7 +246,9 @@ pub fn nudge(app: &mut BrickMotionApp, field: Field, amount: f64, continuing: bo
     }
     let s = app.doc.session();
     let reference = split(s.pose_of(first));
-    let open = app.transform_gesture.filter(|g| continuing && g.field == field);
+    let open = app
+        .transform_gesture
+        .filter(|g| continuing && g.field == field);
     let changed = match field {
         Field::Position(k) => {
             let mut d = [0.0; 3];
@@ -209,11 +256,21 @@ pub fn nudge(app: &mut BrickMotionApp, field: Field, amount: f64, continuing: bo
                 1 => -amount * bm::PLATE,
                 _ => amount * bm::STUD,
             };
-            app.transform_gesture = continuing.then_some(Gesture { field, axis: bm::Vec3::ZERO, axes: bm::Mat3::IDENTITY, pivot: bm::Vec3::ZERO });
+            app.transform_gesture = continuing.then_some(Gesture {
+                field,
+                axis: bm::Vec3::ZERO,
+                axes: bm::Mat3::IDENTITY,
+                pivot: bm::Vec3::ZERO,
+            });
             s.translate(&sel, bm::Vec3::new(d[0], d[1], d[2]), continuing)
         }
         Field::Rotation(k) => {
-            let g = open.unwrap_or(Gesture { field, axis: euler_axis(k, reference.euler), axes: bm::Mat3::IDENTITY, pivot: pivot(s, &sel) });
+            let g = open.unwrap_or(Gesture {
+                field,
+                axis: euler_axis(k, reference.euler),
+                axes: bm::Mat3::IDENTITY,
+                pivot: pivot(s, &sel),
+            });
             app.transform_gesture = continuing.then_some(g);
             s.rotate(&sel, g.axis, amount, g.pivot, continuing)
         }
@@ -223,11 +280,22 @@ pub fn nudge(app: &mut BrickMotionApp, field: Field, amount: f64, continuing: bo
             if now <= EPS || (next - now).abs() < 1e-12 {
                 return;
             }
-            let g = open.unwrap_or(Gesture { field, axis: bm::Vec3::ZERO, axes: reference.rotation, pivot: pivot(s, &sel) });
+            let g = open.unwrap_or(Gesture {
+                field,
+                axis: bm::Vec3::ZERO,
+                axes: reference.rotation,
+                pivot: pivot(s, &sel),
+            });
             app.transform_gesture = continuing.then_some(g);
             let mut f = [1.0; 3];
             f[k] = next / now;
-            s.scale(&sel, bm::Vec3::new(f[0], f[1], f[2]), g.axes, g.pivot, continuing)
+            s.scale(
+                &sel,
+                bm::Vec3::new(f[0], f[1], f[2]),
+                g.axes,
+                g.pivot,
+                continuing,
+            )
         }
     };
     app.edited(changed);
@@ -245,7 +313,12 @@ pub fn set(app: &mut BrickMotionApp, field: Field, value: f64) {
             match field {
                 Field::Position(0) => nudge(app, field, value - shift.x / bm::STUD, false),
                 Field::Position(2) => nudge(app, field, value - shift.z / bm::STUD, false),
-                Field::Rotation(1) if app.doc.viewport().is_some_and(|vp| vp.can_turn_waiting_part(p)) => {
+                Field::Rotation(1)
+                    if app
+                        .doc
+                        .viewport()
+                        .is_some_and(|vp| vp.can_turn_waiting_part(p)) =>
+                {
                     let c = app.doc.session().turn_waiting_part(p, value);
                     app.edited(c);
                 }
@@ -284,7 +357,10 @@ pub fn reset(app: &mut BrickMotionApp) {
         crate::edit::Staged::Waiting(p) => {
             let sh = app.doc.session().waiting_shift(p);
             if sh.x.abs() > 1e-6 || sh.z.abs() > 1e-6 {
-                let c = app.doc.session().shift_waiting_part(p, bm::Vec3::new(-sh.x, 0.0, -sh.z));
+                let c = app
+                    .doc
+                    .session()
+                    .shift_waiting_part(p, bm::Vec3::new(-sh.x, 0.0, -sh.z));
                 app.edited(c);
             }
             return;
@@ -306,7 +382,13 @@ pub fn reset(app: &mut BrickMotionApp) {
             if det(&pose.rotation) < 0.0 {
                 rotation.m[0] = -1.0;
             }
-            (p, bm::Pose { rotation, position: pose.position })
+            (
+                p,
+                bm::Pose {
+                    rotation,
+                    position: pose.position,
+                },
+            )
         })
         .collect();
     if moves.is_empty() {
@@ -337,8 +419,15 @@ fn shown(field: Field, v: Option<f64>) -> String {
 }
 
 fn parse(text: &str) -> Option<f64> {
-    let t: String = text.chars().filter(|c| !matches!(c, '°' | '×' | 'x' | ' ')).collect();
-    t.replace('−', "-").replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite())
+    let t: String = text
+        .chars()
+        .filter(|c| !matches!(c, '°' | '×' | 'x' | ' '))
+        .collect();
+    t.replace('−', "-")
+        .replace(',', ".")
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
 }
 
 /// One drag step in display units: (normal, fine with ⌥, coarse with ⇧).
@@ -380,7 +469,15 @@ enum Scrub {
     Typed(f64),
 }
 
-fn scrub(ui: &mut Ui, t: &Theme, id: Id, field: Field, axis: usize, value: Option<f64>, w: f32) -> Scrub {
+fn scrub(
+    ui: &mut Ui,
+    t: &Theme,
+    id: Id,
+    field: Field,
+    axis: usize,
+    value: Option<f64>,
+    w: f32,
+) -> Scrub {
     let names = ["X", "Y", "Z"];
     let label = match field {
         Field::Position(_) => format!("Position {}", names[axis]),
@@ -393,13 +490,32 @@ fn scrub(ui: &mut Ui, t: &Theme, id: Id, field: Field, axis: usize, value: Optio
     let (r, resp) = ui.allocate_exact_size(vec2(w, 22.0), Sense::click_and_drag());
     let p = ui.painter();
     let active = resp.dragged() || state.editing.is_some();
-    let fill = if active || resp.hovered() { t.bg3 } else { t.bg2 };
+    let fill = if active || resp.hovered() {
+        t.bg3
+    } else {
+        t.bg2
+    };
     let ring = if active { t.accent } else { t.border };
-    p.rect(r, CornerRadius::same(5), fill, Stroke::new(1.0, ring), StrokeKind::Inside);
-    p.text(pos2(r.left() + 8.0, r.center().y), egui::Align2::LEFT_CENTER, names[axis], egui::FontId::proportional(10.5), t.axis[axis]);
+    p.rect(
+        r,
+        CornerRadius::same(5),
+        fill,
+        Stroke::new(1.0, ring),
+        StrokeKind::Inside,
+    );
+    p.text(
+        pos2(r.left() + 8.0, r.center().y),
+        egui::Align2::LEFT_CENTER,
+        names[axis],
+        egui::FontId::proportional(10.5),
+        t.axis[axis],
+    );
 
     if let Some(edit) = state.editing.as_mut() {
-        let inner = Rect::from_min_max(pos2(r.left() + 18.0, r.top() + 2.0), pos2(r.right() - 4.0, r.bottom() - 2.0));
+        let inner = Rect::from_min_max(
+            pos2(r.left() + 18.0, r.top() + 2.0),
+            pos2(r.right() - 4.0, r.bottom() - 2.0),
+        );
         let te = egui::TextEdit::singleline(edit)
             .id(id.with("text"))
             .frame(egui::Frame::NONE)
@@ -411,7 +527,10 @@ fn scrub(ui: &mut Ui, t: &Theme, id: Id, field: Field, axis: usize, value: Optio
             state.fresh = false;
             te_resp.request_focus();
             if let Some(mut ts) = egui::TextEdit::load_state(ui.ctx(), te_resp.id) {
-                let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(edit.chars().count()));
+                let all = egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(0),
+                    egui::text::CCursor::new(edit.chars().count()),
+                );
                 ts.cursor.set_char_range(Some(all));
                 ts.store(ui.ctx(), te_resp.id);
             }
@@ -427,7 +546,13 @@ fn scrub(ui: &mut Ui, t: &Theme, id: Id, field: Field, axis: usize, value: Optio
         }
     } else {
         let fg = if value.is_some() { t.text1 } else { t.text3 };
-        ui.painter().text(pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, &text, egui::FontId::proportional(12.0), fg);
+        ui.painter().text(
+            pos2(r.right() - 8.0, r.center().y),
+            egui::Align2::RIGHT_CENTER,
+            &text,
+            egui::FontId::proportional(12.0),
+            fg,
+        );
         if resp.drag_started() {
             state.carried = 0.0;
         }
@@ -438,7 +563,13 @@ fn scrub(ui: &mut Ui, t: &Theme, id: Id, field: Field, axis: usize, value: Optio
                 state.carried -= n * PX_PER_STEP;
                 let (normal, fine, coarse) = steps(field);
                 let m = ui.input(|i| i.modifiers);
-                let step = if m.alt { fine } else if m.shift { coarse } else { normal };
+                let step = if m.alt {
+                    fine
+                } else if m.shift {
+                    coarse
+                } else {
+                    normal
+                };
                 out = Scrub::Step(f64::from(n) * step);
             }
         }
@@ -446,7 +577,11 @@ fn scrub(ui: &mut Ui, t: &Theme, id: Id, field: Field, axis: usize, value: Optio
             out = Scrub::Released;
         }
         if resp.clicked() {
-            state.editing = Some(value.map(|v| number(v).replace('−', "-")).unwrap_or_default());
+            state.editing = Some(
+                value
+                    .map(|v| number(v).replace('−', "-"))
+                    .unwrap_or_default(),
+            );
             state.fresh = true;
         }
     }
@@ -470,11 +605,21 @@ fn scrub(ui: &mut Ui, t: &Theme, id: Id, field: Field, axis: usize, value: Optio
 }
 
 /// A labelled row of three scrub fields.
-fn triple(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, key: &str, make: fn(usize) -> Field, values: [Option<f64>; 3]) {
+fn triple(
+    ui: &mut Ui,
+    app: &mut BrickMotionApp,
+    t: &Theme,
+    key: &str,
+    make: fn(usize) -> Field,
+    values: [Option<f64>; 3],
+) {
     let mut events = Vec::new();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        ui.add_sized([58.0, 22.0], egui::Label::new(RichText::new(key).color(t.text3)).halign(egui::Align::LEFT));
+        ui.add_sized(
+            [58.0, 22.0],
+            egui::Label::new(RichText::new(key).color(t.text3)).halign(egui::Align::LEFT),
+        );
         let w = ((ui.available_width() - 8.0) / 3.0).floor().max(40.0);
         for (k, v) in values.into_iter().enumerate() {
             let field = make(k);
@@ -500,7 +645,10 @@ fn floor_pair(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, x: f64, z: f64) 
     let mut events = Vec::new();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        ui.add_sized([58.0, 22.0], egui::Label::new(RichText::new("Offset").color(t.text3)).halign(egui::Align::LEFT));
+        ui.add_sized(
+            [58.0, 22.0],
+            egui::Label::new(RichText::new("Offset").color(t.text3)).halign(egui::Align::LEFT),
+        );
         let w = ((ui.available_width() - 4.0) / 2.0).floor().max(52.0);
         for (axis, v) in [(0usize, x), (2usize, z)] {
             let field = Field::Position(axis);
@@ -544,12 +692,22 @@ pub fn section(ui: &mut Ui, app: &mut BrickMotionApp) {
                     if let Some(match_deg) = turn_match {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
-                            ui.add_sized([58.0, 22.0], egui::Label::new(RichText::new("Turn").color(t.text3)).halign(egui::Align::LEFT));
+                            ui.add_sized(
+                                [58.0, 22.0],
+                                egui::Label::new(RichText::new("Turn").color(t.text3))
+                                    .halign(egui::Align::LEFT),
+                            );
                             let btn = |ui: &mut Ui, label: &str, enabled: bool| {
-                                let b = egui::Button::new(RichText::new(label).size(11.5).color(if enabled { t.text1 } else { t.text3 }))
-                                    .fill(t.bg2)
-                                    .stroke(Stroke::new(1.0, t.border))
-                                    .min_size(vec2(0.0, 22.0));
+                                let b = egui::Button::new(
+                                    RichText::new(label).size(11.5).color(if enabled {
+                                        t.text1
+                                    } else {
+                                        t.text3
+                                    }),
+                                )
+                                .fill(t.bg2)
+                                .stroke(Stroke::new(1.0, t.border))
+                                .min_size(vec2(0.0, 22.0));
                                 ui.add_enabled(enabled, b).clicked()
                             };
                             if btn(ui, "−90°", true) {
@@ -564,10 +722,25 @@ pub fn section(ui: &mut Ui, app: &mut BrickMotionApp) {
                         });
                     }
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Floor offset in studs").size(11.0).color(t.text3));
+                        ui.label(
+                            RichText::new("Floor offset in studs")
+                                .size(11.0)
+                                .color(t.text3),
+                        );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let b = egui::Button::new(RichText::new("Put Back").size(11.0).color(if moved { t.text1 } else { t.text3 })).frame(false);
-                            if ui.add_enabled(moved, b).on_hover_text("Return this part to its planned floor spot").clicked() {
+                            let b = egui::Button::new(
+                                RichText::new("Put Back").size(11.0).color(if moved {
+                                    t.text1
+                                } else {
+                                    t.text3
+                                }),
+                            )
+                            .frame(false);
+                            if ui
+                                .add_enabled(moved, b)
+                                .on_hover_text("Return this part to its planned floor spot")
+                                .clicked()
+                            {
                                 put_back = true;
                             }
                         });
@@ -610,10 +783,24 @@ pub fn section(ui: &mut Ui, app: &mut BrickMotionApp) {
                 triple(ui, app, &t, "Scale", Field::Scale, s);
             }
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Position in studs · Y in plates").size(11.0).color(t.text3));
+                ui.label(
+                    RichText::new("Position in studs · Y in plates")
+                        .size(11.0)
+                        .color(t.text3),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let b = egui::Button::new(RichText::new("Reset").size(11.0).color(if resettable { t.text1 } else { t.text3 })).frame(false);
-                    if ui.add_enabled(resettable, b).on_hover_text("Clear turns and stretches").clicked() {
+                    let b =
+                        egui::Button::new(RichText::new("Reset").size(11.0).color(if resettable {
+                            t.text1
+                        } else {
+                            t.text3
+                        }))
+                        .frame(false);
+                    if ui
+                        .add_enabled(resettable, b)
+                        .on_hover_text("Clear turns and stretches")
+                        .clicked()
+                    {
                         reset(app);
                     }
                 });

@@ -10,12 +10,12 @@ use egui::{
     RichText, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 
-use super::{float_frame, menu};
 use super::properties::Page;
 use super::widgets::{
     SliderEvent, accent_button, footnote, hairline, inset_group, parse_number, secondary_button,
     section_header, slider_row, switch_row,
 };
+use super::{float_frame, menu};
 use crate::BrickMotionApp;
 use crate::icons::{self, Icon};
 use crate::theme::Theme;
@@ -33,8 +33,14 @@ struct SpotDragPayload {
 
 #[derive(Clone, Copy, Debug)]
 enum PlaneDragKind {
-    Move { grab_offset_x: f64, grab_offset_z: f64 },
-    Rotate { center_x: f64, center_z: f64 },
+    Move {
+        grab_offset_x: f64,
+        grab_offset_z: f64,
+    },
+    Rotate {
+        center_x: f64,
+        center_z: f64,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -145,10 +151,19 @@ fn fmt_num(v: f64) -> String {
 
 fn format_spot(spot: AssemblySpot) -> String {
     let angle = clean_zero(((spot.angle % 360.0) + 360.0) % 360.0);
-    format!("X {} · Z {} studs · {}°", fmt_num(spot.x), fmt_num(spot.z), fmt_num(angle))
+    format!(
+        "X {} · Z {} studs · {}°",
+        fmt_num(spot.x),
+        fmt_num(spot.z),
+        fmt_num(angle)
+    )
 }
 
-fn stored_spot_of(state: &EnginePlanes, row: &AssemblyPlaneRow, shown: AssemblySpot) -> AssemblySpot {
+fn stored_spot_of(
+    state: &EnginePlanes,
+    row: &AssemblyPlaneRow,
+    shown: AssemblySpot,
+) -> AssemblySpot {
     if row.main || !state.loose_pieces_follow {
         return shown;
     }
@@ -177,13 +192,24 @@ fn default_base_spot(state: &EnginePlanes, row: &AssemblyPlaneRow) -> AssemblySp
     let cx = (row.raw_min.x + row.raw_max.x) * 0.5;
     let cz = (row.raw_min.z + row.raw_max.z) * 0.5;
     if cx.is_finite() && cz.is_finite() && row.raw_max.x >= row.raw_min.x {
-        stored_spot_of(state, row, AssemblySpot { x: cx / STUD, z: cz / STUD, angle: 0.0 })
+        stored_spot_of(
+            state,
+            row,
+            AssemblySpot {
+                x: cx / STUD,
+                z: cz / STUD,
+                angle: 0.0,
+            },
+        )
     } else {
         AssemblySpot::default()
     }
 }
 
-fn floor_corners_3d(row: &AssemblyPlaneRow, spot: AssemblySpot) -> ([bm::Vec3; 4], bm::Vec3, bm::Vec3, bm::Vec3) {
+fn floor_corners_3d(
+    row: &AssemblyPlaneRow,
+    spot: AssemblySpot,
+) -> ([bm::Vec3; 4], bm::Vec3, bm::Vec3, bm::Vec3) {
     let raw_cx = (row.raw_min.x + row.raw_max.x) * 0.5;
     let raw_cz = (row.raw_min.z + row.raw_max.z) * 0.5;
     let half_x = ((row.raw_max.x - row.raw_min.x) * 0.5).max(10.0);
@@ -214,7 +240,11 @@ fn floor_corners_3d(row: &AssemblyPlaneRow, spot: AssemblySpot) -> ([bm::Vec3; 4
 fn point_to_segment_dist(p: Pos2, a: Pos2, b: Pos2) -> f32 {
     let ab = b - a;
     let len_sq = ab.length_sq();
-    let t = if len_sq > 1e-6 { ((p - a).dot(ab) / len_sq).clamp(0.0, 1.0) } else { 0.0 };
+    let t = if len_sq > 1e-6 {
+        ((p - a).dot(ab) / len_sq).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     p.distance(a + ab * t)
 }
 
@@ -227,7 +257,14 @@ fn near_perimeter(p: Pos2, corners: &[Pos2; 4], tol: f32) -> bool {
     false
 }
 
-fn paint_dashed_line(painter: &egui::Painter, a: Pos2, b: Pos2, dash: f32, gap: f32, stroke: Stroke) {
+fn paint_dashed_line(
+    painter: &egui::Painter,
+    a: Pos2,
+    b: Pos2,
+    dash: f32,
+    gap: f32,
+    stroke: Stroke,
+) {
     let d = b - a;
     let len = d.length();
     if len <= 1e-3 {
@@ -298,14 +335,23 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
                 {
                     let (lx, ly) = local(p);
                     if let Some(hit) = vp.floor_point(lx, ly, row.floor_y) {
-                        let snap = |v: f64| if shift { (v * 100.0).round() / 100.0 } else { v.round() };
+                        let snap = |v: f64| {
+                            if shift {
+                                (v * 100.0).round() / 100.0
+                            } else {
+                                v.round()
+                            }
+                        };
                         let shown = AssemblySpot {
                             x: clean_zero(snap(hit.x / STUD)),
                             z: clean_zero(snap(hit.z / STUD)),
                             angle: if row.placed { row.display.angle } else { 0.0 },
                         };
                         let stored = stored_spot_of(&state, row, shown);
-                        let c = app.doc.session().set_assembly_spot(row.item, Some(stored), false);
+                        let c = app
+                            .doc
+                            .session()
+                            .set_assembly_spot(row.item, Some(stored), false);
                         app.edited(c);
                         app.assembly_planes.selected_item = Some(row.item);
                         app.assembly_planes.synced = None;
@@ -341,10 +387,19 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
                     let (lx, ly) = local(p);
                     if let Some(hit) = vp.floor_point(lx, ly, drag.floor_y) {
                         let shown = match drag.kind {
-                            PlaneDragKind::Move { grab_offset_x, grab_offset_z } => {
+                            PlaneDragKind::Move {
+                                grab_offset_x,
+                                grab_offset_z,
+                            } => {
                                 let raw_x = (hit.x + grab_offset_x) / STUD;
                                 let raw_z = (hit.z + grab_offset_z) / STUD;
-                                let snap = |v: f64| if shift { (v * 100.0).round() / 100.0 } else { v.round() };
+                                let snap = |v: f64| {
+                                    if shift {
+                                        (v * 100.0).round() / 100.0
+                                    } else {
+                                        v.round()
+                                    }
+                                };
                                 AssemblySpot {
                                     x: clean_zero(snap(raw_x)),
                                     z: clean_zero(snap(raw_z)),
@@ -371,7 +426,10 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
                             }
                         };
                         let stored = stored_spot_of(&state, row, shown);
-                        let c = app.doc.session().set_assembly_spot(row.item, Some(stored), true);
+                        let c = app
+                            .doc
+                            .session()
+                            .set_assembly_spot(row.item, Some(stored), true);
                         drag.moved = drag.moved || c.refused.is_none();
                         app.edited(c);
                         app.assembly_planes.synced = None;
@@ -431,12 +489,17 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
                     .doc
                     .viewport()
                     .and_then(|vp| vp.floor_point(lx, ly, m.floor_y))
-                    .map_or((0.0, 0.0), |hit| (m.display.x * STUD - hit.x, m.display.z * STUD - hit.z));
+                    .map_or((0.0, 0.0), |hit| {
+                        (m.display.x * STUD - hit.x, m.display.z * STUD - hit.z)
+                    });
                 app.assembly_planes.drag = Some(LivePlaneDrag {
                     item: m.item,
                     floor_y: m.floor_y,
                     display_angle: m.display.angle,
-                    kind: PlaneDragKind::Move { grab_offset_x: off_x, grab_offset_z: off_z },
+                    kind: PlaneDragKind::Move {
+                        grab_offset_x: off_x,
+                        grab_offset_z: off_z,
+                    },
                     moved: false,
                 });
                 return true;
@@ -453,7 +516,10 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
             {
                 app.assembly_planes.selected_item = Some(m.item);
                 app.assembly_planes.synced = None;
-                app.assembly_planes.context = Some(PlaneContextMenu { item: m.item, pos: p });
+                app.assembly_planes.context = Some(PlaneContextMenu {
+                    item: m.item,
+                    pos: p,
+                });
                 return true;
             }
         }
@@ -472,7 +538,9 @@ pub fn show_overlay(ui: &Ui, app: &mut BrickMotionApp) {
     if !overlay_visible(app) {
         return;
     }
-    let Some(rect) = app.viewport.last_rect else { return };
+    let Some(rect) = app.viewport.last_rect else {
+        return;
+    };
     let Some(vp) = app.doc.viewport() else { return };
     let cam = vp.camera();
     let view = bm::Vec2::new(f64::from(rect.width()), f64::from(rect.height()));
@@ -536,11 +604,24 @@ pub fn show_overlay(ui: &Ui, app: &mut BrickMotionApp) {
         } else {
             10
         };
-        painter.add(Shape::convex_polygon(corners.to_vec(), Theme::alpha(color, fill_alpha), Stroke::NONE));
+        painter.add(Shape::convex_polygon(
+            corners.to_vec(),
+            Theme::alpha(color, fill_alpha),
+            Stroke::NONE,
+        ));
 
         // Perimeter border: solid for placed, dashed for Auto.
-        let stroke_w = if is_selected { 2.2 } else if row.placed { 1.6 } else { 1.2 };
-        let stroke = Stroke::new(stroke_w, Theme::alpha(color, if row.placed || is_selected { 235 } else { 150 }));
+        let stroke_w = if is_selected {
+            2.2
+        } else if row.placed {
+            1.6
+        } else {
+            1.2
+        };
+        let stroke = Stroke::new(
+            stroke_w,
+            Theme::alpha(color, if row.placed || is_selected { 235 } else { 150 }),
+        );
         for i in 0..4 {
             let a = corners[i];
             let b = corners[(i + 1) % 4];
@@ -556,7 +637,10 @@ pub fn show_overlay(ui: &Ui, app: &mut BrickMotionApp) {
         if (row.placed || is_selected)
             && let (Some(front), Some(tip)) = (project(front3), project(tip3))
         {
-            painter.line_segment([front, tip], Stroke::new(if is_selected { 2.2 } else { 1.6 }, color));
+            painter.line_segment(
+                [front, tip],
+                Stroke::new(if is_selected { 2.2 } else { 1.6 }, color),
+            );
             let dir = tip - front;
             let len = dir.length();
             if len > 4.0 {
@@ -597,11 +681,17 @@ pub fn show_overlay(ui: &Ui, app: &mut BrickMotionApp) {
             label_rect,
             CornerRadius::same(6),
             Theme::alpha(t.bg0, 215),
-            Stroke::new(if is_selected { 1.5 } else { 1.0 }, Theme::alpha(color, if is_selected { 240 } else { 170 })),
+            Stroke::new(
+                if is_selected { 1.5 } else { 1.0 },
+                Theme::alpha(color, if is_selected { 240 } else { 170 }),
+            ),
             StrokeKind::Inside,
         );
         painter.galley(
-            pos2(label_rect.left() + 7.0, label_rect.center().y - galley.size().y * 0.5),
+            pos2(
+                label_rect.left() + 7.0,
+                label_rect.center().y - galley.size().y * 0.5,
+            ),
             galley,
             t.text1,
         );
@@ -609,7 +699,9 @@ pub fn show_overlay(ui: &Ui, app: &mut BrickMotionApp) {
         if page_open
             && hover_cursor.is_none()
             && hover_pos.is_some_and(|hp| {
-                label_rect.contains(hp) || center.distance(hp) <= CENTER_HIT_PX || near_perimeter(hp, &corners, EDGE_HIT_PX)
+                label_rect.contains(hp)
+                    || center.distance(hp) <= CENTER_HIT_PX
+                    || near_perimeter(hp, &corners, EDGE_HIT_PX)
             })
         {
             hover_cursor = Some(CursorIcon::Grab);
@@ -628,14 +720,22 @@ pub fn show_overlay(ui: &Ui, app: &mut BrickMotionApp) {
 
     // Live floor ghost while dragging a row out of the Assembly Planes panel onto the viewport.
     if let Some(payload) = egui::DragAndDrop::payload::<SpotDragPayload>(ui.ctx())
-        && let Some(hp) = ui.input(|i| i.pointer.latest_pos()).filter(|p| rect.contains(*p))
+        && let Some(hp) = ui
+            .input(|i| i.pointer.latest_pos())
+            .filter(|p| rect.contains(*p))
         && let Some(row) = state.rows.iter().find(|r| r.item == payload.item)
     {
         let shift = ui.input(|i| i.modifiers.shift);
         let lx = f64::from(hp.x - rect.left());
         let ly = f64::from(hp.y - rect.top());
         if let Some(hit) = vp.floor_point(lx, ly, row.floor_y) {
-            let snap = |v: f64| if shift { (v * 100.0).round() / 100.0 } else { v.round() };
+            let snap = |v: f64| {
+                if shift {
+                    (v * 100.0).round() / 100.0
+                } else {
+                    v.round()
+                }
+            };
             let ghost = AssemblySpot {
                 x: clean_zero(snap(hit.x / STUD)),
                 z: clean_zero(snap(hit.z / STUD)),
@@ -650,15 +750,27 @@ pub fn show_overlay(ui: &Ui, app: &mut BrickMotionApp) {
                 project(center3),
             ) {
                 let pts = vec![c0, c1, c2, c3];
-                painter.add(Shape::convex_polygon(pts.clone(), Theme::alpha(t.accent, 42), Stroke::NONE));
+                painter.add(Shape::convex_polygon(
+                    pts.clone(),
+                    Theme::alpha(t.accent, 42),
+                    Stroke::NONE,
+                ));
                 for i in 0..4 {
                     painter.line_segment([pts[i], pts[(i + 1) % 4]], Stroke::new(2.0, t.accent));
                 }
                 let coords = format!("X {} · Z {} studs", fmt_num(ghost.x), fmt_num(ghost.z));
-                let galley = painter.layout_no_wrap(coords, FontId::proportional(11.0), t.on_accent);
-                let pr = Rect::from_center_size(center - vec2(0.0, 14.0), galley.size() + vec2(12.0, 6.0));
+                let galley =
+                    painter.layout_no_wrap(coords, FontId::proportional(11.0), t.on_accent);
+                let pr = Rect::from_center_size(
+                    center - vec2(0.0, 14.0),
+                    galley.size() + vec2(12.0, 6.0),
+                );
                 painter.rect_filled(pr, CornerRadius::same(6), t.accent);
-                painter.galley(pos2(pr.left() + 6.0, pr.center().y - galley.size().y * 0.5), galley, t.on_accent);
+                painter.galley(
+                    pos2(pr.left() + 6.0, pr.center().y - galley.size().y * 0.5),
+                    galley,
+                    t.on_accent,
+                );
             }
         }
     }
@@ -685,13 +797,25 @@ pub fn show_overlay(ui: &Ui, app: &mut BrickMotionApp) {
                         .inner_margin(Margin::same(5))
                         .show(ui, |ui| {
                             menu::prepare_width(ui, 190.0);
-                            menu::header(ui, &t, &row.label, Some(if row.placed { "Placed" } else { "Auto" }));
+                            menu::header(
+                                ui,
+                                &t,
+                                &row.label,
+                                Some(if row.placed { "Placed" } else { "Auto" }),
+                            );
                             menu::separator(ui, &t);
                             if menu::item(ui, &t, Some(Icon::Fit), "Centre on Floor", None, true) {
                                 do_centre = true;
                                 close = true;
                             }
-                            if menu::item(ui, &t, Some(Icon::Undo), "Reset to Auto", None, row.placed) {
+                            if menu::item(
+                                ui,
+                                &t,
+                                Some(Icon::Undo),
+                                "Reset to Auto",
+                                None,
+                                row.placed,
+                            ) {
                                 do_auto = true;
                                 close = true;
                             }
@@ -699,16 +823,29 @@ pub fn show_overlay(ui: &Ui, app: &mut BrickMotionApp) {
                 });
             if ui.input(|i| i.key_pressed(Key::Escape))
                 || (ui.input(|i| i.pointer.any_pressed())
-                    && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| !area_resp.response.rect.contains(p)))
+                    && ui
+                        .input(|i| i.pointer.interact_pos())
+                        .is_some_and(|p| !area_resp.response.rect.contains(p)))
             {
                 close = true;
             }
             if do_centre {
                 let angle = if row.placed { row.spot.angle } else { 0.0 };
-                let c = app.doc.session().set_assembly_spot(row.item, Some(AssemblySpot { x: 0.0, z: 0.0, angle }), false);
+                let c = app.doc.session().set_assembly_spot(
+                    row.item,
+                    Some(AssemblySpot {
+                        x: 0.0,
+                        z: 0.0,
+                        angle,
+                    }),
+                    false,
+                );
                 app.edited(c);
                 if !state.show_model_at_spot {
-                    let c2 = app.doc.session().set_assembly_spot_options(state.loose_pieces_follow, true);
+                    let c2 = app
+                        .doc
+                        .session()
+                        .set_assembly_spot_options(state.loose_pieces_follow, true);
                     app.edited(c2);
                 }
                 app.assembly_planes.synced = None;
@@ -735,11 +872,17 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
     let planned = app.doc.viewport().map_or(0, |vp| vp.planned_version());
 
     // Keep selection pointing at a valid row (defaulting to Main model).
-    if app.assembly_planes.selected_item.is_none_or(|id| !state.rows.iter().any(|r| r.item == id)) {
+    if app
+        .assembly_planes
+        .selected_item
+        .is_none_or(|id| !state.rows.iter().any(|r| r.item == id))
+    {
         app.assembly_planes.selected_item = state.rows.first().map(|r| r.item);
     }
     let selected_item = app.assembly_planes.selected_item;
-    let selected_row = selected_item.and_then(|id| state.rows.iter().find(|r| r.item == id)).cloned();
+    let selected_row = selected_item
+        .and_then(|id| state.rows.iter().find(|r| r.item == id))
+        .cloned();
 
     let sync_key = (doc_gen, ver, planned, selected_item);
     if !app.assembly_planes.slider_dragging && app.assembly_planes.synced != Some(sync_key) {
@@ -1082,16 +1225,30 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
     }
     if let Some((item, angle)) = centre_row {
         app.doc.session().end_gesture();
-        let c = app.doc.session().set_assembly_spot(item, Some(AssemblySpot { x: 0.0, z: 0.0, angle }), false);
+        let c = app.doc.session().set_assembly_spot(
+            item,
+            Some(AssemblySpot {
+                x: 0.0,
+                z: 0.0,
+                angle,
+            }),
+            false,
+        );
         app.edited(c);
         if !state.show_model_at_spot {
-            let c2 = app.doc.session().set_assembly_spot_options(state.loose_pieces_follow, true);
+            let c2 = app
+                .doc
+                .session()
+                .set_assembly_spot_options(state.loose_pieces_follow, true);
             app.edited(c2);
         }
         app.assembly_planes.synced = None;
     }
     if let Some((loose_follow, show_at_spot)) = set_options {
-        let c = app.doc.session().set_assembly_spot_options(loose_follow, show_at_spot);
+        let c = app
+            .doc
+            .session()
+            .set_assembly_spot_options(loose_follow, show_at_spot);
         app.edited(c);
         app.assembly_planes.synced = None;
     }

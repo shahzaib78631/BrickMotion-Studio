@@ -192,7 +192,13 @@ impl BuildLanes {
         let runs = (0..runs_len)
             .map(|i| {
                 let r = unsafe { sys::bm_lanes_run_at(raw, i) };
-                LaneRun { id: r.id, step: r.step, start: r.start, end: r.end, next: r.next }
+                LaneRun {
+                    id: r.id,
+                    step: r.step,
+                    start: r.start,
+                    end: r.end,
+                    next: r.next,
+                }
             })
             .collect();
 
@@ -201,9 +207,17 @@ impl BuildLanes {
             .map(|i| {
                 let st = unsafe { sys::bm_lanes_step_at(raw, i) };
                 let mut flights = vec![0usize; st.flights];
-                let got = unsafe { sys::bm_lanes_step_flights(raw, i, flights.as_mut_ptr(), flights.len()) };
+                let got = unsafe {
+                    sys::bm_lanes_step_flights(raw, i, flights.as_mut_ptr(), flights.len())
+                };
                 flights.truncate(got.min(st.flights));
-                LaneStep { step: st.step, start: st.start, end: st.end, pause_end: st.pause_end, flights }
+                LaneStep {
+                    step: st.step,
+                    start: st.start,
+                    end: st.end,
+                    pause_end: st.pause_end,
+                    flights,
+                }
             })
             .collect();
 
@@ -212,7 +226,9 @@ impl BuildLanes {
             .map(|i| {
                 let sm = unsafe { sys::bm_lanes_submodel_at(raw, i) };
                 let mut pieces = vec![0u32; sm.pieces];
-                let got = unsafe { sys::bm_lanes_submodel_pieces(raw, i, pieces.as_mut_ptr(), pieces.len()) };
+                let got = unsafe {
+                    sys::bm_lanes_submodel_pieces(raw, i, pieces.as_mut_ptr(), pieces.len())
+                };
                 pieces.truncate(got.min(sm.pieces));
                 let raw_path = crate::take_string(unsafe { sys::bm_lanes_submodel_path(raw, i) });
                 let path = if raw_path.is_empty() {
@@ -243,7 +259,8 @@ impl BuildLanes {
 
         let diag_len = unsafe { sys::bm_lanes_diagnostics(raw, std::ptr::null_mut(), 0) };
         let mut diagnostics = vec![0usize; diag_len];
-        let got = unsafe { sys::bm_lanes_diagnostics(raw, diagnostics.as_mut_ptr(), diagnostics.len()) };
+        let got =
+            unsafe { sys::bm_lanes_diagnostics(raw, diagnostics.as_mut_ptr(), diagnostics.len()) };
         diagnostics.truncate(got.min(diag_len));
 
         let mut groups: std::collections::HashMap<u32, usize> = Default::default();
@@ -255,7 +272,14 @@ impl BuildLanes {
                 }
             }
         }
-        Self { raw, runs, steps, submodels, diagnostics, groups }
+        Self {
+            raw,
+            runs,
+            steps,
+            submodels,
+            diagnostics,
+            groups,
+        }
     }
 
     /// The innermost group this piece (the timeline's number for it) is joined in, or was asked not to be.
@@ -265,7 +289,8 @@ impl BuildLanes {
 
     /// Whether this piece is joined with others before it goes in.
     pub fn joined_first(&self, piece: u32) -> bool {
-        self.group_of(piece).is_some_and(|g| g.joined != JoinMode::OneByOne)
+        self.group_of(piece)
+            .is_some_and(|g| g.joined != JoinMode::OneByOne)
     }
 
     pub fn run_index_at(&self, seconds: f64) -> Option<usize> {
@@ -299,7 +324,11 @@ impl BuildLanes {
                 &mut at,
             )
         };
-        ok.then_some(ArrivalTarget { step, before, time: at })
+        ok.then_some(ArrivalTarget {
+            step,
+            before,
+            time: at,
+        })
     }
 }
 
@@ -317,7 +346,8 @@ pub fn pack_lane(spans: &[(f64, f64)]) -> (Vec<u32>, usize) {
     let xs: Vec<f64> = spans.iter().map(|s| s.0).collect();
     let ws: Vec<f64> = spans.iter().map(|s| s.1).collect();
     let mut rows = vec![0u32; spans.len()];
-    let count = unsafe { sys::bm_pack_lane(xs.as_ptr(), ws.as_ptr(), spans.len(), rows.as_mut_ptr()) };
+    let count =
+        unsafe { sys::bm_pack_lane(xs.as_ptr(), ws.as_ptr(), spans.len(), rows.as_mut_ptr()) };
     (rows, count)
 }
 
@@ -410,7 +440,8 @@ impl TimelineView {
 
     pub fn zoom_by(&mut self, factor: f64, playhead: f64, duration: f64) -> bool {
         let mut raw = self.to_raw();
-        let changed = unsafe { sys::bm_timeline_view_zoom_by(&mut raw, factor, playhead, duration) };
+        let changed =
+            unsafe { sys::bm_timeline_view_zoom_by(&mut raw, factor, playhead, duration) };
         self.apply_raw(raw);
         changed
     }

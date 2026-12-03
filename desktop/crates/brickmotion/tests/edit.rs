@@ -3,7 +3,10 @@ use brickmotion::{BrickMotionApp, Notice, Tool, run};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 
-const HELI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../samples/helicopter/helicopter.mpd");
+const HELI: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../samples/helicopter/helicopter.mpd"
+);
 
 fn heli_app() -> BrickMotionApp {
     let mut app = BrickMotionApp::new_for_test(Some(HELI.into()));
@@ -28,14 +31,24 @@ fn heli_harness() -> Harness<'static, BrickMotionApp> {
 
 fn key(h: &mut Harness<'static, BrickMotionApp>, key: egui::Key, modifiers: egui::Modifiers) {
     for pressed in [true, false] {
-        h.event(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
+        h.event(egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        });
     }
 }
 
 /// Parses the y coordinate (4th whitespace field, 0-based index 3) from an LDraw type-1 line.
 fn piece_y(s: &bm::Session, piece: u32) -> f64 {
     let line = s.copy(&[piece]);
-    line.split_whitespace().nth(3).expect("ldraw y field").parse::<f64>().expect("f64 y")
+    line.split_whitespace()
+        .nth(3)
+        .expect("ldraw y field")
+        .parse::<f64>()
+        .expect("f64 y")
 }
 
 #[test]
@@ -55,18 +68,27 @@ fn nudge_moves_one_stud_and_is_one_undo() {
 #[test]
 fn raise_moves_up_one_plate_and_alt_moves_one_brick() {
     let mut h = heli_harness();
-    h.state_mut().doc.session().select(&[0], bm::SelectMode::Replace);
+    h.state_mut()
+        .doc
+        .session()
+        .select(&[0], bm::SelectMode::Replace);
     h.run_steps(1);
     let y0 = piece_y(h.state().session(), 0);
     assert!(run(h.state_mut(), "edit.raise"));
     let y1 = piece_y(h.state().session(), 0);
-    assert!((y0 - y1 - bm::PLATE).abs() < 1e-4, "expected 8 less: y0={y0}, y1={y1}");
+    assert!(
+        (y0 - y1 - bm::PLATE).abs() < 1e-4,
+        "expected 8 less: y0={y0}, y1={y1}"
+    );
 
     // With ⌥ held via keyboard event, raises one brick (24 LDU).
     key(&mut h, egui::Key::E, egui::Modifiers::ALT);
     h.run_steps(2);
     let y2 = piece_y(h.state().session(), 0);
-    assert!((y1 - y2 - bm::BRICK).abs() < 1e-4, "expected 24 less: y1={y1}, y2={y2}");
+    assert!(
+        (y1 - y2 - bm::BRICK).abs() < 1e-4,
+        "expected 24 less: y1={y1}, y2={y2}"
+    );
 }
 
 #[test]
@@ -122,12 +144,16 @@ fn refused_edit_shows_reason_and_changes_nothing() {
 #[test]
 fn typing_does_not_edit() {
     let mut h = heli_harness();
-    h.state_mut().doc.session().select(&[0], bm::SelectMode::Replace);
+    h.state_mut()
+        .doc
+        .session()
+        .select(&[0], bm::SelectMode::Replace);
     h.run_steps(1);
     let v = h.state().session().version();
     h.get_by_label("Filter models and parts").click();
     h.run_steps(2);
-    h.get_by_label("Filter models and parts").type_text("pmceqrvlk");
+    h.get_by_label("Filter models and parts")
+        .type_text("pmceqrvlk");
     key(&mut h, egui::Key::ArrowLeft, egui::Modifiers::NONE);
     h.run_steps(2);
     assert_eq!(h.state().session().version(), v);
@@ -138,7 +164,10 @@ fn typing_does_not_edit() {
 #[test]
 fn recolour_selection_from_swatches() {
     let mut h = heli_harness();
-    h.state_mut().doc.session().select(&[0], bm::SelectMode::Replace);
+    h.state_mut()
+        .doc
+        .session()
+        .select(&[0], bm::SelectMode::Replace);
     let orig = h.state().session().snapshot().described[0].color;
     let target_label = if orig == 4 { "Blue (1)" } else { "Red (4)" };
     let target_code = if orig == 4 { 1 } else { 4 };
@@ -146,8 +175,14 @@ fn recolour_selection_from_swatches() {
     h.run_steps(2);
     h.get_by_label(target_label).click();
     h.run_steps(2);
-    assert_eq!(h.state().session().snapshot().described[0].color, target_code);
-    assert_eq!(h.state().history.colours.first().copied(), Some(target_code));
+    assert_eq!(
+        h.state().session().snapshot().described[0].color,
+        target_code
+    );
+    assert_eq!(
+        h.state().history.colours.first().copied(),
+        Some(target_code)
+    );
     assert!(h.state().swatches.open.is_none());
     assert!(run(h.state_mut(), "edit.undo"));
     assert_eq!(h.state().session().snapshot().described[0].color, orig);
@@ -156,7 +191,10 @@ fn recolour_selection_from_swatches() {
 #[test]
 fn swatch_search_by_code() {
     let mut h = heli_harness();
-    h.state_mut().doc.session().select(&[0], bm::SelectMode::Replace);
+    h.state_mut()
+        .doc
+        .session()
+        .select(&[0], bm::SelectMode::Replace);
     assert!(run(h.state_mut(), "model.recolour"));
     h.run_steps(2);
     h.get_by_label("Search colours").type_text("4");
@@ -169,7 +207,9 @@ fn swatch_search_by_code() {
 fn new_part_colour_set_from_swatches() {
     let mut h = heli_harness();
     let v = h.state().session().version();
-    h.state_mut().swatches.open(brickmotion::chrome::swatches::Target::NewParts);
+    h.state_mut()
+        .swatches
+        .open(brickmotion::chrome::swatches::Target::NewParts);
     h.run_steps(2);
     h.get_by_label("Red (4)").click();
     h.run_steps(2);
@@ -180,7 +220,10 @@ fn new_part_colour_set_from_swatches() {
 #[test]
 fn typing_in_swatch_search_does_not_edit() {
     let mut h = heli_harness();
-    h.state_mut().doc.session().select(&[0], bm::SelectMode::Replace);
+    h.state_mut()
+        .doc
+        .session()
+        .select(&[0], bm::SelectMode::Replace);
     let v = h.state().session().version();
     assert!(run(h.state_mut(), "model.recolour"));
     h.run_steps(2);
@@ -198,6 +241,10 @@ fn cut_keeps_pieces_when_copy_fails() {
     app.doc.session().select(&[0], bm::SelectMode::Replace);
     let notices_before = app.notices().len();
     assert!(run(&mut app, "edit.cut"));
-    assert_eq!(app.piece_count(), n, "pieces removed although the copy failed");
+    assert_eq!(
+        app.piece_count(),
+        n,
+        "pieces removed although the copy failed"
+    );
     assert_eq!(app.notices().len(), notices_before + 1);
 }

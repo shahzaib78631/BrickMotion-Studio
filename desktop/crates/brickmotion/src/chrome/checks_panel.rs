@@ -61,12 +61,15 @@ fn start_check(app: &mut BrickMotionApp) {
         return;
     }
     let key = doc_key(app);
-    if app.checks.result.as_ref().is_some_and(|(k, _)| *k == key) || app.checks.started == Some(key) {
+    if app.checks.result.as_ref().is_some_and(|(k, _)| *k == key) || app.checks.started == Some(key)
+    {
         return;
     }
     app.checks.job.cancel();
     app.checks.started = None;
-    let Some(mut inspection) = Inspection::capture(app.doc.session()) else { return };
+    let Some(mut inspection) = Inspection::capture(app.doc.session()) else {
+        return;
+    };
     let wake = app.ctx_handle();
     if app.checks.job.start(key, move || {
         let out = inspection.check_model();
@@ -123,7 +126,11 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect, next_top: &mut f3
         area,
         next_top,
         PanelKind::Checks,
-        Head { icon: Icon::Checks, title: "", subtitle: &subtitle },
+        Head {
+            icon: Icon::Checks,
+            title: "",
+            subtitle: &subtitle,
+        },
         body,
     );
     if out.close {
@@ -136,37 +143,62 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect, next_top: &mut f3
 fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
     let t = app.theme;
     let key = doc_key(app);
-    let current = app.checks.result.as_ref().filter(|(k, _)| *k == key).map(|(_, c)| c.clone());
+    let current = app
+        .checks
+        .result
+        .as_ref()
+        .filter(|(k, _)| *k == key)
+        .map(|(_, c)| c.clone());
     let Some(report) = current else {
-        Frame::NONE.inner_margin(Margin::symmetric(16, 28)).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.add_space(6.0);
-                ui.label(RichText::new("Checking the model…").size(12.5).color(t.text2));
+        Frame::NONE
+            .inner_margin(Margin::symmetric(16, 28))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new("Checking the model…")
+                            .size(12.5)
+                            .color(t.text2),
+                    );
+                });
             });
-        });
         return;
     };
 
     if let Some(err) = &report.error {
-        Frame::NONE.inner_margin(Margin::symmetric(16, 20)).show(ui, |ui| {
-            ui.label(RichText::new("Couldn’t Check the Model").strong().size(13.0).color(t.text1));
-            ui.add_space(4.0);
-            ui.label(RichText::new(err).size(11.5).color(t.text3));
-        });
+        Frame::NONE
+            .inner_margin(Margin::symmetric(16, 20))
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new("Couldn’t Check the Model")
+                        .strong()
+                        .size(13.0)
+                        .color(t.text1),
+                );
+                ui.add_space(4.0);
+                ui.label(RichText::new(err).size(11.5).color(t.text3));
+            });
         return;
     }
 
     if report.findings.is_empty() && app.last_refusal.is_none() {
-        Frame::NONE.inner_margin(Margin::symmetric(16, 22)).show(ui, |ui| {
-            ui.label(RichText::new("No Findings").strong().size(13.0).color(t.text1));
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new("The model passed the available geometry and connection checks.")
-                    .size(11.5)
-                    .color(t.text3),
-            );
-        });
+        Frame::NONE
+            .inner_margin(Margin::symmetric(16, 22))
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new("No Findings")
+                        .strong()
+                        .size(13.0)
+                        .color(t.text1),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new("The model passed the available geometry and connection checks.")
+                        .size(11.5)
+                        .color(t.text3),
+                );
+            });
         return;
     }
 
@@ -174,13 +206,15 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
     if let Some(reason) = app.last_refusal.clone() {
         section_header(ui, &t, "Last Refused Edit", None);
         inset_group(ui, |ui| {
-            Frame::NONE.inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
-                ui.label(RichText::new(reason).size(12.0).color(t.text1));
-                ui.add_space(6.0);
-                if secondary_button(ui, &t, "Dismiss", true).clicked() {
-                    dismiss_refusal = true;
-                }
-            });
+            Frame::NONE
+                .inner_margin(Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    ui.label(RichText::new(reason).size(12.0).color(t.text1));
+                    ui.add_space(6.0);
+                    if secondary_button(ui, &t, "Dismiss", true).clicked() {
+                        dismiss_refusal = true;
+                    }
+                });
         });
     }
     if dismiss_refusal {
@@ -200,30 +234,55 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
                 if idx > 0 {
                     hairline(ui);
                 }
-                Frame::NONE.inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let text_w = (ui.available_width() - if finding.pieces.is_empty() { 0.0 } else { 32.0 }).max(100.0);
-                        ui.vertical(|ui| {
-                            ui.set_max_width(text_w);
-                            ui.spacing_mut().item_spacing.y = 2.0;
-                            ui.label(RichText::new(&finding.title).size(12.0).strong().color(t.text1));
-                            ui.label(RichText::new(&finding.detail).size(11.0).color(t.text3));
-                        });
-                        if !finding.pieces.is_empty() {
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                let label = format!("Frame {}", finding.title);
-                                if icon_button_tip(ui, &t, Icon::Fit, &label, "Select and frame these parts", true, false, 24.0).clicked() {
-                                    reveal = Some(finding.pieces.clone());
-                                }
+                Frame::NONE
+                    .inner_margin(Margin::symmetric(12, 8))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let text_w = (ui.available_width()
+                                - if finding.pieces.is_empty() { 0.0 } else { 32.0 })
+                            .max(100.0);
+                            ui.vertical(|ui| {
+                                ui.set_max_width(text_w);
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                ui.label(
+                                    RichText::new(&finding.title)
+                                        .size(12.0)
+                                        .strong()
+                                        .color(t.text1),
+                                );
+                                ui.label(RichText::new(&finding.detail).size(11.0).color(t.text3));
                             });
-                        }
+                            if !finding.pieces.is_empty() {
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let label = format!("Frame {}", finding.title);
+                                        if icon_button_tip(
+                                            ui,
+                                            &t,
+                                            Icon::Fit,
+                                            &label,
+                                            "Select and frame these parts",
+                                            true,
+                                            false,
+                                            24.0,
+                                        )
+                                        .clicked()
+                                        {
+                                            reveal = Some(finding.pieces.clone());
+                                        }
+                                    },
+                                );
+                            }
+                        });
                     });
-                });
             }
         });
     }
 
-    if let Some(pieces) = reveal && doc_key(app) == key {
+    if let Some(pieces) = reveal
+        && doc_key(app) == key
+    {
         if let Some(vp) = app.doc.viewport() {
             vp.show_rest();
         }

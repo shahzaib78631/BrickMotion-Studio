@@ -15,6 +15,9 @@ enum class FrameShape { Landscape, Vertical, Portrait, Square };  ///< 1920×108
 enum class MovieResolution { Small, Standard, Large };            ///< ×2/3, ×1, ×2
 /// H.264 at a bit-rate factor of 0.6, 1, 1.6; then 10-bit H.265 at two constant qualities.
 enum class MovieQuality { Compact, Standard, High, HighHevc, MasterHevc };
+/// Where the video will be watched. Android phones often cannot decode 10-bit H.265 (or H.265 at
+/// all), so an Android video is always H.264: an H.265 quality becomes High.
+enum class MovieDevice { Desktop, IPhone, Android };
 enum class StillQuality { Draft = 32, Standard = 128, Final = 512 };  ///< path-traced samples a pixel
 /// Who films a video: the automatic camera, the project's Camera track, the viewport's own
 /// heading, or one of the scene's saved cameras.
@@ -59,9 +62,15 @@ struct MovieChoice {
   StringList modelPath;
   std::string logo;  ///< "" draws none
   LogoCorner logoCorner = LogoCorner::BottomRight;
+  MovieDevice device = MovieDevice::Desktop;
 };
 
 const char* movieSourceTitle(MovieSource source);  ///< "Build", "Keyframes", "Turntable"
+const char* movieDeviceTitle(MovieDevice device);  ///< "Desktop", "iPhone", "Android"
+/// Whether `device` plays `quality`'s codec: Android takes only the H.264 qualities.
+bool movieDeviceAllows(MovieDevice device, MovieQuality quality);
+/// The quality a video for `device` is encoded at: `quality`, or High where it does not play.
+MovieQuality movieQualityFor(MovieDevice device, MovieQuality quality);
 /// The camera a new export window starts with: the active saved camera when the scene films
 /// videos with it (Saved; its id is sceneCameras().activeId), else the project's exportCamera.
 MovieCamera defaultMovieCamera(const Session& session, bool batch, bool hasViewportAngle);

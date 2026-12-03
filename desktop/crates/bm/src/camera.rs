@@ -245,7 +245,12 @@ pub struct ClockInfo {
 
 impl ClockInfo {
     fn to_raw(self) -> sys::BmCameraClockInfo {
-        sys::BmCameraClockInfo { clock: self.clock.raw(), fps: self.fps, duration: self.duration, ready: self.ready }
+        sys::BmCameraClockInfo {
+            clock: self.clock.raw(),
+            fps: self.fps,
+            duration: self.duration,
+            ready: self.ready,
+        }
     }
 }
 
@@ -256,7 +261,9 @@ impl Session {
             return Vec::new();
         }
         let n = unsafe { sys::bm_camera_keys_len(h) };
-        let out = (0..n).map(|i| CameraKey::from_raw(&unsafe { sys::bm_camera_keys_at(h, i) })).collect();
+        let out = (0..n)
+            .map(|i| CameraKey::from_raw(&unsafe { sys::bm_camera_keys_at(h, i) }))
+            .collect();
         unsafe { sys::bm_camera_keys_free(h) };
         out
     }
@@ -267,7 +274,9 @@ impl Session {
             return Vec::new();
         }
         let n = unsafe { sys::bm_camera_moves_len(h) };
-        let out = (0..n).map(|i| CameraMove::from_raw(&unsafe { sys::bm_camera_moves_at(h, i) })).collect();
+        let out = (0..n)
+            .map(|i| CameraMove::from_raw(&unsafe { sys::bm_camera_moves_at(h, i) }))
+            .collect();
         unsafe { sys::bm_camera_moves_free(h) };
         out
     }
@@ -277,10 +286,19 @@ impl Session {
         take_string(unsafe { sys::bm_session_camera_director_style(self.raw, clock.raw()) })
     }
 
-    pub fn add_camera_key(&self, clock: CameraClock, seconds: f64, view: &SceneCamera, fps: f64, duration: f64) -> Changed {
+    pub fn add_camera_key(
+        &self,
+        clock: CameraClock,
+        seconds: f64,
+        view: &SceneCamera,
+        fps: f64,
+        duration: f64,
+    ) -> Changed {
         let mut keep = Strings::default();
         let v = view.to_raw(&mut keep);
-        take_change(unsafe { sys::bm_session_add_camera_key(self.raw, clock.raw(), seconds, v, fps, duration) })
+        take_change(unsafe {
+            sys::bm_session_add_camera_key(self.raw, clock.raw(), seconds, v, fps, duration)
+        })
     }
 
     pub fn set_camera_key_view(&self, clock: CameraClock, id: &str, view: &SceneCamera) -> Changed {
@@ -290,10 +308,19 @@ impl Session {
         take_change(unsafe { sys::bm_session_set_camera_key_view(self.raw, clock.raw(), id, v) })
     }
 
-    pub fn move_camera_key(&self, clock: CameraClock, id: &str, seconds: f64, fps: f64, duration: f64) -> Changed {
+    pub fn move_camera_key(
+        &self,
+        clock: CameraClock,
+        id: &str,
+        seconds: f64,
+        fps: f64,
+        duration: f64,
+    ) -> Changed {
         let mut keep = Strings::default();
         let id = keep.add(id);
-        take_change(unsafe { sys::bm_session_move_camera_key(self.raw, clock.raw(), id, seconds, fps, duration) })
+        take_change(unsafe {
+            sys::bm_session_move_camera_key(self.raw, clock.raw(), id, seconds, fps, duration)
+        })
     }
 
     pub fn remove_camera_key(&self, clock: CameraClock, id: &str) -> Changed {
@@ -305,7 +332,9 @@ impl Session {
     pub fn set_camera_key_target(&self, clock: CameraClock, id: &str, target: &str) -> Changed {
         let mut keep = Strings::default();
         let (id, target) = (keep.add(id), keep.add(target));
-        take_change(unsafe { sys::bm_session_set_camera_key_target(self.raw, clock.raw(), id, target) })
+        take_change(unsafe {
+            sys::bm_session_set_camera_key_target(self.raw, clock.raw(), id, target)
+        })
     }
 
     /// Every field of a key; `continuing` grows the open drag's undo step.
@@ -318,13 +347,23 @@ impl Session {
     pub fn set_camera_move(&self, clock: CameraClock, m: &CameraMove, continuing: bool) -> Changed {
         let mut keep = Strings::default();
         let r = m.to_raw(&mut keep);
-        take_change(unsafe { sys::bm_session_set_camera_move(self.raw, clock.raw(), r, continuing) })
+        take_change(unsafe {
+            sys::bm_session_set_camera_move(self.raw, clock.raw(), r, continuing)
+        })
     }
 
-    pub fn choose_camera_preset(&self, clock: CameraClock, from: &str, preset: &str, distance: f64) -> Changed {
+    pub fn choose_camera_preset(
+        &self,
+        clock: CameraClock,
+        from: &str,
+        preset: &str,
+        distance: f64,
+    ) -> Changed {
         let mut keep = Strings::default();
         let (from, preset) = (keep.add(from), keep.add(preset));
-        take_change(unsafe { sys::bm_session_choose_camera_preset(self.raw, clock.raw(), from, preset, distance) })
+        take_change(unsafe {
+            sys::bm_session_choose_camera_preset(self.raw, clock.raw(), from, preset, distance)
+        })
     }
 
     /// Takes Auto-Direct's keys and moves off the track; those made by hand stay.
@@ -350,11 +389,17 @@ impl Session {
     pub fn scene_cameras(&self) -> SceneCameras {
         let h = unsafe { sys::bm_session_scene_cameras(self.raw) };
         if h.is_null() {
-            return SceneCameras { cameras: Vec::new(), active_id: String::new(), use_for_video: true };
+            return SceneCameras {
+                cameras: Vec::new(),
+                active_id: String::new(),
+                use_for_video: true,
+            };
         }
         let n = unsafe { sys::bm_scene_cameras_len(h) };
         let out = SceneCameras {
-            cameras: (0..n).map(|i| SceneCamera::from_raw(&unsafe { sys::bm_scene_cameras_at(h, i) })).collect(),
+            cameras: (0..n)
+                .map(|i| SceneCamera::from_raw(&unsafe { sys::bm_scene_cameras_at(h, i) }))
+                .collect(),
             active_id: borrowed(unsafe { sys::bm_scene_cameras_active_id(h) }),
             use_for_video: unsafe { sys::bm_scene_cameras_use_for_video(h) },
         };
@@ -419,16 +464,39 @@ pub fn camera_presets() -> Vec<CameraPreset> {
     let out = (0..n)
         .map(|i| {
             let p = unsafe { sys::bm_camera_presets_at(h, i) };
-            CameraPreset { id: borrowed(p.id), label: borrowed(p.label), hint: borrowed(p.hint) }
+            CameraPreset {
+                id: borrowed(p.id),
+                label: borrowed(p.label),
+                hint: borrowed(p.hint),
+            }
         })
         .collect();
     unsafe { sys::bm_camera_presets_free(h) };
     out
 }
 
-pub fn clock_info(clock: CameraClock, session: &Session, build_fps: f64, build_duration: f64, build_ready: bool) -> ClockInfo {
-    let r = unsafe { sys::bm_camera_clock_info(clock.raw(), session.raw, build_fps, build_duration, build_ready) };
-    ClockInfo { clock, fps: r.fps, duration: r.duration, ready: r.ready }
+pub fn clock_info(
+    clock: CameraClock,
+    session: &Session,
+    build_fps: f64,
+    build_duration: f64,
+    build_ready: bool,
+) -> ClockInfo {
+    let r = unsafe {
+        sys::bm_camera_clock_info(
+            clock.raw(),
+            session.raw,
+            build_fps,
+            build_duration,
+            build_ready,
+        )
+    };
+    ClockInfo {
+        clock,
+        fps: r.fps,
+        duration: r.duration,
+        ready: r.ready,
+    }
 }
 
 impl Session {
@@ -439,7 +507,9 @@ impl Session {
             return None;
         }
         let i = unsafe { sys::bm_camera_key_at(h, now, fps) };
-        let id = usize::try_from(i).ok().map(|i| borrowed(unsafe { sys::bm_camera_keys_at(h, i) }.id));
+        let id = usize::try_from(i)
+            .ok()
+            .map(|i| borrowed(unsafe { sys::bm_camera_keys_at(h, i) }.id));
         unsafe { sys::bm_camera_keys_free(h) };
         id
     }
@@ -458,14 +528,33 @@ pub fn add_camera_key_from_view(
     now: f64,
     info: ClockInfo,
 ) -> (Changed, String, bool) {
-    let mut id = sys::BmString { ptr: std::ptr::null_mut(), len: 0 };
+    let mut id = sys::BmString {
+        ptr: std::ptr::null_mut(),
+        len: 0,
+    };
     let mut added = false;
-    let c = unsafe { sys::bm_add_camera_key_from_view(session.raw, viewport.raw, clock.raw(), now, info.to_raw(), &mut id, &mut added) };
+    let c = unsafe {
+        sys::bm_add_camera_key_from_view(
+            session.raw,
+            viewport.raw,
+            clock.raw(),
+            now,
+            info.to_raw(),
+            &mut id,
+            &mut added,
+        )
+    };
     (take_change(c), take_string(id), added)
 }
 
 /// Look At: "point" fixes the key where it looks now; "model", "build", "piece" follow that.
-pub fn aim_camera_key(session: &Session, viewport: &mut Viewport, clock: CameraClock, key: &CameraKey, target: &str) -> Changed {
+pub fn aim_camera_key(
+    session: &Session,
+    viewport: &mut Viewport,
+    clock: CameraClock,
+    key: &CameraKey,
+    target: &str,
+) -> Changed {
     let mut keep = Strings::default();
     let k = key.to_raw(&mut keep);
     let t = keep.add(target);
@@ -473,7 +562,12 @@ pub fn aim_camera_key(session: &Session, viewport: &mut Viewport, clock: CameraC
 }
 
 /// Writes the clock's track in `style` from the planned Build.
-pub fn auto_direct(session: &Session, viewport: &mut Viewport, clock: CameraClock, style: &str) -> Changed {
+pub fn auto_direct(
+    session: &Session,
+    viewport: &mut Viewport,
+    clock: CameraClock,
+    style: &str,
+) -> Changed {
     let mut keep = Strings::default();
     let s = keep.add(style);
     take_change(unsafe { sys::bm_auto_direct(session.raw, viewport.raw, clock.raw(), s) })

@@ -12,8 +12,19 @@ fn blank() -> Session {
 }
 
 fn place(s: &Session, part: &str, color: i32, pos: Vec3) {
-    let pose = Pose { position: pos, ..Pose::default() };
-    let c = s.place_part(part, color, &pose, Some(0), None, s.generation(), s.version());
+    let pose = Pose {
+        position: pos,
+        ..Pose::default()
+    };
+    let c = s.place_part(
+        part,
+        color,
+        &pose,
+        Some(0),
+        None,
+        s.generation(),
+        s.version(),
+    );
     assert_eq!(c.refused, None, "place {part}");
 }
 
@@ -38,11 +49,23 @@ fn loose_pieces_and_seat_in_one_undo() {
     assert_eq!(loose.initial_choice(), vec![1]);
     assert_eq!(loose.waiting_on(1, &[1]), None);
     assert!(loose.uncheck(1, &[1]).is_empty());
-    assert!(loose.detail(0, "Red Brick 2 x 4").contains("on Red Brick 2 x 4"));
+    assert!(
+        loose
+            .detail(0, "Red Brick 2 x 4")
+            .contains("on Red Brick 2 x 4")
+    );
 
     let (generation, version) = (s.generation(), s.version());
-    assert!(s.seat_pieces(&[(row.piece, row.pose)], generation, version + 1).refused.is_some());
-    assert_eq!(s.seat_pieces(&[(row.piece, row.pose)], generation, version).refused, None);
+    assert!(
+        s.seat_pieces(&[(row.piece, row.pose)], generation, version + 1)
+            .refused
+            .is_some()
+    );
+    assert_eq!(
+        s.seat_pieces(&[(row.piece, row.pose)], generation, version)
+            .refused,
+        None
+    );
     assert!(s.can_undo());
 
     let mut insp2 = Inspection::capture(&s).expect("inspection");
@@ -54,7 +77,10 @@ fn model_checks_overlap_and_titles() {
     assert_eq!(CheckKind::Overlap.title(), "Overlaps");
     assert_eq!(CheckKind::Unsupported.title(), "Unsupported Parts");
     assert_eq!(CheckKind::Tipping.title(), "Unstable Groups");
-    assert_eq!(CheckKind::SingleConnector.title(), "Single-Connector Attachments");
+    assert_eq!(
+        CheckKind::SingleConnector.title(),
+        "Single-Connector Attachments"
+    );
     assert_eq!(CheckKind::MissingDefinition.title(), "Missing Definitions");
     assert_eq!(CheckKind::UnknownColour.title(), "Unknown Colours");
     assert_eq!(CheckKind::SubmodelLoop.title(), "Submodel Loops");
@@ -67,7 +93,10 @@ fn model_checks_overlap_and_titles() {
     let checks = insp.check_model();
     assert_eq!(checks.error, None);
     assert!(
-        checks.findings.iter().any(|f| f.kind == CheckKind::Overlap && f.pieces == vec![0, 1]),
+        checks
+            .findings
+            .iter()
+            .any(|f| f.kind == CheckKind::Overlap && f.pieces == vec![0, 1]),
         "expected overlap finding for [0, 1], got {:?}",
         checks.findings
     );
@@ -116,8 +145,21 @@ fn pose_of_reads_position_rotation_and_scale() {
     let p = s.pose_of(1);
     assert_eq!(p.position, Vec3::new(200.0, -96.0, 40.0));
     assert_eq!(p.rotation, Mat3::IDENTITY);
-    assert!(s.scale(&[1], Vec3::new(1.0, 1.5, 1.0), Mat3::IDENTITY, p.position, false).refused.is_none());
-    assert!((s.pose_of(1).rotation.m[4] - 1.5).abs() < 1e-9, "Y column is 1.5× long");
+    assert!(
+        s.scale(
+            &[1],
+            Vec3::new(1.0, 1.5, 1.0),
+            Mat3::IDENTITY,
+            p.position,
+            false
+        )
+        .refused
+        .is_none()
+    );
+    assert!(
+        (s.pose_of(1).rotation.m[4] - 1.5).abs() < 1e-9,
+        "Y column is 1.5× long"
+    );
 }
 
 #[test]
@@ -128,19 +170,43 @@ fn fit_together_seats_one_brick_on_another() {
     let mut insp = Inspection::capture(&s).unwrap();
     let fits = insp.fits(1, 0);
     assert!(!fits.is_empty());
-    assert!((fits[0].position.y.abs() - 24.0).abs() < 1e-6, "{:?}", fits[0]);
+    assert!(
+        (fits[0].position.y.abs() - 24.0).abs() < 1e-6,
+        "{:?}",
+        fits[0]
+    );
 }
 
 #[test]
 fn reset_poses_is_one_named_undo_step() {
     let s = blank();
     place(&s, "3001.dat", 4, Vec3::new(0.0, 0.0, 0.0));
-    assert_eq!(s.rotate(&[0], Vec3::new(0.0, 1.0, 0.0), 90.0, Vec3::new(0.0, 0.0, 0.0), false).refused, None);
+    assert_eq!(
+        s.rotate(
+            &[0],
+            Vec3::new(0.0, 1.0, 0.0),
+            90.0,
+            Vec3::new(0.0, 0.0, 0.0),
+            false
+        )
+        .refused,
+        None
+    );
     let turned = s.pose_of(0);
-    let plain = Pose { rotation: Mat3::default(), position: turned.position };
+    let plain = Pose {
+        rotation: Mat3::default(),
+        position: turned.position,
+    };
     let (generation, version) = (s.generation(), s.version());
-    assert!(s.reset_poses(&[(0, plain)], generation, version + 1).refused.is_some());
-    assert_eq!(s.reset_poses(&[(0, plain)], generation, version).refused, None);
+    assert!(
+        s.reset_poses(&[(0, plain)], generation, version + 1)
+            .refused
+            .is_some()
+    );
+    assert_eq!(
+        s.reset_poses(&[(0, plain)], generation, version).refused,
+        None
+    );
     assert_eq!(s.undo_name(), "Reset Transform");
     assert!((s.pose_of(0).rotation.m[0] - 1.0).abs() < 1e-9);
 }

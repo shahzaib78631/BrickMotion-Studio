@@ -35,16 +35,30 @@ pub fn group_thousands(n: usize) -> String {
 pub fn summary_details(report: &InventoryReport) -> String {
     let mut lines = Vec::new();
     if report.invalid_rows > 0 {
-        lines.push(format!("Unreadable rows: {}", group_thousands(report.invalid_rows)));
+        lines.push(format!(
+            "Unreadable rows: {}",
+            group_thousands(report.invalid_rows)
+        ));
     }
     if report.spares > 0 {
-        lines.push(format!("Spare pieces skipped: {}", group_thousands(report.spares)));
+        lines.push(format!(
+            "Spare pieces skipped: {}",
+            group_thousands(report.spares)
+        ));
     }
     if !report.missing.is_empty() {
-        let names: Vec<String> = report.missing.iter().take(8).map(|m| bm::export::display_name(m)).collect();
+        let names: Vec<String> = report
+            .missing
+            .iter()
+            .take(8)
+            .map(|m| bm::export::display_name(m))
+            .collect();
         lines.push(format!("Missing part files: {}", names.join(", ")));
         if report.missing.len() > 8 {
-            lines.push(format!("{} more missing part files", group_thousands(report.missing.len() - 8)));
+            lines.push(format!(
+                "{} more missing part files",
+                group_thousands(report.missing.len() - 8)
+            ));
         }
     }
     lines.join("\n")
@@ -57,7 +71,10 @@ impl BrickMotionApp {
             return;
         }
         if !self.dialogs_enabled() {
-            self.dialog_requests.push(DialogRequest { kind: "inventory", suggested: None });
+            self.dialog_requests.push(DialogRequest {
+                kind: "inventory",
+                suggested: None,
+            });
             return;
         }
         let mut dialog = rfd::FileDialog::new()
@@ -83,18 +100,23 @@ impl BrickMotionApp {
         };
         let (tx, rx) = channel();
         let wake = self.ctx_handle();
-        let spawned = std::thread::Builder::new().name("bm-inventory".into()).spawn(move || {
-            let report = inv.prepare(&path);
-            let _ = tx.send((inv, report));
-            if let Some(ctx) = wake {
-                ctx.request_repaint();
-            }
-        });
+        let spawned = std::thread::Builder::new()
+            .name("bm-inventory".into())
+            .spawn(move || {
+                let report = inv.prepare(&path);
+                let _ = tx.send((inv, report));
+                if let Some(ctx) = wake {
+                    ctx.request_repaint();
+                }
+            });
         match spawned {
             Ok(_) => self.pending_inventory = Some(PendingInventory { doc, rx }),
             Err(e) => crate::notices::push(
                 &mut self.notices,
-                Notice::Error { title: "Couldn’t Import Parts".into(), detail: e.to_string() },
+                Notice::Error {
+                    title: "Couldn’t Import Parts".into(),
+                    detail: e.to_string(),
+                },
             ),
         }
     }
@@ -130,7 +152,13 @@ impl BrickMotionApp {
         };
 
         if let Some(err) = report.error {
-            crate::notices::push(&mut self.notices, Notice::Error { title: "Couldn’t Import Parts".into(), detail: err });
+            crate::notices::push(
+                &mut self.notices,
+                Notice::Error {
+                    title: "Couldn’t Import Parts".into(),
+                    detail: err,
+                },
+            );
             return;
         }
 
@@ -141,7 +169,13 @@ impl BrickMotionApp {
             } else {
                 details
             };
-            crate::notices::push(&mut self.notices, Notice::Warning { title: "No Parts to Import".into(), detail });
+            crate::notices::push(
+                &mut self.notices,
+                Notice::Warning {
+                    title: "No Parts to Import".into(),
+                    detail,
+                },
+            );
             return;
         }
 
@@ -176,7 +210,13 @@ impl BrickMotionApp {
             } else {
                 format!("Imported {} Parts", group_thousands(report.pieces))
             };
-            crate::notices::push(&mut self.notices, Notice::Warning { title, detail: summary_details(&report) });
+            crate::notices::push(
+                &mut self.notices,
+                Notice::Warning {
+                    title,
+                    detail: summary_details(&report),
+                },
+            );
         }
     }
 }

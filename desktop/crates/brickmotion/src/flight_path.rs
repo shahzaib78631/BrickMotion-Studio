@@ -18,8 +18,13 @@ use crate::transport::Clock;
 const DOT_HIT: f32 = 8.0;
 const LINE_HIT: f32 = 5.0;
 const GIZMO_HIT: f64 = 7.0;
-pub const HINT: &str = "Click, ⇧-click or box points · drag to move · double-click the line to add · ⌫ removes";
-const LOCATION: [KeyChannel; 3] = [KeyChannel::PositionX, KeyChannel::PositionY, KeyChannel::PositionZ];
+pub const HINT: &str =
+    "Click, ⇧-click or box points · drag to move · double-click the line to add · ⌫ removes";
+const LOCATION: [KeyChannel; 3] = [
+    KeyChannel::PositionX,
+    KeyChannel::PositionY,
+    KeyChannel::PositionZ,
+];
 
 /// The one selected piece whose flight path shows, if any.
 fn piece(app: &BrickMotionApp) -> Option<u32> {
@@ -48,7 +53,12 @@ fn refresh(app: &mut BrickMotionApp) -> Option<(u32, FlightPath)> {
         let path = app.doc.viewport().and_then(|vp| vp.flight_path(piece));
         app.flights.path = Some((piece, version, path));
     }
-    let path = app.flights.path.as_ref().and_then(|(_, _, p)| p.clone()).filter(|p| !p.keys.is_empty());
+    let path = app
+        .flights
+        .path
+        .as_ref()
+        .and_then(|(_, _, p)| p.clone())
+        .filter(|p| !p.keys.is_empty());
     let Some(path) = path else {
         app.flights.picked.clear();
         app.flights.control_key = None;
@@ -57,7 +67,9 @@ fn refresh(app: &mut BrickMotionApp) -> Option<(u32, FlightPath)> {
     let now = (piece, doc_key(app));
     let f = &mut app.flights;
     if f.control_key != Some(now) {
-        let same = f.control_key.is_some_and(|(p, (g, _))| p == piece && g == now.1.0);
+        let same = f
+            .control_key
+            .is_some_and(|(p, (g, _))| p == piece && g == now.1.0);
         if !same {
             f.control.clear();
             f.picked.clear();
@@ -69,7 +81,10 @@ fn refresh(app: &mut BrickMotionApp) -> Option<(u32, FlightPath)> {
         f.control.extend(fp::shape(&path.keys));
         f.control_key = Some(now);
     }
-    let names: BTreeSet<i32> = fp::points(&path.keys, &f.control).iter().map(|p| p.frame).collect();
+    let names: BTreeSet<i32> = fp::points(&path.keys, &f.control)
+        .iter()
+        .map(|p| p.frame)
+        .collect();
     f.picked.retain(|x| names.contains(x));
     Some((piece, path))
 }
@@ -92,13 +107,22 @@ fn begin(app: &mut BrickMotionApp) -> Option<PathEdit> {
     app.keys.sync(app.doc.session());
     let object = app.keys.object((piece, false))?;
     let lanes = LOCATION.map(|c| {
-        let mut lane: Vec<Keyframe> = object.keys.iter().filter(|k| k.channel == c).copied().collect();
+        let mut lane: Vec<Keyframe> = object
+            .keys
+            .iter()
+            .filter(|k| k.channel == c)
+            .copied()
+            .collect();
         lane.sort_by_key(|k| k.frame);
         lane
     });
     let curve = |lane: &[Keyframe], frame: i32| {
         let n = lane.partition_point(|k| k.frame <= frame);
-        if n == 0 { Interpolation::Linear } else { lane[n - 1].interpolation }
+        if n == 0 {
+            Interpolation::Linear
+        } else {
+            lane[n - 1].interpolation
+        }
     };
     let s = app.doc.session();
     // Reading a value through the session parses the whole track: only a channel with no key here needs it.
@@ -106,13 +130,33 @@ fn begin(app: &mut BrickMotionApp) -> Option<PathEdit> {
         Ok(at) => lanes[i][at].value,
         Err(_) => s.key_value(piece, LOCATION[i], f64::from(frame), false),
     };
-    let studs = path.keys.iter().map(|k| bm::Vec3::new(value(0, k.frame), value(1, k.frame), value(2, k.frame))).collect();
-    let curves = path.keys.iter().map(|k| [0, 1, 2].map(|i| curve(&lanes[i], k.frame))).collect();
+    let studs = path
+        .keys
+        .iter()
+        .map(|k| bm::Vec3::new(value(0, k.frame), value(1, k.frame), value(2, k.frame)))
+        .collect();
+    let curves = path
+        .keys
+        .iter()
+        .map(|k| [0, 1, 2].map(|i| curve(&lanes[i], k.frame)))
+        .collect();
     let points = fp::points(&path.keys, &app.flights.control);
     let partial = (0..path.keys.len())
-        .filter(|i| lanes.iter().any(|l| l.binary_search_by_key(&path.keys[*i].frame, |k| k.frame).is_err()))
+        .filter(|i| {
+            lanes.iter().any(|l| {
+                l.binary_search_by_key(&path.keys[*i].frame, |k| k.frame)
+                    .is_err()
+            })
+        })
         .collect();
-    let edit = PathEdit { piece, keys: path.keys, points, studs, curves, partial };
+    let edit = PathEdit {
+        piece,
+        keys: path.keys,
+        points,
+        studs,
+        curves,
+        partial,
+    };
     app.flights.edit = Some((key, edit.clone()));
     Some(edit)
 }
@@ -121,21 +165,38 @@ impl PathEdit {
     /// The last point, when it is the seat: moving it would leave the part off its studs.
     fn locked(&self) -> Vec<usize> {
         let seat = self.studs.last().is_some_and(|v| fp::length(*v) < 1e-3);
-        if seat && !self.points.is_empty() { vec![self.points.len() - 1] } else { vec![] }
+        if seat && !self.points.is_empty() {
+            vec![self.points.len() - 1]
+        } else {
+            vec![]
+        }
     }
 
     /// The moved keys, then the keys an axis is missing from, keyed where they are: without them a
     /// moved neighbour would pull that axis along.
     fn keyframes(&self, moved: &[(usize, bm::Vec3)]) -> Vec<Keyframe> {
         let mut out = Vec::with_capacity((moved.len() + self.partial.len()) * 3);
-        let rest = self.partial.iter().filter(|i| !moved.iter().any(|m| m.0 == **i)).map(|i| (*i, bm::Vec3::ZERO));
+        let rest = self
+            .partial
+            .iter()
+            .filter(|i| !moved.iter().any(|m| m.0 == **i))
+            .map(|i| (*i, bm::Vec3::ZERO));
         for (i, d) in moved.iter().copied().chain(rest) {
             let i = &i;
             // LDU to the keys' studs (y and z flip: the web's axes).
-            let v = [self.studs[*i].x + d.x / 20.0, self.studs[*i].y - d.y / 20.0, self.studs[*i].z - d.z / 20.0];
+            let v = [
+                self.studs[*i].x + d.x / 20.0,
+                self.studs[*i].y - d.y / 20.0,
+                self.studs[*i].z - d.z / 20.0,
+            ];
             for (a, channel) in LOCATION.into_iter().enumerate() {
                 let value = (v[a] * 1e5).round() / 1e5;
-                out.push(Keyframe { channel, frame: self.keys[*i].frame, value, interpolation: self.curves[*i][a] });
+                out.push(Keyframe {
+                    channel,
+                    frame: self.keys[*i].frame,
+                    value,
+                    interpolation: self.curves[*i][a],
+                });
             }
         }
         out
@@ -147,14 +208,22 @@ impl PathEdit {
 }
 
 /// Moves the keys of an edit; false when nothing changed. The control points stay.
-fn apply(app: &mut BrickMotionApp, edit: &PathEdit, moved: &[(usize, bm::Vec3)], continuing: bool) -> bool {
+fn apply(
+    app: &mut BrickMotionApp,
+    edit: &PathEdit,
+    moved: &[(usize, bm::Vec3)],
+    continuing: bool,
+) -> bool {
     if moved.is_empty() {
         return false;
     }
     if !continuing {
         app.doc.session().end_gesture();
     }
-    let c = app.doc.session().set_keys(edit.piece, &edit.keyframes(moved), continuing, false);
+    let c = app
+        .doc
+        .session()
+        .set_keys(edit.piece, &edit.keyframes(moved), continuing, false);
     let ok = c.refused.is_none();
     app.edited(c);
     if ok {
@@ -166,7 +235,10 @@ fn apply(app: &mut BrickMotionApp, edit: &PathEdit, moved: &[(usize, bm::Vec3)],
 fn seek_frame(app: &mut BrickMotionApp, frame: i32) {
     let scene = app.doc.session().key_scene();
     if let Some(vp) = app.doc.viewport() {
-        app.transport.seek_scene(vp, f64::from(frame - scene.first) / f64::from(scene.fps.max(1)));
+        app.transport.seek_scene(
+            vp,
+            f64::from(frame - scene.first) / f64::from(scene.fps.max(1)),
+        );
     }
 }
 
@@ -188,7 +260,11 @@ fn line_frame(app: &BrickMotionApp, p: Pos2) -> Option<i32> {
             let ((fa, a), (fb, b)) = (w[0], w[1]);
             let d = b - a;
             let len = d.length_sq();
-            let t = if len > 0.0 { ((p - a).dot(d) / len).clamp(0.0, 1.0) } else { 0.0 };
+            let t = if len > 0.0 {
+                ((p - a).dot(d) / len).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             let dist = p.distance(a + d * t);
             if dist <= LINE_HIT && best.is_none_or(|(_, b)| dist < b) {
                 best = Some((if t < 0.5 { fa } else { fb }, dist));
@@ -217,9 +293,29 @@ fn view_of(rect: Rect) -> bm::Vec2 {
     bm::Vec2::new(f64::from(rect.width()), f64::from(rect.height()))
 }
 
-fn start_points(app: &BrickMotionApp, edit: PathEdit, through: bm::Vec3, handle: Option<Handle>, start: (f64, f64), single: Option<i32>) -> PathDrag {
-    let weights = fp::weights(&edit.points, &app.flights.picked, app.flights.reach, &edit.locked());
-    PathDrag::Points(Box::new(PointDrag { edit, weights, through, handle, start, moved: false, single }))
+fn start_points(
+    app: &BrickMotionApp,
+    edit: PathEdit,
+    through: bm::Vec3,
+    handle: Option<Handle>,
+    start: (f64, f64),
+    single: Option<i32>,
+) -> PathDrag {
+    let weights = fp::weights(
+        &edit.points,
+        &app.flights.picked,
+        app.flights.reach,
+        &edit.locked(),
+    );
+    PathDrag::Points(Box::new(PointDrag {
+        edit,
+        weights,
+        through,
+        handle,
+        start,
+        moved: false,
+        single,
+    }))
 }
 
 fn continue_points(app: &mut BrickMotionApp, rect: Rect, d: &mut PointDrag, (x, y): (f64, f64)) {
@@ -230,13 +326,22 @@ fn continue_points(app: &mut BrickMotionApp, rect: Rect, d: &mut PointDrag, (x, 
     let Some(vp) = app.doc.viewport() else { return };
     let m = match d.handle {
         Some(h) => bm::gizmo::drag_move(
-            &vp.camera(), view_of(rect), d.through, bm::Mat3::IDENTITY, h,
-            bm::Vec2::new(d.start.0, d.start.1), bm::Vec2::new(x, y), bm::Vec3::ZERO,
+            &vp.camera(),
+            view_of(rect),
+            d.through,
+            bm::Mat3::IDENTITY,
+            h,
+            bm::Vec2::new(d.start.0, d.start.1),
+            bm::Vec2::new(x, y),
+            bm::Vec3::ZERO,
         ),
         None => vp.drag_facing_view(d.through, d.start.0, d.start.1, x, y),
     };
-    let by: Vec<Option<bm::Vec3>> =
-        d.weights.iter().map(|w| (*w > 0.0).then(|| bm::Vec3::new(m.x * w, m.y * w, m.z * w))).collect();
+    let by: Vec<Option<bm::Vec3>> = d
+        .weights
+        .iter()
+        .map(|w| (*w > 0.0).then(|| bm::Vec3::new(m.x * w, m.y * w, m.z * w)))
+        .collect();
     let moved = fp::deform(&d.edit.keys, &d.edit.points, &by);
     // The press closed any open step; every move continues this one.
     d.moved |= apply(app, &d.edit, &moved, true);
@@ -257,13 +362,18 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
             i.pointer.primary_pressed(),
             i.pointer.primary_down(),
             i.pointer.latest_pos(),
-            i.pointer.button_double_clicked(egui::PointerButton::Primary),
+            i.pointer
+                .button_double_clicked(egui::PointerButton::Primary),
             // The button's own modifiers: a key let go in the same frame still counts.
             i.events
                 .iter()
                 .rev()
                 .find_map(|e| match e {
-                    egui::Event::PointerButton { button: egui::PointerButton::Primary, modifiers, .. } => Some(*modifiers),
+                    egui::Event::PointerButton {
+                        button: egui::PointerButton::Primary,
+                        modifiers,
+                        ..
+                    } => Some(*modifiers),
                     _ => None,
                 })
                 .unwrap_or(i.modifiers),
@@ -295,7 +405,13 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
                 let b = pos.unwrap_or(a);
                 if a.distance(b) > 3.5 {
                     let r = Rect::from_two_pos(a, b);
-                    let found: Vec<i32> = app.flights.dots.iter().filter(|d| r.contains(d.1)).map(|d| d.0).collect();
+                    let found: Vec<i32> = app
+                        .flights
+                        .dots
+                        .iter()
+                        .filter(|d| r.contains(d.1))
+                        .map(|d| d.0)
+                        .collect();
                     if !extend {
                         app.flights.picked.clear();
                     }
@@ -320,8 +436,11 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
         return true;
     }
 
-    let Some(p) = pos.filter(|p| rect.contains(*p)) else { return false };
-    if !pressed || ui.ctx().layer_id_at(p) != Some(ui.layer_id()) || app.flights.samples.is_empty() {
+    let Some(p) = pos.filter(|p| rect.contains(*p)) else {
+        return false;
+    };
+    if !pressed || ui.ctx().layer_id_at(p) != Some(ui.layer_id()) || app.flights.samples.is_empty()
+    {
         return false;
     }
     if let Some(frame) = nearest_dot(app, p) {
@@ -386,19 +505,27 @@ fn gizmo_shape(app: &mut BrickMotionApp, rect: Rect) -> Option<(GizmoShape, bm::
     let edit = begin(app)?;
     let at = centre(&edit, &app.flights.picked)?;
     let cam = app.doc.viewport()?.camera();
-    Some((GizmoShape::new(&cam, view_of(rect), at, bm::Mat3::IDENTITY, GizmoKind::Move), at))
+    Some((
+        GizmoShape::new(&cam, view_of(rect), at, bm::Mat3::IDENTITY, GizmoKind::Move),
+        at,
+    ))
 }
 
 fn gizmo_at(app: &mut BrickMotionApp, rect: Rect, p: Pos2) -> Option<(Handle, bm::Vec3)> {
     let (shape, at) = gizmo_shape(app, rect)?;
-    let h = shape.hit(bm::Vec2::new(f64::from(p.x - rect.left()), f64::from(p.y - rect.top())), GIZMO_HIT);
+    let h = shape.hit(
+        bm::Vec2::new(f64::from(p.x - rect.left()), f64::from(p.y - rect.top())),
+        GIZMO_HIT,
+    );
     (h != Handle::None).then_some((h, at))
 }
 
 /// A point on the line. Where the flight already has a key the key becomes a point; the flight
 /// itself only changes when it needs a new key.
 fn add_point(app: &mut BrickMotionApp, piece: u32, frame: i32) {
-    let Some((_, path)) = refresh(app) else { return };
+    let Some((_, path)) = refresh(app) else {
+        return;
+    };
     if !path.keys.iter().any(|k| k.frame == frame) {
         app.doc.session().end_gesture();
         let c = app.doc.session().add_flight_path_point(piece, frame);
@@ -430,9 +557,14 @@ pub fn info(app: &mut BrickMotionApp) -> Option<Info> {
     let edit = begin(app)?;
     let picked = app.flights.picked.clone();
     let locked = edit.locked();
-    let chosen: Vec<usize> = (0..edit.points.len()).filter(|i| picked.contains(&edit.points[*i].frame)).collect();
-    let free: Vec<bm::Vec3> =
-        chosen.iter().filter(|i| !locked.contains(*i)).map(|i| edit.studs[edit.points[*i].first]).collect();
+    let chosen: Vec<usize> = (0..edit.points.len())
+        .filter(|i| picked.contains(&edit.points[*i].frame))
+        .collect();
+    let free: Vec<bm::Vec3> = chosen
+        .iter()
+        .filter(|i| !locked.contains(*i))
+        .map(|i| edit.studs[edit.points[*i].first])
+        .collect();
     let n = free.len() as f64;
     let sum = free.iter().fold(bm::Vec3::ZERO, |a, b| a + *b);
     Some(Info {
@@ -448,8 +580,16 @@ pub fn info(app: &mut BrickMotionApp) -> Option<Info> {
 pub fn nudge(app: &mut BrickMotionApp, studs: bm::Vec3) {
     let Some(edit) = begin(app) else { return };
     let m = bm::Vec3::new(studs.x * 20.0, -studs.y * 20.0, -studs.z * 20.0);
-    let w = fp::weights(&edit.points, &app.flights.picked, app.flights.reach, &edit.locked());
-    let by: Vec<_> = w.iter().map(|w| (*w > 0.0).then(|| bm::Vec3::new(m.x * w, m.y * w, m.z * w))).collect();
+    let w = fp::weights(
+        &edit.points,
+        &app.flights.picked,
+        app.flights.reach,
+        &edit.locked(),
+    );
+    let by: Vec<_> = w
+        .iter()
+        .map(|w| (*w > 0.0).then(|| bm::Vec3::new(m.x * w, m.y * w, m.z * w)))
+        .collect();
     let moved = fp::deform(&edit.keys, &edit.points, &by);
     apply(app, &edit, &moved, false);
 }
@@ -463,7 +603,11 @@ pub fn select_all(app: &mut BrickMotionApp) {
 
 /// The first and last picked points (the whole path when fewer than two are picked).
 fn span(edit: &PathEdit, picked: &BTreeSet<i32>) -> Option<(Point, Point)> {
-    let mut at: Vec<&Point> = edit.points.iter().filter(|p| picked.contains(&p.frame)).collect();
+    let mut at: Vec<&Point> = edit
+        .points
+        .iter()
+        .filter(|p| picked.contains(&p.frame))
+        .collect();
     if at.len() < 2 {
         at = edit.points.iter().collect();
     }
@@ -472,26 +616,46 @@ fn span(edit: &PathEdit, picked: &BTreeSet<i32>) -> Option<(Point, Point)> {
 
 /// The edit with a key on every frame between the points either side of each picked one: a bake
 /// keeps no keys along a straight, and a straight cannot bend without them.
-fn fill(mut edit: PathEdit, path: &FlightPath, picked: &BTreeSet<i32>, control: &BTreeSet<i32>) -> PathEdit {
+fn fill(
+    mut edit: PathEdit,
+    path: &FlightPath,
+    picked: &BTreeSet<i32>,
+    control: &BTreeSet<i32>,
+) -> PathEdit {
     const MOST: i32 = 240;
     let mut want = BTreeSet::new();
     for i in 1..edit.points.len().saturating_sub(1) {
         if !picked.contains(&edit.points[i].frame) || edit.points[i].hold() {
             continue;
         }
-        let (a, b) = (edit.keys[edit.points[i - 1].last].frame, edit.keys[edit.points[i + 1].first].frame);
+        let (a, b) = (
+            edit.keys[edit.points[i - 1].last].frame,
+            edit.keys[edit.points[i + 1].first].frame,
+        );
         want.extend((a + 1..b).step_by((((b - a) / MOST) + 1) as usize));
     }
     for s in path.line.iter().filter(|s| want.contains(&s.frame)) {
-        let Err(i) = edit.keys.binary_search_by_key(&s.frame, |k| k.frame) else { continue };
+        let Err(i) = edit.keys.binary_search_by_key(&s.frame, |k| k.frame) else {
+            continue;
+        };
         if i == 0 {
             continue;
         }
         let (d, from) = (s.at - edit.keys[i - 1].at, edit.studs[i - 1]);
         edit.keys.insert(i, *s);
-        edit.studs.insert(i, bm::Vec3::new(from.x + d.x / 20.0, from.y - d.y / 20.0, from.z - d.z / 20.0));
+        edit.studs.insert(
+            i,
+            bm::Vec3::new(
+                from.x + d.x / 20.0,
+                from.y - d.y / 20.0,
+                from.z - d.z / 20.0,
+            ),
+        );
         edit.curves.insert(i, edit.curves[i - 1]);
-        edit.partial.iter_mut().filter(|p| **p >= i).for_each(|p| *p += 1);
+        edit.partial
+            .iter_mut()
+            .filter(|p| **p >= i)
+            .for_each(|p| *p += 1);
     }
     edit.points = fp::points(&edit.keys, control);
     edit
@@ -499,9 +663,16 @@ fn fill(mut edit: PathEdit, path: &FlightPath, picked: &BTreeSet<i32>, control: 
 
 pub fn soften(app: &mut BrickMotionApp) {
     let Some(edit) = begin(app) else { return };
-    let Some((_, path)) = refresh(app) else { return };
+    let Some((_, path)) = refresh(app) else {
+        return;
+    };
     let mut edit = fill(edit, &path, &app.flights.picked, &app.flights.control);
-    let mut moved = fp::soften(&edit.keys, &edit.points, &app.flights.picked, !edit.locked().is_empty());
+    let mut moved = fp::soften(
+        &edit.keys,
+        &edit.points,
+        &app.flights.picked,
+        !edit.locked().is_empty(),
+    );
     // The rounded keys join in curves, from the key each stretch leaves: a short flight has too few
     // keys to look round in straight lines.
     for i in moved.iter().map(|m| m.0).collect::<Vec<_>>() {
@@ -516,7 +687,9 @@ pub fn soften(app: &mut BrickMotionApp) {
 
 pub fn straighten(app: &mut BrickMotionApp) {
     let Some(edit) = begin(app) else { return };
-    let Some((a, b)) = span(&edit, &app.flights.picked) else { return };
+    let Some((a, b)) = span(&edit, &app.flights.picked) else {
+        return;
+    };
     let moved = fp::straighten(&edit.keys, &a, &b);
     apply(app, &edit, &moved, false);
 }
@@ -525,34 +698,52 @@ pub fn straighten(app: &mut BrickMotionApp) {
 /// along it, so position and rotation take each key's new time together.
 pub fn retime(app: &mut BrickMotionApp, speed: Speed) {
     let Some(edit) = begin(app) else { return };
-    let Some((a, b)) = span(&edit, &app.flights.picked) else { return };
-    let Some(object) = app.keys.object((edit.piece, false)).cloned() else { return };
+    let Some((a, b)) = span(&edit, &app.flights.picked) else {
+        return;
+    };
+    let Some(object) = app.keys.object((edit.piece, false)).cloned() else {
+        return;
+    };
     let times = fp::retime(&edit.keys, &a, &b, speed);
     let s = app.doc.session();
     let mut out: Vec<Keyframe> = Vec::new();
     for (k, t) in times {
         let frame = edit.keys[k].frame;
         for (i, channel) in KeyChannel::ALL.into_iter().take(6).enumerate() {
-            let keyed = object.keys.iter().find(|q| q.channel == channel && q.frame == frame);
+            let keyed = object
+                .keys
+                .iter()
+                .find(|q| q.channel == channel && q.frame == frame);
             if i >= 3 && keyed.is_none() {
                 continue;
             }
             let interpolation = keyed.map_or_else(|| edit.curves[k][i % 3], |q| q.interpolation);
-            out.push(Keyframe { channel, frame, value: s.key_value(edit.piece, channel, t, false), interpolation });
+            out.push(Keyframe {
+                channel,
+                frame,
+                value: s.key_value(edit.piece, channel, t, false),
+                interpolation,
+            });
         }
     }
     if out.is_empty() {
         return;
     }
     let keyed: BTreeSet<i32> = out.iter().map(|k| k.frame).collect();
-    out.extend(edit.keyframes(&[]).into_iter().filter(|k| !keyed.contains(&k.frame)));
+    out.extend(
+        edit.keyframes(&[])
+            .into_iter()
+            .filter(|k| !keyed.contains(&k.frame)),
+    );
     s.end_gesture();
     let c = s.set_keys(edit.piece, &out, false, false);
     let ok = c.refused.is_none();
     app.edited(c);
     if ok {
         // The bends sit at other frames now: the stretch finds its points again.
-        app.flights.control.retain(|f| *f <= a.frame || *f >= b.frame);
+        app.flights
+            .control
+            .retain(|f| *f <= a.frame || *f >= b.frame);
         app.flights.control_key = Some((edit.piece, (doc_key(app).0, u64::MAX)));
     }
 }
@@ -562,8 +753,13 @@ pub fn retime(app: &mut BrickMotionApp, speed: Speed) {
 pub fn delete_picked(app: &mut BrickMotionApp) {
     let Some(edit) = begin(app) else { return };
     let n = edit.points.len();
-    let gone: Vec<Point> =
-        edit.points.iter().enumerate().filter(|(i, p)| *i > 0 && *i + 1 < n && app.flights.picked.contains(&p.frame)).map(|(_, p)| *p).collect();
+    let gone: Vec<Point> = edit
+        .points
+        .iter()
+        .enumerate()
+        .filter(|(i, p)| *i > 0 && *i + 1 < n && app.flights.picked.contains(&p.frame))
+        .map(|(_, p)| *p)
+        .collect();
     if gone.is_empty() {
         crate::viewport::beep();
         return;
@@ -575,7 +771,10 @@ pub fn delete_picked(app: &mut BrickMotionApp) {
             && edit.keys[p.first + 1].frame - edit.keys[p.first].frame > 1
     };
     let ok = if gone.iter().all(apart) {
-        let keys: Vec<Keyframe> = frames.iter().flat_map(|f| LOCATION.map(|c| Keyframe::new(c, *f, 0.0))).collect();
+        let keys: Vec<Keyframe> = frames
+            .iter()
+            .flat_map(|f| LOCATION.map(|c| Keyframe::new(c, *f, 0.0)))
+            .collect();
         app.doc.session().end_gesture();
         let c = app.doc.session().remove_keys(edit.piece, &keys, false);
         let ok = c.refused.is_none();
@@ -610,7 +809,10 @@ pub fn keyboard(app: &mut BrickMotionApp, ctx: &egui::Context) {
     let none = egui::Modifiers::NONE;
     if app.flights.drag.is_none() && ctx.input_mut(|i| i.consume_key(none, egui::Key::Escape)) {
         app.flights.picked.clear();
-    } else if ctx.input_mut(|i| i.consume_key(none, egui::Key::Backspace) || i.consume_key(none, egui::Key::Delete)) && app.flights.drag.is_none() {
+    } else if ctx.input_mut(|i| {
+        i.consume_key(none, egui::Key::Backspace) || i.consume_key(none, egui::Key::Delete)
+    }) && app.flights.drag.is_none()
+    {
         delete_picked(app);
     }
 }
@@ -619,8 +821,12 @@ pub fn keyboard(app: &mut BrickMotionApp, ctx: &egui::Context) {
 pub fn show(ui: &Ui, app: &mut BrickMotionApp) {
     app.flights.dots.clear();
     app.flights.samples.clear();
-    let Some(rect) = app.viewport.last_rect else { return };
-    let Some((_, path)) = refresh(app) else { return };
+    let Some(rect) = app.viewport.last_rect else {
+        return;
+    };
+    let Some((_, path)) = refresh(app) else {
+        return;
+    };
     let points = fp::points(&path.keys, &app.flights.control);
     let seat = begin(app).is_some_and(|e| !e.locked().is_empty());
     let Some(vp) = app.doc.viewport() else { return };
@@ -660,17 +866,30 @@ pub fn show(ui: &Ui, app: &mut BrickMotionApp) {
         }
     }
     for (i, point) in points.iter().enumerate() {
-        let Some(p) = project(path.keys[point.first].at).filter(|p| bounds.contains(*p)) else { continue };
+        let Some(p) = project(path.keys[point.first].at).filter(|p| bounds.contains(*p)) else {
+            continue;
+        };
         app.flights.dots.push((point.frame, p));
         let picked = app.flights.picked.contains(&point.frame);
         let fill = if picked { t.accent } else { t.knob };
         if seat && i + 1 == points.len() {
             // The seat: it can be picked to bound a stretch, not moved.
-            painter.rect(Rect::from_center_size(p, vec2(8.0, 8.0)), 1.0, fill, Stroke::new(1.5, t.accent), StrokeKind::Middle);
+            painter.rect(
+                Rect::from_center_size(p, vec2(8.0, 8.0)),
+                1.0,
+                fill,
+                Stroke::new(1.5, t.accent),
+                StrokeKind::Middle,
+            );
         } else if point.frame == playhead && !picked {
             playhead_pos = Some(p);
         } else {
-            painter.circle(p, 4.0, fill, Stroke::new(1.5, if picked { t.knob } else { t.accent }));
+            painter.circle(
+                p,
+                4.0,
+                fill,
+                Stroke::new(1.5, if picked { t.knob } else { t.accent }),
+            );
         }
         if picked {
             painter.circle_stroke(p, 8.0, Stroke::new(1.2, t.accent));
@@ -684,7 +903,10 @@ pub fn show(ui: &Ui, app: &mut BrickMotionApp) {
             .find(|s| s.frame == playhead)
             .and_then(|s| project(s.at))
             .or_else(|| {
-                let w = path.line.windows(2).find(|w| w[0].frame <= playhead && playhead <= w[1].frame)?;
+                let w = path
+                    .line
+                    .windows(2)
+                    .find(|w| w[0].frame <= playhead && playhead <= w[1].frame)?;
                 let span = (w[1].frame - w[0].frame).max(1) as f64;
                 let frac = (playhead - w[0].frame) as f64 / span;
                 let at = bm::Vec3::new(
@@ -703,9 +925,14 @@ pub fn show(ui: &Ui, app: &mut BrickMotionApp) {
     if !matches!(app.flights.drag, Some(PathDrag::Points(ref d)) if d.handle.is_none())
         && let Some((shape, _)) = gizmo_shape(app, rect)
     {
-        let hover = ui.input(|i| i.pointer.latest_pos()).map_or(Handle::None, |p| {
-            shape.hit(bm::Vec2::new(f64::from(p.x - rect.left()), f64::from(p.y - rect.top())), GIZMO_HIT)
-        });
+        let hover = ui
+            .input(|i| i.pointer.latest_pos())
+            .map_or(Handle::None, |p| {
+                shape.hit(
+                    bm::Vec2::new(f64::from(p.x - rect.left()), f64::from(p.y - rect.top())),
+                    GIZMO_HIT,
+                )
+            });
         let active = match &app.flights.drag {
             Some(PathDrag::Points(d)) => d.handle.unwrap_or(Handle::None),
             _ => Handle::None,
@@ -717,7 +944,13 @@ pub fn show(ui: &Ui, app: &mut BrickMotionApp) {
         && a.distance(b) > 3.5
     {
         let r = Rect::from_two_pos(a, b).intersect(rect);
-        painter.rect(r, 0.0, t.accent_a(30), Stroke::new(1.0, t.accent), StrokeKind::Inside);
+        painter.rect(
+            r,
+            0.0,
+            t.accent_a(30),
+            Stroke::new(1.0, t.accent),
+            StrokeKind::Inside,
+        );
     }
 
     // The hint sits low in the view, above the floating view bar (and above the floating timeline in Animate).
@@ -729,6 +962,18 @@ pub fn show(ui: &Ui, app: &mut BrickMotionApp) {
     let at = pos2(rect.center().x, rect.bottom() - tl_clearance - 66.0);
     let galley = painter.layout_no_wrap(HINT.to_owned(), FontId::proportional(11.5), t.text2);
     let bg = Rect::from_center_size(at, galley.size() + vec2(22.0, 12.0));
-    painter.rect(bg, 8.0, t.float_fill(), Stroke::new(1.0, t.border2), egui::StrokeKind::Inside);
-    painter.text(at, Align2::CENTER_CENTER, HINT, FontId::proportional(11.5), t.text2);
+    painter.rect(
+        bg,
+        8.0,
+        t.float_fill(),
+        Stroke::new(1.0, t.border2),
+        egui::StrokeKind::Inside,
+    );
+    painter.text(
+        at,
+        Align2::CENTER_CENTER,
+        HINT,
+        FontId::proportional(11.5),
+        t.text2,
+    );
 }

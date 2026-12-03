@@ -2,7 +2,10 @@
 //! chrome draws comes from here; `tests/palette.rs` fails when a literal colour appears elsewhere.
 use std::sync::{Arc, OnceLock};
 
-use egui::{Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle};
+use egui::{
+    Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke,
+    TextStyle,
+};
 
 /// What the output frame leaves out, and its line and name: over the picture, so the same in both
 /// appearances.
@@ -63,7 +66,11 @@ impl Theme {
         success: Color32::from_rgb(0x30, 0xa4, 0x6c),
         warning: Color32::from_rgb(0xfe, 0xbc, 0x2e),
         on_accent: Color32::WHITE,
-        axis: [Color32::from_rgb(0xe5, 0x48, 0x4d), Color32::from_rgb(0x30, 0xa4, 0x6c), Color32::from_rgb(0x4f, 0x8c, 0xff)],
+        axis: [
+            Color32::from_rgb(0xe5, 0x48, 0x4d),
+            Color32::from_rgb(0x30, 0xa4, 0x6c),
+            Color32::from_rgb(0x4f, 0x8c, 0xff),
+        ],
         on_playhead: Color32::from_rgb(0x1a, 0x11, 0x00),
         knob: Color32::WHITE,
         key: Color32::from_rgb(0xc9, 0xcd, 0xd4),
@@ -90,7 +97,11 @@ impl Theme {
         success: Color32::from_rgb(0x1f, 0x8a, 0x55),
         warning: Color32::from_rgb(0xc9, 0x8a, 0x0e),
         on_accent: Color32::WHITE,
-        axis: [Color32::from_rgb(0xd9, 0x2d, 0x33), Color32::from_rgb(0x1f, 0x8a, 0x55), Color32::from_rgb(0x2f, 0x6f, 0xe4)],
+        axis: [
+            Color32::from_rgb(0xd9, 0x2d, 0x33),
+            Color32::from_rgb(0x1f, 0x8a, 0x55),
+            Color32::from_rgb(0x2f, 0x6f, 0xe4),
+        ],
         on_playhead: Color32::from_rgb(0x1a, 0x11, 0x00),
         knob: Color32::WHITE,
         key: Color32::from_rgb(0x5f, 0x66, 0x73),
@@ -103,7 +114,11 @@ impl Theme {
     /// A foreground overlay at `alpha` (hairlines, hover and pressed tints, faint tracks): white
     /// over the dark appearance, black over the light one.
     pub fn ink(&self, alpha: u8) -> Color32 {
-        if self.dark { Color32::from_white_alpha(alpha) } else { Color32::from_black_alpha(((alpha as u16 * 3) / 4) as u8) }
+        if self.dark {
+            Color32::from_white_alpha(alpha)
+        } else {
+            Color32::from_black_alpha(((alpha as u16 * 3) / 4) as u8)
+        }
     }
 
     /// A drop shadow or backdrop at `alpha`; lighter in the light appearance.
@@ -159,9 +174,17 @@ pub fn catalogue() -> &'static [ThemeDef] {
 /// The theme for a preference id; `system` follows `system_dark`, and an unknown id is Dark.
 pub fn resolve(id: &str, system_dark: bool) -> Theme {
     if id == MATCH_SYSTEM {
-        return if system_dark { Theme::DARK } else { Theme::LIGHT };
+        return if system_dark {
+            Theme::DARK
+        } else {
+            Theme::LIGHT
+        };
     }
-    catalogue().iter().find(|d| d.id == id).map(|d| d.theme).unwrap_or(Theme::DARK)
+    catalogue()
+        .iter()
+        .find(|d| d.id == id)
+        .map(|d| d.theme)
+        .unwrap_or(Theme::DARK)
 }
 
 /// Viewport › Background › Studio: a neutral mid grey that suits every theme.
@@ -185,29 +208,47 @@ fn fonts() -> FontDefinitions {
         static CACHE: OnceLock<Cache> = OnceLock::new();
         let mut map = CACHE.get_or_init(Default::default).lock().unwrap();
         *map.entry(file.to_owned()).or_insert_with(|| {
-            std::fs::read(format!("/System/Library/Fonts/{file}")).ok().map(|b| &*Box::leak(b.into_boxed_slice()))
+            std::fs::read(format!("/System/Library/Fonts/{file}"))
+                .ok()
+                .map(|b| &*Box::leak(b.into_boxed_slice()))
         })
     }
     let mut defs = FontDefinitions::default();
     let mut add = |name: &str, file: &str, family: FontFamily, first: bool| {
         if let Some(bytes) = system(file) {
-            defs.font_data.insert(name.to_owned(), Arc::new(FontData::from_static(bytes)));
+            defs.font_data
+                .insert(name.to_owned(), Arc::new(FontData::from_static(bytes)));
             let list = defs.families.entry(family).or_default();
-            if first { list.insert(0, name.to_owned()) } else { list.push(name.to_owned()) }
+            if first {
+                list.insert(0, name.to_owned())
+            } else {
+                list.push(name.to_owned())
+            }
         }
     };
     add("sf", "SFNS.ttf", FontFamily::Proportional, true);
     add("sf-mono", "SFNSMono.ttf", FontFamily::Monospace, true);
     add("menlo", "Menlo.ttc", FontFamily::Monospace, true);
-    add("symbols", "Apple Symbols.ttf", FontFamily::Proportional, false);
-    add("symbols-mono", "Apple Symbols.ttf", FontFamily::Monospace, false);
+    add(
+        "symbols",
+        "Apple Symbols.ttf",
+        FontFamily::Proportional,
+        false,
+    );
+    add(
+        "symbols-mono",
+        "Apple Symbols.ttf",
+        FontFamily::Monospace,
+        false,
+    );
     defs
 }
 
 /// The theme `apply` last set on `ctx` (dark before the first call), for helpers that draw
 /// without being handed one.
 pub fn of(ctx: &Context) -> Theme {
-    ctx.data(|d| d.get_temp::<Theme>(egui::Id::NULL.with("bm-theme"))).unwrap_or(Theme::DARK)
+    ctx.data(|d| d.get_temp::<Theme>(egui::Id::NULL.with("bm-theme")))
+        .unwrap_or(Theme::DARK)
 }
 
 pub fn apply(ctx: &Context, t: &Theme) {
@@ -219,16 +260,32 @@ pub fn apply(ctx: &Context, t: &Theme) {
         ctx.set_fonts(fonts());
         ctx.data_mut(|d| d.insert_temp(fonts_key, true));
     }
-    let mode = if t.dark { egui::Theme::Dark } else { egui::Theme::Light };
+    let mode = if t.dark {
+        egui::Theme::Dark
+    } else {
+        egui::Theme::Light
+    };
     ctx.set_theme(mode);
     let r = CornerRadius::same(t.radius as u8);
     ctx.style_mut_of(mode, |s| {
         s.text_styles = [
-            (TextStyle::Heading, FontId::new(15.0, FontFamily::Proportional)),
+            (
+                TextStyle::Heading,
+                FontId::new(15.0, FontFamily::Proportional),
+            ),
             (TextStyle::Body, FontId::new(TEXT, FontFamily::Proportional)),
-            (TextStyle::Button, FontId::new(TEXT, FontFamily::Proportional)),
-            (TextStyle::Small, FontId::new(SMALL, FontFamily::Proportional)),
-            (TextStyle::Monospace, FontId::new(TEXT, FontFamily::Monospace)),
+            (
+                TextStyle::Button,
+                FontId::new(TEXT, FontFamily::Proportional),
+            ),
+            (
+                TextStyle::Small,
+                FontId::new(SMALL, FontFamily::Proportional),
+            ),
+            (
+                TextStyle::Monospace,
+                FontId::new(TEXT, FontFamily::Monospace),
+            ),
         ]
         .into();
         s.spacing.item_spacing = egui::vec2(t.grid, t.grid / 2.0);
@@ -238,8 +295,19 @@ pub fn apply(ctx: &Context, t: &Theme) {
         let v = &mut s.visuals;
         v.dark_mode = t.dark;
         v.panel_fill = t.bg1;
-        v.window_fill = if t.dark { Color32::from_rgba_unmultiplied(0x21, 0x23, 0x28, 252) } else { t.surface(252) };
-        v.window_stroke = Stroke::new(1.0, if t.dark { Color32::from_rgb(0x3a, 0x3e, 0x47) } else { t.border2 });
+        v.window_fill = if t.dark {
+            Color32::from_rgba_unmultiplied(0x21, 0x23, 0x28, 252)
+        } else {
+            t.surface(252)
+        };
+        v.window_stroke = Stroke::new(
+            1.0,
+            if t.dark {
+                Color32::from_rgb(0x3a, 0x3e, 0x47)
+            } else {
+                t.border2
+            },
+        );
         v.window_corner_radius = CornerRadius::same(10);
         v.menu_corner_radius = CornerRadius::same(10);
         v.popup_shadow = egui::Shadow {

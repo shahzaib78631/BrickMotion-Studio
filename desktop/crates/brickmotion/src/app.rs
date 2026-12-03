@@ -1,14 +1,14 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::chrome::naming::{NameFor, Naming};
 use crate::autosave::Autosaver;
 use crate::chrome;
+use crate::chrome::naming::{NameFor, Naming};
 use crate::commands::{Ctx, run, tabs};
 use crate::document::{DocState, PROJECT_EXTENSION, save_to, with_project_extension};
-use crate::support::{Prefs, Recents, Support};
 use crate::loader::{Loader, OPEN_EXTENSIONS};
 use crate::notices::Notice;
+use crate::support::{Prefs, Recents, Support};
 use crate::theme::{Theme, apply};
 use crate::viewport::{ViewOp, ViewportWidget};
 
@@ -170,7 +170,10 @@ pub struct BrickMotionApp {
     /// Build playback transport, planner status, and cached timeline/lanes.
     pub transport: crate::transport::Transport,
     /// The camera key or move shown in the Camera panel, with its clock.
-    pub camera_selection: Option<(bm::camera::CameraClock, crate::chrome::camera_lane::CameraPick)>,
+    pub camera_selection: Option<(
+        bm::camera::CameraClock,
+        crate::chrome::camera_lane::CameraPick,
+    )>,
     /// Follow Camera: the viewport plays the Camera track.
     pub director: bool,
     /// Whether the Auto-Direct menu under the ribbon button is open.
@@ -242,7 +245,11 @@ impl BrickMotionApp {
     }
 
     /// As `new`, with the support folder given (tests use a temp folder).
-    pub fn new_with_support(cc: &eframe::CreationContext, path: Option<PathBuf>, support: Support) -> Self {
+    pub fn new_with_support(
+        cc: &eframe::CreationContext,
+        path: Option<PathBuf>,
+        support: Support,
+    ) -> Self {
         egui_extras::install_image_loaders(&cc.egui_ctx);
         let mut app = Self::with_path(path, support);
         app.apply_theme(&cc.egui_ctx);
@@ -253,7 +260,11 @@ impl BrickMotionApp {
         let theme = Theme::DARK;
         let prefs = Prefs::load(&support);
         let edit = crate::edit::EditState {
-            pick_scope: if prefs.pick_pieces { crate::edit::PickScope::Pieces } else { crate::edit::PickScope::Submodels },
+            pick_scope: if prefs.pick_pieces {
+                crate::edit::PickScope::Pieces
+            } else {
+                crate::edit::PickScope::Submodels
+            },
             collision: prefs.collision,
             smart_joints: prefs.smart_joints,
             local_axes: prefs.local_axes,
@@ -261,7 +272,10 @@ impl BrickMotionApp {
         };
         let recents = Recents::load(&support);
         let history = crate::history::History::load(&support);
-        let queue = crate::render_queue::RenderQueue::load(support.file("render-queue.json"), crate::render_queue::Helpers::locate());
+        let queue = crate::render_queue::RenderQueue::load(
+            support.file("render-queue.json"),
+            crate::render_queue::Helpers::locate(),
+        );
         let mut app = BrickMotionApp {
             workspace: Workspace::Build,
             ribbon_tab: tabs(Workspace::Build)[0],
@@ -378,7 +392,8 @@ impl BrickMotionApp {
                 && self.has_document
                 && self.prefs.auto_plan
                 && self.piece_count() > 0
-                && (self.transport.state.plan == bm::playback::PlanState::Idle || self.transport.state.stale)
+                && (self.transport.state.plan == bm::playback::PlanState::Idle
+                    || self.transport.state.stale)
                 && let Some(vp) = self.doc.viewport()
             {
                 self.transport.plan(vp);
@@ -389,7 +404,10 @@ impl BrickMotionApp {
     /// The viewport shows the floor as the video opens: every part waiting, paused at 0:00.
     pub fn staged_shown(&self) -> bool {
         let t = &self.transport;
-        t.clock() == crate::transport::Clock::Build && !t.state.at_rest && !t.state.playing && t.state.seconds < 0.05
+        t.clock() == crate::transport::Clock::Build
+            && !t.state.at_rest
+            && !t.state.playing
+            && t.state.seconds < 0.05
     }
 
     /// Shows a settings page in Properties. An open export waits behind it with its frame and
@@ -443,7 +461,9 @@ impl BrickMotionApp {
         }
         let s = self.doc.session();
         let key = (s.generation(), s.version(), [target, moving]);
-        let Some(mut inspection) = bm::motion::Inspection::capture(s) else { return };
+        let Some(mut inspection) = bm::motion::Inspection::capture(s) else {
+            return;
+        };
         let wake = self.ctx_handle();
         if self.fit_job.start(key, move || {
             let fits = inspection.fits(moving, target);
@@ -475,7 +495,9 @@ impl BrickMotionApp {
                     None => bm::Changed {
                         structure: false,
                         version: s.version(),
-                        refused: Some("No clear connector placement was found for these pieces.".into()),
+                        refused: Some(
+                            "No clear connector placement was found for these pieces.".into(),
+                        ),
                     },
                 };
                 self.edited(c);
@@ -509,7 +531,8 @@ impl BrickMotionApp {
     pub fn lay_out_submodel(&mut self, path: &[String]) {
         self.focus_submodel(path);
         if let Some(vp) = self.doc.viewport() {
-            self.transport.arrange(vp, None, bm::playback::AssemblyPreview::LaidOut);
+            self.transport
+                .arrange(vp, None, bm::playback::AssemblyPreview::LaidOut);
             vp.set_orthographic(true);
             vp.view(bm::ViewPreset::Top);
         } else {
@@ -542,14 +565,20 @@ impl BrickMotionApp {
     pub fn apply_viewport_prefs(&mut self) {
         let auto_plan = self.prefs.auto_plan;
         if let Some(vp) = self.doc.viewport() {
-            vp.set_preferences(bm::playback::ViewportPreferences { auto_plan, ..Default::default() });
+            vp.set_preferences(bm::playback::ViewportPreferences {
+                auto_plan,
+                ..Default::default()
+            });
         }
     }
 
     /// The saved project's name, else the opened file's, else "Untitled".
     pub fn title(&self) -> String {
         if let Some(p) = self.state.save_path() {
-            return p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            return p
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
         }
         if self.state.path.is_none() {
             return "Untitled".into();
@@ -585,9 +614,15 @@ impl BrickMotionApp {
 
     /// The person's answer to "Save changes?".
     pub fn answer_confirm(&mut self, a: Answer) {
-        let Some(next) = self.confirm.take() else { return };
+        let Some(next) = self.confirm.take() else {
+            return;
+        };
         // The window was closed while this was asked: once the edits are dealt with, quit.
-        let next = if std::mem::take(&mut self.quit_after) && a != Answer::Cancel { Pending::Quit } else { next };
+        let next = if std::mem::take(&mut self.quit_after) && a != Answer::Cancel {
+            Pending::Quit
+        } else {
+            next
+        };
         match a {
             Answer::Cancel => {}
             Answer::DontSave => {
@@ -639,7 +674,10 @@ impl BrickMotionApp {
         self.apply_viewport_prefs();
         self.has_document = true;
         self.replace_ok = None;
-        self.state = DocState { imported: self.doc.session().imported(), path: Some(path.clone()) };
+        self.state = DocState {
+            imported: self.doc.session().imported(),
+            path: Some(path.clone()),
+        };
         if let Some(n) = Notice::from_warnings(&info.warnings) {
             crate::notices::push(&mut self.notices, n);
         }
@@ -672,12 +710,24 @@ impl BrickMotionApp {
         self.wait_autosaved();
         match save_to(self.doc.session(), &path) {
             Ok(()) => {
-                self.state = DocState { path: Some(path.clone()), imported: false };
+                self.state = DocState {
+                    path: Some(path.clone()),
+                    imported: false,
+                };
                 self.remember(path);
             }
             Err(e) => {
-                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                crate::notices::push(&mut self.notices, Notice::Error { title: format!("Couldn't save {name}"), detail: e });
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                crate::notices::push(
+                    &mut self.notices,
+                    Notice::Error {
+                        title: format!("Couldn't save {name}"),
+                        detail: e,
+                    },
+                );
             }
         }
     }
@@ -694,16 +744,27 @@ impl BrickMotionApp {
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => self.autosaving = None,
             }
         }
-        let Some(job) = self.autosaver.tick(now, chrono::Local::now(), self.doc.session(), &self.state, &self.prefs, &self.support) else {
+        let Some(job) = self.autosaver.tick(
+            now,
+            chrono::Local::now(),
+            self.doc.session(),
+            &self.state,
+            &self.prefs,
+            &self.support,
+        ) else {
             return;
         };
         let (tx, rx) = std::sync::mpsc::channel();
-        let spawned = std::thread::Builder::new().name("bm-autosave".into()).spawn(move || {
-            let _ = tx.send(job.run());
-        });
+        let spawned = std::thread::Builder::new()
+            .name("bm-autosave".into())
+            .spawn(move || {
+                let _ = tx.send(job.run());
+            });
         match spawned {
             Ok(_) => self.autosaving = Some(rx),
-            Err(e) => self.autosaved(crate::autosave::AutosaveDone::failed(format!("could not start writing: {e}"))),
+            Err(e) => self.autosaved(crate::autosave::AutosaveDone::failed(format!(
+                "could not start writing: {e}"
+            ))),
         }
     }
 
@@ -714,7 +775,13 @@ impl BrickMotionApp {
         match done.result {
             Ok(_) => self.autosave_error = None,
             Err(e) if self.autosave_error.as_ref() != Some(&e) => {
-                crate::notices::push(&mut self.notices, Notice::Warning { title: "Couldn't autosave".into(), detail: e.clone() });
+                crate::notices::push(
+                    &mut self.notices,
+                    Notice::Warning {
+                        title: "Couldn't autosave".into(),
+                        detail: e.clone(),
+                    },
+                );
                 self.autosave_error = Some(e);
             }
             Err(_) => {}
@@ -809,7 +876,11 @@ impl BrickMotionApp {
             collision: self.edit.collision,
             tool: self.edit.tool,
             step: self.edit.step.or(self.transport.focused_step),
-            steps: if self.has_document { s.steps().len() } else { 0 },
+            steps: if self.has_document {
+                s.steps().len()
+            } else {
+                0
+            },
             workspace: self.workspace,
             playing: self.transport.state.playing || self.transport.state.waiting_to_play,
             joints: self.joints.show,
@@ -973,7 +1044,10 @@ impl BrickMotionApp {
             }
             "model.group" => {
                 let sel = s.selection();
-                let name = s.groups_of(&sel).into_iter().next().unwrap_or_else(|| crate::chrome::naming::free_group_name(&s.group_names()));
+                let name =
+                    s.groups_of(&sel).into_iter().next().unwrap_or_else(|| {
+                        crate::chrome::naming::free_group_name(&s.group_names())
+                    });
                 self.naming = Some(Naming::new(NameFor::Group, name, sel));
             }
             "help.shortcuts" => self.shortcuts_open = true,
@@ -1160,7 +1234,9 @@ impl BrickMotionApp {
             }
             "model.inventory" | "file.import_inventory" => self.open_inventory_dialog(),
             "output.render_queue" => chrome::queue_panel::toggle(self),
-            "output.export_still" | "file.export_still" if self.still.open && self.export_waits() => {
+            "output.export_still" | "file.export_still"
+                if self.still.open && self.export_waits() =>
+            {
                 self.show_waiting_export(chrome::float_panel::PanelKind::Still);
             }
             "output.export_movie" | "file.export_movie"
@@ -1205,7 +1281,11 @@ impl BrickMotionApp {
             "video.scene_cameras" | "video.export_camera" => {
                 use chrome::float_panel::{CameraFocus, PanelKind};
                 self.ribbon_tab = "Camera";
-                let focus = if id == "video.export_camera" { CameraFocus::Export } else { CameraFocus::Scene };
+                let focus = if id == "video.export_camera" {
+                    CameraFocus::Export
+                } else {
+                    CameraFocus::Scene
+                };
                 if self.panels.camera && self.panels.camera_focus == Some(focus) {
                     self.panels.camera = false;
                     self.panels.camera_focus = None;
@@ -1225,7 +1305,8 @@ impl BrickMotionApp {
                     self.transport.toggle(vp);
                 }
             }
-            "transport.start" | "transport.end" if self.transport.clock() == crate::transport::Clock::Keyframes => {}
+            "transport.start" | "transport.end"
+                if self.transport.clock() == crate::transport::Clock::Keyframes => {}
             "transport.prev_step" | "transport.next_step"
                 if self.transport.clock() == crate::transport::Clock::Keyframes =>
             {
@@ -1362,7 +1443,9 @@ impl BrickMotionApp {
         let e = &self.edit;
         let pick_pieces = e.pick_scope == crate::edit::PickScope::Pieces;
         let p = &self.prefs;
-        if (p.pick_pieces, p.collision, p.smart_joints, p.local_axes) != (pick_pieces, e.collision, e.smart_joints, e.local_axes) {
+        if (p.pick_pieces, p.collision, p.smart_joints, p.local_axes)
+            != (pick_pieces, e.collision, e.smart_joints, e.local_axes)
+        {
             self.prefs.pick_pieces = pick_pieces;
             self.prefs.collision = self.edit.collision;
             self.prefs.smart_joints = self.edit.smart_joints;
@@ -1405,7 +1488,13 @@ impl BrickMotionApp {
     pub(crate) fn edited(&mut self, c: bm::Changed) {
         if let Some(why) = c.refused {
             self.last_refusal = Some(why.clone());
-            crate::notices::push(&mut self.notices, Notice::Warning { title: "Couldn't edit".into(), detail: why });
+            crate::notices::push(
+                &mut self.notices,
+                Notice::Warning {
+                    title: "Couldn't edit".into(),
+                    detail: why,
+                },
+            );
         }
     }
 
@@ -1434,7 +1523,12 @@ impl BrickMotionApp {
     }
 
     /// Starts placing a library part targeting a specific `(step, before)` arrival slot.
-    pub fn begin_placement_at(&mut self, part: bm::library::PartMatch, step: Option<usize>, before: Option<usize>) {
+    pub fn begin_placement_at(
+        &mut self,
+        part: bm::library::PartMatch,
+        step: Option<usize>,
+        before: Option<usize>,
+    ) {
         self.begin_placement_with_point(part, step, before, None);
     }
 
@@ -1459,7 +1553,9 @@ impl BrickMotionApp {
         let p = {
             let (session, vp) = self.doc.parts();
             let Some(vp) = vp else { return };
-            crate::placement::Placement::begin_at(part, colour, collision, step, before, session, vp, at)
+            crate::placement::Placement::begin_at(
+                part, colour, collision, step, before, session, vp, at,
+            )
         };
         self.edit.placement = Some(p);
     }
@@ -1474,12 +1570,19 @@ impl BrickMotionApp {
     }
 
     fn poll_placement(&mut self, ctx: &egui::Context) {
-        if self.edit.placement.as_ref().is_some_and(|p| p.stale(self.doc.session())) {
+        if self
+            .edit
+            .placement
+            .as_ref()
+            .is_some_and(|p| p.stale(self.doc.session()))
+        {
             self.cancel_placement();
             return;
         }
         let outcome = {
-            let Some(p) = self.edit.placement.as_mut() else { return };
+            let Some(p) = self.edit.placement.as_mut() else {
+                return;
+            };
             let (session, vp) = self.doc.parts();
             let Some(vp) = vp else { return };
             p.poll(vp, session)
@@ -1489,7 +1592,8 @@ impl BrickMotionApp {
                 if let Some(p) = self.edit.placement.take()
                     && !p.is_moving()
                 {
-                    self.history.record_part(&p.part.name, &p.part.description, &p.part.category);
+                    self.history
+                        .record_part(&p.part.name, &p.part.description, &p.part.category);
                     let _ = self.history.save(&self.support);
                 }
                 if let Some(vp) = self.doc.viewport() {
@@ -1503,8 +1607,18 @@ impl BrickMotionApp {
                     self.cancel_placement();
                 }
                 self.last_refusal = Some(why.clone());
-                let title = if moving { "Couldn't move piece" } else { "Couldn't place part" };
-                crate::notices::push(&mut self.notices, Notice::Warning { title: title.into(), detail: why });
+                let title = if moving {
+                    "Couldn't move piece"
+                } else {
+                    "Couldn't place part"
+                };
+                crate::notices::push(
+                    &mut self.notices,
+                    Notice::Warning {
+                        title: title.into(),
+                        detail: why,
+                    },
+                );
             }
             Some(crate::placement::Placed::Cancelled) => {
                 self.cancel_placement();
@@ -1563,10 +1677,15 @@ impl BrickMotionApp {
     pub fn save_as(&mut self) {
         let suggested = self.suggested_name();
         if !self.dialogs {
-            self.dialog_requests.push(DialogRequest { kind: "save_as", suggested: Some(suggested) });
+            self.dialog_requests.push(DialogRequest {
+                kind: "save_as",
+                suggested: Some(suggested),
+            });
             return;
         }
-        let mut dialog = rfd::FileDialog::new().add_filter("BrickMotion project", &[PROJECT_EXTENSION]).set_file_name(&suggested);
+        let mut dialog = rfd::FileDialog::new()
+            .add_filter("BrickMotion project", &[PROJECT_EXTENSION])
+            .set_file_name(&suggested);
         if let Some(dir) = self.state.path.as_deref().and_then(Path::parent) {
             dialog = dialog.set_directory(dir);
         }
@@ -1590,10 +1709,16 @@ impl BrickMotionApp {
     /// ("" is the open model), as one undo step.
     pub fn import_model_dialog(&mut self, into: String) {
         if !self.dialogs {
-            self.dialog_requests.push(DialogRequest { kind: "import_into", suggested: Some(into) });
+            self.dialog_requests.push(DialogRequest {
+                kind: "import_into",
+                suggested: Some(into),
+            });
             return;
         }
-        let picked = rfd::FileDialog::new().set_title("Import Model Into").add_filter("LDraw and BrickMotion models", &OPEN_EXTENSIONS).pick_file();
+        let picked = rfd::FileDialog::new()
+            .set_title("Import Model Into")
+            .add_filter("LDraw and BrickMotion models", &OPEN_EXTENSIONS)
+            .pick_file();
         if let Some(p) = picked {
             self.import_model_file(&p, &into);
         }
@@ -1607,16 +1732,27 @@ impl BrickMotionApp {
                 let c = s.import_model(&file, into, s.generation());
                 self.edited(c);
             }
-            Err(why) => crate::notices::push(&mut self.notices, Notice::Warning { title: "Couldn't import the model".into(), detail: why }),
+            Err(why) => crate::notices::push(
+                &mut self.notices,
+                Notice::Warning {
+                    title: "Couldn't import the model".into(),
+                    detail: why,
+                },
+            ),
         }
     }
 
     fn open_dialog(&mut self) {
         if !self.dialogs {
-            self.dialog_requests.push(DialogRequest { kind: "open", suggested: None });
+            self.dialog_requests.push(DialogRequest {
+                kind: "open",
+                suggested: None,
+            });
             return;
         }
-        let picked = rfd::FileDialog::new().add_filter("BrickMotion and LDraw models", &OPEN_EXTENSIONS).pick_file();
+        let picked = rfd::FileDialog::new()
+            .add_filter("BrickMotion and LDraw models", &OPEN_EXTENSIONS)
+            .pick_file();
         if let Some(p) = picked {
             self.open(p);
         }
@@ -1628,7 +1764,9 @@ impl BrickMotionApp {
         match self.loader.poll() {
             Some(Ok((doc, info))) => {
                 let path = path.expect("a finished load had a path");
-                let agreed = self.replace_ok.is_some_and(|ok| ok.covers(self.doc.session()));
+                let agreed = self
+                    .replace_ok
+                    .is_some_and(|ok| ok.covers(self.doc.session()));
                 if self.dirty() && !agreed {
                     // Edited while it loaded: ask before the edits go.
                     self.confirm = Some(Pending::Adopt(Box::new((path, doc, info))));
@@ -1692,7 +1830,11 @@ impl BrickMotionApp {
 
     #[doc(hidden)]
     pub fn gizmo_lines(&self) -> usize {
-        self.viewport.gizmo.as_ref().map(|g| g.lines.len()).unwrap_or(0)
+        self.viewport
+            .gizmo
+            .as_ref()
+            .map(|g| g.lines.len())
+            .unwrap_or(0)
     }
 
     #[doc(hidden)]
@@ -1702,7 +1844,10 @@ impl BrickMotionApp {
 
     #[doc(hidden)]
     pub fn scale_gizmo_hit(&self, p: bm::Vec2) -> bm::gizmo::Handle {
-        self.viewport.gizmo.as_ref().map_or(bm::gizmo::Handle::None, |g| crate::gizmo::scale_hit(g, p))
+        self.viewport
+            .gizmo
+            .as_ref()
+            .map_or(bm::gizmo::Handle::None, |g| crate::gizmo::scale_hit(g, p))
     }
 
     /// The Scale chip's text while a scale drag is under way.
@@ -1731,7 +1876,8 @@ impl BrickMotionApp {
         if !self.queue.has_waker() {
             // The render thread wakes the window with its news; nothing polls while it works.
             let ctx = ctx.clone();
-            self.queue.set_waker(std::sync::Arc::new(move || ctx.request_repaint()));
+            self.queue
+                .set_waker(std::sync::Arc::new(move || ctx.request_repaint()));
         }
         self.queue.poll();
         self.poll_logo();
@@ -1789,7 +1935,10 @@ pub struct ReplaceOk {
 
 impl ReplaceOk {
     pub fn of(s: &bm::Session) -> ReplaceOk {
-        ReplaceOk { generation: s.generation(), version: s.version() }
+        ReplaceOk {
+            generation: s.generation(),
+            version: s.version(),
+        }
     }
 
     /// True while `s` is that same document, unchanged.
@@ -1858,7 +2007,12 @@ impl eframe::App for BrickMotionApp {
         }
         self.guard_close(ui.ctx());
         crate::menubar::poll(self);
-        if self.edit.placement.as_ref().is_some_and(|p| p.stale(self.doc.session())) {
+        if self
+            .edit
+            .placement
+            .as_ref()
+            .is_some_and(|p| p.stale(self.doc.session()))
+        {
             self.cancel_placement();
         }
         if self.has_document {
@@ -1930,7 +2084,8 @@ impl eframe::App for BrickMotionApp {
         }
         if self.dirty() {
             // An idle window still autosaves.
-            ui.ctx().request_repaint_after(Duration::from_secs(self.prefs.autosave_seconds.max(1)));
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs(self.prefs.autosave_seconds.max(1)));
         }
         if self.doc.session().version() != self.seen_version {
             // An edit, undo or redo: the engine's viewport catches up by itself, it only needs a frame.
@@ -1941,7 +2096,9 @@ impl eframe::App for BrickMotionApp {
         self.now = ui.input(|i| i.time);
         self.tick_recording(self.now);
         if self.recording() {
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / crate::recording::FRAMES_PER_SECOND));
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(
+                1.0 / crate::recording::FRAMES_PER_SECOND,
+            ));
         }
     }
 }

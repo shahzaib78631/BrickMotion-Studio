@@ -3,12 +3,15 @@ use std::time::{Duration, Instant};
 
 use bm::settings::{BuildOrder, BuildSettings};
 use brickmotion::{BrickMotionApp, Workspace, run};
-use egui::{Event, Key, Modifiers, PointerButton, pos2};
 use egui::accesskit::Role;
+use egui::{Event, Key, Modifiers, PointerButton, pos2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 
-const HELI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../samples/helicopter/helicopter.mpd");
+const HELI: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../samples/helicopter/helicopter.mpd"
+);
 
 fn heli_harness() -> Harness<'static, BrickMotionApp> {
     let mut h = Harness::builder()
@@ -32,26 +35,48 @@ fn plan_ready(h: &mut Harness<'static, BrickMotionApp>, timeout: Duration) {
         if tr.ready() && tr.version == Some(ver) && !tr.state.stale {
             return;
         }
-        assert!(Instant::now() < deadline, "plan never became ready (state={:?})", tr.state);
+        assert!(
+            Instant::now() < deadline,
+            "plan never became ready (state={:?})",
+            tr.state
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 }
 
-fn drag_slider(h: &mut Harness<'static, BrickMotionApp>, label: &str, from_frac: f32, to_frac: f32) {
+fn drag_slider(
+    h: &mut Harness<'static, BrickMotionApp>,
+    label: &str,
+    from_frac: f32,
+    to_frac: f32,
+) {
     h.get_by_role_and_label(Role::Slider, label).scroll_to_me(); // a short panel scrolls
     h.run_steps(8);
     let rect = h.get_by_role_and_label(Role::Slider, label).rect();
     let p0 = pos2(rect.left() + rect.width() * from_frac, rect.center().y);
-    let p1 = pos2(rect.left() + rect.width() * ((from_frac + to_frac) * 0.5), rect.center().y);
+    let p1 = pos2(
+        rect.left() + rect.width() * ((from_frac + to_frac) * 0.5),
+        rect.center().y,
+    );
     let p2 = pos2(rect.left() + rect.width() * to_frac, rect.center().y);
     h.event(Event::PointerMoved(p0));
-    h.event(Event::PointerButton { pos: p0, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.event(Event::PointerButton {
+        pos: p0,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
     h.step();
     h.event(Event::PointerMoved(p1));
     h.step();
     h.event(Event::PointerMoved(p2));
     h.step();
-    h.event(Event::PointerButton { pos: p2, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.event(Event::PointerButton {
+        pos: p2,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
     h.run_steps(2);
 }
 
@@ -69,28 +94,55 @@ fn pacing_slider_drag_is_one_undo_and_one_plan() {
     let before_undo = h.state().session().undo_depth();
     let before_ver = h.state().session().version();
     let before_gap = h.state().session().build_settings().gap;
-    let rect = h.get_by_role_and_label(Role::Slider, "Gap between parts").rect();
+    let rect = h
+        .get_by_role_and_label(Role::Slider, "Gap between parts")
+        .rect();
     let p0 = pos2(rect.left() + rect.width() * 0.1, rect.center().y);
     let p1 = pos2(rect.left() + rect.width() * 0.5, rect.center().y);
     let p2 = pos2(rect.left() + rect.width() * 0.75, rect.center().y);
 
     // Mid-drag: must NOT push an undo step or change session version.
     h.event(Event::PointerMoved(p0));
-    h.event(Event::PointerButton { pos: p0, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.event(Event::PointerButton {
+        pos: p0,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
     h.step();
     h.event(Event::PointerMoved(p1));
     h.step();
-    assert_eq!(h.state().session().undo_depth(), before_undo, "mid-drag must not push undo");
-    assert_eq!(h.state().session().version(), before_ver, "mid-drag must not commit");
+    assert_eq!(
+        h.state().session().undo_depth(),
+        before_undo,
+        "mid-drag must not push undo"
+    );
+    assert_eq!(
+        h.state().session().version(),
+        before_ver,
+        "mid-drag must not commit"
+    );
 
     // Release commits ONCE.
     h.event(Event::PointerMoved(p2));
     h.step();
-    h.event(Event::PointerButton { pos: p2, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.event(Event::PointerButton {
+        pos: p2,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
     h.run_steps(2);
-    assert_eq!(h.state().session().undo_depth(), before_undo + 1, "drag must be one undo step");
+    assert_eq!(
+        h.state().session().undo_depth(),
+        before_undo + 1,
+        "drag must be one undo step"
+    );
     let after_gap = h.state().session().build_settings().gap;
-    assert!((after_gap - before_gap).abs() > 0.2, "gap did not change: {before_gap} -> {after_gap}");
+    assert!(
+        (after_gap - before_gap).abs() > 0.2,
+        "gap did not change: {before_gap} -> {after_gap}"
+    );
 
     // Observe whether pacing change enters CheckingFlights (for m4-rulings.md verification).
     let mut saw_checking = false;
@@ -104,7 +156,10 @@ fn pacing_slider_drag_is_one_undo_and_one_plan() {
         if tr.ready() && tr.version == Some(h.state().session().version()) && !tr.state.stale {
             break;
         }
-        assert!(Instant::now() < deadline, "plan never settled after pacing edit");
+        assert!(
+            Instant::now() < deadline,
+            "plan never settled after pacing edit"
+        );
         std::thread::sleep(Duration::from_millis(5));
     }
     eprintln!("pacing_slider_drag: saw_checking_flights={saw_checking}");
@@ -123,10 +178,17 @@ fn segmented_order_change_replans() {
 
     assert!(run(h.state_mut(), "model.build_settings"));
     h.run_steps(2);
-    assert_eq!(h.state().session().build_settings().order, BuildOrder::TakeApart);
-    h.get_by_role_and_label(Role::RadioButton, "Bottom Up").click();
+    assert_eq!(
+        h.state().session().build_settings().order,
+        BuildOrder::TakeApart
+    );
+    h.get_by_role_and_label(Role::RadioButton, "Bottom Up")
+        .click();
     h.run_steps(2);
-    assert_eq!(h.state().session().build_settings().order, BuildOrder::BottomUp);
+    assert_eq!(
+        h.state().session().build_settings().order,
+        BuildOrder::BottomUp
+    );
     plan_ready(&mut h, Duration::from_secs(60));
     assert_ne!(h.state().transport.version, Some(old_ver));
 }
@@ -145,7 +207,8 @@ fn restore_defaults_is_one_step() {
     h.run_steps(2);
 
     let before = h.state().session().undo_depth();
-    h.get_by_role_and_label(Role::Button, "Restore Defaults").click();
+    h.get_by_role_and_label(Role::Button, "Restore Defaults")
+        .click();
     h.run_steps(2);
     assert_eq!(h.state().session().undo_depth(), before + 1);
     let after = h.state().session().build_settings();
@@ -176,14 +239,22 @@ fn staging_apply_is_one_undo_and_previews_from_zero() {
     h.get_by_role_and_label(Role::RadioButton, "Grid").click();
     h.run_steps(2);
     drag_slider(&mut h, "Turn", 0.5, 0.75);
-    assert_eq!(h.state().session().undo_depth(), before, "editing draft must not commit");
+    assert_eq!(
+        h.state().session().undo_depth(),
+        before,
+        "editing draft must not commit"
+    );
     assert_eq!(h.state().session().staging_settings().layout, before_layout);
     assert!(h.query_by_label("Edited").is_some());
 
     // Apply commits ONCE and seeks to 0 once the replan lands.
     h.get_by_role_and_label(Role::Button, "Apply").click();
     h.run_steps(2);
-    assert_eq!(h.state().session().undo_depth(), before + 1, "Apply must be one undo step");
+    assert_eq!(
+        h.state().session().undo_depth(),
+        before + 1,
+        "Apply must be one undo step"
+    );
     assert_eq!(h.state().session().staging_settings().layout, "grid");
     plan_ready(&mut h, Duration::from_secs(60));
     h.run_steps(2);
@@ -228,7 +299,8 @@ fn staging_view_floor_button_seeks_to_zero() {
 
     assert!(run(h.state_mut(), "video.staging"));
     h.run_steps(2);
-    h.get_by_role_and_label(Role::Button, "View Floor").scroll_to_me();
+    h.get_by_role_and_label(Role::Button, "View Floor")
+        .scroll_to_me();
     h.run_steps(4);
     h.get_by_role_and_label(Role::Button, "View Floor").click();
     h.run_steps(4);
@@ -274,11 +346,10 @@ fn waiting_drag_is_one_undo_step() {
         for gx in 1..24 {
             let x = rect.width() * (gx as f32 / 25.0);
             let y = rect.height() * (gy as f32 / 21.0);
-            let can = h
-                .state_mut()
-                .doc
-                .viewport()
-                .and_then(|vp| vp.pick(x as f64, y as f64).filter(|&p| vp.can_move_waiting_part(p)));
+            let can = h.state_mut().doc.viewport().and_then(|vp| {
+                vp.pick(x as f64, y as f64)
+                    .filter(|&p| vp.can_move_waiting_part(p))
+            });
             if can.is_some() {
                 hit_pt = Some(pos2(rect.left() + x, rect.top() + y));
                 break 'scan;
@@ -291,23 +362,44 @@ fn waiting_drag_is_one_undo_step() {
 
     let before = h.state().session().undo_depth();
     h.event(Event::PointerMoved(start));
-    h.event(Event::PointerButton { pos: start, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.event(Event::PointerButton {
+        pos: start,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
     h.step();
     h.event(Event::PointerMoved(mid));
     h.step();
-    assert_eq!(h.state().session().undo_depth(), before, "mid-drag must not push undo");
+    assert_eq!(
+        h.state().session().undo_depth(),
+        before,
+        "mid-drag must not push undo"
+    );
     h.event(Event::PointerMoved(end));
     h.step();
-    h.event(Event::PointerButton { pos: end, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.event(Event::PointerButton {
+        pos: end,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
     h.run_steps(2);
-    assert_eq!(h.state().session().undo_depth(), before + 1, "waiting drag must commit in one undo step");
+    assert_eq!(
+        h.state().session().undo_depth(),
+        before + 1,
+        "waiting drag must commit in one undo step"
+    );
     assert!(h.state().session().moved_waiting_parts() >= 1);
 }
 
 #[test]
 fn typing_in_a_settings_field_does_not_edit() {
     let mut h = heli_harness();
-    h.state_mut().doc.session().select(&[0], bm::SelectMode::Replace);
+    h.state_mut()
+        .doc
+        .session()
+        .select(&[0], bm::SelectMode::Replace);
     assert!(run(h.state_mut(), "model.build_settings"));
     h.run_steps(2);
 
@@ -318,18 +410,29 @@ fn typing_in_a_settings_field_does_not_edit() {
     for _ in 0..2 {
         h.input_mut().time = Some(t);
         h.event(Event::PointerMoved(p));
-        h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+        h.event(Event::PointerButton {
+            pos: p,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        });
         h.step();
         t += 0.02;
         h.input_mut().time = Some(t);
-        h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+        h.event(Event::PointerButton {
+            pos: p,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        });
         h.step();
         t += 0.02;
     }
     h.input_mut().time = Some(t);
     h.step();
     assert!(
-        h.query_by_role_and_label(Role::TextInput, "Gap between parts value").is_some(),
+        h.query_by_role_and_label(Role::TextInput, "Gap between parts value")
+            .is_some(),
         "expected inline editor"
     );
 
@@ -337,10 +440,30 @@ fn typing_in_a_settings_field_does_not_edit() {
     let before_undo = h.state().session().undo_depth();
     let before_ops = h.state().viewport.queued_total;
     for k in [Key::R, Key::F] {
-        h.event(Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
-        h.event(Event::Key { key: k, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE });
+        h.event(Event::Key {
+            key: k,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        h.event(Event::Key {
+            key: k,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
         h.step();
     }
-    assert_eq!(h.state().session().undo_depth(), before_undo, "R rotated selection while typing in settings");
-    assert_eq!(h.state().viewport.queued_total, before_ops, "F fitted view while typing in settings");
+    assert_eq!(
+        h.state().session().undo_depth(),
+        before_undo,
+        "R rotated selection while typing in settings"
+    );
+    assert_eq!(
+        h.state().viewport.queued_total,
+        before_ops,
+        "F fitted view while typing in settings"
+    );
 }

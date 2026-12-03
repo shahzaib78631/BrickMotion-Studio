@@ -889,7 +889,7 @@ typedef struct {
 } BmViewAngles;
 /// Enums as bmapp's, in order: source Build/Keyframes/Turntable; shape Landscape/Vertical/Portrait/
 /// Square; resolution Small/Standard/Large; quality Compact/Standard/High/High H.265/Master H.265; camera Director/Track/
-/// Viewport/Saved; logo_corner TL/TR/BL/BR. NULL strings are empty.
+/// Viewport/Saved; logo_corner TL/TR/BL/BR; device Desktop/iPhone/Android (Android: H.264 only). NULL strings are empty.
 typedef struct {
   int32_t source, shape, resolution, quality, fps, turntable_seconds, camera;
   const char* scene_camera_id;
@@ -900,6 +900,7 @@ typedef struct {
   size_t model_path_len;
   const char* logo;
   int32_t logo_corner;
+  int32_t device;
 } BmMovieChoice;
 /// `samples`: 32 draft, 128 standard, 512 final.
 typedef struct {

@@ -15,8 +15,12 @@ pub struct Support {
 
 impl Support {
     pub fn user() -> Support {
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"));
-        Support { dir: home.join("Library/Application Support/BrickMotion") }
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/tmp"));
+        Support {
+            dir: home.join("Library/Application Support/BrickMotion"),
+        }
     }
 
     pub fn at(dir: impl Into<PathBuf>) -> Support {
@@ -68,7 +72,11 @@ pub fn snap_recordings() -> PathBuf {
 /// `BM_HABITS`, then `BrickMotion.app/Contents/Resources/Suggest/habits.json`,
 /// then `public/data/suggest/habits.json` in the repo.
 pub fn habits_file() -> PathBuf {
-    habits_file_from(std::env::var_os("BM_HABITS").filter(|s| !s.is_empty()).map(PathBuf::from))
+    habits_file_from(
+        std::env::var_os("BM_HABITS")
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from),
+    )
 }
 
 fn habits_file_from(env: Option<PathBuf>) -> PathBuf {
@@ -124,6 +132,9 @@ pub struct Prefs {
     /// The frame shape last chosen for a movie ("" before the first), Staging's "From Output".
     #[serde(default)]
     pub movie_frame_shape: String,
+    /// Where movies are watched, "Desktop", "iPhone" or "Android" ("" before the first export).
+    #[serde(default)]
+    pub movie_device: String,
     /// A theme id from the catalogue, or "system" to follow the Mac.
     #[serde(default = "default_theme")]
     pub theme: String,
@@ -164,6 +175,7 @@ impl Default for Prefs {
             video_logo_enabled: false,
             video_logo_corner: default_corner(),
             movie_frame_shape: String::new(),
+            movie_device: String::new(),
             theme: default_theme(),
             viewport_background: default_background(),
             pick_pieces: false,
@@ -210,7 +222,10 @@ impl Recents {
     }
 
     pub fn save(&self, support: &Support) -> io::Result<()> {
-        let text = toml::to_string(&RecentsFile { files: self.0.clone() }).map_err(io::Error::other)?;
+        let text = toml::to_string(&RecentsFile {
+            files: self.0.clone(),
+        })
+        .map_err(io::Error::other)?;
         std::fs::create_dir_all(&support.dir)?;
         write_atomic(&support.file("recents.toml"), text.as_bytes())
     }
@@ -224,7 +239,11 @@ impl Recents {
 
     /// The files that still exist; missing ones stay in the list in case they come back.
     pub fn existing(&self) -> Vec<&Path> {
-        self.0.iter().map(PathBuf::as_path).filter(|p| p.exists()).collect()
+        self.0
+            .iter()
+            .map(PathBuf::as_path)
+            .filter(|p| p.exists())
+            .collect()
     }
 
     pub fn clear(&mut self) {
@@ -235,9 +254,18 @@ impl Recents {
 /// Writes `bytes` to a temp file beside `path`, then renames it over `path`. On error the temp
 /// file is removed and `path` is untouched.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let name = path.file_name().ok_or_else(|| io::Error::other("no file name"))?;
-    let tmp = dir.join(format!("{}.tmp-{}", name.to_string_lossy(), std::process::id()));
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let name = path
+        .file_name()
+        .ok_or_else(|| io::Error::other("no file name"))?;
+    let tmp = dir.join(format!(
+        "{}.tmp-{}",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
     let result = (|| {
         use std::io::Write;
         let mut f = std::fs::File::create(&tmp)?;
@@ -271,14 +299,26 @@ mod tests {
         assert_eq!(Prefs::load(&s), Prefs::default());
         assert_eq!(
             Prefs::default(),
-            Prefs { autosave_seconds: 30, backups_kept: 10, auto_plan: true, play_snap_sounds: true, ..Prefs::default() }
+            Prefs {
+                autosave_seconds: 30,
+                backups_kept: 10,
+                auto_plan: true,
+                play_snap_sounds: true,
+                ..Prefs::default()
+            }
         );
     }
 
     #[test]
     fn prefs_round_trip() {
         let s = Support::at(tmp("prefs-rt"));
-        let p = Prefs { autosave_seconds: 5, backups_kept: 3, auto_plan: false, play_snap_sounds: false, ..Prefs::default() };
+        let p = Prefs {
+            autosave_seconds: 5,
+            backups_kept: 3,
+            auto_plan: false,
+            play_snap_sounds: false,
+            ..Prefs::default()
+        };
         p.save(&s).unwrap();
         assert_eq!(Prefs::load(&s), p);
     }
@@ -336,6 +376,9 @@ mod tests {
         let custom = PathBuf::from("/tmp/custom-habits.json");
         assert_eq!(habits_file_from(Some(custom.clone())), custom);
         let fallback = habits_file_from(None);
-        assert!(fallback.ends_with("habits.json"), "unexpected fallback {fallback:?}");
+        assert!(
+            fallback.ends_with("habits.json"),
+            "unexpected fallback {fallback:?}"
+        );
     }
 }
