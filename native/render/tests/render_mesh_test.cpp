@@ -196,4 +196,15 @@ TEST_CASE("each rounding switch changes a brick's mesh, and all on is the defaul
   CHECK(meshOf({.softStudRoots = false}) != standard);               // the stud base ring stays
   const auto bare = meshOf({false, false, false});
   CHECK(bare.second < meshOf({.smoothCurves = false}).second);
+  // Stud logos: off by default, more triangles near; far detail keeps plain studs either way.
+  CHECK(meshOf({.studLogos = true}).second > standard.second);
+  CHECK(meshOf({.smoothCurves = false, .studLogos = true}).second > meshOf({.smoothCurves = false}).second);
+  MeshLibrary logos(model, full, low, {.studLogos = true});
+  CHECK(logos.get("3001.dat", Detail::Low)->indices.size() < logos.get("3001.dat", Detail::Full)->indices.size());
+  // The logo's own outline lines are left out: the 8 studs keep about the plain studs' edges.
+  const size_t plainEdges = MeshLibrary(model, full, low).get("3001.dat", Detail::Full)->edges.size() / 6;
+  const size_t logoEdges = logos.get("3001.dat", Detail::Full)->edges.size() / 6;
+  INFO("plain " << plainEdges << " logo " << logoEdges);
+  CHECK(logoEdges < plainEdges + 8 * 23);
+  CHECK(logoEdges <= plainEdges + 8 * 16);
 }

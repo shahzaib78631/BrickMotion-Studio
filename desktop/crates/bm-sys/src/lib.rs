@@ -758,6 +758,7 @@ pub struct BmRenderLook {
     pub smooth_curves: bool,
     pub rounded_edges: bool,
     pub soft_stud_roots: bool,
+    pub stud_logos: bool,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -800,6 +801,7 @@ pub struct BmMovieChoice {
     pub scene_camera_id: *const c_char,
     pub snap_audio: bool,
     pub standard_preview: bool,
+    pub full_trace: bool,
     pub angles: BmViewAngles,
     pub model_path: *const *const c_char,
     pub model_path_len: usize,
@@ -1120,6 +1122,8 @@ unsafe extern "C" {
     pub fn bm_viewport_can_turn_waiting_part(v: *const BmViewport, piece: u32) -> bool;
     pub fn bm_viewport_waiting_turn_to_match(v: *const BmViewport, piece: u32) -> f64;
     pub fn bm_viewport_can_move_waiting_part(v: *const BmViewport, piece: u32) -> bool;
+    pub fn bm_viewport_is_piece_unseated(v: *const BmViewport, piece: u32) -> bool;
+    pub fn bm_viewport_waiting_block(v: *const BmViewport, piece: u32) -> std::ffi::c_int;
     pub fn bm_viewport_begin_waiting_drag(v: *mut BmViewport, piece: u32, x: f64, y: f64) -> bool;
     pub fn bm_viewport_drag_waiting_part(v: *mut BmViewport, x: f64, y: f64) -> BmVec3;
     pub fn bm_viewport_end_waiting_drag(v: *mut BmViewport) -> BmVec3;
@@ -1443,7 +1447,7 @@ pub const DECLARED: &[&str] = &[
     "bm_session_moved_waiting_parts", "bm_session_put_back_waiting_parts",
     "bm_session_apply_staging", "bm_session_turn_waiting_part", "bm_session_set_join",
     "bm_viewport_can_turn_waiting_part", "bm_viewport_waiting_turn_to_match",
-    "bm_viewport_can_move_waiting_part", "bm_viewport_begin_waiting_drag",
+    "bm_viewport_can_move_waiting_part", "bm_viewport_is_piece_unseated", "bm_viewport_waiting_block", "bm_viewport_begin_waiting_drag",
     "bm_viewport_drag_waiting_part", "bm_viewport_end_waiting_drag",
     "bm_session_shift_waiting_part", "bm_session_waiting_shift",
     "bm_session_assembly_planes", "bm_viewport_assembly_planes",

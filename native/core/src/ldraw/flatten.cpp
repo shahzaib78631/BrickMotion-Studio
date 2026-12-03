@@ -41,6 +41,12 @@ bool isStudName(std::string_view name) {
   return name.rfind("stud", 0) == 0 && name.size() > 4 && name.substr(name.size() - 4) == ".dat";
 }
 
+/// logo.dat, logo4.dat, ...: the raised logo a logo stud carries.
+bool isLogoName(std::string_view name) {
+  if (const size_t slash = name.rfind('/'); slash != std::string_view::npos) name.remove_prefix(slash + 1);
+  return name.rfind("logo", 0) == 0 && name.size() > 4 && name.substr(name.size() - 4) == ".dat";
+}
+
 struct Walker {
   const Library& lib;
   const FlattenOptions& opts;
@@ -49,6 +55,9 @@ struct Walker {
   std::vector<std::string> stack;  // files being expanded, to stop reference loops
   std::map<std::string, uint64_t> deps;
   std::vector<uint8_t> kinds;  // per triangle: 0 the part's own, 1 in a stud on top, 2 in one placed upside down (under)
+  /// Inside a stud's logo (logoStuds): its dozens of outline lines would clutter the edge lines,
+  /// so they are left out, as the web does.
+  int quiet = 0;
 
   void miss(const std::string& name) {
     if (std::find(mesh.missing.begin(), mesh.missing.end(), name) == mesh.missing.end()) mesh.missing.push_back(name);
@@ -126,7 +135,7 @@ struct Walker {
           break;
         case Cmd::Line: {
           const Vec3 a = point(c.pts), b = point(c.pts + 3);
-          mesh.edges.insert(mesh.edges.end(), {static_cast<float>(a.x), static_cast<float>(a.y), static_cast<float>(a.z), static_cast<float>(b.x), static_cast<float>(b.y), static_cast<float>(b.z)});
+          if (!quiet) mesh.edges.insert(mesh.edges.end(), {static_cast<float>(a.x), static_cast<float>(a.y), static_cast<float>(a.z), static_cast<float>(b.x), static_cast<float>(b.y), static_cast<float>(b.z)});
           mesh.bounds.grow(a);
           mesh.bounds.grow(b);
           if (!inStud) {
@@ -145,7 +154,10 @@ struct Walker {
           const bool down = !stud && (under || (isStudName(c.file) && placed.r.m[4] < 0));
           const std::string name = substitute(c.file);
           const size_t before = mesh.positions.size();
+          const bool logo = opts.logoStuds && stud && isLogoName(name);
+          quiet += logo;
           file(name, placed, own, flip != (c.invert != (determinant(c.xf.r) < 0)), !twoSided, stud, down);
+          quiet -= logo;
           if (name != c.file && name.rfind("8/", 0) == 0) {
             // How big what was replaced is: its radius, whichever way its axis lies, is the
             // middle one of its three half-sizes (a cylinder's or a ring's two equal ones).

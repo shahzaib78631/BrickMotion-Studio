@@ -19,6 +19,8 @@ namespace {
 
 constexpr uint32_t kRtptSharcCap = 262144u;
 constexpr uint32_t kRtptSurfCap = 262144u;
+// Strided plate refinement frames to reach weight 128 from a 16-sample cold bake (+8 per texel every 4 frames).
+constexpr uint32_t kPlateRefineFrames = 60u;
 
 // Must match RtptUniforms in shaders/rtpt.metal field for field.
 struct RtptUniformsGpu {
@@ -147,7 +149,8 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   id<MTLDevice> dev = device->device;
 
   // Choose internal trace resolution:
-  // - Offline 1-SPP movie export (options.exportOneSpp): 100% native 1:1 up to 1080p (<= 2.2M px)!
+  // - Offline 1-SPP movie export (options.exportOneSpp): 100% native 1:1 up to 1080p (<= 2.2M px), or at any size
+  //   with options.exportFullTrace (the movie's Full tracing).
   // - Interactive viewport & benchmarks: 100% native 1:1 up to ~720p (<= 1.1M px), and crisp Quality TAAU on Retina/4K.
   double traceScale = 1.0;
   const bool nativeExport = options.exportOneSpp;
@@ -157,6 +160,8 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   if (const char* envScale = std::getenv("BM_RTPT_SCALE")) {
     const double s = std::atof(envScale);
     if (s >= 0.30 && s <= 1.0) traceScale = s;
+  } else if (nativeExport && options.exportFullTrace) {
+    traceScale = 1.0;  // the movie's Full tracing: every output pixel traced, no upscale
   } else if (totalPx > nativeLimitPx) {
     traceScale = std::clamp(std::sqrt(targetTracePx / totalPx), 0.38, 1.0);
   }
@@ -194,7 +199,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
         return [dev newTextureWithDescriptor:d];
       };
       const MTLStorageMode tileMode = [dev supportsFamily:MTLGPUFamilyApple1] ? MTLStorageModeMemoryless : MTLStorageModePrivate;
-      rtptMsaaId = mkMsaa(MTLPixelFormatR32Uint, gbufUsage, MTLStorageModePrivate);
+      rtptMsaaId = mkMsaa(MTLPixelFormatRG32Uint, gbufUsage, MTLStorageModePrivate);
       rtptMsaaDepth = mkMsaa(MTLPixelFormatDepth32Float, MTLTextureUsageRenderTarget, tileMode);
     }
     for (int i = 0; i < 2; i++) {
@@ -205,7 +210,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       rtptSpecHist[i] = mkTex(traceW, traceH, MTLPixelFormatRGBA16Float, rwUsage);
       rtptMoments[i] = mkTex(traceW, traceH, MTLPixelFormatRGBA16Float, rwUsage);
       rtptHLen[i] = mkTex(traceW, traceH, MTLPixelFormatRG16Float, rwUsage);
-      rtptTaa[i] = mkTex(width, height, MTLPixelFormatRGBA16Float, rwUsage);
+      rtptTaa[i] = mkTex(width, height, MTLPixelFormatRGBA32Float, rwUsage);
     }
     rtptMat = mkTex(traceW, traceH, MTLPixelFormatRGBA8Unorm, gbufUsage);
     rtptMotion = mkTex(traceW, traceH, MTLPixelFormatRG16Float, gbufUsage);
@@ -507,8 +512,10 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     liftedPrev.clear();
     rtptPrebake = {};
   }
-  if (!liftedBox.empty()) {
-    rtptPrebake = {};
+  if (!liftedBox.empty() && rtptPrebake.active) {
+    const double dx = std::max({0.0, liftedBox.min.x - rtptPrebake.box.max.x, rtptPrebake.box.min.x - liftedBox.max.x});
+    const double dz = std::max({0.0, liftedBox.min.z - rtptPrebake.box.max.z, rtptPrebake.box.min.z - liftedBox.max.z});
+    if (dx < 100.0 && dz < 100.0) rtptPrebake = {};
   }
   if (!seatPieces.empty()) {
     std::sort(seatPieces.begin(), seatPieces.end());
@@ -608,35 +615,28 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   const bool hasMovedBox = geoMoved && !bigSceneJump && !movedBox.empty();
   const bool fullDynamic = geoMoved && (!hasMovedBox || bigSceneJump);
 
-  // Dual-tier World-Space Floor Plate invalidation & automatic Screen-Space Floor switch:
-  // - Use exact per-pixel screen-space floor (infinite zoom resolution, 0 off-screen plate rebakes!) whenever:
-  //   (a) camera is orbiting/zooming (!camStill),
-  //   (b) scene is settled still (rtptStillFrames > 4), OR
-  //   (c) camera is zoomed in close enough that 1 world-space plate texel > 4.5 display pixels.
-  // - Use Dual-Tier World-Space Floor Plate + Mover Delta for wide-shot fixed-camera build playback!
+  // Floor source: the Dual-Tier World-Space Floor Plate (+ Mover Delta during playback) is used across
+  // still, orbiting, zooming, and lights-follow-camera frames alike!
+  // Because `skyVis` and `covered` are 100% invariant to light-rig rotation, turning `lightsFollowCamera`
+  // keeps the converged 128-SPP `skyVis` untouched and updates only `lightsVis` (`mode = 3`) in world space.
   bool lightsChanged = false;
+  double minCosRig = 1.0;
   if (rtptFloorPlateValid) {
     for (int i = 0; i < 4; i++) {
-      if (bm::dot(rig.toward[i], rtptPlateLights[i]) < 0.9999) {
-        lightsChanged = true;
-        break;
-      }
+      const double c = bm::dot(rig.toward[i], rtptPlateLights[i]);
+      minCosRig = std::min(minCosRig, c);
+      if (c < 0.99995) lightsChanged = true;
     }
   }
-  const bool lightsRotated = lightsChanged || (!camSame && options.lightsFollowCamera);
-  const double camDist = std::max(1.0, length(camera.target - camera.eye));
-  const double worldPx = (camera.orthoHalfHeight > 0.0)
-                             ? (2.0 * camera.orthoHalfHeight / std::max(1, height))
-                             : (2.0 * camDist * std::tan(camera.fovY * 0.5) / std::max(1, height));
-  const float estSpanIn = rtptFloorPlateValid
-                              ? std::max(rtptPlateInnerMax[0] - rtptPlateInnerMin[0], 1.0f)
-                              : std::max({static_cast<float>(sMax.x - sMin.x) + 64.0f,
-                                          static_cast<float>(sMax.z - sMin.z) + 64.0f, 64.0f});
-  const bool plateTooCoarse = (estSpanIn / 640.0f) > static_cast<float>(worldPx) * 3.4f;
-  const bool useScreenFloor = (rtptStillFrames > 4u) || plateTooCoarse;
+  // Lights-follow turns the rig only with the camera's heading: a zoom or pan leaves every light in place.
+  bool rigTurning = false;
+  for (int i = 0; i < 4; i++) rigTurning = rigTurning || bm::dot(rig.toward[i], rtptLastRig[i]) < 0.99995;
+  for (int i = 0; i < 4; i++) rtptLastRig[i] = rig.toward[i];
+  const bool lightsRotated = lightsChanged || (options.lightsFollowCamera && rigTurning);
+  const bool useScreenFloor = false;
 
   ru.sceneMin = rtptF4(sMin, sharcBase);
-  ru.sceneMax = rtptF4(sMax, (lookChanged || bigSceneJump) ? 0.35f : (lightsRotated ? 0.45f : (geoMoved ? 0.90f : 0.96f)));
+  ru.sceneMax = rtptF4(sMax, (lookChanged || bigSceneJump) ? 0.35f : (lightsRotated ? 0.45f : (geoMoved ? 0.90f : 1.0f)));
   ru.glass = simd_make_float4(kGlassIor, kGlassAbsorption, kGlassAbsorption / kPathGlassWall, kFloorThroughGlass);
   ru.jitter = simd_make_float4(jx, jy, rtptPrevJitter[0], rtptPrevJitter[1]);
   const simd_float3 accent = simd_make_float3(linearFromSrgb(kSelectionRgb[0]), linearFromSrgb(kSelectionRgb[1]), linearFromSrgb(kSelectionRgb[2]));
@@ -645,24 +645,33 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   ru.flags = simd_make_uint4(ps.instances != nil ? 1u : 0u, rtptHasHistory ? 1u : 0u, geoMoved ? 1u : 0u, hasPlaceholders ? 1u : 0u);
   const uint32_t modeBits = (options.clay ? 1u : 0u) | (instantOneSpp ? 2u : 0u) | (giChecker ? 4u : 0u) |
                             (camStill ? 8u : 0u) | (fullDynamic ? 16u : 0u) | (msaaActive ? 32u : 0u) |
-                            (useScreenFloor ? 64u : 0u) | (lightsRotated ? 128u : 0u);
+                            (useScreenFloor ? 64u : 0u) | (lightsRotated ? 128u : 0u) | (nativeExport ? 256u : 0u);
   ru.params = simd_make_uint4(maxSamples, 1u, (geoMoved && rtptHasHistory && rtptHasPrevPose && prevPoseBuf != nil) ? 1u : 0u, pieceCount);
   ru.outSize = simd_make_uint4(static_cast<uint32_t>(width), static_cast<uint32_t>(height), taauActive ? 1u : 0u, modeBits);
   ru.movedMin = hasMovedBox ? rtptF4(movedBox.min, 1.0) : simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f);
   ru.movedMax = hasMovedBox ? rtptF4(movedBox.max, 0.0) : simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f);
 
-  bool plateFullReset = !rtptFloorPlateValid || lookChanged || bigSceneJump || lightsChanged ||
+  bool plateFullReset = !rtptFloorPlateValid || lookChanged || bigSceneJump ||
                         (std::abs(static_cast<float>(floorY) - rtptPlateFloorY) > 1e-3f);
   const bm::Vec3 restMinL = b.empty() ? bm::Vec3{-10, -10, -10} : (b.min - scene.origin - bm::Vec3{1, 1, 1});
   const bm::Vec3 restMaxL = b.empty() ? bm::Vec3{10, 10, 10} : (b.max - scene.origin + bm::Vec3{1, 1, 1});
-  // Ensure all currently visible bricks (including staged bricks) lie within the Inner Floor Plate.
-  if (!plateFullReset && !fitted.empty()) {
-    const float sx0 = static_cast<float>(sMin.x), sz0 = static_cast<float>(sMin.z);
-    const float sx1 = static_cast<float>(sMax.x), sz1 = static_cast<float>(sMax.z);
-    if (sx0 < rtptPlateInnerMin[0] + 8.0f || sx1 > rtptPlateInnerMax[0] - 8.0f ||
-        sz0 < rtptPlateInnerMin[1] + 8.0f || sz1 > rtptPlateInnerMax[1] - 8.0f) {
+  // Ensure all SETTLED bricks lie within the Inner Floor Plate (flying movers use screen-space deltaHalf and must NEVER reset the plate!).
+  if (!plateFullReset && !settledBox.empty()) {
+    const float sx0 = static_cast<float>(settledBox.min.x), sz0 = static_cast<float>(settledBox.min.z);
+    const float sx1 = static_cast<float>(settledBox.max.x), sz1 = static_cast<float>(settledBox.max.z);
+    if (sx0 < rtptPlateInnerMin[0] + 2.0f || sx1 > rtptPlateInnerMax[0] - 2.0f ||
+        sz0 < rtptPlateInnerMin[1] + 2.0f || sz1 > rtptPlateInnerMax[1] - 2.0f) {
       plateFullReset = true;
     }
+  }
+  const bool plateLightsUpdate = !plateFullReset && lightsChanged;
+  uint32_t lightsRetentionEnc = 0u;
+  if (plateLightsUpdate) {
+    const float turnRad = static_cast<float>(std::acos(std::clamp(minCosRig, -1.0, 1.0)));
+    const float retention = std::clamp(1.0f - turnRad / 0.28f, 0.0f, 0.72f);
+    lightsRetentionEnc = static_cast<uint32_t>(std::lround(retention * 1024.0f));
+    for (int i = 0; i < 4; i++) rtptPlateLights[i] = rig.toward[i];
+    rtptPlateRefineLeft = std::max(rtptPlateRefineLeft, 16u);
   }
   const float plateReach = std::clamp(static_cast<float>(restModelH * 3.2 + 40.0), 80.0f, std::max(static_cast<float>(restModelH * 3.8), 360.0f));
   if (useScreenFloor) {
@@ -695,6 +704,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     for (int i = 0; i < 4; i++) rtptPlateLights[i] = rig.toward[i];
     rtptFloorPlateValid = true;
     rtptFloorPlateFrame = 0u;
+    rtptPlateRefineLeft = kPlateRefineFrames;
     rtptPrebake = {};
     // Full plate bake includes all visible pieces (0x02 | 0x04 = 0x06), so no incremental absorb/dirty needed.
     seatBox = {};
@@ -703,9 +713,13 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   }
   id<MTLAccelerationStructure> moverTlas = (!hasPlaceholders && ps.moverInstances) ? ps.moverInstances : ps.instances;
   id<MTLAccelerationStructure> seatTlas = (!hasPlaceholders && ps.seatInstances) ? ps.seatInstances : ps.instances;
+  id<MTLAccelerationStructure> liftTlas = (!hasPlaceholders && ps.liftInstances) ? ps.liftInstances : ps.instances;
   const bool hasMovers = !moverBox.empty() && (hasPlaceholders ? (ps.instances != nil) : (ps.moverInstances != nil));
   const bool hasSeating = !seatBox.empty() && !plateFullReset && (hasPlaceholders ? (ps.instances != nil) : (ps.seatInstances != nil));
   const bool hasLifted = !liftedBox.empty() && !plateFullReset;
+  const bool exactSeatDelta = hasSeating && !hasPlaceholders && (ps.seatInstances != nil);
+  const bool exactLiftDelta = hasLifted && !hasPlaceholders && (ps.liftInstances != nil);
+  if (hasSeating || hasLifted) rtptPlateRefineLeft = kPlateRefineFrames;
   const uint32_t settledMask = 0x06u;  // settled (0x02) + newly seated (0x04)
   ru.plateInner = simd_make_float4(rtptPlateInnerMin[0], rtptPlateInnerMin[1],
                                    1.0f / std::max(rtptPlateInnerMax[0] - rtptPlateInnerMin[0], 1e-3f),
@@ -717,8 +731,8 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   ru.moverMax = hasMovers ? rtptF4(moverBox.max, plateFullReset ? 1.0 : 0.0) : simd_make_float4(0.0f, 0.0f, 0.0f, plateFullReset ? 1.0f : 0.0f);
   ru.dirtyMin = hasLifted ? rtptF4(liftedBox.min, 1.0) : simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f);
   ru.dirtyMax = hasLifted ? rtptF4(liftedBox.max, hasSeating ? 1.0 : 0.0) : simd_make_float4(0.0f, 0.0f, 0.0f, hasSeating ? 1.0f : 0.0f);
-  ru.seatMin = hasSeating ? rtptF4(seatBox.min, 1.0) : simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f);
-  ru.seatMax = hasSeating ? rtptF4(seatBox.max, 0.0) : simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+  ru.seatMin = hasSeating ? rtptF4(seatBox.min, exactSeatDelta ? 1.0 : 0.0) : simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+  ru.seatMax = hasSeating ? rtptF4(seatBox.max, exactLiftDelta ? 1.0 : 0.0) : simd_make_float4(0.0f, 0.0f, 0.0f, exactLiftDelta ? 1.0f : 0.0f);
   const bm::Vec3 setMinL = settledBox.empty() ? sMin : (settledBox.min - bm::Vec3{0.5, 0.5, 0.5});
   const bm::Vec3 setMaxL = settledBox.empty() ? sMax : (settledBox.max + bm::Vec3{0.5, 0.5, 0.5});
   ru.settledMin = rtptF4(setMinL, 0.0);
@@ -874,8 +888,10 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     [enc setDepthStencilState:pipelines.depthWrite];
     [enc setVertexBytes:&ru length:sizeof(ru) atIndex:1];
     [enc setFragmentBytes:&ru length:sizeof(ru) atIndex:1];
+    [enc setVertexBuffer:drawBuffer offset:0 atIndex:2];
     [enc setFragmentBuffer:drawBuffer offset:0 atIndex:2];
     [enc setVertexBuffer:visibleBuffer offset:0 atIndex:4];
+    if (prevPoseBuf) [enc setVertexBuffer:prevPoseBuf offset:0 atIndex:5];
 
     auto drawMsaaBatches = [&](bool transparentPass) {
       [enc setRenderPipelineState:transparentPass ? pipelines.rtptMsaaGlass : pipelines.rtptMsaaOpaque];
@@ -890,6 +906,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
         [enc setFrontFacingWinding:batch.mirrored ? MTLWindingClockwise : MTLWindingCounterClockwise];
         [enc setVertexBuffer:gpu.vertices offset:0 atIndex:0];
         [enc setVertexBuffer:instanceBuffers[batch.group][slot] offset:0 atIndex:3];
+        [enc setVertexBufferOffset:i * sizeof(DrawUniforms) atIndex:2];
         [enc setFragmentBufferOffset:i * sizeof(DrawUniforms) atIndex:2];
         [enc setVertexBufferOffset:batch.first * sizeof(uint32_t) atIndex:4];
         const uint32_t indices = batch.top ? gpu.topIndexCount : gpu.indexCount;
@@ -970,6 +987,8 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     if (moverTlas) [ce setAccelerationStructure:moverTlas atBufferIndex:10];
     [ce setBuffer:rtptSurfResolved offset:0 atIndex:11];
     [ce setBuffer:rtptSurfAccum offset:0 atIndex:12];
+    if (seatTlas) [ce setAccelerationStructure:seatTlas atBufferIndex:13];
+    if (liftTlas) [ce setAccelerationStructure:liftTlas atBufferIndex:14];
     [ce setTexture:rtptPosId[cur] atIndex:0];
     [ce setTexture:rtptNorm[cur] atIndex:1];
     [ce setTexture:rtptMotion atIndex:2];
@@ -1102,10 +1121,15 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
         rtptPrebake.phaseDone++;
       }
 
-      // 3b-2: Bake full plate on reset, dirty sub-rect on settled lift-off, OR brief strided polish up to 8 plate frames.
-      // Beyond rtptStillFrames > 4, still frames switch to exact per-pixel path-traced floor (0 plate refinement needed!).
-      const bool refineFullPlate = !plateFullReset && !geoMoved && (rtptStillFrames >= 4u || rtptFloorPlateFrame < 8u) &&
-                                   (rtptFloorPlateFrame < 8u);
+      // 3b-2: Bake full plate on reset, incremental lights-only update when `lightsFollowCamera` turns,
+      // dirty sub-rect on settled lift-off, OR strided refinement on settled frames until weight reaches 128.
+      // Wait for >4 still frames on fixed cameras so 1-3 frame inter-flight pauses during build playback stay frozen!
+      // A movie frame converges the plate below instead, so it skips this live schedule.
+      const bool refineFullPlate = !nativeExport && !plateFullReset && !plateLightsUpdate && !geoMoved &&
+                                   (!camStill || rtptStillFrames > 4u) && rtptPlateRefineLeft > 0u;
+      // A still camera refines all four strided phases per frame (converges in ~15 frames instead of ~60).
+      const uint32_t refinePhases = camStill ? 4u : 1u;
+      if (refineFullPlate) rtptPlateRefineLeft -= std::min(rtptPlateRefineLeft, refinePhases);
       if (plateFullReset) {
         for (uint32_t tier = 0u; tier < 2u; tier++) {
           const uint32_t res = (tier == 0u) ? 640u : 256u;
@@ -1129,17 +1153,34 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
             dispatchPlateBox(pipelines.rtptFloorPlateBake, liftedBox, 1u, 1u /* dirty rebake */, nil);
           }
         }
-        if (refineFullPlate) {
-          // Strided 1/4th progressive refinement on still frames ONLY (skips converged texels weight >= 128 in 0 rays!).
+        if (plateLightsUpdate) {
+          rtptPrebake = {};
           for (uint32_t tier = 0u; tier < 2u; tier++) {
             const uint32_t res = (tier == 0u) ? 640u : 256u;
             RtptUniformsGpu pu = ru;
-            pu.plateRect = simd_make_uint4(0u, 0u, tier, 2u /* refine 1/4 */);
+            pu.plateParams.w = (rtptFloorPlateFrame & 0xFFFFu) | (lightsRetentionEnc << 16u);
+            pu.plateRect = simd_make_uint4(0u, 0u, tier, 3u /* lights-only update */);
             [ce setComputePipelineState:pipelines.rtptFloorPlateBake];
             [ce setBytes:&pu length:sizeof(pu) atIndex:0];
             bindScene(ce);
             [ce setTexture:(tier == 0u ? rtptFloorPlateInner : rtptFloorPlateOuter) atIndex:0];
-            [ce dispatchThreads:MTLSizeMake(res / 2u, res / 2u, 1) threadsPerThreadgroup:tg];
+            [ce dispatchThreads:MTLSizeMake(res, res, 1) threadsPerThreadgroup:tg];
+            dispatchPlateFilterRect(tier, 0, 0, static_cast<int>(res) - 1, static_cast<int>(res) - 1, false);
+          }
+        } else if (refineFullPlate) {
+          // Strided 1/4th progressive refinement on settled frames (skips converged texels weight >= 128 in 0 rays!).
+          for (uint32_t tier = 0u; tier < 2u; tier++) {
+            const uint32_t res = (tier == 0u) ? 640u : 256u;
+            for (uint32_t ph = 0u; ph < refinePhases; ph++) {
+              RtptUniformsGpu pu = ru;
+              pu.plateParams.w = rtptFloorPlateFrame + ph;
+              pu.plateRect = simd_make_uint4(0u, 0u, tier, 2u /* refine 1/4 */);
+              [ce setComputePipelineState:pipelines.rtptFloorPlateBake];
+              [ce setBytes:&pu length:sizeof(pu) atIndex:0];
+              bindScene(ce);
+              [ce setTexture:(tier == 0u ? rtptFloorPlateInner : rtptFloorPlateOuter) atIndex:0];
+              [ce dispatchThreads:MTLSizeMake(res / 2u, res / 2u, 1) threadsPerThreadgroup:tg];
+            }
             dispatchPlateFilterRect(tier, 0, 0, static_cast<int>(res) - 1, static_cast<int>(res) - 1, false);
           }
         } else {
@@ -1157,6 +1198,29 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
             }
           }
         }
+      }
+      // A movie frame refines the plate to full weight (128) on the frame it changes. During a build every frame
+      // moves geometry, so the live schedule above never refines it: the 16-sample cold bake and the noisy
+      // seat/lift-off deltas stayed on the floor as soft blotches for the whole video. 14 strided visits take
+      // any texel from its lowest weight (16) to 128; converged texels return at once, so frames with no
+      // floor change cost nothing.
+      if (nativeExport && rtptPlateRefineLeft > 0u) {
+        const uint32_t movieRefinePhases = 56u;
+        for (uint32_t tier = 0u; tier < 2u; tier++) {
+          const uint32_t res = (tier == 0u) ? 640u : 256u;
+          for (uint32_t ph = 0u; ph < movieRefinePhases; ph++) {
+            RtptUniformsGpu pu = ru;
+            pu.plateParams.w = rtptFloorPlateFrame + ph;
+            pu.plateRect = simd_make_uint4(0u, 0u, tier, 2u /* refine 1/4 */);
+            [ce setComputePipelineState:pipelines.rtptFloorPlateBake];
+            [ce setBytes:&pu length:sizeof(pu) atIndex:0];
+            bindScene(ce);
+            [ce setTexture:(tier == 0u ? rtptFloorPlateInner : rtptFloorPlateOuter) atIndex:0];
+            [ce dispatchThreads:MTLSizeMake(res / 2u, res / 2u, 1) threadsPerThreadgroup:tg];
+          }
+          dispatchPlateFilterRect(tier, 0, 0, static_cast<int>(res) - 1, static_cast<int>(res) - 1, false);
+        }
+        rtptPlateRefineLeft = 0u;
       }
       if (profile) { [ce endEncoding]; submitStage("3b_floor_plate"); ce = [commands computeCommandEncoder]; }
 
@@ -1188,25 +1252,6 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
         if (profile) { [ce endEncoding]; submitStage("4a2_delta_filt"); ce = [commands computeCommandEncoder]; }
       }
       }  // if (!useScreenFloor)
-
-      // 4a-3: Screen-Space Floor Pass:
-      // - Wide-shot fixed-camera playback (!useScreenFloor): 0-ray Dual-Tier 640x640 Plate P + Masked Mover Delta D.
-      // - Orbiting, zoomed-in close-ups, or still images (useScreenFloor): exact full-resolution per-pixel path-traced floor!
-      {
-        RtptUniformsGpu fu = ru;
-        fu.plateRect = simd_make_uint4(static_cast<uint32_t>(deltaW), static_cast<uint32_t>(deltaH), deltaDiv, 0u);
-        [ce setComputePipelineState:pipelines.rtptTraceFloor];
-        [ce setBytes:&fu length:sizeof(fu) atIndex:0];
-        bindScene(ce);
-        [ce setBuffer:rtptFloorTiles offset:0 atIndex:5];
-        [ce setTexture:rtptPosId[cur] atIndex:0];
-        [ce setTexture:rtptFloorPlateInnerFilt atIndex:1];
-        [ce setTexture:rtptFloorPlateOuterFilt atIndex:2];
-        [ce setTexture:rtptFloorDeltaHalf[0] atIndex:3];
-        [ce setTexture:rtptDiffRaw atIndex:4];
-        [ce dispatchThreadgroupsWithIndirectBuffer:rtptTileIndirect indirectBufferOffset:32 threadsPerThreadgroup:tg];
-      }
-      if (profile) { [ce endEncoding]; submitStage("4a_trace_floor"); ce = [commands computeCommandEncoder]; }
     }
 
     // Pass 4b-1: 100%-SIMD-Dense Checkerboard Control-Variate Half-Res GI -> Separated (bounceRgb, skyVis)
@@ -1292,11 +1337,12 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     [ce dispatchThreads:MTLSizeMake(kRtptSurfCap, 1, 1) threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
     if (profile) { [ce endEncoding]; submitStage("2b_cache_resolve"); ce = [commands computeCommandEncoder]; }
 
-    // Pass 5a: 2D-Morton L2-Coherent Separated SVGF Temporal + Virtual-Depth Parallax Specular + World-Space SurfCache Bridge
+    // Pass 5a: Tile-Compacted Separated SVGF Temporal (runs ONLY on opaque/glass shadeTiles, skipping ~80% sky/floor!)
     [ce setComputePipelineState:pipelines.rtptSvgfTemporal];
     [ce setBytes:&ru length:sizeof(ru) atIndex:0];
     [ce setBuffer:rtptSharcResolved offset:0 atIndex:1];
     [ce setBuffer:rtptSurfResolved offset:0 atIndex:2];
+    [ce setBuffer:rtptFloorTiles offset:0 atIndex:3];
     [ce setTexture:rtptPosId[cur] atIndex:0];
     [ce setTexture:rtptNorm[cur] atIndex:1];
     [ce setTexture:rtptMotion atIndex:2];
@@ -1314,10 +1360,10 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     [ce setTexture:rtptHLen[cur] atIndex:14];
     [ce setTexture:rtptDi[cur] atIndex:15];
     [ce setTexture:rtptVisPong atIndex:16];
-    [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
+    [ce dispatchThreadgroupsWithIndirectBuffer:rtptTileIndirect indirectBufferOffset:32 threadsPerThreadgroup:tg];
     if (profile) { [ce endEncoding]; submitStage("5a_svgf_temporal"); ce = [commands computeCommandEncoder]; }
 
-    // Pass 5b: Unified Joint Edge-Stopping A-Trous: Indirect GI (steps 1,2,4,8) + Direct Shadow Vis (steps 1,2,4,8) + Hit-Distance Specular (steps 1,2)!
+    // Pass 5b: Tile-Compacted Joint Edge-Stopping A-Trous (passes 0-1 on shadeTiles, passes 2-3 on opaqueTiles)!
     id<MTLTexture> diffSrc = rtptDiffHist[cur];
     id<MTLTexture> diffDst = rtptDiffPing;
     id<MTLTexture> visSrc = rtptVisPong;
@@ -1327,6 +1373,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     ru.params.y = steps[0];
     [ce setComputePipelineState:pipelines.rtptSvgfAtrous];
     [ce setBytes:&ru length:sizeof(ru) atIndex:0];
+    [ce setBuffer:rtptFloorTiles offset:0 atIndex:1];
     [ce setTexture:rtptPosId[cur] atIndex:0];
     [ce setTexture:rtptNorm[cur] atIndex:1];
     [ce setTexture:rtptMat atIndex:2];
@@ -1338,7 +1385,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     [ce setTexture:rtptSpecPing atIndex:8];
     [ce setTexture:visSrc atIndex:9];
     [ce setTexture:visDst atIndex:10];
-    [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
+    [ce dispatchThreadgroupsWithIndirectBuffer:rtptTileIndirect indirectBufferOffset:32 threadsPerThreadgroup:tg];
     diffSrc = diffDst;
     diffDst = rtptDiffPong;
     visSrc = visDst;
@@ -1354,17 +1401,41 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     for (int p = 1; p < numPasses; p++) {
       ru.params.y = steps[p] | (static_cast<uint32_t>(p) << 16u);
       [ce setBytes:&ru length:sizeof(ru) atIndex:0];
+      [ce setBuffer:(p == 1 ? rtptFloorTiles : rtptOpaqueTiles) offset:0 atIndex:1];
       [ce setTexture:diffSrc atIndex:2];
       [ce setTexture:diffDst atIndex:5];
       [ce setTexture:visSrc atIndex:6];
       [ce setTexture:visDst atIndex:7];
-      [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
+      [ce dispatchThreadgroupsWithIndirectBuffer:rtptTileIndirect
+                            indirectBufferOffset:(p == 1 ? 32 : 16)
+                           threadsPerThreadgroup:tg];
       diffSrc = diffDst;
       diffDst = ((p & 1) == 0) ? rtptDiffPong : rtptDiffPing;
       visSrc = visDst;
       visDst = ((p & 1) == 0) ? rtptVisPong : rtptVisPing;
     }
     if (profile) { [ce endEncoding]; submitStage("5b_svgf_atrous"); ce = [commands computeCommandEncoder]; }
+
+    // Pass 5c (movie frames): plastic's mirror image of its neighbours smoothed within each face, as the
+    // denoised path-traced reference shows it. An even number of passes leaves the result in rtptSpecPong.
+    if (nativeExport && pipelines.rtptMovieSpecBlur) {
+      [ce setComputePipelineState:pipelines.rtptMovieSpecBlur];
+      [ce setBuffer:rtptFloorTiles offset:0 atIndex:1];
+      [ce setTexture:rtptPosId[cur] atIndex:0];
+      [ce setTexture:rtptNorm[cur] atIndex:1];
+      [ce setTexture:rtptMat atIndex:2];
+      // Four face passes (short reach, stop at the reflection's own edges), then six lobe passes that reach as far as
+      // each pixel's reflection spreads at its hit distance.
+      const uint32_t blurSteps[10] = {2u, 4u, 8u, 16u, 0x80000004u, 0x80000008u, 0x80000010u, 0x80000020u, 0x80000040u, 0x80000080u};
+      for (int b = 0; b < 10; b++) {
+        ru.params.y = blurSteps[b];
+        [ce setBytes:&ru length:sizeof(ru) atIndex:0];
+        [ce setTexture:(b % 2 == 0) ? rtptSpecPong : rtptSpecPing atIndex:3];
+        [ce setTexture:(b % 2 == 0) ? rtptSpecPing : rtptSpecPong atIndex:4];
+        [ce dispatchThreadgroupsWithIndirectBuffer:rtptTileIndirect indirectBufferOffset:32 threadsPerThreadgroup:tg];
+      }
+      if (profile) { [ce endEncoding]; submitStage("5c_movie_spec"); ce = [commands computeCommandEncoder]; }
+    }
 
     // Pass 6a: Native SRAM TAA (1:1) OR Sub-Pixel Halton TAAU (traceW x traceH -> full width x height!)
     // Pure floor pixels evaluate the unjittered World-Space Floor Plate directly at full display resolution!
@@ -1405,6 +1476,9 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       [ce setTexture:visSrc atIndex:7];
       [ce setTexture:rtptHLen[cur] atIndex:8];
       [ce setTexture:rtptMotion atIndex:9];
+      [ce setTexture:rtptFloorPlateInnerFilt atIndex:10];
+      [ce setTexture:rtptFloorPlateOuterFilt atIndex:11];
+      [ce setTexture:rtptFloorDeltaHalf[0] atIndex:12];
       [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
 
       [ce setComputePipelineState:pipelines.rtptResolveTaau];
@@ -1418,6 +1492,11 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       [ce setTexture:rtptFloorDeltaHalf[0] atIndex:6];
       [ce setTexture:rtptPosId[cur] atIndex:7];
       [ce setTexture:rtptMsaaId atIndex:8];
+      [ce setTexture:rtptNorm[cur] atIndex:9];
+      [ce setTexture:rtptMat atIndex:10];
+      [ce setTexture:diffSrc atIndex:11];
+      [ce setTexture:visSrc atIndex:12];
+      [ce setTexture:rtptSpecPong atIndex:13];
       [ce dispatchThreads:outGrid threadsPerThreadgroup:tg];
     }
     [ce endEncoding];
@@ -1455,7 +1534,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   rtptHasHistory = true;
   rtptLastChange = lastChange;
   rtptFrameIdx++;
-  if (!useScreenFloor) rtptFloorPlateFrame++;
+  if (!useScreenFloor) rtptFloorPlateFrame += (rtptFloorPlateValid && !geoMoved && camStill) ? 4u : 1u;
 
   dispatch_semaphore_t done = inFlight;
   std::atomic<double>* gpu = &gpuMs;

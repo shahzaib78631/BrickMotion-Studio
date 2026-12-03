@@ -691,6 +691,14 @@ fn motion_slider_commits_once() {
         h.step();
     }
     assert_eq!(h.state().motion.commits, commits, "nothing commits while dragging");
+    let mid_shown = h
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Duration value")
+        .accesskit_node()
+        .value()
+        .expect("Duration value readout present mid-drag");
+    assert!(!mid_shown.starts_with("Inherit"), "active drag shows live value without Inherit prefix: {mid_shown}");
+    let mid_val: f64 = mid_shown.trim_end_matches('×').parse().expect("numeric duration readout");
+    assert!(mid_val > 1.0, "Duration value must update live while dragging (still {mid_shown})");
     press(&mut h, from + vec2(r.width() * 0.6, 0.0), egui::PointerButton::Primary, false);
     h.run_steps(2);
     assert_eq!(h.state().motion.commits, commits + 1, "one set_motion_fields call");

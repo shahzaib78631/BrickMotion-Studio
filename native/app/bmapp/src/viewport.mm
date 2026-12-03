@@ -341,6 +341,7 @@ struct Viewport::Impl {
   bool autoPlan = false, previewRequested = false, refreshPlan = false, stalePlan = false, standardPreview = false;
   bool director = false, loop = false;
   bool keyframes = false, arranged = false;
+  bool arrangedApart = false;  ///< the arrangement shown draws pieces away from their seats
   KeyScene keyScene;
   std::vector<KeyTrack> keyTracks;
   std::vector<int> owners;
@@ -468,6 +469,7 @@ struct Viewport::Impl {
   struct WaitingDrag {
     size_t flight = 0;
     bm::Vec3 base, from, delta;
+    bm::Mat3 invParent;
   };
   std::optional<WaitingDrag> waitingDrag;
   /// Where the pointer (points, top left) meets the level plane at `level` (LDU, y down), if it does.
@@ -662,7 +664,7 @@ struct Viewport::Impl {
   }
 
   static bmr::Rounding roundingOf(const RenderLook& look) {
-    return {look.smoothCurves, look.roundedEdges, look.softStudRoots};
+    return {look.smoothCurves, look.roundedEdges, look.softStudRoots, look.studLogos};
   }
 
   void applyLook() {
@@ -686,7 +688,7 @@ struct Viewport::Impl {
     options.pathMaxSamples = look.pathSamples;
     options.worldGiOcclusion = look.worldGiOcclusion;
     options.lightsFollowCamera = look.lightsFollowCamera;
-    const ScenePreset* scene = preferences.sceneBackdrop ? scenePreset(look.scene) : nullptr;
+    const std::optional<ScenePreset> scene = preferences.sceneBackdrop ? sceneBackdrop(look.scene) : std::nullopt;
     for (int i = 0; i < 3; ++i) {
       const double srgb = scene ? (&scene->background.x)[i] : -1;
       options.background[i] = scene ? static_cast<float>(toLinear(srgb)) : editorBackground[i];
@@ -1502,6 +1504,7 @@ std::string Viewport::exportMovie(const MovieSettings& settings, const std::stri
         frameOptions.movieWorldGi = true;
         frameOptions.keepAs = keepAs;
         frameOptions.exportOneSpp = v.options.realtimePathTrace;
+        frameOptions.exportFullTrace = settings.fullTrace;
         auto stats = v.renderer->draw(camera, frameOptions);
         if (!stats.submitted) throw std::runtime_error("Metal could not draw a video frame.");
         if ((v.options.pathTraced || v.options.realtimePathTrace) && stats.pathSamples == 0)
@@ -2103,6 +2106,7 @@ void Viewport::arrange(int step, AssemblyPreview mode) {
   v.playing = v.wantPlay = false;
   v.frame = -1;
   v.arranged = true;
+  v.arrangedApart = mode != AssemblyPreview::Assembled;
   v.renderer->setFrame(plan, timeline, 0, poses);
   v.fit(v.orbit.azimuth, v.orbit.elevation);
 }
@@ -2149,7 +2153,7 @@ bool Viewport::canTurnWaitingPart(uint32_t piece) const {
   if (!v.planned || v.keyframes || v.playing || v.plannedVersion != v.session->version() ||
       !v.session->isLocalPiece(piece) || piece >= v.owners.size() || v.owners[piece] < 0) return false;
   const auto& flight = v.authoredTimeline.flights[static_cast<size_t>(v.owners[piece])];
-  return v.frame >= flight.appearFrame && v.frame < flight.startFrame &&
+  return flight.frames > 0 && v.frame >= flight.appearFrame && v.frame <= flight.startFrame &&
       bm::plan::piecesOf(flight, v.planned->plan).size() == 1 && canTurnOnFloor(flight);
 }
 
@@ -2158,7 +2162,28 @@ bool Viewport::canMoveWaitingPart(uint32_t piece) const {
   if (!v.planned || v.keyframes || v.playing || v.plannedVersion != v.session->version() ||
       piece >= v.owners.size() || v.owners[piece] < 0) return false;
   const auto& flight = v.authoredTimeline.flights[static_cast<size_t>(v.owners[piece])];
-  return !flight.authored && v.frame >= flight.appearFrame && v.frame < flight.startFrame && bm::plan::piecesOf(flight, v.planned->plan).size() == 1;
+  return flight.frames > 0 && !flight.authored && v.frame >= flight.appearFrame && v.frame <= flight.startFrame &&
+      bm::plan::piecesOf(flight, v.planned->plan).size() == 1;
+}
+
+bool Viewport::isPieceUnseated(uint32_t piece) const {
+  const auto& v = *impl_;
+  if (v.arranged) return v.arrangedApart;
+  if (!v.planned || v.keyframes || v.frame < 0 || piece >= v.owners.size() || v.owners[piece] < 0) return false;
+  const auto& flight = v.authoredTimeline.flights[static_cast<size_t>(v.owners[piece])];
+  return v.frame < flight.startFrame + flight.frames;
+}
+
+int Viewport::waitingBlock(uint32_t piece) const {
+  if (!isPieceUnseated(piece)) return 0;
+  const auto& v = *impl_;
+  if (v.arranged) return 1;
+  const auto& flight = v.authoredTimeline.flights[static_cast<size_t>(v.owners[piece])];
+  if (flight.authored) return 2;
+  if (bm::plan::piecesOf(flight, v.planned->plan).size() != 1) return 3;
+  if (v.frame < flight.appearFrame) return 5;
+  if (flight.frames <= 0 || v.frame > flight.startFrame) return 4;
+  return 0;
 }
 
 bool Viewport::beginWaitingDrag(uint32_t piece, double x, double y) {
@@ -2168,9 +2193,19 @@ bool Viewport::beginWaitingDrag(uint32_t piece, double x, double y) {
   if (!canMoveWaitingPart(piece)) return false;
   const size_t index = static_cast<size_t>(v.owners[piece]);
   const auto& flight = v.authoredTimeline.flights[index];
-  const auto hold = v.onLevel(x, y, bm::plan::poseAt(flight, v.frame).t.y);
+  bm::Xform parentXf = bm::Xform::identity();
+  for (int up = flight.parent, guard = 0;
+       up >= 0 && static_cast<size_t>(up) < v.authoredTimeline.flights.size() && guard < 64;
+       up = v.authoredTimeline.flights[static_cast<size_t>(up)].parent, ++guard) {
+    parentXf = bm::plan::poseAt(v.authoredTimeline.flights[static_cast<size_t>(up)], v.frame) * parentXf;
+  }
+  parentXf = v.heroSpin() * v.authoredTimeline.sceneTransform * parentXf;
+  const bm::Xform piecePose =
+      parentXf * bm::plan::poseAt(flight, v.frame) * v.authoredTimeline.seatTransform *
+      (v.model() && piece < v.model()->pieces().size() ? v.model()->pieces()[piece].world : bm::Xform::identity());
+  const auto hold = v.onLevel(x, y, piecePose.t.y);
   if (!hold) return false;
-  v.waitingDrag = Impl::WaitingDrag{index, flight.shift, *hold, {}};
+  v.waitingDrag = Impl::WaitingDrag{index, flight.shift, *hold, {}, bm::inverse(parentXf.r)};
   return true;
 }
 
@@ -2179,7 +2214,8 @@ Vec3 Viewport::dragWaitingPart(double x, double y) {
   if (!v.waitingDrag || v.waitingDrag->flight >= v.authoredTimeline.flights.size()) return {};
   auto& drag = *v.waitingDrag;
   if (const auto at = v.onLevel(x, y, drag.from.y)) {
-    drag.delta = {at->x - drag.from.x, 0, at->z - drag.from.z};
+    const bm::Vec3 local = drag.invParent * bm::Vec3{at->x - drag.from.x, 0, at->z - drag.from.z};
+    drag.delta = {local.x, 0, local.z};
     v.authoredTimeline.flights[drag.flight].shift = drag.base + drag.delta;
     v.reshow();
   }

@@ -31,6 +31,7 @@ int parseShotOption(ShotOptions& o, const std::vector<std::string_view>& args, s
   else if (a == "--no-smooth-curves") o.rounding.smoothCurves = false;
   else if (a == "--no-rounded-edges") o.rounding.roundedEdges = false;
   else if (a == "--no-soft-stud-roots") o.rounding.softStudRoots = false;
+  else if (a == "--stud-logos") o.rounding.studLogos = true;
   else if (a == "--flight") {
     if (!bm::plan::parse(value(), o.flight)) result = -1;
   } else if (a == "--planner") {

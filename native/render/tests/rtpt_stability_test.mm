@@ -236,12 +236,15 @@ TEST_CASE("RTPT live playback temporal stability benchmark (40425 Nutcracker)", 
   orbit.azimuth = 0.55;
   orbit.elevation = 0.48;
   orbit.distance *= 1.18;
+  const double zoom = std::getenv("BM_STABILITY_ZOOM") ? std::atof(std::getenv("BM_STABILITY_ZOOM")) : 1.0;
+  orbit.distance *= zoom;
   const Camera fixedCam = orbit.camera(aspect, renderer->scene().bounds);
 
   // Cache TRUE unbiased path-traced ground-truth reference frames permanently under repo .cache/
   // so references are immutable across RTPT shader experiments and never wiped across restarts!
   const fs::path cacheDir = repoRoot / ".cache" /
-                            ("rtpt_stability_ref_pt64_" + std::to_string(w) + "x" + std::to_string(h) + "_f" + std::to_string(startFrame));
+                            ("rtpt_stability_ref_pt64_" + std::to_string(w) + "x" + std::to_string(h) + "_f" + std::to_string(startFrame) +
+                             (zoom != 1.0 ? "_z" + std::to_string(int(zoom * 100)) : ""));
   fs::create_directories(cacheDir);
   const bool rebuildRef = (std::getenv("BM_STABILITY_REBUILD_REF") != nullptr);
 
@@ -419,6 +422,7 @@ TEST_CASE("RTPT live playback temporal stability benchmark (40425 Nutcracker)", 
   m.brickSharePct = 100.0 * liveBrickSum / totalLiveSteadyMass;
   m.ghostError = ghostErrSum / std::max<size_t>(ghostPx, 1);
   m.spuriousBlockPct = 100.0 * double(spuriousBlocks) / std::max<size_t>(liveChangedBlocks, 1);
+  std::printf("  (spurious blocks %zu of %zu live-changed)\n", spuriousBlocks, liveChangedBlocks);
   m.gpuP50Ms = percentile(gpuTimes, 0.50);
   m.gpuP95Ms = percentile(gpuTimes, 0.95);
 
@@ -474,4 +478,244 @@ TEST_CASE("RTPT live playback temporal stability benchmark (40425 Nutcracker)", 
       m.orbitError, m.orbitHpFlicker, m.orbitSharpnessRatio);
 
   REQUIRE(m.error < 10.0);
+}
+
+// Fast interactive orbit on a STATIC scene (user dragging the camera at ~60 fps), measured on the
+// floor only. Dumps PNGs (live + PT64 reference) to BM_ORBIT_DUMP when set.
+TEST_CASE("RTPT fast orbit floor noise (40425 Nutcracker)", "[.][gpu][rtpt_orbit]") {
+  if (!gpuAvailable()) SKIP("no Metal device");
+  const std::string ldraw = bmtools::ldrawDir();
+  if (ldraw.empty()) SKIP("no LDraw library found");
+  fs::path repoRoot = fs::path(BM_FIXTURES).parent_path().parent_path().parent_path();
+  fs::path modelPath = repoRoot / "dist/data/omr/40425-1/40425-1.mpd";
+  if (!fs::exists(modelPath)) SKIP("40425-1.mpd not found");
+
+  int w = 800, h = 800;
+  if (const char* sz = std::getenv("BM_ORBIT_SIZE")) std::sscanf(sz, "%dx%d", &w, &h);
+  const double aspect = double(w) / h;
+  // Large sizes: references only every 8th frame (and for the hold), metrics only on those frames.
+  const bool sparse = (w * h > 800 * 800);
+  double step = 0.07;  // rad per frame
+  if (const char* s = std::getenv("BM_ORBIT_STEP")) step = std::atof(s);
+  const int frames = 40;
+  const bool follow = std::getenv("BM_ORBIT_FOLLOW") != nullptr;  // lights turn with the camera
+  const bool dolly = std::getenv("BM_ORBIT_DOLLY") != nullptr;    // move in instead of turning
+  const double zoom = std::getenv("BM_ORBIT_ZOOM") ? std::atof(std::getenv("BM_ORBIT_ZOOM")) : 1.0;
+
+  const ldraw::Library library(ldraw);
+  ldraw::PartCache full(library, ldraw::PartCache::defaultDirectory());
+  ldraw::FlattenOptions lowOpts;
+  lowOpts.lowResPrimitives = true;
+  ldraw::PartCache low(library, ldraw::PartCache::defaultDirectory().parent_path() / "parts-low", lowOpts);
+  Model model = io::load(modelPath, library, &full);
+  bm::plan::Options planOpts;
+  bm::plan::Style style = bm::plan::styleOf(modelPath);
+  style.fps = 24.0;
+  bmtools::Planned planned = bmtools::planModel(model, library, full, ldraw, planOpts, style, aspect);
+  const int frame = std::max(10, planned.timeline.frames / 3);
+
+  auto renderer = Renderer::create(model, full, low);
+  REQUIRE(renderer);
+  renderer->resize(w, h);
+  renderer->setFrame(planned.plan, planned.timeline, frame);
+  OrbitCamera orb = OrbitCamera::framing(renderer->scene().bounds, 0.52, aspect);
+  orb.azimuth = 0.55;
+  orb.elevation = 0.48;
+  orb.distance *= 1.18 * zoom;
+  if (std::getenv("BM_ORBIT_FIT")) {  // the app's own framing (Viewport::fit)
+    orb = OrbitCamera::fitted(renderer->visibleBounds(), orb.fovY, aspect, 0.55, 0.48);
+    orb.distance *= zoom;
+  }
+  if (const char* pan = std::getenv("BM_ORBIT_PAN")) {  // slide the target toward the eye, onto the floor in front
+    const Camera c0 = orb.camera(aspect, renderer->scene().bounds);
+    bm::Vec3 d = c0.eye - c0.target;
+    d.y = 0.0;
+    const bm::Vec3 ext = renderer->scene().bounds.max - renderer->scene().bounds.min;
+    orb.target = orb.target + d * (std::atof(pan) * std::max(ext.x, ext.z) / std::max(length(d), 1e-6));
+  }
+
+  const fs::path cacheDir = repoRoot / ".cache" / ("rtpt_orbit_ref_" + std::to_string(w) + (h != w ? "x" + std::to_string(h) : std::string()) + "_f" + std::to_string(frame) +
+                                                   "_s" + std::to_string(int(step * 1000)) + (follow ? "_follow" : "") + (dolly ? "_dolly" : "") +
+                                                   (zoom != 1.0 ? "_z" + std::to_string(int(zoom * 100)) : "") + (std::getenv("BM_ORBIT_PAN") ? std::string("_p") + std::getenv("BM_ORBIT_PAN") : std::string()));
+  fs::create_directories(cacheDir);
+  const char* dumpEnv = std::getenv("BM_ORBIT_DUMP");
+  const fs::path dump = dumpEnv ? fs::path(dumpEnv) : fs::path();
+  if (!dump.empty()) fs::create_directories(dump);
+
+  auto refAndMask = [&](int i, const Camera& cam, Image& ref, Image& mask) {
+    if (step == 0.0 && !dolly) i = 0;  // a still camera needs one reference
+    const fs::path rp = cacheDir / ("ref_" + std::to_string(i) + ".raw");
+    const fs::path mp = cacheDir / ("mask_" + std::to_string(i) + ".raw");
+    if (!loadRaw(ref, rp, w, h)) {
+      auto r = Renderer::create(model, full, low);
+      r->resize(w, h);
+      r->setFrame(planned.plan, planned.timeline, frame);
+      FrameOptions opt;
+      opt.pathTraced = true;
+      opt.pathMaxSamples = 128;
+      opt.pathSamplesPerFrame = 128;
+      opt.lightsFollowCamera = follow;
+      r->draw(cam, opt);
+      ref = r->readback();
+      saveRaw(ref, rp);
+    }
+    if (!loadRaw(mask, mp, w, h)) {
+      auto r = Renderer::create(model, full, low);
+      r->resize(w, h);
+      r->setFrame(planned.plan, planned.timeline, frame);
+      FrameOptions plain;
+      plain.edges = plain.shadows = plain.ambientOcclusion = plain.floor = false;
+      r->draw(cam, plain);
+      mask = r->readback();
+      saveRaw(mask, mp);
+    }
+  };
+
+  FrameOptions live;
+  live.realtimePathTrace = true;
+  live.pathMaxSamples = 64;
+  live.lightsFollowCamera = follow;
+  for (int s = 0; s < 64; s++) renderer->draw(orb.camera(aspect, renderer->scene().bounds), live);
+  if (std::getenv("BM_ORBIT_PROBE")) return;  // only the warm-up draws (with BM_RTPT_DBG: floor-path ratio)
+
+  std::vector<Image> lives(frames + 1), refs(frames + 1);
+  std::vector<std::vector<uint8_t>> cls(frames + 1);
+  // Per-frame floor metrics. "shadow floor" = floor pixels the reference shades below 244 luma.
+  struct Row { double shErr = 0, shBias = 0, flErr = 0, brErr = 0, hpLive = 0, hpRef = 0, flick = 0;
+               double brBias = 0, brHp = 0, brHpRef = 0, brFlick = 0, edErr = 0, edFlick = 0;
+               double silErr = 0, detErr = 0, brSharp = 0; };
+  auto measure = [&](int i) {
+    Row r;
+    size_t sc = 0, fc = 0, bc = 0, ec = 0, silC = 0, detC = 0;
+    for (int y = 2; y < h - 2; y++)
+      for (int x = 2; x < w - 2; x++) {
+        const size_t idx = size_t(y) * w + x;
+        const double e = pixAbsDiff(lives[i].at(x, y), refs[i].at(x, y));
+        if (cls[i][idx] == 2) {
+          r.flErr += e; fc++;
+          if (pixLuma(refs[i].at(x, y)) < 244.0) { r.shErr += e; r.shBias += pixLuma(lives[i].at(x, y)) - pixLuma(refs[i].at(x, y)); sc++; }
+        } else if (cls[i][idx] == 3) { r.brErr += e; r.brBias += pixLuma(lives[i].at(x, y)) - pixLuma(refs[i].at(x, y)); bc++; }
+        else if (cls[i][idx] == 1) {
+          r.edErr += e; ec++;
+          bool sil = false;  // silhouette = edge next to floor/background
+          for (int dy = -1; dy <= 1 && !sil; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+              if (cls[i][size_t(y + dy) * w + x + dx] == 2) { sil = true; break; }
+          if (sil) { r.silErr += e; silC++; } else { r.detErr += e; detC++; }
+        }
+      }
+    auto hpNoise = [&](const Image& img, uint8_t want = 2) {
+      double s = 0; size_t c = 0;
+      for (int y = 3; y < h - 3; y += 2)
+        for (int x = 3; x < w - 3; x += 2) {
+          if (cls[i][size_t(y) * w + x] != want || (want == 2 && pixLuma(refs[i].at(x, y)) >= 244.0)) continue;
+          bool allFloor = true; double m = 0;
+          for (int dy = -2; dy <= 2 && allFloor; dy++)
+            for (int dx = -2; dx <= 2; dx++) {
+              if (cls[i][size_t(y + dy) * w + x + dx] != want) { allFloor = false; break; }
+              m += pixLuma(img.at(x + dx, y + dy));
+            }
+          if (!allFloor) continue;
+          s += std::abs(pixLuma(img.at(x, y)) - m / 25.0); c++;
+        }
+      return c ? s / c : 0.0;
+    };
+    r.hpLive = hpNoise(lives[i]);
+    r.hpRef = hpNoise(refs[i]);
+    r.brHp = hpNoise(lives[i], 3);
+    r.brHpRef = hpNoise(refs[i], 3);
+    // Per-class frame-to-frame change of the (live - ref) error, 3x3 high-passed.
+    auto flickOf = [&](uint8_t want) {
+      double s = 0; size_t c = 0;
+      auto el = [&](const Image& l, const Image& rf, int x, int y) { return pixLuma(l.at(x, y)) - pixLuma(rf.at(x, y)); };
+      for (int y = 2; y < h - 2; y += 2)
+        for (int x = 2; x < w - 2; x += 2) {
+          if (cls[i][size_t(y) * w + x] != want || cls[i - 1][size_t(y) * w + x] != want) continue;
+          double m1 = 0, m0 = 0;
+          for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++) { m1 += el(lives[i], refs[i], x + dx, y + dy); m0 += el(lives[i - 1], refs[i - 1], x + dx, y + dy); }
+          s += std::abs((el(lives[i], refs[i], x, y) - m1 / 9.0) - (el(lives[i - 1], refs[i - 1], x, y) - m0 / 9.0)); c++;
+        }
+      return c ? s / c : 0.0;
+    };
+    if (i > 0 && !cls[i - 1].empty()) { r.flick = flickOf(2); r.brFlick = flickOf(3); r.edFlick = flickOf(1); }
+    r.shErr /= std::max<size_t>(sc, 1); r.shBias /= std::max<size_t>(sc, 1); r.flErr /= std::max<size_t>(fc, 1); r.brErr /= std::max<size_t>(bc, 1); r.brBias /= std::max<size_t>(bc, 1); r.edErr /= std::max<size_t>(ec, 1);
+    r.silErr /= std::max<size_t>(silC, 1); r.detErr /= std::max<size_t>(detC, 1);
+    {  // brick-interior + detail-edge sharpness: live gradient energy / reference gradient energy
+      double gl = 0, gr = 0;
+      for (int y = 1; y < h - 1; y++)
+        for (int x = 1; x < w - 1; x++) {
+          const uint8_t c = cls[i][size_t(y) * w + x];
+          if (c != 3 && c != 1) continue;
+          auto g = [&](const Image& im) {
+            return std::hypot(pixLuma(im.at(x + 1, y)) - pixLuma(im.at(x - 1, y)), pixLuma(im.at(x, y + 1)) - pixLuma(im.at(x, y - 1)));
+          };
+          gl += g(lives[i]); gr += g(refs[i]);
+        }
+      r.brSharp = gl / std::max(gr, 1e-6);
+    }
+    return r;
+  };
+  Row sum, ctl;
+  int n = 0;
+  for (int i = 0; i <= frames; i++) {
+    if (i > 0) {
+      if (dolly) orb.distance *= 0.985;
+      else orb.azimuth += step;
+    }
+    const Camera cam = orb.camera(aspect, renderer->scene().bounds);
+    REQUIRE(renderer->draw(cam, live).submitted);
+    lives[i] = renderer->readback();
+    if (sparse && i % 8 != 0 && i != frames) continue;
+    Image mask;
+    refAndMask(i, cam, refs[i], mask);
+    cls[i] = classifyPixels(refs[i], mask);
+    if (!dump.empty() && (i % 8 == 0)) {
+      writePng(lives[i], dump / ("live_" + std::to_string(i) + ".png"));
+      writePng(refs[i], dump / ("ref_" + std::to_string(i) + ".png"));
+    }
+    if (i == 0) { ctl = measure(0); continue; }
+    if (i < 2 || (sparse && i % 8 != 0 && i != frames)) continue;
+    const Row r = measure(i);
+    if (i == 20 || i == 30 || i == frames || std::getenv("BM_ORBIT_ALL"))
+      std::printf("  orbit i=%2d   : shadow_err %.3f bias %+.2f grain %.3f/%.3f flick %.3f\n", i, r.shErr, r.shBias, r.hpLive, r.hpRef, r.flick);
+    sum.shErr += r.shErr; sum.flErr += r.flErr; sum.brErr += r.brErr;
+    sum.hpLive += r.hpLive; sum.hpRef += r.hpRef; sum.flick += r.flick; n++;
+    sum.brBias += r.brBias; sum.brHp += r.brHp; sum.brHpRef += r.brHpRef; sum.brFlick += r.brFlick; sum.edErr += r.edErr; sum.edFlick += r.edFlick; sum.silErr += r.silErr; sum.detErr += r.detErr; sum.brSharp += r.brSharp;
+  }
+  std::printf("\n=== RTPT FAST ORBIT (step=%.3f rad/frame, %d frames, %dx%d) ===\n"
+              "              shadow_floor_err  floor_err  brick_err  floor_hp(live/ref)  hp_flicker\n"
+              "  control i=0 : %8.3f        %7.3f   %7.3f    %6.3f / %6.3f\n"
+              "  orbit mean  : %8.3f        %7.3f   %7.3f    %6.3f / %6.3f      %6.3f\n",
+              step, frames, w, h, ctl.shErr, ctl.flErr, ctl.brErr, ctl.hpLive, ctl.hpRef,
+              sum.shErr / n, sum.flErr / n, sum.brErr / n, sum.hpLive / n, sum.hpRef / n, sum.flick / n);
+  std::printf("              brick_bias  brick_grain(live/ref)  brick_flick  edge_err  edge_flick\n"
+              "  control i=0 : %+7.2f     %6.3f / %6.3f\n"
+              "  orbit mean  : %+7.2f     %6.3f / %6.3f        %6.3f      %6.3f    %6.3f\n",
+              ctl.brBias, ctl.brHp, ctl.brHpRef, sum.brBias / n, sum.brHp / n, sum.brHpRef / n, sum.brFlick / n,
+              sum.edErr / n, sum.edFlick / n);
+  std::printf("              silhouette_err  detail_edge_err  sharpness(live/ref)\n"
+              "  control i=0 :   %6.3f          %6.3f          %5.3f\n"
+              "  orbit mean  :   %6.3f          %6.3f          %5.3f\n",
+              ctl.silErr, ctl.detErr, ctl.brSharp, sum.silErr / n, sum.detErr / n, sum.brSharp / n);
+  // Hold the last camera: the camera settles and the plate refines in place.
+  {
+    const Camera cam = orb.camera(aspect, renderer->scene().bounds);
+    Image prevLive = lives[frames];
+    const int holdFrames = std::getenv("BM_ORBIT_HOLD") ? std::atoi(std::getenv("BM_ORBIT_HOLD")) : 30;
+    for (int k = 1; k <= holdFrames; k++) {
+      REQUIRE(renderer->draw(cam, live).submitted);
+      lives[frames - 1] = prevLive;
+      lives[frames] = renderer->readback();
+      prevLive = lives[frames];
+      cls[frames - 1] = cls[frames]; refs[frames - 1] = refs[frames];
+      const Row r = measure(frames);
+      if (k <= 12 || k % (holdFrames > 30 ? 20 : 6) == 0)
+        std::printf("  hold k=%2d    : shadow_err %.3f bias %+.2f grain %.3f/%.3f flick %.3f | brick bias %+.2f grain %.3f flick %.3f edge %.3f/%.3f sil %.2f det %.2f sharp %.3f\n",
+                    k, r.shErr, r.shBias, r.hpLive, r.hpRef, r.flick, r.brBias, r.brHp, r.brFlick, r.edErr, r.edFlick,
+                    r.silErr, r.detErr, r.brSharp);
+      if (!dump.empty() && (k == 5 || k == 30 || k == holdFrames))
+        writePng(lives[frames], dump / ("hold_" + std::to_string(k) + ".png"));
+    }
+  }
 }

@@ -81,6 +81,8 @@ pub struct RenderLook {
     pub rounded_edges: bool,
     /// A soft base where a stud meets the deck (`--no-soft-stud-roots`).
     pub soft_stud_roots: bool,
+    /// The raised LEGO logo on studs (`--stud-logos`); shared with the web's Materials › Studs.
+    pub stud_logos: bool,
 }
 
 impl Default for RenderLook {
@@ -99,6 +101,7 @@ impl Default for RenderLook {
             smooth_curves: true,
             rounded_edges: true,
             soft_stud_roots: true,
+            stud_logos: true,
         }
     }
 }
@@ -119,6 +122,7 @@ impl RenderLook {
             smooth_curves: l.smooth_curves,
             rounded_edges: l.rounded_edges,
             soft_stud_roots: l.soft_stud_roots,
+            stud_logos: l.stud_logos,
         }
     }
     fn to_raw(&self, keep: &mut Keep) -> sys::BmRenderLook {
@@ -136,6 +140,7 @@ impl RenderLook {
             smooth_curves: self.smooth_curves,
             rounded_edges: self.rounded_edges,
             soft_stud_roots: self.soft_stud_roots,
+            stud_logos: self.stud_logos,
         }
     }
 }
@@ -422,6 +427,8 @@ pub struct MovieChoice {
     pub scene_camera_id: String,
     pub snap_audio: bool,
     pub standard_preview: bool,
+    /// Real-time path traced over 2.2M px: trace every pixel rather than about half size and upscale.
+    pub full_trace: bool,
     pub angles: ViewAngles,
     pub model_path: Vec<String>,
     /// "" draws no logo.
@@ -442,6 +449,7 @@ impl Default for MovieChoice {
             scene_camera_id: String::new(),
             snap_audio: false,
             standard_preview: false,
+            full_trace: false,
             angles: ViewAngles::default(),
             model_path: Vec::new(),
             logo: String::new(),
@@ -472,6 +480,7 @@ impl MovieChoice {
             scene_camera_id: keep.add(&self.scene_camera_id),
             snap_audio: self.snap_audio,
             standard_preview: self.standard_preview,
+            full_trace: self.full_trace,
             angles: self.angles.to_raw(),
             model_path: path.as_ptr(),
             model_path_len: path.len(),

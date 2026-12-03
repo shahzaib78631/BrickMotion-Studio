@@ -38,6 +38,8 @@ pub struct MoviePanel {
     pub turntable_seconds: i32,
     pub camera: CameraPick,
     pub include_snap_audio: bool,
+    /// Real-time path traced at a size over the half-size budget: trace every pixel (slower, a little sharper).
+    pub full_trace: bool,
     /// Submodel videos (a batch); empty for the whole project.
     pub targets: Vec<VideoTarget>,
     pub angles: ViewAngles,
@@ -50,6 +52,8 @@ pub struct MoviePanel {
     has_timeline_track: bool,
     prefers_track: bool,
     standard_preview: bool,
+    /// The project's look is Real-Time Path Traced.
+    realtime_traced: bool,
     /// The project version and preview mode the project's facts above were read at.
     read_at: Option<(u64, bool)>,
     /// The logo preview, decoded once per file.
@@ -74,6 +78,7 @@ impl Default for MoviePanel {
             turntable_seconds: 8,
             camera: CameraPick::Director,
             include_snap_audio: false,
+            full_trace: false,
             targets: Vec::new(),
             angles: ViewAngles::default(),
             job: None,
@@ -84,6 +89,7 @@ impl Default for MoviePanel {
             has_timeline_track: false,
             prefers_track: false,
             standard_preview: false,
+            realtime_traced: false,
             read_at: None,
             logo_texture: None,
             logo_reads: 0,
@@ -142,6 +148,7 @@ fn read_project(app: &mut BrickMotionApp) {
     m.has_build_track = !s.camera_keys(bm::camera::CameraClock::Build).is_empty();
     m.has_timeline_track = !s.camera_keys(bm::camera::CameraClock::Timeline).is_empty();
     m.standard_preview = preview || s.build_settings().standard_planner;
+    m.realtime_traced = s.render_look().shading == bm::export::Shading::RealTimePathTraced;
     if let CameraPick::Saved(id) = &m.camera
         && !saved.iter().any(|(known, _)| known == id)
     {
@@ -149,6 +156,16 @@ fn read_project(app: &mut BrickMotionApp) {
     }
     m.saved = saved;
     m.read_at = at;
+}
+
+/// Above this many pixels a Real-Time Path Traced movie traces at about half size and upscales
+/// (rtpt.mm's export budget), so Tracing offers Full.
+const HALF_TRACE_PIXELS: i64 = 2_200_000;
+
+/// The Tracing row shows only where Half and Full differ.
+pub fn offers_tracing(m: &MoviePanel) -> bool {
+    let (w, h) = movie_size(m.shape, m.resolution);
+    m.realtime_traced && i64::from(w) * i64::from(h) > HALF_TRACE_PIXELS
 }
 
 pub fn is_open(app: &BrickMotionApp) -> bool {
@@ -213,6 +230,7 @@ pub fn choice(app: &BrickMotionApp, path: &[String]) -> MovieChoice {
         scene_camera_id,
         snap_audio: m.include_snap_audio,
         standard_preview: m.standard_preview,
+        full_trace: m.full_trace && offers_tracing(m),
         angles: m.angles,
         model_path: path.to_vec(),
         logo,
@@ -571,6 +589,14 @@ fn settings(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme) {
         let mut i = MovieQuality::ALL.iter().position(|q| *q == m.quality).unwrap_or(1);
         if popup_row(ui, t, "movie-quality", "Quality", titles[i], &titles, &mut i, true) {
             m.quality = MovieQuality::ALL[i];
+        }
+        if offers_tracing(m) {
+            hairline(ui);
+            let modes = ["Half Size · Faster", "Full Size · Sharper"];
+            let mut i = usize::from(m.full_trace);
+            if popup_row(ui, t, "movie-trace", "Tracing", modes[i], &modes, &mut i, true) {
+                m.full_trace = i == 1;
+            }
         }
         hairline(ui);
         let rates: Vec<String> = FPS.iter().map(|f| format!("{f} fps")).collect();

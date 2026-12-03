@@ -143,6 +143,39 @@ fn tree_row_menu_offers_rename_and_greys_out_delete_while_used() {
     assert_eq!(naming.text, "helicopter - underside 1.ldr");
 }
 
+#[test]
+fn main_model_tree_row_offers_lay_out_its_parts_and_show_assembled() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+    const HELI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../samples/helicopter/helicopter.mpd");
+    let mut h = Harness::builder().with_size([1440.0, 900.0]).build_eframe(|cc| {
+        let mut app = BrickMotionApp::new_for_test_cc(cc, Some(HELI.into()));
+        app.wait_loaded();
+        app.dialogs_off();
+        app.prefs.auto_plan = false;
+        app
+    });
+    h.run_steps(4);
+    let root_name = h.state().session().outline()[0].name.clone();
+    let at = h.get_by_role_and_label(Role::TreeItem, &root_name).rect().center();
+    h.event(egui::Event::PointerMoved(at));
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
+    }
+    h.run_steps(3);
+    for item in ["Play Its Build", "Lay Out Its Parts", "Import Model Into…", "Export"] {
+        assert!(h.query_all_by_label(item).count() >= 1, "main model menu missing {item}");
+    }
+    h.get_by_label("Lay Out Its Parts").click();
+    h.run_steps(3);
+    assert!(h.state().session().focus_path().is_empty(), "stays on main model");
+    assert_eq!(h.state().transport.step_preview, Some(bm::playback::AssemblyPreview::LaidOut));
+    // Floating callout lets the user return to the assembled model in one click.
+    h.get_by_role_and_label(Role::Button, "Show Assembled").click();
+    h.run_steps(3);
+    assert_eq!(h.state().transport.step_preview, None);
+}
+
 /// Presses at `from`, drags to `to` in four moves, releases; `button` and `mods` held throughout.
 fn drag(h: &mut Harness<'static, BrickMotionApp>, from: egui::Pos2, to: egui::Pos2, button: egui::PointerButton, mods: egui::Modifiers) {
     h.event(egui::Event::PointerMoved(from));

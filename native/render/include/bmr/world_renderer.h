@@ -124,6 +124,23 @@ struct WorldFrameOptions {
   float exposure = 1.24f;
   float background[3] = {0.96f, 0.96f, 0.96f};
   int maxSamples = 64;
+
+  /// Tone curve applied after exposure.
+  enum class Curve : int { Neutral = 0, Aces = 1, Standard = 2 };
+  Curve curve = Curve::Neutral;
+  float contrast = 1.0f;    ///< 1 = unchanged; pivots about display mid-grey
+  float saturation = 1.0f;  ///< 1 = unchanged, 0 = grey
+  /// Trace resolution as a share of the output (0.25..1); 0 lets the renderer choose by pixel count.
+  float renderScale = 0.0f;
+  bool lightBounce = true;  ///< indirect diffuse (multi-bounce GI)
+  bool reflections = true;  ///< ray-traced / IBL specular reflections (sun and studio highlights stay)
+  bool shadows = true;      ///< every shadow ray; off treats all lights as unoccluded
+  bool relief = true;       ///< tangent-space normal maps
+  /// Thin-lens depth of field: lens (aperture) radius in world units; 0 is a pinhole. The lens is
+  /// sampled only while the camera is still, so a moving view stays sharp and a still one
+  /// accumulates the blur over its samples.
+  float lensRadius = 0.0f;
+  float focusDistance = 0.0f;  ///< world units from the eye; 0 focuses on the camera's target
 };
 
 class WorldRenderer {

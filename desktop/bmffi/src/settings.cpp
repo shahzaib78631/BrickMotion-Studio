@@ -207,6 +207,16 @@ bool bm_viewport_can_move_waiting_part(const BmViewport* v, uint32_t piece) {
   return bmffi::guard(false, [&] { return v->v->canMoveWaitingPart(piece); });
 }
 
+int bm_viewport_waiting_block(const BmViewport* v, uint32_t piece) {
+  if (!v || !v->v) return 0;
+  return bmffi::guard(0, [&] { return v->v->waitingBlock(piece); });
+}
+
+bool bm_viewport_is_piece_unseated(const BmViewport* v, uint32_t piece) {
+  if (!v) return false;
+  return bmffi::guard(false, [&] { return v->v->isPieceUnseated(piece); });
+}
+
 bool bm_viewport_begin_waiting_drag(BmViewport* v, uint32_t piece, double x, double y) {
   if (!v) return false;
   return bmffi::guard(false, [&] { return v->v->beginWaitingDrag(piece, x, y); });

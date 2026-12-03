@@ -62,6 +62,9 @@ struct Rounding {
   bool smoothCurves = true;   ///< studs and other curves from the 48-sided primitives (p/48) where they exist
   bool roundedEdges = true;   ///< roundRenderEdges: narrow shading fillets on convex edges
   bool softStudRoots = true;  ///< softenStudRoots: a soft base where a stud meets the deck
+  /// The raised LEGO logo on top studs (stud-logo4.dat), near only: far detail keeps plain studs.
+  /// Off by default here; the app turns it on as the web does.
+  bool studLogos = false;
   bool operator==(const Rounding&) const = default;
 };
 

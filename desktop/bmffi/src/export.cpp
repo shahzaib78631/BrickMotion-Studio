@@ -47,6 +47,7 @@ bmapp::RenderLook toLook(const BmRenderLook& l) {
   out.smoothCurves = l.smooth_curves;
   out.roundedEdges = l.rounded_edges;
   out.softStudRoots = l.soft_stud_roots;
+  out.studLogos = l.stud_logos;
   return out;
 }
 
@@ -71,6 +72,7 @@ bmapp::MovieChoice toMovie(const BmMovieChoice& c) {
   out.sceneCameraId = str(c.scene_camera_id);
   out.snapAudio = c.snap_audio;
   out.standardPreview = c.standard_preview;
+  out.fullTrace = c.full_trace;
   out.angles = toAngles(c.angles);
   for (size_t i = 0; c.model_path && i < c.model_path_len; ++i) out.modelPath.push_back(str(c.model_path[i]));
   out.logo = str(c.logo);
@@ -105,7 +107,7 @@ BmRenderLook bm_session_render_look(const BmSession* s) {
   return BmRenderLook{cached.scene.c_str(), static_cast<int32_t>(cached.shading), cached.edges, cached.shadows,
                       cached.ambientOcclusion, cached.floor, cached.raytracedGlass, cached.worldGiOcclusion,
                       cached.lightsFollowCamera, cached.pathSamples, cached.smoothCurves, cached.roundedEdges,
-                      cached.softStudRoots};
+                      cached.softStudRoots, cached.studLogos};
 }
 
 BmChange bm_session_set_render_look(BmSession* s, BmRenderLook look) {

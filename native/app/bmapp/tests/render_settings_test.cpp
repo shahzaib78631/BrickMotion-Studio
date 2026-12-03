@@ -119,6 +119,22 @@ TEST_CASE("rounding is on by default, saved under the native look, and reopened"
   CHECK(session.renderLook().smoothCurves);
 }
 
+TEST_CASE("stud logos are on like the web, saved in the web's materials, and reopened", "[bmapp][look]") {
+  bmapp::Session session;
+  blankWithParts(session);
+  CHECK(session.renderLook().studLogos);  // the web turns them on when the key is missing
+  auto look = session.renderLook();
+  look.studLogos = false;
+  REQUIRE(session.setRenderLook(look).refused.empty());
+  const auto settings = settingsOf(session);
+  CHECK(settings["video"]["materials"]["studLogos"] == false);
+  bmapp::Session reopened;
+  REQUIRE(reopened.openBytes(session.projectBytes(), "logos.brickmotion").ok);
+  CHECK_FALSE(reopened.renderLook().studLogos);
+  REQUIRE(session.undo().refused.empty());
+  CHECK(session.renderLook().studLogos);
+}
+
 TEST_CASE("a scene without a floor turns the floor off until one is asked for", "[bmapp][look]") {
   bmapp::Session session;
   blankWithParts(session);
@@ -243,7 +259,7 @@ TEST_CASE("the viewport draws the project's scene backdrop, or the editor's when
   viewport.setPreferences(editor);
   CHECK(corner()[0] > 230);
   viewport.setPreferences({});
-  session.undo();
+  REQUIRE(session.undo().refused.empty());
   CHECK(corner()[0] > 230);
 }
 
@@ -274,7 +290,7 @@ TEST_CASE("loose pieces are found off their studs and seated as one undo step", 
   REQUIRE(session.seatPieces(moves, session.generation(), session.version()).refused.empty());
   CHECK(session.undoName() == "Seat Loose Piece");
   CHECK(session.impl().model->pieces()[1].world.t.x == Catch::Approx(0).margin(1e-6));
-  session.undo();
+  REQUIRE(session.undo().refused.empty());
   CHECK(session.impl().model->pieces()[1].world.t.x == Catch::Approx(3));
 }
 
@@ -296,7 +312,7 @@ TEST_CASE("reset sets pieces back to plain poses as one named undo step", "[bmap
   CHECK(reset.r.m[0] == Catch::Approx(1).margin(1e-9));
   CHECK(reset.r.m[8] == Catch::Approx(1).margin(1e-9));
   CHECK(reset.t.x == Catch::Approx(turned.t.x).margin(1e-9));
-  session.undo();
+  REQUIRE(session.undo().refused.empty());
   CHECK(session.undoName() == depth);  // one step back undoes the whole reset
   CHECK(session.impl().model->pieces()[0].world.r.m[0] == Catch::Approx(turned.r.m[0]).margin(1e-9));
 
@@ -653,4 +669,33 @@ TEST_CASE("turning rounding off redraws the model in place without replanning", 
   CHECK(viewport.plannedVersion() == session.version());
   CHECK(viewport.plannedVersion() > planned);
   CHECK(session.selection() == std::vector<uint32_t>{0});
+}
+
+TEST_CASE("a custom backdrop colour is kept in the native look and a web scene replaces it", "[bmapp][look]") {
+  bmapp::Session session;
+  blankWithParts(session);
+  auto look = session.renderLook();
+  look.scene = "#F0E6D2";
+  REQUIRE(session.setRenderLook(look).refused.empty());
+  auto settings = settingsOf(session);
+  CHECK(settings["native"]["look"]["background"] == "#f0e6d2");
+  CHECK_FALSE(settings["video"].contains("studioLook"));  // the web never sees an id it does not list
+  CHECK(session.renderLook().scene == "#f0e6d2");
+  CHECK(session.renderLook().floor);
+
+  bmapp::Session reopened;
+  REQUIRE(reopened.openBytes(session.projectBytes(), "custom.brickmotion").ok);
+  CHECK(reopened.renderLook().scene == "#f0e6d2");
+
+  look = session.renderLook();
+  look.scene = "sage";
+  REQUIRE(session.setRenderLook(look).refused.empty());
+  settings = settingsOf(session);
+  CHECK(settings["video"]["studioLook"] == "sage");
+  CHECK_FALSE(settings["native"]["look"].contains("background"));
+  REQUIRE(session.undo().refused.empty());
+  CHECK(session.renderLook().scene == "#f0e6d2");
+
+  look.scene = "#12345g";
+  CHECK_FALSE(session.setRenderLook(look).refused.empty());
 }

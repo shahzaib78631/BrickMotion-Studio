@@ -25,6 +25,20 @@ pub struct Frame {
     pub rgba: Vec<u8>,
 }
 
+/// Why a piece drawn away from its seat cannot be moved on the floor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WaitingBlock {
+    /// A separated, laid out or exploded arrangement is shown.
+    Arranged,
+    /// It has its own saved flight path.
+    OwnPath,
+    /// It waits and flies with other pieces.
+    Group,
+    Flying,
+    /// Its turn to wait on the floor has not come yet.
+    NotShown,
+}
+
 /// The engine's view of a session. Only reachable through `Document`, which keeps the session
 /// alive for as long as the viewport.
 pub struct Viewport {
@@ -250,6 +264,23 @@ impl Viewport {
 
     pub fn waiting_turn_to_match(&self, piece: u32) -> f64 {
         unsafe { sys::bm_viewport_waiting_turn_to_match(self.raw, piece) }
+    }
+
+    /// Not drawn where the model has it: unseated in the build frame, or arranged apart.
+    pub fn is_piece_unseated(&self, piece: u32) -> bool {
+        unsafe { sys::bm_viewport_is_piece_unseated(self.raw, piece) }
+    }
+
+    /// Why an unseated piece has no floor spot to move; None when nothing stops it.
+    pub fn waiting_block(&self, piece: u32) -> Option<WaitingBlock> {
+        match unsafe { sys::bm_viewport_waiting_block(self.raw, piece) } {
+            1 => Some(WaitingBlock::Arranged),
+            2 => Some(WaitingBlock::OwnPath),
+            3 => Some(WaitingBlock::Group),
+            4 => Some(WaitingBlock::Flying),
+            5 => Some(WaitingBlock::NotShown),
+            _ => None,
+        }
     }
 
     pub fn can_move_waiting_part(&self, piece: u32) -> bool {

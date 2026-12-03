@@ -17,6 +17,8 @@ struct MovieSettings {
   int bitRate = 0;  ///< H.264 only; 0 uses the encoder's default
   bool viewportAngle = false, orthographic = false;
   bool standardPreview = false;
+  /// Real-time path traced: trace every output pixel (bmr::FrameOptions::exportFullTrace).
+  bool fullTrace = false;
   /// A Build video is filmed with the project's Camera track (when it has keys) rather than the
   /// automatic camera: the web's exportCamera "track".
   bool cameraTrack = false;

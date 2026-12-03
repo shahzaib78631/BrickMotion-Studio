@@ -17,9 +17,42 @@ const APPEARANCES: &[(AssemblyPreview, &str, &str, &str)] = &[
     (AssemblyPreview::Exploded, "Exploded", "Explode This Step", "step.appearance_exploded"),
 ];
 
+/// Build has no timeline, so the 0:00 floor says what it is and how to leave it.
+fn staged_chip(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
+    let t = app.theme;
+    let has_bottom_chip = app.edit.placement.is_some() || app.doc.session().selection_len() > 0;
+    let offset_y = if has_bottom_chip { -52.0 } else { -14.0 };
+    let mut close = false;
+    Area::new(Id::unique("staged-callout"))
+        .order(Order::Middle)
+        .anchor(Align2::LEFT_BOTTOM, vec2(12.0, offset_y))
+        .constrain_to(area)
+        .show(ui.ctx(), |ui| {
+            float_frame(&t)
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(10, 5))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        ui.label(RichText::new("Staged Parts").strong().size(12.5).color(t.text1));
+                        ui.label(RichText::new("Drag to move, right-click to turn").size(11.5).color(t.text3));
+                        divider(ui, &t);
+                        close = text_icon_button(ui, &t, Some(Icon::Eye), "Show Assembled", "Return to the assembled model", false)
+                            .clicked();
+                    });
+                });
+        });
+    if close {
+        crate::run(app, "view.staged_parts");
+    }
+}
+
 pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
     if !app.has_document {
         return;
+    }
+    if app.workspace == crate::Workspace::Build && app.staged_shown() {
+        return staged_chip(ui, app, area);
     }
     app.steps.sync(app.doc.session());
     let total = app.steps.len();
@@ -27,6 +60,49 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
         return;
     }
     let Some(raw_step) = app.transport.focused_step else {
+        if let Some(preview) = app.transport.step_preview {
+            let t = app.theme;
+            let has_bottom_chip = app.edit.placement.is_some() || app.doc.session().selection_len() > 0;
+            let offset_y = if has_bottom_chip { -52.0 } else { -14.0 };
+            let mode_label = APPEARANCES
+                .iter()
+                .find(|(a, _, _, _)| *a == preview)
+                .map_or("Laid Out", |(_, s, _, _)| *s);
+            let parts = app.piece_count();
+            let part_word = if parts == 1 { "part" } else { "parts" };
+            let mut close = false;
+            Area::new(Id::unique("step-callout"))
+                .order(Order::Middle)
+                .anchor(Align2::LEFT_BOTTOM, vec2(12.0, offset_y))
+                .constrain_to(area)
+                .show(ui.ctx(), |ui| {
+                    float_frame(&t)
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::symmetric(10, 5))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                ui.label(RichText::new(mode_label).strong().size(12.5).color(t.text1));
+                                ui.label(RichText::new(format!("{parts} {part_word}")).size(11.5).color(t.text3));
+                                divider(ui, &t);
+                                if text_icon_button(ui, &t, Some(Icon::Eye), "Show Assembled", "Return to the assembled model", false)
+                                    .clicked()
+                                {
+                                    close = true;
+                                }
+                            });
+                        });
+                });
+            if close {
+                if let Some(vp) = app.doc.viewport() {
+                    app.transport.rest(vp);
+                    vp.set_orthographic(false);
+                    vp.fit_all();
+                } else {
+                    app.transport.step_preview = None;
+                }
+            }
+        }
         return;
     };
     let step = raw_step.min(total - 1);

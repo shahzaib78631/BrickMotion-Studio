@@ -139,7 +139,7 @@ pub fn menu_model() -> Vec<MenuSection> {
         },
         MenuSection {
             title: "View",
-            items: vec![C("view.fit"), C("view.home"), C("view.frame_selection"), Sep, C("view.front"), C("view.back"), C("view.left"), C("view.right"), C("view.top"), C("view.bottom"), Sep, C("view.orthographic"), Sep, C("view.look"), C("view.joints"), Sep, C("view.timeline"), Sep, C("view.record")],
+            items: vec![C("view.fit"), C("view.home"), C("view.frame_selection"), Sep, C("view.front"), C("view.back"), C("view.left"), C("view.right"), C("view.top"), C("view.bottom"), Sep, C("view.staged_parts"), C("view.orthographic"), Sep, C("view.look"), C("view.joints"), Sep, C("view.timeline"), Sep, C("view.record")],
         },
         MenuSection {
             title: "Window",

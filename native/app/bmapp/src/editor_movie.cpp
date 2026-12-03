@@ -63,6 +63,7 @@ int runEditorMovie(const std::vector<std::string>& args) {
     if (option == "--snap-audio") audio = true;
     else if (option == "--orthographic") spec.orthographic = true;
     else if (option == "--standard-preview") spec.standardPreview = true;
+    else if (option == "--full-trace") spec.fullTrace = true;
     else if (option == "--camera-track") spec.cameraTrack = true;
     else {
       if (i + 1 >= args.size()) return fail("Missing value for " + option + ".");

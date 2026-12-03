@@ -152,6 +152,7 @@ fn tool_groups(ui: &mut Ui, app: &mut BrickMotionApp) {
                             || (c.id == "view.orthographic" && ctx.orthographic)
                             || (c.id == "model.build_settings" && app.properties_page == super::properties::Page::BuildSettings)
                             || ((c.id == "model.assembly_planes" || c.id == "video.assembly_planes") && app.properties_page == super::properties::Page::AssemblyPlanes)
+                            || (c.id == "view.staged_parts" && app.staged_shown())
                             || (c.id == "video.staging" && app.properties_page == super::properties::Page::Staging)
                             || (c.id == "video.snap_sound" && app.properties_page == super::properties::Page::SnapSound)
                             || (c.id == "video.follow" && app.director)

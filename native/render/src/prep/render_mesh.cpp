@@ -125,7 +125,7 @@ struct MeshLibrary::State {
   const bm::Model* model;
   bm::ldraw::PartCache& full;
   bm::ldraw::PartCache& low;
-  std::unique_ptr<bm::ldraw::PartCache> rounded; // high-resolution display primitives, independent of planning; null: `full`
+  std::unique_ptr<bm::ldraw::PartCache> rounded; // display primitives (48-sided curves, stud logos), independent of planning; null: `full`
   Rounding rounding;
   std::unique_ptr<bm::ldraw::PartCache> bare;  // as `low`, without studs: for Detail::Shadow
   std::mutex mutex;
@@ -134,10 +134,11 @@ struct MeshLibrary::State {
 
 MeshLibrary::MeshLibrary(const bm::Model& model, bm::ldraw::PartCache& full, bm::ldraw::PartCache& low, Rounding rounding)
     : state_(new State{&model, full, low, nullptr, rounding, nullptr, {}, {}}) {
-  if (rounding.smoothCurves) {
+  if (rounding.smoothCurves || rounding.studLogos) {
     auto display = full.options();
-    display.hiResPrimitives = true;
+    display.hiResPrimitives = rounding.smoothCurves || display.hiResPrimitives;
     display.lowResPrimitives = false;
+    display.logoStuds = rounding.studLogos || display.logoStuds;
     state_->rounded = std::make_unique<bm::ldraw::PartCache>(full.library(), full.directory(), display);
   }
   bm::ldraw::FlattenOptions bare = low.options();

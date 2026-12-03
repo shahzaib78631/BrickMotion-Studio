@@ -161,7 +161,7 @@ enum class Shading { Standard, Studio, Neural, HybridRT, ScreenSpaceGI, PathTrac
 /// (`settings.video.studioLook`), edges (`edgeLines`) and AO and floor (`materials`) with the
 /// web's keys; the native renderer's own choices under `settings.native.look`.
 struct RenderLook {
-  std::string scene;            ///< a web scene id (scenePresets); "" follows the editor's appearance
+  std::string scene;            ///< a web scene id (scenePresets), a custom "#rrggbb"; "" follows the editor's appearance
   Shading shading = Shading::Standard;
   bool edges = true, shadows = true, ambientOcclusion = true, floor = true;
   bool raytracedGlass = false;
@@ -172,6 +172,7 @@ struct RenderLook {
   bool smoothCurves = true;     ///< 48-sided studs and curves
   bool roundedEdges = true;     ///< shading fillets on convex edges
   bool softStudRoots = true;    ///< a soft base where a stud meets the deck
+  bool studLogos = true;        ///< raised LEGO logo on studs (the web's materials.studLogos, on by default)
 };
 
 /// A piece and where it goes, in the world.

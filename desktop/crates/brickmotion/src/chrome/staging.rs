@@ -189,6 +189,7 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
 
     let mut do_apply = false;
     let mut do_revert = false;
+    let mut do_view_floor = false;
 
     let scroll_h = (body_max_h - 48.0).max(120.0);
     egui::ScrollArea::vertical()
@@ -296,9 +297,23 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                 }
             });
 
-            // 3. Put back
-            ui.add_space(12.0);
+            // 3. Floor preview & hand adjustments
+            section_header(ui, &t, "On the Floor", None);
             inset_group(ui, |ui| {
+                Frame::NONE.inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("View waiting parts at 0:00").size(12.5).color(t.text1));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if secondary_button(ui, &t, "View Floor", true)
+                                .on_hover_text("Jump to 0:00 in Animate so waiting parts appear on the floor for dragging or turning.")
+                                .clicked()
+                            {
+                                do_view_floor = true;
+                            }
+                        });
+                    });
+                });
+                hairline(ui);
                 let can_put_back = adjusted > 0;
                 if !can_put_back {
                     st.straighten = false;
@@ -308,9 +323,9 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                 }
             });
             let note = match adjusted {
-                0 => "No parts were turned or moved on the floor.".to_owned(),
-                1 => "1 part was turned or moved on the floor.".to_owned(),
-                n => format!("{n} parts were turned or moved on the floor."),
+                0 => "No parts were turned or moved on the floor. At 0:00 (paused), drag any waiting part on the floor to move it, or right-click to turn it.".to_owned(),
+                1 => "1 part was turned or moved on the floor. At 0:00 (paused), drag any waiting part to move it, or right-click to turn it.".to_owned(),
+                n => format!("{n} parts were turned or moved on the floor. At 0:00 (paused), drag any waiting part to move it, or right-click to turn it."),
             };
             footnote(ui, &t, &note);
             ui.add_space(12.0);
@@ -332,7 +347,16 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
         });
     });
 
-    if do_revert {
+    if do_view_floor {
+        if app.workspace != crate::Workspace::Animate {
+            app.set_workspace(crate::Workspace::Animate);
+        }
+        let (session, vp) = app.doc.parts();
+        if let Some(vp) = vp {
+            app.transport.set_clock(vp, crate::transport::Clock::Build);
+            app.transport.preview_staging(session, vp);
+        }
+    } else if do_revert {
         app.staging.draft = saved;
         app.staging.turn = 0.0;
         app.staging.straighten = false;

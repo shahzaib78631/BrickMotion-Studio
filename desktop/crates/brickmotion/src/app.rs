@@ -386,6 +386,12 @@ impl BrickMotionApp {
         }
     }
 
+    /// The viewport shows the floor as the video opens: every part waiting, paused at 0:00.
+    pub fn staged_shown(&self) -> bool {
+        let t = &self.transport;
+        t.clock() == crate::transport::Clock::Build && !t.state.at_rest && !t.state.playing && t.state.seconds < 0.05
+    }
+
     /// Shows a settings page in Properties. An open export waits behind it with its frame and
     /// settings: Back, Close or the export's own command brings it forward again.
     fn show_page(&mut self, page: chrome::properties::Page) {
@@ -1290,6 +1296,21 @@ impl BrickMotionApp {
             "video.flights" => {
                 self.show_page(chrome::properties::Page::BuildSettings);
                 self.build_settings.scroll_to_flights = true;
+            }
+            "view.staged_parts" => {
+                self.cancel_placement();
+                let shown = self.staged_shown();
+                let (session, vp) = self.doc.parts();
+                if let Some(vp) = vp {
+                    if shown {
+                        self.transport.rest(vp);
+                    } else {
+                        self.transport.set_clock(vp, crate::transport::Clock::Build);
+                        self.transport.focused_step = None;
+                        self.transport.step_preview = None;
+                        self.transport.preview_staging(session, vp);
+                    }
+                }
             }
             "video.staging" => {
                 self.show_page(chrome::properties::Page::Staging);

@@ -246,6 +246,14 @@ class Viewport {
   double waitingTurnToMatch(uint32_t piece) const;
   /// Whether `piece` waits on the floor alone at the frame shown, so it can be dragged there.
   bool canMoveWaitingPart(uint32_t piece) const;
+  /// The piece is not drawn where the model has it: the build frame shown has not seated it
+  /// (waiting or flying), or a separated, laid out or exploded arrangement is shown. False at rest
+  /// and on the Keyframes clock.
+  bool isPieceUnseated(uint32_t piece) const;
+  /// Why an unseated piece has no floor spot to move: 0 nothing stops it (or it is seated),
+  /// 1 an arrangement is shown, 2 it has its own flight path, 3 it waits as part of a group,
+  /// 4 it is flying in, 5 it is not on the floor yet.
+  int waitingBlock(uint32_t piece) const;
   /// Dragging a waiting piece across the floor (the web's staging drag): it follows the pointer
   /// (points, top left) in the level plane it waits in, shown live; nothing is saved. `end`
   /// gives the drag (LDU, level) for Session::shiftWaitingPart, and puts the piece back; with

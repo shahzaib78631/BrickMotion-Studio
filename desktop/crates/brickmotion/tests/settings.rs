@@ -215,6 +215,32 @@ fn staging_reset_discards_draft() {
 }
 
 #[test]
+fn staging_view_floor_button_seeks_to_zero() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = heli_harness();
+    h.state_mut().set_workspace(Workspace::Animate);
+    plan_ready(&mut h, Duration::from_secs(60));
+    assert!(run(h.state_mut(), "transport.end"));
+    h.run_steps(2);
+    assert!(h.state().transport.time() > 0.5);
+
+    assert!(run(h.state_mut(), "video.staging"));
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "View Floor").scroll_to_me();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "View Floor").click();
+    h.run_steps(4);
+    assert!(
+        h.state().transport.time().abs() <= 0.1 && !h.state().transport.state.at_rest,
+        "View Floor must jump to 0:00 showing waiting parts, got time={} at_rest={}",
+        h.state().transport.time(),
+        h.state().transport.state.at_rest
+    );
+}
+
+#[test]
 fn straighten_puts_back() {
     let mut h = heli_harness();
     // Pick a piece whose waiting turn succeeds (not refused as part of a shared submodel).

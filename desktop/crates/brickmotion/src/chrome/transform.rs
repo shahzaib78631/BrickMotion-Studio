@@ -157,12 +157,47 @@ fn pivot(s: &bm::Session, pieces: &[u32]) -> bm::Vec3 {
     pieces.iter().fold(bm::Vec3::ZERO, |acc, &p| acc + s.pose_of(p).position).scale(1.0 / n)
 }
 
+fn staged_ask(field: Field) -> crate::edit::StagedAsk {
+    match field {
+        Field::Position(1) => crate::edit::StagedAsk::Raise,
+        Field::Position(_) => crate::edit::StagedAsk::Move,
+        Field::Rotation(1) => crate::edit::StagedAsk::Turn,
+        Field::Rotation(_) => crate::edit::StagedAsk::Tilt,
+        Field::Scale(_) => crate::edit::StagedAsk::Scale,
+    }
+}
+
 /// Adds `amount` (display units) to `field` for the selection; `continuing` joins the open drag.
 pub fn nudge(app: &mut BrickMotionApp, field: Field, amount: f64, continuing: bool) {
     let sel = app.doc.session().selection();
     let Some(&first) = sel.first() else { return };
     if amount == 0.0 {
         return;
+    }
+    match crate::edit::staged(app) {
+        crate::edit::Staged::Seated => {}
+        crate::edit::Staged::Waiting(p) => {
+            match field {
+                Field::Position(0) => {
+                    let c = app.doc.session().shift_waiting_part(p, bm::Vec3::new(amount * bm::STUD, 0.0, 0.0));
+                    app.edited(c);
+                }
+                Field::Position(2) => {
+                    let c = app.doc.session().shift_waiting_part(p, bm::Vec3::new(0.0, 0.0, amount * bm::STUD));
+                    app.edited(c);
+                }
+                Field::Rotation(1) if app.doc.viewport().is_some_and(|vp| vp.can_turn_waiting_part(p)) => {
+                    let c = app.doc.session().turn_waiting_part(p, amount);
+                    app.edited(c);
+                }
+                _ => crate::edit::refuse_staged(app, &[p], staged_ask(field)),
+            }
+            return;
+        }
+        crate::edit::Staged::Fixed => {
+            crate::edit::refuse_staged(app, &sel, staged_ask(field));
+            return;
+        }
     }
     let s = app.doc.session();
     let reference = split(s.pose_of(first));
@@ -202,13 +237,33 @@ pub fn nudge(app: &mut BrickMotionApp, field: Field, amount: f64, continuing: bo
 pub fn set(app: &mut BrickMotionApp, field: Field, value: f64) {
     let sel = app.doc.session().selection();
     let Some(&first) = sel.first() else { return };
+    app.transform_gesture = None;
+    match crate::edit::staged(app) {
+        crate::edit::Staged::Seated => {}
+        crate::edit::Staged::Waiting(p) => {
+            let shift = app.doc.session().waiting_shift(p);
+            match field {
+                Field::Position(0) => nudge(app, field, value - shift.x / bm::STUD, false),
+                Field::Position(2) => nudge(app, field, value - shift.z / bm::STUD, false),
+                Field::Rotation(1) if app.doc.viewport().is_some_and(|vp| vp.can_turn_waiting_part(p)) => {
+                    let c = app.doc.session().turn_waiting_part(p, value);
+                    app.edited(c);
+                }
+                _ => crate::edit::refuse_staged(app, &[p], staged_ask(field)),
+            }
+            return;
+        }
+        crate::edit::Staged::Fixed => {
+            crate::edit::refuse_staged(app, &sel, staged_ask(field));
+            return;
+        }
+    }
     let now = split(app.doc.session().pose_of(first));
     let current = match field {
         Field::Position(k) => now.position[k],
         Field::Rotation(k) => now.euler[k],
         Field::Scale(k) => now.scale[k],
     };
-    app.transform_gesture = None;
     nudge(app, field, value - current, false);
 }
 
@@ -224,6 +279,22 @@ pub fn can_reset(s: &bm::Session, pieces: &[u32]) -> bool {
 /// step ("Reset Transform"). A mirrored piece stays mirrored.
 pub fn reset(app: &mut BrickMotionApp) {
     app.transform_gesture = None;
+    match crate::edit::staged(app) {
+        crate::edit::Staged::Seated => {}
+        crate::edit::Staged::Waiting(p) => {
+            let sh = app.doc.session().waiting_shift(p);
+            if sh.x.abs() > 1e-6 || sh.z.abs() > 1e-6 {
+                let c = app.doc.session().shift_waiting_part(p, bm::Vec3::new(-sh.x, 0.0, -sh.z));
+                app.edited(c);
+            }
+            return;
+        }
+        crate::edit::Staged::Fixed => {
+            let sel = app.doc.session().selection();
+            crate::edit::refuse_staged(app, &sel, crate::edit::StagedAsk::Move);
+            return;
+        }
+    }
     let s = app.doc.session();
     let moves: Vec<(u32, bm::Pose)> = s
         .selection()
@@ -424,12 +495,107 @@ fn triple(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, key: &str, make: fn(
     }
 }
 
+/// A labelled row of two floor-offset scrub fields (X and Z in studs) for a waiting part.
+fn floor_pair(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, x: f64, z: f64) {
+    let mut events = Vec::new();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        ui.add_sized([58.0, 22.0], egui::Label::new(RichText::new("Offset").color(t.text3)).halign(egui::Align::LEFT));
+        let w = ((ui.available_width() - 4.0) / 2.0).floor().max(52.0);
+        for (axis, v) in [(0usize, x), (2usize, z)] {
+            let field = Field::Position(axis);
+            let id = Id::unique(("waiting-scrub", axis));
+            events.push((field, scrub(ui, t, id, field, axis, Some(v), w)));
+        }
+    });
+    for (field, e) in events {
+        match e {
+            Scrub::Idle | Scrub::Released => {}
+            Scrub::Step(a) => nudge(app, field, a, true),
+            Scrub::Typed(v) => set(app, field, v),
+        }
+    }
+}
+
 /// The Transform section for the current selection.
 pub fn section(ui: &mut Ui, app: &mut BrickMotionApp) {
     let t = app.theme;
     let sel = app.doc.session().selection();
     if sel.is_empty() {
         return;
+    }
+    match crate::edit::staged(app) {
+        crate::edit::Staged::Waiting(p) => {
+            let sh = app.doc.session().waiting_shift(p);
+            let moved = sh.x.abs() > 1e-6 || sh.z.abs() > 1e-6;
+            let turn_match = app
+                .doc
+                .viewport()
+                .filter(|vp| vp.can_turn_waiting_part(p))
+                .map(|vp| vp.waiting_turn_to_match(p));
+            let mut turn_by: Option<f64> = None;
+            let mut put_back = false;
+            egui::CollapsingHeader::new(RichText::new("Waiting Spot").strong())
+                .id_salt(("properties", "Transform"))
+                .default_open(true)
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    floor_pair(ui, app, &t, sh.x / bm::STUD, sh.z / bm::STUD);
+                    if let Some(match_deg) = turn_match {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            ui.add_sized([58.0, 22.0], egui::Label::new(RichText::new("Turn").color(t.text3)).halign(egui::Align::LEFT));
+                            let btn = |ui: &mut Ui, label: &str, enabled: bool| {
+                                let b = egui::Button::new(RichText::new(label).size(11.5).color(if enabled { t.text1 } else { t.text3 }))
+                                    .fill(t.bg2)
+                                    .stroke(Stroke::new(1.0, t.border))
+                                    .min_size(vec2(0.0, 22.0));
+                                ui.add_enabled(enabled, b).clicked()
+                            };
+                            if btn(ui, "−90°", true) {
+                                turn_by = Some(-90.0);
+                            }
+                            if btn(ui, "+90°", true) {
+                                turn_by = Some(90.0);
+                            }
+                            if btn(ui, "Match", match_deg.abs() > 1e-3) {
+                                turn_by = Some(match_deg);
+                            }
+                        });
+                    }
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Floor offset in studs").size(11.0).color(t.text3));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let b = egui::Button::new(RichText::new("Put Back").size(11.0).color(if moved { t.text1 } else { t.text3 })).frame(false);
+                            if ui.add_enabled(moved, b).on_hover_text("Return this part to its planned floor spot").clicked() {
+                                put_back = true;
+                            }
+                        });
+                    });
+                });
+            if let Some(deg) = turn_by {
+                let c = app.doc.session().turn_waiting_part(p, deg);
+                app.edited(c);
+            } else if put_back {
+                reset(app);
+            }
+            return;
+        }
+        crate::edit::Staged::Fixed => {
+            egui::CollapsingHeader::new(RichText::new("Transform").strong())
+                .id_salt(("properties", "Transform"))
+                .default_open(true)
+                .show(ui, |ui| {
+                    let msg = if sel.len() > 1 {
+                        "Select one waiting part to move its floor spot, or show the assembled model to edit Transform."
+                    } else {
+                        "Show the assembled model to edit Transform."
+                    };
+                    ui.label(RichText::new(msg).size(11.5).color(t.text3));
+                });
+            return;
+        }
+        crate::edit::Staged::Seated => {}
     }
     let r = readout(app.doc.session(), &sel);
     let resettable = can_reset(app.doc.session(), &sel);

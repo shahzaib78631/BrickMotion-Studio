@@ -85,6 +85,7 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
     let mut commit_mix: Option<SnapMix> = None;
     let mut play_example: Option<SnapExample> = None;
     let mut still_dragging = false;
+    let draft_before = app.sound_page.draft;
 
     let scroll_h = (body_max_h - 48.0).max(120.0);
     egui::ScrollArea::vertical()
@@ -393,7 +394,8 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                     }
                     hairline(ui);
 
-                    let mut together = draft.together as f64;
+                    let before_together = draft.together as f64;
+                    let mut together = before_together;
                     match slider_row(
                         ui,
                         &t,
@@ -414,7 +416,11 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                             draft.together = v.round().clamp(1.0, 3.0) as i32;
                             commit_mix = Some(*draft);
                         }
-                        SliderEvent::None => {}
+                        SliderEvent::None => {
+                            if (together - before_together).abs() > 1e-6 {
+                                draft.together = together.round().clamp(1.0, 3.0) as i32;
+                            }
+                        }
                     }
                     hairline(ui);
 
@@ -454,6 +460,9 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
     });
 
     app.sound_page.dragging = still_dragging;
+    if !mixes_match(&app.sound_page.draft, &draft_before) {
+        ui.ctx().request_repaint();
+    }
 
     if let Some(next) = commit_mix {
         let c = app.doc.session().set_snap_mix(&next);

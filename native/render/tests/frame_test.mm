@@ -870,6 +870,213 @@ TEST_CASE("real-time path tracing renders smooth dark overhang floor shadows liv
   REQUIRE(stillErr < 6.0);
 }
 
+TEST_CASE("real-time path tracing matches reference on enclosed colored glass and zoomed orthographic glass", "[gpu][frame][rtpt]") {
+  NEED_GPU();
+  // Colored trans-red (36) and trans-dark-blue (33) bricks in front of white/grey interior bricks
+  // under a solid black roof (exercises multi-face shadow-through-glass + colored internal reflections).
+  std::string text;
+  text += piece("3001.dat", 0, 0, -20, 15);    // white interior wall behind glass
+  text += piece("3001.dat", 0, 0, 0, 36);      // trans-red hollow 2x4 brick (4+ glass faces)
+  text += piece("3005.dat", 30, 0, 0, 33);     // trans-dark-blue 1x1 brick
+  text += piece("3001.dat", 0, -24, -10, 0);   // solid opaque black roof blocking overhead softbox
+  text += piece("3001.dat", 0, -24, 10, 0);
+
+  bmtest::GpuRig rig(text, 320, 240);
+  REQUIRE(rig.renderer);
+
+  OrbitCamera view = OrbitCamera::framing(rig.renderer->scene().bounds, 0.50, 320.0 / 240.0);
+  view.azimuth = 0.18;
+  view.elevation = 0.16;
+  view.distance = 165.0;
+  const Camera perspCam = view.camera(320.0 / 240.0, rig.renderer->scene().bounds);
+
+  FrameOptions rtpt;
+  rtpt.realtimePathTrace = true;
+  rtpt.pathMaxSamples = 32;
+  for (int i = 0; i < 20; i++) REQUIRE(rig.renderer->draw(perspCam, rtpt).submitted);
+  const Image rtptImg = rig.renderer->readback();
+
+  FrameOptions ptOpt;
+  ptOpt.pathTraced = true;
+  ptOpt.pathMaxSamples = 64;
+  ptOpt.pathSamplesPerFrame = 64;
+  REQUIRE(rig.renderer->draw(perspCam, ptOpt).submitted);
+  const Image refImg = rig.renderer->readback();
+
+  const double diffPersp = compare(rtptImg, refImg).meanAbs;
+  INFO("enclosed colored glass meanAbs vs PT64 = " << diffPersp);
+  REQUIRE(diffPersp < 3.0);
+
+  // Zoomed-in orthographic camera with orthoHalfHeight <= 0.5 aimed directly at the trans-red brick body (y = 12).
+  Camera orthoCam = perspCam;
+  orthoCam.eye = {0.0, 12.0, 80.0};
+  orthoCam.target = {0.0, 12.0, 0.0};
+  orthoCam.orthoHalfHeight = 0.35;
+  for (int i = 0; i < 8; i++) REQUIRE(rig.renderer->draw(orthoCam, rtpt).submitted);
+  const Image orthoImg = rig.renderer->readback();
+  const uint8_t* c = orthoImg.at(160, 120);
+  // Trans-red brick in front of the shadowed white wall must tint distinctly red (never mis-trace as perspective!).
+  INFO("ortho glass center RGB = " << int(c[0]) << "," << int(c[1]) << "," << int(c[2]));
+  REQUIRE(int(c[0]) > int(c[1]) + 12);
+  REQUIRE(int(c[0]) > int(c[2]) + 12);
+}
+
+TEST_CASE("real-time path tracing updates glossy brick reflections immediately when a brick appears, disappears, or moves", "[gpu][frame][rtpt][rtpt_refl]") {
+  NEED_GPU();
+  // 2x4 grid of glossy black 2x4 bricks (3001.dat, 80x40x24 LDU -> 160x160 LDU mirror-like dark plastic top at y=0)
+  // plus 8 static bystander bricks off to the side (so 1-brick toggle is 1 of 17 -> never bigSceneJump)
+  // plus one reddish-brown 2x4 brick (3001.dat, color 70, piece 16) at z=+40 (far side from camera at -z).
+  std::string text;
+  for (int gz = 0; gz < 4; gz++) {
+    for (int gx = 0; gx < 2; gx++) {
+      text += piece("3001.dat", -40 + gx * 80, 0, -60 + gz * 40, 0);
+    }
+  }
+  for (int i = 0; i < 8; i++) {
+    text += piece("3005.dat", 220 + (i % 4) * 24, 0, -100 + (i / 4) * 24, 4);
+  }
+  const uint32_t brownIdx = 16u;
+  text += piece("3001.dat", 0, -24, 40, 70);  // reddish brown 2x4 brick resting on back black bricks (z=+40)
+
+  // Test both 1:1 TAA (640x480) and Retina TAAU (1400x900 > 1.1M px).
+  for (auto [w, h] : {std::pair{640, 480}, std::pair{1400, 900}}) {
+    CAPTURE(w, h);
+    bmtest::GpuRig rig(text, w, h);
+    REQUIRE(rig.renderer);
+
+    OrbitCamera view = OrbitCamera::framing(rig.renderer->scene().bounds, 0.45, double(w) / h);
+    view.target = {0.0, -4.0, 0.0};
+    view.distance = 220.0;
+    view.elevation = 0.36;
+    view.azimuth = 0.20;
+    const Camera cam = view.camera(double(w) / h, rig.renderer->scene().bounds);
+
+    // Reference ground truth WITH and WITHOUT the brown brick (fresh PT64 renders).
+    auto renderRef = [&](bool hideBrown) {
+      bmtest::GpuRig rr(text, w, h);
+      REQUIRE(rr.renderer);
+      rr.renderer->setHidden(hideBrown ? std::vector<uint32_t>{brownIdx} : std::vector<uint32_t>{});
+      FrameOptions pt;
+      pt.pathTraced = true;
+      pt.pathMaxSamples = 64;
+      pt.pathSamplesPerFrame = 64;
+      REQUIRE(rr.renderer->draw(cam, pt).submitted);
+      return rr.renderer->readback();
+    };
+    const Image refWithout = renderRef(true);
+    const Image refWith = renderRef(false);
+
+    // Locate pure glossy-reflection pixels on the black bricks (pieces 0..7, NOT the brown brick itself):
+    // pixels that pick to a black base brick (< 8) and whose converged color changes by > 10 sRGB
+    // when the brown brick appears.
+    rig.renderer->setHidden({});
+    REQUIRE(rig.renderer->draw(cam, plain()).submitted);
+    struct ReflPx { int x, y; double diff; };
+    std::vector<ReflPx> reflPixels;
+    int blackPx = 0;
+    double maxBlackDiff = 0.0;
+    for (int y = 4; y < h - 4; y += 2) {
+      for (int x = 4; x < w - 4; x += 2) {
+        const uint32_t picked = rig.renderer->pick(x, y);
+        if (picked >= 8u) continue;
+        blackPx++;
+        const uint8_t* a = refWithout.at(x, y);
+        const uint8_t* b = refWith.at(x, y);
+        const double diff = (std::abs(int(a[0]) - int(b[0])) + std::abs(int(a[1]) - int(b[1])) +
+                             std::abs(int(a[2]) - int(b[2]))) / 3.0;
+        maxBlackDiff = std::max(maxBlackDiff, diff);
+        if (diff < 8.0) continue;
+        reflPixels.push_back({x, y, diff});
+      }
+    }
+    INFO("blackPx=" << blackPx << " maxBlackDiff=" << maxBlackDiff << " found " << reflPixels.size()
+         << " reflection pixels on black bricks at " << w << "x" << h);
+    REQUIRE(reflPixels.size() > 150);
+
+    auto measureReflErr = [&](const Image& img, const Image& target) {
+      double s = 0.0;
+      for (const ReflPx& p : reflPixels) {
+        const uint8_t* a = img.at(p.x, p.y);
+        const uint8_t* b = target.at(p.x, p.y);
+        s += (std::abs(int(a[0]) - int(b[0])) + std::abs(int(a[1]) - int(b[1])) +
+              std::abs(int(a[2]) - int(b[2]))) / 3.0;
+      }
+      return s / static_cast<double>(reflPixels.size());
+    };
+
+    // Fresh RTPT renderer to saturate full 48-frame still history before toggling the brown brick.
+    bmtest::GpuRig live(text, w, h);
+    REQUIRE(live.renderer);
+    FrameOptions rtpt;
+    rtpt.realtimePathTrace = true;
+    rtpt.pathMaxSamples = 64;
+
+    // 1) Warm up 48 still frames WITHOUT the brown brick (saturates hLen.y & taaPrev.a to ~48-64).
+    live.renderer->setHidden({brownIdx});
+    for (int i = 0; i < 48; i++) REQUIRE(live.renderer->draw(cam, rtpt).submitted);
+    const double baseWithoutErr = measureReflErr(live.renderer->readback(), refWithout);
+
+    // 2) APPEAR: Show the brown brick and measure reflection error on Frame 1, 2, 4, 8.
+    live.renderer->setHidden({});
+    double appearErr[9] = {};
+    for (int f = 1; f <= 8; f++) {
+      REQUIRE(live.renderer->draw(cam, rtpt).submitted);
+      appearErr[f] = measureReflErr(live.renderer->readback(), refWith);
+    }
+    // Finish saturating 48 still frames WITH the brown brick.
+    for (int f = 9; f <= 48; f++) REQUIRE(live.renderer->draw(cam, rtpt).submitted);
+    const double baseWithErr = measureReflErr(live.renderer->readback(), refWith);
+
+    // 3) DISAPPEAR: Hide the brown brick and measure lingering ghost reflection error on Frame 1, 2, 4, 8.
+    live.renderer->setHidden({brownIdx});
+    double vanishErr[9] = {};
+    for (int f = 1; f <= 8; f++) {
+      REQUIRE(live.renderer->draw(cam, rtpt).submitted);
+      vanishErr[f] = measureReflErr(live.renderer->readback(), refWithout);
+    }
+
+    // 4) MOVE / TELEPORT (staged floor -> seated on plate -> hovering in air):
+    // Exercises the timeline step / scrub / flight path where piece visibility stays true while pose jumps.
+    live.renderer->setHidden({});
+    bm::plan::Plan emptyPlan;
+    bm::plan::Timeline emptyTimeline;
+    auto placeBrown = [&](double x, double y, double z) {
+      bm::Xform xf;
+      xf.t = {x, y, z};
+      live.renderer->setFrame(emptyPlan, emptyTimeline, 0.0, {PiecePose{brownIdx, xf, false}});
+    };
+    // Park the brown brick off to the side on the floor and saturate 32 still frames.
+    placeBrown(260.0, 0.0, -140.0);
+    for (int f = 0; f < 32; f++) REQUIRE(live.renderer->draw(cam, rtpt).submitted);
+    // Jump it onto the black tiles (z=+40, y=-24) and check Frame 1 & Frame 2 (0x01 -> 0x04 seat handoff!).
+    placeBrown(0.0, -24.0, 40.0);
+    REQUIRE(live.renderer->draw(cam, rtpt).submitted);
+    const double landF1 = measureReflErr(live.renderer->readback(), refWith);
+    REQUIRE(live.renderer->draw(cam, rtpt).submitted);
+    const double landF2 = measureReflErr(live.renderer->readback(), refWith);
+    // Saturate 32 still frames seated, then lift it high into the air (y=-140) and check ghost clearing on Frame 1.
+    for (int f = 3; f <= 32; f++) REQUIRE(live.renderer->draw(cam, rtpt).submitted);
+    placeBrown(260.0, 0.0, -140.0);
+    REQUIRE(live.renderer->draw(cam, rtpt).submitted);
+    const double liftF1 = measureReflErr(live.renderer->readback(), refWithout);
+
+    std::printf("rtpt_refl %dx%d: baseWithout=%.2f baseWith=%.2f | appear f1=%.2f f2=%.2f f4=%.2f f8=%.2f | vanish f1=%.2f f2=%.2f f4=%.2f f8=%.2f | jump land=%.2f/%.2f lift=%.2f\n",
+                w, h, baseWithoutErr, baseWithErr,
+                appearErr[1], appearErr[2], appearErr[4], appearErr[8],
+                vanishErr[1], vanishErr[2], vanishErr[4], vanishErr[8],
+                landF1, landF2, liftF1);
+
+    // Reflection must snap immediately on Frame 1 (no multi-second fade-in or ghost fade-out!).
+    REQUIRE(appearErr[1] < 8.0);
+    REQUIRE(appearErr[2] < 7.0);
+    REQUIRE(vanishErr[1] < 8.0);
+    REQUIRE(vanishErr[2] < 7.0);
+    REQUIRE(landF1 < 8.0);
+    REQUIRE(landF2 < 7.0);
+    REQUIRE(liftF1 < 8.0);
+  }
+}
+
 TEST_CASE("WorldRenderer batches instanced draws, traces nested dielectrics, and streams dynamic meshes with per-vertex motion vectors", "[gpu][frame][world]") {
   NEED_GPU();
   auto makeBox = [](float cx, float cy, float cz, float hx, float hy, float hz, int mat) {
@@ -978,4 +1185,175 @@ TEST_CASE("WorldRenderer batches instanced draws, traces nested dielectrics, and
   REQUIRE(activeMvPixels > 200);
   // Static background corner has zero motion.
   REQUIRE(luminance(mvImg.at(4, 4)) < 1.0);
+}
+
+TEST_CASE("WorldRenderer grade, curve and per-effect switches change the picture as named", "[gpu][frame][world]") {
+  NEED_GPU();
+  // A red box standing on a grey slab, lit by the outdoor sun.
+  auto box = [](float cx, float cy, float cz, float hx, float hy, float hz, int mat) {
+    WorldMesh m;
+    m.material = mat;
+    const float c[8][3] = {{-1, -1, -1}, {1, -1, -1}, {1, 1, -1}, {-1, 1, -1}, {-1, -1, 1}, {1, -1, 1}, {1, 1, 1}, {-1, 1, 1}};
+    const int faces[6][4] = {{4, 5, 6, 7}, {1, 0, 3, 2}, {5, 1, 2, 6}, {0, 4, 7, 3}, {7, 6, 2, 3}, {0, 1, 5, 4}};
+    const float normals[6][3] = {{0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
+    for (int f = 0; f < 6; f++) {
+      const uint32_t base = static_cast<uint32_t>(m.vertices.size());
+      for (int k = 0; k < 4; k++) {
+        WorldVertex v{};
+        const float* p = c[faces[f][k]];
+        v.p[0] = cx + p[0] * hx, v.p[1] = cy + p[1] * hy, v.p[2] = cz + p[2] * hz;
+        v.n[0] = normals[f][0], v.n[1] = normals[f][1], v.n[2] = normals[f][2];
+        v.t[0] = 1, v.t[3] = 1;
+        m.vertices.push_back(v);
+      }
+      for (uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u}) m.indices.push_back(base + i);
+    }
+    m.bounds = {{cx - hx, cy - hy, cz - hz}, {cx + hx, cy + hy, cz + hz}};
+    return m;
+  };
+  WorldAsset asset;
+  WorldMaterial red, grey;
+  red.baseColor[0] = 0.8f, red.baseColor[1] = 0.08f, red.baseColor[2] = 0.05f;
+  grey.baseColor[0] = grey.baseColor[1] = grey.baseColor[2] = 0.6f;
+  red.doubleSided = grey.doubleSided = true;
+  asset.materials = {red, grey};
+  asset.meshes.push_back(box(0, 0.5f, 0, 0.5f, 0.5f, 0.5f, 0));
+  asset.meshes.push_back(box(0, -0.05f, 0, 3.0f, 0.05f, 3.0f, 1));
+  asset.instances = {{0}, {1}};
+  asset.bounds = {{-3, -0.1, -3}, {3, 1, 3}};
+  std::string err;
+  auto wr = WorldRenderer::create(asset, &err);
+  REQUIRE(wr);
+  wr->resize(192, 128);
+  Camera cam;
+  cam.eye = {2.2, 2.0, 3.2};
+  cam.target = {0, 0.3, 0};
+  cam.up = {0, 1, 0};
+  cam.fovY = 40.0 * M_PI / 180.0;
+
+  auto render = [&](const WorldFrameOptions& o) {
+    wr->resetHistory();
+    for (int i = 0; i < 12; i++) REQUIRE(wr->draw(cam, o).submitted);
+    return wr->readback();
+  };
+  auto meanLum = [](const Image& im) {
+    double sum = 0;
+    for (int y = 0; y < im.height; y++)
+      for (int x = 0; x < im.width; x++) sum += luminance(im.at(x, y));
+    return sum / (im.width * im.height);
+  };
+  auto meanChroma = [](const Image& im) {
+    double sum = 0;
+    for (int y = 0; y < im.height; y++)
+      for (int x = 0; x < im.width; x++) {
+        const uint8_t* p = im.at(x, y);
+        sum += std::max({p[0], p[1], p[2]}) - std::min({p[0], p[1], p[2]});
+      }
+    return sum / (im.width * im.height);
+  };
+
+  WorldFrameOptions base;
+  base.sunDir[0] = -0.5f, base.sunDir[1] = 0.6f, base.sunDir[2] = -0.62f;  // shadow falls toward the camera
+  const Image ref = render(base);
+  const double refLum = meanLum(ref), refChroma = meanChroma(ref);
+  REQUIRE(refChroma > 6.0);
+
+  WorldFrameOptions o = base;
+  o.saturation = 0.0f;
+  CHECK(meanChroma(render(o)) < refChroma * 0.15);
+
+  o = base;
+  o.shadows = false;
+  CHECK(meanLum(render(o)) > refLum + 1.0);
+
+  o = base;
+  o.lightBounce = false;
+  CHECK(meanLum(render(o)) < refLum);
+
+  o = base;
+  o.contrast = 1.5f;
+  const Image contrasty = render(o);
+  CHECK(compare(contrasty, ref).meanAbs > 2.0);
+
+  o = base;
+  o.curve = WorldFrameOptions::Curve::Aces;
+  CHECK(compare(render(o), ref).meanAbs > 1.0);
+
+  o = base;
+  o.renderScale = 0.5f;
+  CHECK(compare(render(o), ref).meanAbs < 25.0);  // a coarser trace of the same picture
+}
+
+TEST_CASE("WorldRenderer thin-lens depth of field blurs off the focus plane only once still", "[gpu][frame][world]") {
+  NEED_GPU();
+  auto box = [](float cx, float cy, float cz, float hx, float hy, float hz, int mat) {
+    WorldMesh m;
+    m.material = mat;
+    const float c[8][3] = {{-1, -1, -1}, {1, -1, -1}, {1, 1, -1}, {-1, 1, -1}, {-1, -1, 1}, {1, -1, 1}, {1, 1, 1}, {-1, 1, 1}};
+    const int faces[6][4] = {{4, 5, 6, 7}, {1, 0, 3, 2}, {5, 1, 2, 6}, {0, 4, 7, 3}, {7, 6, 2, 3}, {0, 1, 5, 4}};
+    const float normals[6][3] = {{0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
+    for (int f = 0; f < 6; f++) {
+      const uint32_t base = static_cast<uint32_t>(m.vertices.size());
+      for (int k = 0; k < 4; k++) {
+        WorldVertex v{};
+        const float* p = c[faces[f][k]];
+        v.p[0] = cx + p[0] * hx, v.p[1] = cy + p[1] * hy, v.p[2] = cz + p[2] * hz;
+        v.n[0] = normals[f][0], v.n[1] = normals[f][1], v.n[2] = normals[f][2];
+        v.t[0] = 1, v.t[3] = 1;
+        m.vertices.push_back(v);
+      }
+      for (uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u}) m.indices.push_back(base + i);
+    }
+    m.bounds = {{cx - hx, cy - hy, cz - hz}, {cx + hx, cy + hy, cz + hz}};
+    return m;
+  };
+  // A box at the focus distance on the left, a box far behind it on the right, no floor.
+  WorldAsset asset;
+  WorldMaterial red, blue;
+  red.baseColor[0] = 0.8f, red.baseColor[1] = 0.1f, red.baseColor[2] = 0.05f;
+  blue.baseColor[0] = 0.05f, blue.baseColor[1] = 0.2f, blue.baseColor[2] = 0.8f;
+  asset.materials = {red, blue};
+  asset.meshes.push_back(box(-0.7f, 0.5f, 0, 0.35f, 0.35f, 0.35f, 0));
+  asset.meshes.push_back(box(4.5f, 0.5f, -12.0f, 1.0f, 1.0f, 1.0f, 1));
+  asset.instances = {{0}, {1}};
+  asset.bounds = {{-1.1, -0.5, -13}, {5.5, 1.5, 0.4}};
+  std::string err;
+  auto wr = WorldRenderer::create(asset, &err);
+  REQUIRE(wr);
+  const int W = 192, H = 128;
+  wr->resize(W, H);
+  Camera cam;
+  cam.eye = {0, 0.5, 4.0};
+  cam.target = {0, 0.5, 0};  // focus distance 4: the red box's front face is at 3.65
+  cam.up = {0, 1, 0};
+  cam.fovY = 40.0 * M_PI / 180.0;
+  WorldFrameOptions base;
+  base.studioRig = true;
+
+  auto render = [&](const WorldFrameOptions& o, int frames) {
+    wr->resetHistory();
+    for (int i = 0; i < frames; i++) REQUIRE(wr->draw(cam, o).submitted);
+    return wr->readback();
+  };
+  auto halfDiff = [&](const Image& a, const Image& b, bool left) {
+    double sum = 0;
+    int n = 0;
+    for (int y = 0; y < H; y++)
+      for (int x = left ? 0 : W / 2; x < (left ? W / 2 : W); x++, n++)
+        for (int c = 0; c < 3; c++) sum += std::abs(int(a.at(x, y)[c]) - int(b.at(x, y)[c]));
+    return sum / n;
+  };
+
+  const Image pinhole = render(base, 48);
+  WorldFrameOptions lens = base;
+  lens.lensRadius = 0.25f;
+  lens.focusDistance = 3.65f;
+  const Image dof = render(lens, 48);
+  const double nearChange = halfDiff(pinhole, dof, true), farChange = halfDiff(pinhole, dof, false);
+  CHECK(farChange > 3.0);                // the far box is blurred
+  CHECK(nearChange < farChange * 0.5);   // the box in focus barely changes
+
+  // One frame is not still yet: no lens sample, the pinhole picture.
+  const Image first = render(lens, 1);
+  CHECK(compare(first, render(base, 1)).meanAbs < 0.5);
 }

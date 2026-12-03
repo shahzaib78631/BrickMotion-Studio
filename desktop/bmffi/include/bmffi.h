@@ -498,6 +498,8 @@ BMFFI_API BmChange bm_session_turn_waiting_part(BmSession* s, uint32_t piece, do
 BMFFI_API bool bm_viewport_can_turn_waiting_part(const BmViewport* v, uint32_t piece);
 BMFFI_API double bm_viewport_waiting_turn_to_match(const BmViewport* v, uint32_t piece);
 BMFFI_API bool bm_viewport_can_move_waiting_part(const BmViewport* v, uint32_t piece);
+BMFFI_API bool bm_viewport_is_piece_unseated(const BmViewport* v, uint32_t piece);
+BMFFI_API int bm_viewport_waiting_block(const BmViewport* v, uint32_t piece);
 BMFFI_API bool bm_viewport_begin_waiting_drag(BmViewport* v, uint32_t piece, double x, double y);
 BMFFI_API BmVec3 bm_viewport_drag_waiting_part(BmViewport* v, double x, double y);
 BMFFI_API BmVec3 bm_viewport_end_waiting_drag(BmViewport* v);
@@ -867,6 +869,8 @@ typedef struct {
   int32_t path_samples;
   /// How parts are rounded for display: 48-sided curves, edge fillets, soft stud bases (all on by default).
   bool smooth_curves, rounded_edges, soft_stud_roots;
+  /// The raised LEGO logo on studs (the web's materials.studLogos; on by default).
+  bool stud_logos;
 } BmRenderLook;
 /// `collection`: 0 photo, 1 render, 2 classic. Strings live until bm_scenes_free.
 typedef struct {
@@ -890,6 +894,7 @@ typedef struct {
   int32_t source, shape, resolution, quality, fps, turntable_seconds, camera;
   const char* scene_camera_id;
   bool snap_audio, standard_preview;
+  bool full_trace;  ///< real-time path traced: trace every pixel (the movie's Full tracing)
   BmViewAngles angles;
   const char* const* model_path;
   size_t model_path_len;

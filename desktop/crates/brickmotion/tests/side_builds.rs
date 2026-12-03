@@ -167,6 +167,59 @@ fn the_bar_selects_its_pieces_and_its_menu_sets_the_choice() {
     assert_eq!(group(&h, &g.pieces).unwrap().choice, JoinMode::Model);
 }
 
+#[test]
+fn overlapping_side_builds_render_in_separate_non_overlapping_rows() {
+    let mut h = harness(HELI);
+    let dur = h.state().transport.timeline.as_ref().unwrap().duration;
+    let first = h.state().transport.flights().first().unwrap().piece;
+    {
+        let lanes = std::rc::Rc::get_mut(h.state_mut().transport.lanes.as_mut().unwrap()).unwrap();
+        lanes.submodels = vec![
+            LaneSubmodel {
+                item: 0,
+                scheduled: true,
+                flight: 0,
+                depth: 0,
+                start: dur * 0.1,
+                attach: Some(dur * 0.55),
+                end: dur * 0.6,
+                name: "step 46.ldr".into(),
+                path: vec!["step 46.ldr".into()],
+                pieces: vec![first],
+                reason: "Built one by one".into(),
+                from_file: true,
+                adjustable: true,
+                needed: false,
+                choice: JoinMode::OneByOne,
+                joined: JoinMode::OneByOne,
+            },
+            LaneSubmodel {
+                item: 0,
+                scheduled: true,
+                flight: 0,
+                depth: 0,
+                start: dur * 0.3,
+                attach: Some(dur * 0.75),
+                end: dur * 0.8,
+                name: "step 47.ldr".into(),
+                path: vec!["step 47.ldr".into()],
+                pieces: vec![first],
+                reason: "Joined at the model".into(),
+                from_file: true,
+                adjustable: true,
+                needed: false,
+                choice: JoinMode::Model,
+                joined: JoinMode::Model,
+            },
+        ];
+    }
+    h.run_steps(4);
+    let r1 = h.get_by_label("step 46.ldr Built one by one").rect();
+    let r2 = h.get_by_label("step 47.ldr Joined at the model").rect();
+    assert!(!r1.intersects(r2), "overlapping side-build bars must not collide: r1={r1:?}, r2={r2:?}");
+    assert!(r2.top() >= r1.bottom(), "second overlapping bar should stack cleanly below the first: r1={r1:?}, r2={r2:?}");
+}
+
 /// SIDE_BUILDS_PROJECT=<project> SIDE_BUILDS_OUT=<dir>: every planner-made group taken apart.
 #[test]
 #[ignore = "needs a project"]

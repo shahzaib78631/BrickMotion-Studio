@@ -82,11 +82,13 @@ fn export_options_match_bmapp() {
         assert_eq!(export::movie_arguments(&choice).join(" "), format!("--size 1920x1080 --fps 30 --source build --codec {codec}"));
         assert!(export::movie_summary(&choice).ends_with(quality.title()));
     }
+    let full = MovieChoice { resolution: MovieResolution::Large, full_trace: true, ..MovieChoice::default() };
+    assert_eq!(export::movie_arguments(&full).join(" "), "--size 3840x2160 --fps 30 --source build --full-trace");
     let turntable = MovieChoice { source: MovieSource::Turntable, ..MovieChoice::default() };
     assert!(export::movie_arguments(&turntable).join(" ").ends_with("--duration 8"));
     let still = StillChoice { quality: StillQuality::Draft, ..StillChoice::default() };
     let look = export::RenderLook::default();
-    assert_eq!(export::still_arguments(&still, &look).join(" "), "--size 1920x1080 --samples 32 --no-denoise --lights-fixed");
+    assert_eq!(export::still_arguments(&still, &look).join(" "), "--size 1920x1080 --samples 32 --no-denoise --lights-fixed --stud-logos");
     assert_eq!(export::still_summary(&still, true), "Still · 1920 × 1080 · Draft · Logo");
     assert_eq!(export::safe_file_stem("..x.."), "x");
 

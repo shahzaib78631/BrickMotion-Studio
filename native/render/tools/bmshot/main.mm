@@ -317,7 +317,7 @@ int main(int argc, char** argv) {
       std::fclose(f);
       if (out.empty() && benchFrames == 0) return kOk;
     }
-    auto renderer = bmr::Renderer::create(model, full, low);
+    auto renderer = bmr::Renderer::create(model, full, low, shot.rounding);
     if (!renderer) {
       std::fprintf(stderr, "bmshot: cannot draw here: %s\n", bmr::shaderError());
       return kFailure;

@@ -133,7 +133,7 @@ Pipelines makePipelines(Device& device, std::string& error) {
     d.depthAttachmentPixelFormat = depth32;
     d.rasterSampleCount = 4;
     d.vertexDescriptor = vd;
-    d.colorAttachments[0].pixelFormat = MTLPixelFormatR32Uint;
+    d.colorAttachments[0].pixelFormat = MTLPixelFormatRG32Uint;
     NSError* err = nil;
     return d.vertexFunction && d.fragmentFunction ? [device.device newRenderPipelineStateWithDescriptor:d error:&err] : nil;
   };
@@ -170,6 +170,7 @@ Pipelines makePipelines(Device& device, std::string& error) {
   p.rtptSvgfTemporal = makeCompute(@"rtptSvgfTemporal");
   p.rtptSvgfAtrous = makeCompute(@"rtptSvgfAtrous");
   p.rtptSvgfAtrousDiff = makeCompute(@"rtptSvgfAtrousDiff");
+  p.rtptMovieSpecBlur = makeCompute(@"rtptMovieSpecBlur");
   p.rtptResolveTaa = makeCompute(@"rtptResolveTaa");
   p.rtptReModulateTrace = makeCompute(@"rtptReModulateTrace");
   p.rtptResolveTaau = makeCompute(@"rtptResolveTaau");

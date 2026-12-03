@@ -25,7 +25,6 @@ const TRACK_H: f32 = 32.0;
 const SEQ_H: f32 = 28.0;
 const STEPS_H: f32 = 34.0;
 const PAUSE_H: f32 = 26.0;
-const SUB_H: f32 = 26.0;
 const PARTS_PLACEHOLDER_H: f32 = 32.0;
 const RATES: [f64; 6] = [0.25, 0.5, 1.0, 1.5, 2.0, 4.0];
 
@@ -176,8 +175,13 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
 
     let max_h = (area.height() - super::ribbon::SPACE - 120.0).clamp(180.0, 520.0);
     if app.transport.lanes.is_some() {
-        let lanes = RowLayout::from_app(app).submodel_lanes.iter().filter(|(scheduled, _)| *scheduled).count();
-        let extra = SUB_H * lanes.min(1) as f32;
+        let scheduled_h: f32 = RowLayout::from_app(app)
+            .submodel_lanes
+            .iter()
+            .filter(|(scheduled, _, _)| *scheduled)
+            .map(|(_, _, packed)| super::side_builds::lane_height(packed.rows))
+            .sum();
+        let extra = scheduled_h.min(super::side_builds::lane_height(3));
         app.timeline.height += extra - app.timeline.side_build_height;
         app.timeline.side_build_height = extra;
     }
@@ -368,6 +372,16 @@ fn header_row(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
                     if can_nav { Sense::click_and_drag() } else { Sense::hover() },
                 );
                 let trk = Rect::from_center_size(trk_slot.center(), vec2(58.0, 3.0));
+                let primary_down = ui.input(|i| i.pointer.primary_down());
+                if can_nav
+                    && ((primary_down && trk_resp.is_pointer_button_down_on()) || trk_resp.dragged() || trk_resp.clicked())
+                    && let Some(pos) = trk_resp.interact_pointer_pos()
+                {
+                    let f = ((pos.x - trk.left()) / trk.width().max(1.0)).clamp(0.0, 1.0) as f64;
+                    let target_zoom = 64.0_f64.powf(f);
+                    let factor = target_zoom / app.timeline.view.zoom.max(1e-6);
+                    app.timeline.view.zoom_by(factor, cur, dur);
+                }
                 ui.painter().rect_filled(trk, 1.5, t.border2);
                 let frac = (app.timeline.view.zoom.max(1.0).ln() / 64.0_f64.ln()).clamp(0.0, 1.0) as f32;
                 let kx = trk.left() + frac * trk.width();
@@ -378,15 +392,6 @@ fn header_row(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect) {
                 );
                 ui.painter()
                     .circle_filled(pos2(kx, trk.center().y), 5.0, if can_nav { t.text1 } else { t.text3 });
-                if can_nav
-                    && (trk_resp.dragged() || trk_resp.clicked())
-                    && let Some(pos) = trk_resp.interact_pointer_pos()
-                {
-                    let f = ((pos.x - trk.left()) / trk.width().max(1.0)).clamp(0.0, 1.0) as f64;
-                    let target_zoom = 64.0_f64.powf(f);
-                    let factor = target_zoom / app.timeline.view.zoom.max(1e-6);
-                    app.timeline.view.zoom_by(factor, cur, dur);
-                }
 
                 // Zoom −
                 let can_zoom_out = can_nav && app.timeline.view.zoom > 1.0 + 1e-3;
@@ -568,15 +573,15 @@ impl TimelineState {
 /// Which row heights appear under the ruler for both the track heads and the lanes.
 struct RowLayout {
     build_open: bool,
-    /// (joined first, depth), the joined ones first.
-    submodel_lanes: Vec<(bool, i32)>,
+    /// (joined first, depth, packed sub-rows), the joined ones first.
+    submodel_lanes: Vec<(bool, i32, super::side_builds::PackedLane)>,
     parts_h: f32,
 }
 
 impl RowLayout {
     fn from_app(app: &mut BrickMotionApp) -> Self {
         let build_open = app.timeline.open.contains(&Track::Build) && app.transport.lanes.is_some();
-        let mut submodel_lanes: Vec<(bool, i32)> = app
+        let mut submodel_lanes: Vec<(bool, i32, super::side_builds::PackedLane)> = app
             .transport
             .lanes
             .as_ref()
@@ -584,7 +589,12 @@ impl RowLayout {
                 let mut ds: Vec<(bool, i32)> = l.submodels.iter().map(|s| (s.scheduled, s.depth)).collect();
                 ds.sort_unstable_by_key(|&(scheduled, depth)| (!scheduled, depth));
                 ds.dedup();
-                ds
+                ds.into_iter()
+                    .map(|(scheduled, depth)| {
+                        let packed = super::side_builds::pack_lane(&l.submodels, scheduled, depth);
+                        (scheduled, depth, packed)
+                    })
+                    .collect()
             })
             .unwrap_or_default();
         let parts_h = if build_open && let Some(tl) = app.transport.timeline.clone() {
@@ -766,20 +776,35 @@ fn timeline_body(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect
                         },
                     );
 
-                    // 2d. Side builds (one lane per depth), then submodels built in place
-                    for &(scheduled, depth) in &layout.submodel_lanes {
+                    // 2d. Side builds (one lane per depth, stacked into non-overlapping sub-rows),
+                    // then submodels built in place.
+                    for (scheduled, depth, packed) in &layout.submodel_lanes {
+                        let scheduled = *scheduled;
+                        let depth = *depth;
                         let kind = if scheduled { "Side builds" } else { "Submodels" };
                         let head_label = if depth == 0 { kind.to_owned() } else { format!("{kind} ({})", depth + 1) };
+                        let lane_h = super::side_builds::lane_height(packed.rows);
                         split_row(
                             ui,
                             heads.width(),
                             lanes.width(),
-                            SUB_H,
+                            lane_h,
                             row_sep,
-                            |ui, hr| sub_head(ui, &t, hr, sub_bg, &head_label),
+                            |ui, hr| {
+                                sub_head(ui, &t, hr, sub_bg, &head_label);
+                                if packed.rows > 1 {
+                                    ui.painter().text(
+                                        pos2(hr.right() - 10.0, hr.center().y),
+                                        Align2::RIGHT_CENTER,
+                                        format!("{} rows", packed.rows),
+                                        FontId::proportional(10.5),
+                                        t.text3,
+                                    );
+                                }
+                            },
                             |ui, lr| {
                                 ui.painter().rect_filled(lr, 0.0, sub_bg);
-                                super::side_builds::lane(ui, app, lr, dur, depth, scheduled);
+                                super::side_builds::lane(ui, app, lr, dur, packed, scheduled);
                             },
                         );
                     }
@@ -1614,7 +1639,9 @@ fn sequence_menu(app: &BrickMotionApp, resp: &egui::Response, seg: Segment, titl
                         *change = Some(app.doc.session().set_sequence_duration(seg, v));
                     }
                 }
-                SliderEvent::None => {}
+                SliderEvent::None => {
+                    ui.data_mut(|d| d.remove::<f64>(id));
+                }
             }
             if intro {
                 let mut on = app.doc.session().sequence_move(seg);

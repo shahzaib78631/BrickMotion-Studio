@@ -28,6 +28,7 @@ struct ShotOptions {
   /// drawn or planned (bm::plan::Options::correctPlacements), as bm plan --correct does.
   bool correct = false;
   /// --no-smooth-curves, --no-rounded-edges, --no-soft-stud-roots: the display rounding turned off.
+  /// --stud-logos: the raised LEGO logo on studs.
   bmr::Rounding rounding;
   /// --flight auto|web|arc: the flight's shape (bm::plan::Style::shape).
   bm::plan::FlightShape flight = bm::plan::FlightShape::Auto;

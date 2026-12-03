@@ -88,6 +88,7 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
 
     let mut commit_settings: Option<BuildSettings> = None;
     let mut still_dragging = false;
+    let draft_before = app.build_settings.draft;
 
     let scroll_h = (body_max_h - 48.0).max(120.0);
     egui::ScrollArea::vertical()
@@ -152,7 +153,8 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                 });
                 hairline(ui);
 
-                let mut flight_s = draft.flight_seconds();
+                let before_flight = draft.flight_seconds();
+                let mut flight_s = before_flight;
                 match slider_row(
                     ui,
                     &t,
@@ -173,7 +175,11 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                         draft.set_flight_seconds(v);
                         commit_settings = Some(*draft);
                     }
-                    SliderEvent::None => {}
+                    SliderEvent::None => {
+                        if (flight_s - before_flight).abs() > 1e-6 {
+                            draft.set_flight_seconds(flight_s);
+                        }
+                    }
                 }
                 hairline(ui);
 
@@ -403,6 +409,12 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
     });
 
     app.build_settings.dragging = still_dragging;
+    if (app.build_settings.draft.pieces_per_second - draft_before.pieces_per_second).abs() > 1e-6
+        || (app.build_settings.draft.gap - draft_before.gap).abs() > 1e-6
+        || (app.build_settings.draft.step_pause - draft_before.step_pause).abs() > 1e-6
+    {
+        ui.ctx().request_repaint();
+    }
 
     if let Some(next) = commit_settings {
         let c = app.doc.session().set_build_settings(&next);

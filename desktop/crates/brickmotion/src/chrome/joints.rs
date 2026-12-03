@@ -409,6 +409,10 @@ pub fn change(app: &mut BrickMotionApp, degrees: f64) {
 /// Turns and/or slides the open joint on the worker; both zero detaches.
 pub fn change_ex(app: &mut BrickMotionApp, degrees: f64, slide_ldu: f64, axis_override: bm::Vec3) {
     let Some(k) = app.joints.open else { return };
+    if app.doc.viewport().is_some_and(|vp| vp.is_piece_unseated(k.0) || vp.is_piece_unseated(k.1)) {
+        crate::edit::refuse_staged(app, &[k.0, k.1], crate::edit::StagedAsk::Turn);
+        return;
+    }
     if app.joints.changing || app.joints.change_job.busy() {
         return;
     }
@@ -541,7 +545,11 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
 
     // Continue or finish an active 3D joint ring / slide drag.
     if let Some(mut drag) = app.joints.live_drag.take() {
-        if down {
+        let unseated = app
+            .doc
+            .viewport()
+            .is_some_and(|vp| drag.branch.iter().any(|&p| vp.is_piece_unseated(p)));
+        if down && !unseated {
             if let (Some(p), Some(rect), Some(vp)) = (pos, app.viewport.last_rect, app.doc.viewport()) {
                 let cam = vp.camera();
                 let view = bm::Vec2::new(f64::from(rect.width()), f64::from(rect.height()));
@@ -825,6 +833,9 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
         };
         let ring = if dimmed { t.ink(90) } else { t.ink(200) };
         for j in rows.iter().filter(|j| j.kind != JointType::Fixed) {
+            if app.doc.viewport().is_some_and(|vp| vp.is_piece_unseated(j.a) || vp.is_piece_unseated(j.b)) {
+                continue;
+            }
             // In Smart Joints mode without global Joint Markers, only show markers on selected pieces.
             if !app.joints.show && !selection.contains(&j.a) && !selection.contains(&j.b) {
                 continue;
@@ -863,6 +874,12 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
     }
 
     let Some(row) = app.joints.row() else { return };
+    if app.doc.viewport().is_some_and(|vp| vp.is_piece_unseated(row.a) || vp.is_piece_unseated(row.b)) {
+        if app.joints.live_drag.take().is_some() {
+            app.doc.session().end_gesture();
+        }
+        return;
+    }
     let info = app.joints.open_info(app.doc.session(), app.edit.collision).cloned();
     let pivot3 = active_pivot(&row, info.as_ref());
     let Some(pivot) = project(pivot3) else { return };
@@ -1052,6 +1069,7 @@ fn card(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, rect: Rect, pivot: Pos
                     ui.add_space(8.0);
                     let shown_deg = match live_applied {
                         Some((DragKind::Turn, d)) => row.angle + d,
+                        _ if app.joints.slider_active => row.angle + app.joints.slider_applied,
                         _ => row.angle,
                     };
                     ui.horizontal(|ui| {
@@ -1109,6 +1127,7 @@ fn card(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, rect: Rect, pivot: Pos
                                 let c = app.doc.session().rotate(&info.pieces, axis, step, pivot3, true);
                                 if c.refused.is_none() {
                                     app.joints.slider_applied = val;
+                                    ui.ctx().request_repaint();
                                 }
                             }
                         }
@@ -1219,9 +1238,14 @@ pub fn panel(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect, next_top: &mut f
                     _ => "Inspecting…".to_owned(),
                 };
                 let branch_n = info.as_ref().map_or(0, |i| i.pieces.len());
+                let live_deg = match app.joints.live_drag.as_ref().map(|d| (d.mode, d.applied)) {
+                    Some((DragKind::Turn, d)) => row.angle + d,
+                    _ if app.joints.slider_active => row.angle + app.joints.slider_applied,
+                    _ => row.angle,
+                };
                 let rows = [
                     ("Type", row.kind.title().to_owned()),
-                    ("Angle", degrees(row.angle)),
+                    ("Angle", degrees(live_deg)),
                     ("Travel", travel),
                     ("Moving branch", if branch_n > 0 { format!("{branch_n} pieces") } else { "—".into() }),
                     ("Mates", row.mate_count.to_string()),

@@ -2,7 +2,7 @@
 use brickmotion::{BrickMotionApp, Workspace, run};
 use egui::{Pos2, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 
 const HELI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../samples/helicopter/helicopter.mpd");
 
@@ -90,6 +90,45 @@ fn look_scene_tile_sets_scene() {
 }
 
 #[test]
+fn look_colour_row_sets_theme_and_custom_colour() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = app();
+    open_look(&mut h);
+    let bg = h.state().theme.bg1;
+    let theme_id = format!("#{:02x}{:02x}{:02x}", bg.r(), bg.g(), bg.b());
+    let depth = h.state().session().undo_depth();
+    let r = reveal(&mut h, egui::accesskit::Role::Button, "Theme colour");
+    press(&mut h, r.center(), true);
+    press(&mut h, r.center(), false);
+    h.run_steps(2);
+    assert_eq!(h.state().session().render_look().scene, theme_id);
+    assert_eq!(h.state().session().undo_depth(), depth + 1);
+
+    // Opening the picker commits nothing until a colour is picked.
+    let r = reveal(&mut h, egui::accesskit::Role::Button, "Custom colour");
+    press(&mut h, r.center(), true);
+    press(&mut h, r.center(), false);
+    h.run_steps(3);
+    assert!(h.state().look.colour_open(), "the picker opens");
+    assert_eq!(h.state().session().render_look().scene, theme_id);
+    assert_eq!(h.state().session().undo_depth(), depth + 1);
+
+    // A drag across the square is one undo step, committed on release.
+    let sq = h.get_by_role_and_label(egui::accesskit::Role::Slider, "Saturation and brightness").rect();
+    press(&mut h, sq.left_top() + vec2(10.0, 10.0), true);
+    h.event(egui::Event::PointerMoved(sq.right_top() + vec2(-8.0, 12.0)));
+    h.step();
+    assert_eq!(h.state().session().render_look().scene, theme_id, "nothing commits while dragging");
+    press(&mut h, sq.right_top() + vec2(-8.0, 12.0), false);
+    h.run_steps(2);
+    let picked = h.state().session().render_look().scene;
+    assert!(picked.starts_with('#') && picked != theme_id, "picked {picked}");
+    assert_eq!(h.state().session().undo_depth(), depth + 2);
+}
+
+#[test]
 fn path_samples_commit_on_release() {
     if !bm::metal_available() {
         return;
@@ -111,6 +150,13 @@ fn path_samples_commit_on_release() {
         h.step();
     }
     assert_eq!(h.state().look.commits, commits, "nothing commits while dragging");
+    let mid_shown = h
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Samples value")
+        .accesskit_node()
+        .value()
+        .and_then(|s| s.parse::<i32>().ok())
+        .expect("Samples value readout should be an integer mid-drag");
+    assert!(mid_shown > 64, "Samples value must update live while dragging (still {mid_shown})");
     press(&mut h, from + vec2(r.width() * 0.6, 0.0), false);
     h.run_steps(2);
     assert_eq!(h.state().look.commits, commits + 1, "one set_render_look call");
@@ -227,6 +273,16 @@ fn look_screenshot() {
                 let _ = reveal(&mut h, egui::accesskit::Role::Switch, "Lights follow the camera");
                 h.run_steps(4);
                 h.render().expect("render").save(out.join("review-look-detail-daybreak.png")).unwrap();
+                let _ = h.state_mut().doc.session().set_render_look(&look);
+                h.run_steps(4);
+                let r = reveal(&mut h, egui::accesskit::Role::Button, "Theme colour");
+                press(&mut h, r.center(), true);
+                press(&mut h, r.center(), false);
+                let r = reveal(&mut h, egui::accesskit::Role::Button, "Custom colour");
+                press(&mut h, r.center(), true);
+                press(&mut h, r.center(), false);
+                h.run_steps(6);
+                h.render().expect("render").save(out.join("review-look-colour-daybreak.png")).unwrap();
                 let _ = h.state_mut().doc.session().set_render_look(&look);
                 h.run_steps(4);
             }

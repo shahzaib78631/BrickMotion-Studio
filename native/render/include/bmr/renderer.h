@@ -53,6 +53,9 @@ struct FrameOptions {
   /// + Ray-Traced Floor Shadow Catcher + Multi-Bounce Glass + Demodulated SVGF + Halton TAA/Progressive).
   bool realtimePathTrace = false;
   bool exportOneSpp = false;  ///< native-resolution Instant-1SPP offline movie export mode
+  /// With exportOneSpp: trace every output pixel. Otherwise a frame over 2.2M px (above 1080x1920) traces at about
+  /// half size and the TAA upscales it, which is faster (about half the time at 4K) but a little softer.
+  bool exportFullTrace = false;
   int pathMaxSamples = 64;
   int pathSamplesPerFrame = 2;
   bool cull = true;      ///< leave out what is not in view

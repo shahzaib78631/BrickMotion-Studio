@@ -97,6 +97,13 @@ TEST_CASE("standard preview drops snap audio", "[export]") {
   CHECK(joined(bmapp::movieArguments(choice)) == "--size 1920x1080 --fps 30 --source build --standard-preview");
 }
 
+TEST_CASE("full tracing passes its flag", "[export]") {
+  bmapp::MovieChoice choice;
+  choice.resolution = bmapp::MovieResolution::Large;
+  choice.fullTrace = true;
+  CHECK(joined(bmapp::movieArguments(choice)) == "--size 3840x2160 --fps 30 --source build --full-trace");
+}
+
 TEST_CASE("saved camera passes its id", "[export]") {
   bmapp::MovieChoice choice;
   choice.source = bmapp::MovieSource::Keyframes;
@@ -137,7 +144,7 @@ TEST_CASE("still arguments", "[export]") {
   bmapp::RenderLook look;
   look.scene = "";
   CHECK(joined(bmapp::stillArguments(choice, look)) ==
-        "--size 1920x1080 --samples 128 --no-denoise --azimuth 0.7853981633974483 --elevation -0.3490658503988659 --fov 34.5 --lights-fixed");
+        "--size 1920x1080 --samples 128 --no-denoise --azimuth 0.7853981633974483 --elevation -0.3490658503988659 --fov 34.5 --lights-fixed --stud-logos");
   const auto scenes = bmapp::Session::scenes();
   REQUIRE_FALSE(scenes.empty());
   const auto& scene = scenes.front();
@@ -148,7 +155,7 @@ TEST_CASE("still arguments", "[export]") {
   choice.quality = bmapp::StillQuality::Final;
   auto byte = [](double v) { return std::to_string(static_cast<int>(std::lround(v * 255))); };
   CHECK(joined(bmapp::stillArguments(choice, look)) ==
-        "--size 3840x2160 --samples 512 --no-denoise --lights-follow --background " + byte(scene.background.x) + "," +
+        "--size 3840x2160 --samples 512 --no-denoise --lights-follow --stud-logos --background " + byte(scene.background.x) + "," +
             byte(scene.background.y) + "," + byte(scene.background.z));
 }
 
@@ -253,4 +260,11 @@ TEST_CASE("editor movie refuses bad arguments", "[export]") {
   CHECK(bmapp::runEditorMovie({project, "--out", "/tmp/x.mp4", "--wobble", "1"}) == 1);
   CHECK(bmapp::runEditorMovie({project, "--out"}) == 1);
   CHECK(bmapp::runEditorMovie({project, "--out", "/tmp/x.mp4", "--source", "turntable", "--snap-audio"}) == 1);
+}
+
+TEST_CASE("a custom backdrop colour reaches the still arguments", "[export]") {
+  bmapp::StillChoice choice;
+  bmapp::RenderLook look;
+  look.scene = "#f0e6d2";
+  CHECK(joined(bmapp::stillArguments(choice, look)).find("--background 240,230,210") != std::string::npos);
 }

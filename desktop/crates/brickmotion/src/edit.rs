@@ -89,7 +89,105 @@ pub fn selection_edit(app: &mut BrickMotionApp, f: impl FnOnce(&bm::Session, &[u
     app.edited(changed);
 }
 
+/// How the selection stands in the build frame shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Staged {
+    /// Drawn where the model has it: edits apply as usual.
+    Seated,
+    /// One waiting part with its own floor spot.
+    Waiting(u32),
+    /// Off its seat with no spot of its own to edit.
+    Fixed,
+}
+
+pub(crate) fn staged(app: &mut BrickMotionApp) -> Staged {
+    // While the video plays, keys edit the model as before (the plan goes stale and is redone).
+    if app.transport.state.playing {
+        return Staged::Seated;
+    }
+    let sel = app.doc.session().selection();
+    let Some(vp) = app.doc.viewport() else { return Staged::Seated };
+    if !sel.iter().any(|&p| vp.is_piece_unseated(p)) {
+        return Staged::Seated;
+    }
+    match sel[..] {
+        [p] if vp.can_move_waiting_part(p) => Staged::Waiting(p),
+        _ => Staged::Fixed,
+    }
+}
+
+/// What was asked of pieces drawn away from their seats.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StagedAsk {
+    Move,
+    Raise,
+    Turn,
+    Tilt,
+    Scale,
+}
+
+/// Says which rule stopped `ask` on `pieces`.
+pub fn refuse_staged(app: &mut BrickMotionApp, pieces: &[u32], ask: StagedAsk) {
+    use bm::WaitingBlock as Block;
+    let block = app.doc.viewport().and_then(|vp| pieces.iter().find_map(|&p| vp.waiting_block(p).map(|b| (p, b))));
+    let s = app.doc.session();
+    let name = |p: u32| s.part_at(p).name.trim_end_matches(".dat").to_owned();
+    let (title, detail): (String, &str) = match block {
+        Some((_, Block::Arranged)) => (
+            "Parts can't be moved in this view".into(),
+            "This arrangement is only for looking. Show the assembled model to edit.",
+        ),
+        _ if pieces.len() > 1 => ("Select one part".into(), "Parts on the floor are moved and turned one at a time."),
+        Some((p, Block::OwnPath)) => (
+            format!("{} has its own flight path", name(p)),
+            "A part with a saved flight path can't be moved or turned on the floor.",
+        ),
+        Some((p, Block::Group)) => (
+            format!("{} waits as part of a group", name(p)),
+            "It flies in together with other parts, so it has no floor position of its own.",
+        ),
+        Some((p, Block::Flying)) => (
+            format!("{} is already flying in", name(p)),
+            "Go to a time before its flight, while it is still on the floor.",
+        ),
+        Some((p, Block::NotShown)) => {
+            (format!("{} isn't on the floor yet", name(p)), "Its turn to wait comes later in the video.")
+        }
+        None if ask == StagedAsk::Raise => {
+            ("Waiting parts stay on the floor".into(), "They can be moved and turned, not raised or lowered.")
+        }
+        None if ask == StagedAsk::Tilt => (
+            "Waiting parts stay flat on the floor".into(),
+            "They can only be turned around Y while waiting.",
+        ),
+        None if ask == StagedAsk::Scale => (
+            "Waiting parts can't be scaled".into(),
+            "Show the assembled model to scale a part.",
+        ),
+        None if ask == StagedAsk::Turn => (
+            format!("{} can't be turned on the floor", pieces.first().map_or_else(String::new, |&p| name(p))),
+            "It can still be moved.",
+        ),
+        None => ("The build plan is updating".into(), "Try again when it finishes."),
+    };
+    crate::notices::push(&mut app.notices, Notice::Warning { title, detail: detail.into() });
+}
+
 pub fn nudge(app: &mut BrickMotionApp, delta: bm::Vec3) {
+    match staged(app) {
+        Staged::Seated => {}
+        // The floor is level: only x and z move a waiting part.
+        Staged::Waiting(p) if delta.x != 0.0 || delta.z != 0.0 => {
+            let c = app.doc.session().shift_waiting_part(p, bm::Vec3::new(delta.x, 0.0, delta.z));
+            app.edited(c);
+            return;
+        }
+        _ => {
+            let ask = if delta.y == 0.0 { StagedAsk::Move } else { StagedAsk::Raise };
+            let sel = app.doc.session().selection();
+            return refuse_staged(app, &sel, ask);
+        }
+    }
     selection_edit(app, |s, sel| s.translate(sel, delta, false));
 }
 
@@ -114,6 +212,18 @@ pub fn lower(app: &mut BrickMotionApp, brick: bool) {
 pub fn turn(app: &mut BrickMotionApp, clockwise: bool) {
     let pivot = app.doc.viewport().map(|v| v.selection_center()).unwrap_or_default();
     let deg = if clockwise { 90.0 } else { -90.0 };
+    match staged(app) {
+        Staged::Seated => {}
+        Staged::Waiting(p) if app.doc.viewport().is_some_and(|vp| vp.can_turn_waiting_part(p)) => {
+            let c = app.doc.session().turn_waiting_part(p, deg);
+            app.edited(c);
+            return;
+        }
+        _ => {
+            let sel = app.doc.session().selection();
+            return refuse_staged(app, &sel, StagedAsk::Turn);
+        }
+    }
     selection_edit(app, |s, sel| s.rotate(sel, bm::Vec3::new(0.0, 1.0, 0.0), deg, pivot, false));
 }
 

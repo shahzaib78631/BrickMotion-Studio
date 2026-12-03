@@ -28,6 +28,12 @@ pub fn handle(app: &mut BrickMotionApp, ctx: &egui::Context) {
         || crate::chrome::widgets::slider_active(ctx)
         || crate::chrome::transform::editing(ctx);
 
+    // Esc during a waiting-part floor drag puts the part back without saving.
+    if !typing && app.viewport.is_waiting_drag() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        app.viewport.cancel_waiting_drag(&mut app.doc);
+        return;
+    }
+
     // While placing a part, Tab, ⇧Tab, R, Return and Esc belong to the placement before the registry.
     if !typing && app.edit.placement.is_some() {
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {

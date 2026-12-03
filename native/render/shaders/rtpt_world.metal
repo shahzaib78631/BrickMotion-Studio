@@ -76,6 +76,7 @@ struct WrUniforms {
   uint4 flags;        // x: hasScene, y: hasHistory, z: hasAlphaMask, w: modeBits (b0:clay, b1:studioRig, b2:floor, b3:hasHdr)
   uint4 params;       // x: maxSamples, y: atrousStep | (passIdx << 16), z: instanceCount, w: unused
   uint4 outSize;      // x: displayW, y: displayH, z: taauActive, w: unused
+  float4 grade;       // x: contrast, y: saturation, z: curve (0 neutral, 1 ACES, 2 standard), w: unused
 };
 
 struct WrSharcAccum {
@@ -513,7 +514,7 @@ fragment WrGbufFragOut wrGbufOpaqueFragment(
 
   bool clay = (u.flags.w & 1u) != 0u;
   // Tangent-space normal mapping (supports RGB normal maps, BC5/DDNA 2-channel XY maps & KHR_texture_transform!).
-  if (!clay && (mFlags & 32u) != 0u) {
+  if (!clay && (mFlags & 32u) != 0u && (u.flags.w & 512u) == 0u) {  // bit 9: relief off
     constexpr sampler s(coord::normalized, filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
     float3 tRaw = float3(in.tangent.xyz) - n * dot(float3(in.tangent.xyz), n);
     if (dot(tRaw, tRaw) > 1e-8f) {
@@ -749,7 +750,7 @@ inline float wrShadow(float3 origin, float3 dir, float tMinInit, constant WrUnif
                       metal::raytracing::instance_acceleration_structure scene,
                       device const WrInstanceGpu* instances, device const uint* geomMeshes,
                       device const WrMeshGpu* meshes, device const WrMaterialGpu* materials, bool testAlphaCutout = true) {
-  if (u.flags.x == 0u) return 1.0f;
+  if (u.flags.x == 0u || (u.flags.w & 256u) != 0u) return 1.0f;  // no scene, or shadows off
   metal::raytracing::intersector<metal::raytracing::triangle_data, metal::raytracing::instancing> anyIsect;
   anyIsect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
   anyIsect.force_opacity(metal::raytracing::forced_opacity::opaque);
@@ -2872,8 +2873,9 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
 
   // 1. Smooth denoised indirect multi-bounce + ray-traced sky visibility!
   float4 ind = diffFilt.read(at);
-  float3 bounceRgb = max(ind.rgb, float3(0.0f));
+  float3 bounceRgb = ((u.flags.w & 64u) != 0u) ? float3(0.0f) : max(ind.rgb, float3(0.0f));  // bit 6: bounce off
   float skyVis = saturate(ind.a);
+  const bool noReflections = (u.flags.w & 128u) != 0u;
 
   // 2. Crisp full-res direct lighting modulated by 4-pass variance-guided edge-stopped Shadow A-Trous!
   float4 di = diIn.read(at);
@@ -2922,7 +2924,9 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
   float3 specOutCol = float3(0.0f);
   if (!clay) {
     float4 sp = specFilt.read(at);
-    if (sp.a >= 0.0f) {
+    if (noReflections) {
+      specOutCol = specAlbedo * directSpec;
+    } else if (sp.a >= 0.0f) {
       specOutCol = specAlbedo * (directSpec + max(sp.rgb, float3(0.0f)));
     } else {
       float3 rDir = reflect(-v, n);
@@ -3092,9 +3096,28 @@ kernel void wrResolveTaau(
   taaOut.write(float4(out, 0.5f), gid);
 }
 
-inline float3 wrToneMap(float3 hdr, float expScale, bool studioRig) {
+// Narkowicz 2015 fit of the ACES RRT+ODT.
+inline float3 wrAcesFitted(float3 x) {
+  x *= 0.6f;
+  return saturate((x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f));
+}
+
+// curve: 0 = the look's own curve (PBR-Neutral, or clip for the studio rig), 1 = ACES, 2 = clip.
+inline float3 wrToneMap(float3 hdr, float expScale, bool studioRig, uint curve = 0u) {
   float3 scaled = max(hdr, float3(0.0f)) * expScale;
+  if (curve == 1u) return wrAcesFitted(scaled);
+  if (curve == 2u) return saturate(scaled);
   return studioRig ? saturate(scaled) : wrPbrNeutral(scaled);
+}
+
+// Contrast about display mid-grey and saturation about luma, in gamma-2.2 display space.
+inline float3 wrGrade(float3 lin, float contrast, float saturation) {
+  if (abs(contrast - 1.0f) < 1e-4f && abs(saturation - 1.0f) < 1e-4f) return lin;
+  float3 d = pow(saturate(lin), float3(1.0f / 2.2f));
+  d = (d - 0.5f) * contrast + 0.5f;
+  float l = dot(d, float3(0.2126f, 0.7152f, 0.0722f));
+  d = mix(float3(l), d, saturation);
+  return pow(saturate(d), float3(2.2f));
 }
 
 fragment float4 wrPresentFragment(
@@ -3106,17 +3129,18 @@ fragment float4 wrPresentFragment(
   bool clay = (u.flags.w & 1u) != 0u;
   float expScale = clay ? min(u.sky.z, 1.05f) : u.sky.z;
   bool studioRig = (u.flags.w & 2u) != 0u;
-  float3 out = wrToneMap(resolved.read(at).rgb, expScale, studioRig);
+  uint curve = uint(round(u.grade.z));
+  float3 out = wrToneMap(resolved.read(at).rgb, expScale, studioRig, curve);
 
   // Instant-1SPP Sub-Pixel Morphological Edge AA (FXAA-Lite):
   // Active ONLY on Frame 1-2 (orbiting, live flight, 1-SPP shots), drops to 0.0 once Halton TAA settles >= 3 spp!
   if (u.size.w <= 2u && u.outSize.x > 4u && u.outSize.y > 4u) {
     int2 sizeI = int2(u.outSize.xy);
     int2 p = int2(at);
-    float3 cN = wrToneMap(resolved.read(uint2(clamp(p + int2(0, -1), int2(0), sizeI - 1))).rgb, expScale, studioRig);
-    float3 cS = wrToneMap(resolved.read(uint2(clamp(p + int2(0,  1), int2(0), sizeI - 1))).rgb, expScale, studioRig);
-    float3 cW = wrToneMap(resolved.read(uint2(clamp(p + int2(-1, 0), int2(0), sizeI - 1))).rgb, expScale, studioRig);
-    float3 cE = wrToneMap(resolved.read(uint2(clamp(p + int2( 1, 0), int2(0), sizeI - 1))).rgb, expScale, studioRig);
+    float3 cN = wrToneMap(resolved.read(uint2(clamp(p + int2(0, -1), int2(0), sizeI - 1))).rgb, expScale, studioRig, curve);
+    float3 cS = wrToneMap(resolved.read(uint2(clamp(p + int2(0,  1), int2(0), sizeI - 1))).rgb, expScale, studioRig, curve);
+    float3 cW = wrToneMap(resolved.read(uint2(clamp(p + int2(-1, 0), int2(0), sizeI - 1))).rgb, expScale, studioRig, curve);
+    float3 cE = wrToneMap(resolved.read(uint2(clamp(p + int2( 1, 0), int2(0), sizeI - 1))).rgb, expScale, studioRig, curve);
     float lC = rtptPerceptualLuma(out);
     float lN = rtptPerceptualLuma(cN), lS = rtptPerceptualLuma(cS);
     float lW = rtptPerceptualLuma(cW), lE = rtptPerceptualLuma(cE);
@@ -3124,10 +3148,10 @@ fragment float4 wrPresentFragment(
     float lMin = min(lC, min(min(lN, lS), min(lW, lE)));
     float lRange = lMax - lMin;
     if (lRange > max(0.055f, lMax * 0.11f)) {
-      float lNW = rtptPerceptualLuma(wrToneMap(resolved.read(uint2(clamp(p + int2(-1, -1), int2(0), sizeI - 1))).rgb, expScale, studioRig));
-      float lNE = rtptPerceptualLuma(wrToneMap(resolved.read(uint2(clamp(p + int2( 1, -1), int2(0), sizeI - 1))).rgb, expScale, studioRig));
-      float lSW = rtptPerceptualLuma(wrToneMap(resolved.read(uint2(clamp(p + int2(-1,  1), int2(0), sizeI - 1))).rgb, expScale, studioRig));
-      float lSE = rtptPerceptualLuma(wrToneMap(resolved.read(uint2(clamp(p + int2( 1,  1), int2(0), sizeI - 1))).rgb, expScale, studioRig));
+      float lNW = rtptPerceptualLuma(wrToneMap(resolved.read(uint2(clamp(p + int2(-1, -1), int2(0), sizeI - 1))).rgb, expScale, studioRig, curve));
+      float lNE = rtptPerceptualLuma(wrToneMap(resolved.read(uint2(clamp(p + int2( 1, -1), int2(0), sizeI - 1))).rgb, expScale, studioRig, curve));
+      float lSW = rtptPerceptualLuma(wrToneMap(resolved.read(uint2(clamp(p + int2(-1,  1), int2(0), sizeI - 1))).rgb, expScale, studioRig, curve));
+      float lSE = rtptPerceptualLuma(wrToneMap(resolved.read(uint2(clamp(p + int2( 1,  1), int2(0), sizeI - 1))).rgb, expScale, studioRig, curve));
       float2 dir;
       dir.x = -((lNW + lNE) - (lSW + lSE));
       dir.y =  ((lNW + lSW) - (lNE + lSE));
@@ -3137,10 +3161,10 @@ fragment float4 wrPresentFragment(
       constexpr sampler linS(coord::normalized, filter::linear, address::clamp_to_edge);
       float2 invSz = 1.0f / float2(u.outSize.xy);
       float2 uv = (float2(at) + 0.5f) * invSz;
-      float3 rgbA = 0.5f * (wrToneMap(resolved.sample(linS, uv + dir * (invSz * (1.0f / 3.0f - 0.5f))).rgb, expScale, studioRig) +
-                            wrToneMap(resolved.sample(linS, uv + dir * (invSz * (2.0f / 3.0f - 0.5f))).rgb, expScale, studioRig));
-      float3 rgbB = 0.5f * rgbA + 0.25f * (wrToneMap(resolved.sample(linS, uv - dir * (invSz * 0.5f)).rgb, expScale, studioRig) +
-                                           wrToneMap(resolved.sample(linS, uv + dir * (invSz * 0.5f)).rgb, expScale, studioRig));
+      float3 rgbA = 0.5f * (wrToneMap(resolved.sample(linS, uv + dir * (invSz * (1.0f / 3.0f - 0.5f))).rgb, expScale, studioRig, curve) +
+                            wrToneMap(resolved.sample(linS, uv + dir * (invSz * (2.0f / 3.0f - 0.5f))).rgb, expScale, studioRig, curve));
+      float3 rgbB = 0.5f * rgbA + 0.25f * (wrToneMap(resolved.sample(linS, uv - dir * (invSz * 0.5f)).rgb, expScale, studioRig, curve) +
+                                           wrToneMap(resolved.sample(linS, uv + dir * (invSz * 0.5f)).rgb, expScale, studioRig, curve));
       float lB = rtptPerceptualLuma(rgbB);
       float lMin9 = min(lMin, min(min(lNW, lNE), min(lSW, lSE)));
       float lMax9 = max(lMax, max(max(lNW, lNE), max(lSW, lSE)));
@@ -3149,5 +3173,5 @@ fragment float4 wrPresentFragment(
       out = mix(out, aa, aaBlend);
     }
   }
-  return float4(out, 1.0f);
+  return float4(wrGrade(out, u.grade.x, u.grade.y), 1.0f);
 }

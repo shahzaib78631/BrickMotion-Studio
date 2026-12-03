@@ -9,6 +9,7 @@
 #include <set>
 #include <utility>
 #include "bmapp/session.h"
+#include "commands.h"
 
 namespace bmapp {
 namespace {
@@ -211,6 +212,7 @@ StringList movieArguments(const MovieChoice& choice) {
   if (choice.source == MovieSource::Turntable) out.insert(out.end(), {"--duration", std::to_string(choice.turntableSeconds)});
   if (choice.standardPreview) out.push_back("--standard-preview");
   if (choice.source == MovieSource::Build && !choice.standardPreview && choice.snapAudio) out.push_back("--snap-audio");
+  if (choice.fullTrace) out.push_back("--full-trace");
   if (choice.camera == MovieCamera::Saved && !choice.sceneCameraId.empty())
     out.insert(out.end(), {"--scene-camera", choice.sceneCameraId});
   if (choice.camera == MovieCamera::Track) out.push_back("--camera-track");
@@ -262,12 +264,11 @@ StringList stillArguments(const StillChoice& choice, const RenderLook& look) {
   if (!look.smoothCurves) out.push_back("--no-smooth-curves");
   if (!look.roundedEdges) out.push_back("--no-rounded-edges");
   if (!look.softStudRoots) out.push_back("--no-soft-stud-roots");
-  for (const auto& scene : Session::scenes()) {
-    if (scene.id != look.scene) continue;
+  if (look.studLogos) out.push_back("--stud-logos");
+  if (const auto scene = sceneBackdrop(look.scene)) {
     auto byte = [](double v) { return std::to_string(static_cast<int>(std::lround(v * 255))); };
-    out.insert(out.end(), {"--background", byte(scene.background.x) + "," + byte(scene.background.y) + "," +
-                                               byte(scene.background.z)});
-    break;
+    out.insert(out.end(), {"--background", byte(scene->background.x) + "," + byte(scene->background.y) + "," +
+                                               byte(scene->background.z)});
   }
   return out;
 }

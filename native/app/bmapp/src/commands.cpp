@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <cstring>
@@ -2080,6 +2081,30 @@ const ScenePreset* scenePreset(const std::string& id) {
   return found == kScenes.end() ? nullptr : &*found;
 }
 
+std::optional<ScenePreset> sceneBackdrop(const std::string& id) {
+  if (const ScenePreset* preset = scenePreset(id)) return *preset;
+  if (id.size() != 7 || id[0] != '#') return std::nullopt;
+  int rgb[3];
+  for (int i = 0; i < 3; ++i) {
+    int value = 0;
+    for (char ch : id.substr(1 + 2 * i, 2)) {
+      const int digit = std::isdigit(static_cast<unsigned char>(ch)) ? ch - '0'
+          : (ch >= 'a' && ch <= 'f') ? ch - 'a' + 10 : (ch >= 'A' && ch <= 'F') ? ch - 'A' + 10 : -1;
+      if (digit < 0) return std::nullopt;
+      value = value * 16 + digit;
+    }
+    rgb[i] = value;
+  }
+  ScenePreset custom;
+  custom.id = id;
+  std::transform(custom.id.begin(), custom.id.end(), custom.id.begin(), [](unsigned char c) { return std::tolower(c); });
+  custom.label = "Custom colour";
+  custom.hint = "Your own backdrop colour, with a floor";
+  custom.background = bmapp::Vec3{rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0};
+  custom.floor = true;
+  return custom;
+}
+
 RenderLook renderLookOf(const Session::Impl& s) {
   RenderLook look;
   const Json& settings = settingsOf(s);
@@ -2088,13 +2113,19 @@ RenderLook renderLookOf(const Session::Impl& s) {
   const Json& native = fieldObject(fieldObject(settings, "native"), "look");
   if (const auto it = video.find("studioLook"); it != video.end() && it->is_string() && scenePreset(it->get<std::string>()))
     look.scene = it->get<std::string>();
+  // A custom backdrop lives in the native look (the web lists only its own scenes); a web scene
+  // chosen later wins.
+  else if (const auto bg = native.find("background"); bg != native.end() && bg->is_string())
+    if (const auto custom = sceneBackdrop(bg->get<std::string>()); custom && !scenePreset(custom->id)) look.scene = custom->id;
   if (const auto it = video.find("edgeLines"); it != video.end() && it->is_boolean()) look.edges = it->get<bool>();
   const Json& ao = fieldObject(materials, "ao");
   if (const auto it = ao.find("enabled"); it != ao.end() && it->is_boolean()) look.ambientOcclusion = it->get<bool>();
+  // Shared with the web (Materials › Studs), which turns the logo on when the key is missing.
+  if (const auto it = materials.find("studLogos"); it != materials.end() && it->is_boolean()) look.studLogos = it->get<bool>();
   // The web's floor kind: "none" has no floor, "auto" is the scene's own.
   const auto floor = materials.find("floor");
   const bool automatic = floor == materials.end() || !floor->is_string() || *floor == "auto";
-  if (automatic) look.floor = look.scene.empty() || scenePreset(look.scene)->floor;
+  if (automatic) look.floor = look.scene.empty() || sceneBackdrop(look.scene)->floor;
   else look.floor = *floor != "none";
   double samples = look.pathSamples;
   readNumber(video, "pathSamples", 8, 1024, samples);
@@ -2113,8 +2144,13 @@ RenderLook renderLookOf(const Session::Impl& s) {
   return look;
 }
 
-Changed setRenderLookCommand(Session::Impl& s, const RenderLook& look) {
-  if (!look.scene.empty() && !scenePreset(look.scene)) return refusal(s, "Choose one of the listed scenes.");
+Changed setRenderLookCommand(Session::Impl& s, const RenderLook& asked) {
+  RenderLook look = asked;
+  if (!look.scene.empty()) {
+    const auto backdrop = sceneBackdrop(look.scene);
+    if (!backdrop) return refusal(s, "Choose one of the listed scenes or a colour.");
+    look.scene = backdrop->id;
+  }
   if (look.pathSamples < 8 || look.pathSamples > 1024) return refusal(s, "Path tracing takes 8 to 1024 samples.");
   const RenderLook current = renderLookOf(s);
   const Json& before = settingsOf(s);
@@ -2122,8 +2158,11 @@ Changed setRenderLookCommand(Session::Impl& s, const RenderLook& look) {
   Json materials = fieldObject(video, "materials"), own = fieldObject(native, "look");
   // Only what changed is written, so a web project keeps every key it had.
   if (look.scene != current.scene) {
-    if (look.scene.empty()) video.erase("studioLook");
+    const bool custom = !look.scene.empty() && !scenePreset(look.scene);
+    if (look.scene.empty() || custom) video.erase("studioLook");
     else video["studioLook"] = look.scene;
+    if (custom) own["background"] = look.scene;
+    else own.erase("background");
   }
   if (look.edges != current.edges) video["edgeLines"] = look.edges;
   if (look.ambientOcclusion != current.ambientOcclusion) {
@@ -2134,9 +2173,10 @@ Changed setRenderLookCommand(Session::Impl& s, const RenderLook& look) {
     materials["ao"] = ao;
   }
   // A changed scene may bring its own floor; the floor is written only when it was asked for.
-  const bool sceneFloor = look.scene.empty() || scenePreset(look.scene)->floor;
+  const bool sceneFloor = look.scene.empty() || sceneBackdrop(look.scene)->floor;
   const bool floorAsked = look.floor != current.floor || (look.scene != current.scene && look.floor != sceneFloor);
   if (floorAsked) materials["floor"] = look.floor == sceneFloor ? "auto" : look.floor ? "shadow" : "none";
+  if (look.studLogos != current.studLogos) materials["studLogos"] = look.studLogos;
   if (look.pathSamples != current.pathSamples) video["pathSamples"] = look.pathSamples;
   if (look.shading != current.shading) own["shading"] = nameOf(kShadingNames, look.shading);
   const auto flag = [&](const char* key, bool wanted, bool had) { if (wanted != had) own[key] = wanted; };

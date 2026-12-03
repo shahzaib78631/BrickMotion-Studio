@@ -158,6 +158,8 @@ Changed seatPiecesCommand(Session::Impl& s, const std::vector<std::pair<uint32_t
 Changed resetPosesCommand(Session::Impl& s, const std::vector<std::pair<uint32_t, bm::Xform>>& poses);
 const ScenePresets& scenePresets();
 const ScenePreset* scenePreset(const std::string& id);
+/// A listed scene, or a custom backdrop written "#rrggbb" (with a floor); nullopt for anything else.
+std::optional<ScenePreset> sceneBackdrop(const std::string& id);
 RenderLook renderLookOf(const Session::Impl& s);
 Changed setRenderLookCommand(Session::Impl& s, const RenderLook& look);
 BuildSettings buildSettingsOf(const Session::Impl& s);

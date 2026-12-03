@@ -7,6 +7,7 @@
 #include <string>
 #include "bm/io.h"
 #include "bmr/device.h"
+#import "SidePanel.h"
 #import "ViewportView.h"
 
 namespace {
@@ -108,8 +109,23 @@ std::string describe(const bm::LoadReport& r) {
     _window.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
     _window.contentMinSize = NSMakeSize(320, 200);
     _view = [[ViewportView alloc] initWithFrame:NSMakeRect(0, 0, 1280, 800) session:_session.get()];
-    _window.contentView = _view;
-    _window.title = [_path.lastPathComponent stringByAppendingString:@" — BrickMotion New-Era RTPT"];
+    SidePanel* panel = [[SidePanel alloc] initWithViewport:_view];
+    NSView* content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 1280, 800)];
+    _view.translatesAutoresizingMaskIntoConstraints = NO;
+    [content addSubview:_view];
+    [content addSubview:panel];
+    [NSLayoutConstraint activateConstraints:@[
+      [_view.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+      [_view.topAnchor constraintEqualToAnchor:content.topAnchor],
+      [_view.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
+      [_view.trailingAnchor constraintEqualToAnchor:panel.leadingAnchor],
+      [panel.topAnchor constraintEqualToAnchor:content.topAnchor],
+      [panel.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
+      [panel.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+    ]];
+    _window.contentView = content;
+    _window.representedURL = [NSURL fileURLWithPath:_path];
+    _window.title = _path.lastPathComponent;
     [_window center];
     [_window makeKeyAndOrderFront:nil];
     [NSApp activate];

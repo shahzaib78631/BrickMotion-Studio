@@ -363,6 +363,31 @@ fn movie_screenshot() {
     image.save(std::env::var("MOVIE_SHOT").unwrap_or("/tmp/movie.png".into())).unwrap();
 }
 
+/// The Tracing row (Half / Full) of a Real-Time Path Traced project at 4K: MOVIE_PROJECT names the project.
+#[test]
+#[ignore = "writes a screenshot for review"]
+fn movie_tracing_screenshot() {
+    let project = std::env::var("MOVIE_PROJECT").unwrap_or(HELI.into());
+    let mut h = Harness::builder().with_size([1440.0, 900.0]).build_eframe(move |cc| {
+        let mut app = BrickMotionApp::new_for_test_cc(cc, Some(project.into()));
+        app.wait_loaded();
+        app.dialogs_off();
+        app.prefs.auto_plan = false;
+        app
+    });
+    h.run_steps(3);
+    assert!(run(h.state_mut(), "output.export_movie"));
+    h.run_steps(3);
+    h.state_mut().movie.resolution = bm::export::MovieResolution::Large;
+    h.run_steps(10);
+    if std::env::var("MOVIE_OPEN").is_ok() {
+        h.get_by_label("Tracing").click();
+        h.run_steps(5);
+    }
+    let image = h.render().expect("render");
+    image.save(std::env::var("MOVIE_SHOT").unwrap_or("/tmp/movie.png".into())).unwrap();
+}
+
 // ---- Export Still (Task 9) ----
 
 use bm::export::{still_arguments, still_summary};

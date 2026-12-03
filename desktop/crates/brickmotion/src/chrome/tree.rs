@@ -166,12 +166,14 @@ fn focus_path(app: &BrickMotionApp, i: usize) -> Vec<String> {
     path
 }
 
-/// What a submodel row's menu asked for, done after the tree is drawn.
+/// What a tree row's menu asked for, done after the tree is drawn.
 enum RowAction {
     /// Play the build of the row at this index.
     Play(usize),
     /// Lay out the parts of the row at this index.
     LayOut(usize),
+    /// Return from a laid-out preview back to the assembled model.
+    ShowAssembled,
     Rename(String),
     ImportInto(String),
     Delete(String),
@@ -190,8 +192,9 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
     let mut clicked: Option<(usize, egui::Modifiers)> = None;
     let mut dbl_clicked: Option<usize> = None;
     let mut toggled: Option<usize> = None;
-    let mut exported: Option<(crate::FileExport, String)> = None;
+    let mut exported: Option<(crate::FileExport, Option<String>)> = None;
     let mut video: Option<String> = None;
+    let mut export_main_video = false;
     let mut row_action: Option<RowAction> = None;
     let content_h = (lines as f32 * ROW_H).max(ROW_H);
     let scroll_h = if pinned_h { body_h } else { content_h.min(body_h) };
@@ -251,12 +254,16 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
             let text_rect = Rect::from_min_max(pos2(x + 38.0, rect.top()), pos2(right, rect.bottom()));
             let galley = ui.painter().layout(row.name.clone(), FontId::proportional(12.5), if dim { t.text3 } else { t.text1 }, f32::INFINITY);
             ui.painter().with_clip_rect(text_rect).galley(pos2(text_rect.left(), y - galley.size().y / 2.0), galley, t.text1);
-            if resp.double_clicked() && !row.def.is_empty() && !row.unused {
+            let in_submodel = !app.doc.session().focus_path().is_empty();
+            let is_root = row.def.is_empty() && row.depth == 0 && !row.unused;
+            if resp.double_clicked() && !row.unused && (!row.def.is_empty() || (is_root && in_submodel)) {
                 dbl_clicked = Some(i);
             } else if resp.clicked() {
                 clicked = Some((i, ui.input(|inp| inp.modifiers)));
             }
             let def = row.def.clone();
+            let playable = row.pieces > 0 && !row.unused;
+            let has_parts = row.pieces > 0;
             if !def.is_empty() {
                 resp.context_menu(|ui| {
                     use super::menu;
@@ -264,7 +271,6 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
                     if menu::item(ui, &t, Some(Icon::Layers), "Open", None, !row.unused) {
                         dbl_clicked = Some(i);
                     }
-                    let playable = row.pieces > 0 && !row.unused;
                     if menu::item(ui, &t, Some(Icon::Play), "Play Its Build", None, playable) {
                         row_action = Some(RowAction::Play(i));
                     }
@@ -278,16 +284,15 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
                     if menu::item(ui, &t, Some(Icon::Import), "Import Model Into…", None, true) {
                         row_action = Some(RowAction::ImportInto(def.clone()));
                     }
-                    let has_parts = row.pieces > 0;
                     menu::submenu(ui, &t, Some(Icon::Up), "Export", |ui| {
                         if menu::item(ui, &t, Some(Icon::Vid), "Video…", None, has_parts) {
                             video = Some(row.id.clone());
                         }
                         if menu::item(ui, &t, Some(Icon::File), "Project…", None, has_parts) {
-                            exported = Some((crate::FileExport::SubmodelProject, def.clone()));
+                            exported = Some((crate::FileExport::SubmodelProject, Some(def.clone())));
                         }
                         if menu::item(ui, &t, Some(Icon::Up), "LDraw…", None, has_parts) {
-                            exported = Some((crate::FileExport::SubmodelLdraw, def.clone()));
+                            exported = Some((crate::FileExport::SubmodelLdraw, Some(def.clone())));
                         }
                     });
                     menu::separator(ui, &t);
@@ -299,14 +304,42 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
                         row_action = Some(RowAction::Delete(def.clone()));
                     }
                 });
+            } else if is_root {
+                let laid_out = app.transport.step_preview.is_some() && !in_submodel;
+                resp.context_menu(|ui| {
+                    use super::menu;
+                    menu::prepare(ui);
+                    if in_submodel && menu::item(ui, &t, Some(Icon::Brick), "Open", None, true) {
+                        dbl_clicked = Some(i);
+                    }
+                    if menu::item(ui, &t, Some(Icon::Play), "Play Its Build", None, playable) {
+                        row_action = Some(RowAction::Play(i));
+                    }
+                    if menu::item(ui, &t, Some(Icon::Stage), "Lay Out Its Parts", None, playable) {
+                        row_action = Some(RowAction::LayOut(i));
+                    }
+                    if laid_out && menu::item(ui, &t, Some(Icon::Eye), "Show Assembled", None, true) {
+                        row_action = Some(RowAction::ShowAssembled);
+                    }
+                    menu::separator(ui, &t);
+                    if menu::item(ui, &t, Some(Icon::Import), "Import Model Into…", None, true) {
+                        row_action = Some(RowAction::ImportInto(String::new()));
+                    }
+                    menu::submenu(ui, &t, Some(Icon::Up), "Export", |ui| {
+                        if menu::item(ui, &t, Some(Icon::Vid), "Video…", None, has_parts) {
+                            export_main_video = true;
+                        }
+                        if menu::item(ui, &t, Some(Icon::Up), "LDraw…", None, has_parts) {
+                            exported = Some((crate::FileExport::Ldraw, None));
+                        }
+                    });
+                });
             }
         }
     });
     if let Some(i) = dbl_clicked {
         let path = focus_path(app, i);
-        if !path.is_empty() {
-            app.focus_submodel(&path);
-        }
+        app.focus_submodel(&path);
     } else if let Some(i) = toggled {
         let id = app.tree.rows[i].id.clone();
         if !app.tree.open.remove(&id) {
@@ -316,7 +349,9 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
         let pieces = app.tree.pieces_of(app.doc.session(), i).to_vec();
         app.doc.session().select(&pieces, mode(m));
     }
-    if let Some(id) = video {
+    if export_main_video {
+        super::export_movie::open(app, Vec::new());
+    } else if let Some(id) = video {
         let selected = selected_submodel_rows(app, &selection);
         // Swift: the selected rows when the clicked row is one of them, else just that row.
         let ids = if selected.contains(&id) { selected } else { vec![id] };
@@ -326,7 +361,7 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
         }
     }
     if let Some((kind, def)) = exported {
-        app.export_bytes(kind, Some(&def));
+        app.export_bytes(kind, def.as_deref());
     }
     match row_action {
         Some(RowAction::Play(i)) => {
@@ -336,6 +371,16 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
         Some(RowAction::LayOut(i)) => {
             let path = focus_path(app, i);
             app.lay_out_submodel(&path);
+        }
+        Some(RowAction::ShowAssembled) => {
+            if let Some(vp) = app.doc.viewport() {
+                app.transport.rest(vp);
+                vp.set_orthographic(false);
+                vp.fit_all();
+            } else {
+                app.transport.focused_step = None;
+                app.transport.step_preview = None;
+            }
         }
         Some(RowAction::Rename(def)) => {
             app.naming = Some(super::naming::Naming::new(super::naming::NameFor::Rename(def.clone()), def, Vec::new()));

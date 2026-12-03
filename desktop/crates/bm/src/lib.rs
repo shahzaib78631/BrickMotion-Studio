@@ -28,7 +28,7 @@ pub use geom::{Arrow, BRICK, Camera, Mat3, PLATE, Pose, STUD, Vec2, Vec3, arrow_
 pub use outline::{Changed, ColorInfo, OutlineRow, PieceInfo, Snapshot};
 pub use session::{OpenInfo, SelectMode, Session};
 pub use submodels::ModelImport;
-pub use viewport::{Frame, ViewPreset, Viewport};
+pub use viewport::{Frame, ViewPreset, Viewport, WaitingBlock};
 
 /// Copies an engine string and frees it.
 pub(crate) fn take_string(s: sys::BmString) -> String {

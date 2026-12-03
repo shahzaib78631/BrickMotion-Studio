@@ -53,6 +53,8 @@ struct MovieChoice {
   MovieCamera camera = MovieCamera::Director;
   std::string sceneCameraId;
   bool snapAudio = false, standardPreview = false;
+  /// Real-time path traced over 2.2M px: trace every pixel rather than about half size and upscale.
+  bool fullTrace = false;
   ViewAngles angles;
   StringList modelPath;
   std::string logo;  ///< "" draws none

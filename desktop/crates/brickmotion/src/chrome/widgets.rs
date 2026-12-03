@@ -317,6 +317,7 @@ pub fn switch_row(ui: &mut Ui, t: &Theme, label: &str, on: &mut bool, enabled: b
 struct SliderState {
     dragging: bool,
     start_value: f64,
+    drag_value: f64,
     editing: bool,
     draft: String,
     focus_requested: bool,
@@ -403,7 +404,6 @@ pub fn slider_row_with(
             vec2(ui.available_width(), PILL_H),
             if enabled { Sense::click_and_drag() } else { Sense::hover() },
         );
-        resp.widget_info(|| WidgetInfo::slider(enabled, *value, label));
         let span = (*range.end() - *range.start()).max(1e-9);
         let pos_to_val = |x: f32| -> f64 {
             let frac = ((x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0) as f64;
@@ -411,17 +411,21 @@ pub fn slider_row_with(
         };
 
         // The value (and its reset) on the right, over the bar: clicks there are the value's.
-        let text = format_val(*value);
-        let vfg = if enabled && !look.inherited { t.text1 } else { t.text3 };
-        let g = ui.painter().layout_no_wrap(text.clone(), FontId::proportional(12.5), vfg);
         let reset_w = if look.reset.is_some() { 22.0 } else { 0.0 };
+        let value_right = rect.right() - 10.0 - reset_w;
+        let hit_text = format_val(*value);
+        let hit_vfg = if enabled && !look.inherited { t.text1 } else { t.text3 };
+        let hit_w = ui.painter().layout_no_wrap(hit_text.clone(), FontId::proportional(12.5), hit_vfg).size().x;
         let value_rect = Rect::from_min_max(
-            pos2(rect.right() - 10.0 - reset_w - g.size().x - 8.0, rect.top() + 7.0),
-            pos2(rect.right() - 10.0 - reset_w, rect.bottom() - 7.0),
+            pos2(value_right - hit_w - 8.0, rect.top() + 7.0),
+            pos2(value_right, rect.bottom() - 7.0),
         );
         let reset_rect = Rect::from_center_size(pos2(rect.right() - 10.0 - 9.0, rect.center().y), vec2(18.0, 18.0));
         let pointer = ui.input(|i| i.pointer.interact_pos());
-        let on_value = pointer.is_some_and(|p| value_rect.contains(p) || (reset_w > 0.0 && reset_rect.contains(p)));
+        let on_reset = reset_w > 0.0 && pointer.is_some_and(|p| reset_rect.contains(p));
+        let on_value = pointer.is_some_and(|p| value_rect.contains(p)) || on_reset;
+        let mut vresp_opt: Option<Response> = None;
+        let mut reset_down = false;
 
         if st.editing {
             let edit_right = rect.right() - 6.0 - reset_w;
@@ -461,24 +465,21 @@ pub fn slider_row_with(
             }
         } else {
             let vresp = ui.interact(value_rect, state_id.with("value"), if enabled { Sense::click() } else { Sense::hover() });
-            vresp.widget_info(|| {
-                let mut info = WidgetInfo::labeled(egui::Role::Button, enabled, format!("{label} value"));
-                info.current_text_value = Some(text.clone());
-                info
-            });
-            if enabled && vresp.double_clicked() {
+            if enabled && !st.dragging && vresp.double_clicked() {
                 st.editing = true;
                 st.dragging = false;
                 st.start_value = *value;
-                st.draft = text.trim_start_matches("Inherit · ").to_owned();
+                st.draft = hit_text.trim_start_matches("Inherit · ").to_owned();
                 st.focus_requested = true;
             }
+            vresp_opt = Some(vresp);
             if let Some(reset) = &look.reset {
                 let rresp = ui
                     .interact(reset_rect, state_id.with("reset"), if enabled { Sense::click() } else { Sense::hover() })
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
                 rresp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, reset.as_str()));
-                if enabled && rresp.on_hover_text(reset.as_str()).clicked() {
+                reset_down = rresp.is_pointer_button_down_on();
+                if enabled && !st.dragging && rresp.on_hover_text(reset.as_str()).clicked() {
                     reset_clicked = true;
                 }
             }
@@ -491,12 +492,14 @@ pub fn slider_row_with(
             }
             if st.cancelled {
                 // The press that was cancelled with Esc: no new drag, no click commit.
-            } else if !st.dragging && (resp.drag_started() || (resp.is_pointer_button_down_on() && !on_value)) {
+            } else if !st.dragging
+                && ((resp.drag_started_by(egui::PointerButton::Primary) && !on_reset && !reset_down)
+                    || (pointer_down && resp.is_pointer_button_down_on() && !on_value))
+            {
                 st.dragging = true;
                 st.start_value = *value;
-                if let Some(p) = pointer {
-                    *value = pos_to_val(p.x);
-                }
+                st.drag_value = pointer.map_or(*value, |p| pos_to_val(p.x));
+                *value = st.drag_value;
                 event = SliderEvent::Changing;
             } else if st.dragging {
                 if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
@@ -506,13 +509,15 @@ pub fn slider_row_with(
                     event = SliderEvent::None;
                 } else if pointer_down {
                     if let Some(p) = pointer {
-                        *value = pos_to_val(p.x);
+                        st.drag_value = pos_to_val(p.x);
                     }
+                    *value = st.drag_value;
                     event = SliderEvent::Changing;
                 } else {
                     if let Some(p) = pointer {
-                        *value = pos_to_val(p.x);
+                        st.drag_value = pos_to_val(p.x);
                     }
+                    *value = st.drag_value;
                     st.dragging = false;
                     event = SliderEvent::Committed(*value);
                 }
@@ -526,6 +531,25 @@ pub fn slider_row_with(
             if st.dragging || (resp.hovered() && !on_value) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
             }
+        }
+
+        // Format and report the live value AFTER interaction so the displayed text and
+        // accessibility value always reflect the current drag, click, or edit on this frame.
+        let raw_text = format_val(*value);
+        let text = if st.dragging && look.inherited {
+            raw_text.trim_start_matches("Inherit · ").to_owned()
+        } else {
+            raw_text
+        };
+        let vfg = if enabled && (!look.inherited || st.dragging) { t.text1 } else { t.text3 };
+        let g = ui.painter().layout_no_wrap(text.clone(), FontId::proportional(12.5), vfg);
+        resp.widget_info(|| WidgetInfo::slider(enabled, *value, label));
+        if let Some(vresp) = vresp_opt {
+            vresp.widget_info(|| {
+                let mut info = WidgetInfo::labeled(egui::Role::Button, enabled, format!("{label} value"));
+                info.current_text_value = Some(text.clone());
+                info
+            });
         }
 
         // Paint: bar, fill, value mark, label, value.
@@ -560,10 +584,12 @@ pub fn slider_row_with(
         }
         // Smooth indicator bar inside the fill edge with zero jump across small values.
         let mark_x = (rect.left() + fill_w - 6.0).clamp(rect.left() + 6.0, rect.right() - 7.0);
-        let mark = if !enabled || look.inherited {
+        let mark = if !enabled {
             t.ink(120)
         } else if st.dragging {
             t.knob
+        } else if look.inherited {
+            t.ink(120)
         } else {
             t.text1
         };
@@ -571,7 +597,7 @@ pub fn slider_row_with(
         let lfg = if enabled { t.text1 } else { t.text3 };
         p.text(pos2(rect.left() + 13.0, rect.center().y), egui::Align2::LEFT_CENTER, label, FontId::proportional(12.5), lfg);
         if !st.editing {
-            p.galley(pos2(value_rect.right() - 4.0 - g.size().x, rect.center().y - g.size().y / 2.0), g, vfg);
+            p.galley(pos2(value_right - 4.0 - g.size().x, rect.center().y - g.size().y / 2.0), g, vfg);
             if look.reset.is_some() {
                 icons::paint(ui, Icon::Undo, reset_rect.shrink(3.0), 12.0, t.text3);
             }
@@ -637,7 +663,7 @@ mod tests {
     use super::*;
     use egui::{Event, PointerButton};
     use egui_kittest::Harness;
-    use egui_kittest::kittest::Queryable;
+    use egui_kittest::kittest::{NodeT, Queryable};
 
     struct State {
         value: f64,
@@ -701,6 +727,77 @@ mod tests {
         assert_eq!(h.state().commits.len(), 1, "expected exactly 1 commit on release");
         assert!((h.state().commits[0] - 0.8).abs() <= 0.06, "got {}", h.state().commits[0]);
         assert!((h.state().value - h.state().commits[0]).abs() < 1e-9);
+    }
+
+    #[test]
+    fn drag_updates_displayed_value_live_even_when_caller_commits_on_release() {
+        // Mirrors commit-on-release callers (Look Samples, Build Motion) that pass a fresh
+        // local copy of the committed value each frame and only save on SliderEvent::Committed.
+        struct CommitOnly {
+            committed: f64,
+            commits: Vec<f64>,
+        }
+        let mut h = Harness::builder().with_size([360.0, 120.0]).build_ui_state(
+            |ui, st: &mut CommitOnly| {
+                let t = Theme::DARK;
+                ui.set_width(320.0);
+                inset_group(ui, |ui| {
+                    let mut v = st.committed;
+                    if let SliderEvent::Committed(next) = slider_row(
+                        ui,
+                        &t,
+                        "commit-only-slider",
+                        "Samples",
+                        &mut v,
+                        0.0..=100.0,
+                        1.0,
+                        |x| format!("{}", x.round() as i64),
+                        parse_number,
+                        true,
+                    ) {
+                        st.committed = next;
+                        st.commits.push(next);
+                    }
+                });
+            },
+            CommitOnly { committed: 10.0, commits: Vec::new() },
+        );
+        h.run_steps(2);
+
+        let rect = h.get_by_role_and_label(egui::accesskit::Role::Slider, "Samples").rect();
+        let p_mid = pos2(rect.left() + rect.width() * 0.5, rect.center().y);
+        let p_end = pos2(rect.left() + rect.width() * 0.85, rect.center().y);
+
+        // Press at 50%: displayed value text and slider value must update on the very first frame.
+        h.event(Event::PointerMoved(p_mid));
+        h.event(Event::PointerButton { pos: p_mid, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+        h.step();
+        assert!(h.state().commits.is_empty(), "must not commit on press");
+        let mid_text = h.get_by_role_and_label(egui::accesskit::Role::Button, "Samples value").accesskit_node().value();
+        let mid_num = h.get_by_role_and_label(egui::accesskit::Role::Slider, "Samples").accesskit_node().numeric_value().unwrap();
+        assert!((mid_num - 50.0).abs() <= 2.0, "expected ~50 mid-drag, got {mid_num}");
+        assert_eq!(mid_text.as_deref(), Some(format!("{}", mid_num.round() as i64).as_str()));
+
+        // Move to 85%: displayed value text must follow live before release.
+        h.event(Event::PointerMoved(p_end));
+        h.step();
+        assert!(h.state().commits.is_empty(), "must not commit mid-drag");
+        let end_text = h.get_by_role_and_label(egui::accesskit::Role::Button, "Samples value").accesskit_node().value();
+        let end_num = h.get_by_role_and_label(egui::accesskit::Role::Slider, "Samples").accesskit_node().numeric_value().unwrap();
+        assert!((end_num - 85.0).abs() <= 2.0, "expected ~85 mid-drag, got {end_num}");
+        assert_eq!(end_text.as_deref(), Some(format!("{}", end_num.round() as i64).as_str()));
+
+        // PointerGone mid-drag must preserve the dragged value rather than snapping back to 10.
+        h.event(Event::PointerGone);
+        h.step();
+        let kept_num = h.get_by_role_and_label(egui::accesskit::Role::Slider, "Samples").accesskit_node().numeric_value().unwrap();
+        assert!((kept_num - end_num).abs() < 1e-6, "PointerGone snapped slider back: {kept_num}");
+
+        // Release commits once with the dragged value.
+        h.event(Event::PointerButton { pos: p_end, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+        h.step();
+        assert_eq!(h.state().commits.len(), 1);
+        assert!((h.state().committed - end_num).abs() <= 2.0);
     }
 
     fn double_click(h: &mut Harness<'static, State>, p: egui::Pos2) {

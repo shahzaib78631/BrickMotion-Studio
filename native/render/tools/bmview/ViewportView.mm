@@ -7,6 +7,7 @@
 #include "bm/plan/timeline.h"
 #include "bmr/camera.h"
 #include "bmr/device.h"
+#include "bmr/image.h"
 #include "bmr/tolerances.h"
 
 namespace {
@@ -16,6 +17,40 @@ constexpr double kReadoutSeconds = 0.25;
 }  // namespace
 
 @interface ViewportView () <CAMetalDisplayLinkDelegate>
+@end
+
+/// Dims what falls outside the output frame; lets every click through to the viewport.
+@interface BmCropOverlay : NSView
+@property(nonatomic) double aspect;  // output width / height; 0: nothing drawn
+@end
+
+@implementation BmCropOverlay
+- (NSView*)hitTest:(NSPoint)point { return nil; }
+- (BOOL)isOpaque { return NO; }
+- (NSRect)frameRect {
+  const NSRect b = self.bounds;
+  if (_aspect <= 0 || b.size.width <= 0 || b.size.height <= 0) return b;
+  const double viewAspect = b.size.width / b.size.height;
+  if (_aspect <= viewAspect) {
+    const double w = b.size.height * _aspect;
+    return NSMakeRect(NSMidX(b) - w / 2, b.origin.y, w, b.size.height);
+  }
+  const double h = b.size.width / _aspect;
+  return NSMakeRect(b.origin.x, NSMidY(b) - h / 2, b.size.width, h);
+}
+- (void)drawRect:(NSRect)dirty {
+  if (_aspect <= 0) return;
+  const NSRect f = NSInsetRect([self frameRect], 0.5, 0.5);
+  NSBezierPath* outside = [NSBezierPath bezierPathWithRect:self.bounds];
+  [outside appendBezierPathWithRect:f];
+  outside.windingRule = NSWindingRuleEvenOdd;
+  [[NSColor colorWithWhite:0 alpha:0.28] setFill];
+  [outside fill];
+  NSBezierPath* edge = [NSBezierPath bezierPathWithRect:f];
+  edge.lineWidth = 1;
+  [[NSColor colorWithWhite:1 alpha:0.7] setStroke];
+  [edge stroke];
+}
 @end
 
 @implementation ViewportView {
@@ -47,6 +82,11 @@ constexpr double kReadoutSeconds = 0.25;
   uint32_t _wKeys;  // bit 0:W, 1:S, 2:A, 3:D, 4:E/2(up), 5:Q/1(down), 6:Shift
   CFTimeInterval _wLastTick;
   double _wSunAzimuth, _wSunElevation;
+  bool _autoRotate;
+  CFTimeInterval _rotateTick;
+  bool _dof;
+  double _aperture, _focus;  // 0..1 share of the largest blur; -1..1 from the target toward near/far
+  BmCropOverlay* _crop;
 
   // The readout's running sums since it last showed them.
   double _cpuSum, _gpuSum;
@@ -91,6 +131,9 @@ constexpr double kReadoutSeconds = 0.25;
     [_readout.topAnchor constraintEqualToAnchor:self.topAnchor constant:10],
   ]];
   if (session->isWorld) {
+    _crop = [[BmCropOverlay alloc] initWithFrame:self.bounds];
+    _crop.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [self addSubview:_crop positioned:NSWindowBelow relativeTo:_readout];
     const float* s = session->worldOptions.sunDir;
     const double slen = std::max(1e-6, std::sqrt(double(s[0]) * s[0] + double(s[1]) * s[1] + double(s[2]) * s[2]));
     _wSunElevation = std::asin(std::clamp(double(s[1]) / slen, -0.95, 0.95));
@@ -232,13 +275,18 @@ constexpr double kReadoutSeconds = 0.25;
 - (void)metalDisplayLink:(CAMetalDisplayLink*)link needsUpdate:(CAMetalDisplayLinkUpdate*)update {
   if (_session->isWorld) {
     [self tickWorldKeys];
-    if (!_dirty && (_wKeys & 0x3Fu) == 0u) {
+    if (_autoRotate && !_wFreeFly) {
+      const CFTimeInterval now = CACurrentMediaTime();
+      [self orbitWorldBy:-0.35 * std::clamp(now - _rotateTick, 0.0, 0.1) pitch:0];
+      _rotateTick = now;
+    }
+    if (!_dirty && (_wKeys & 0x3Fu) == 0u && !_autoRotate) {
       link.paused = YES;
       return;
     }
     bmr::WorldRenderer& w = *_session->world;
-    const bmr::FrameStats s = w.draw([self worldCamera], _session->worldOptions, (__bridge void*)update.drawable);
-    _dirty = ((_wKeys & 0x3Fu) != 0u) || s.settling || (!s.submitted && _width > 0 && _height > 0);
+    const bmr::FrameStats s = w.draw([self worldCamera], [self frameOptions], (__bridge void*)update.drawable);
+    _dirty = ((_wKeys & 0x3Fu) != 0u) || _autoRotate || s.settling || (!s.submitted && _width > 0 && _height > 0);
     if (s.submitted) {
       _lastStats = s;
       _cpuSum += s.cpuMs, _gpuSum += w.lastGpuMs(), _framesSummed++;
@@ -428,6 +476,109 @@ constexpr double kReadoutSeconds = 0.25;
   [self moved];
 }
 
+// ---- 3D scene settings ----
+
+- (void)orbitWorldBy:(double)yaw pitch:(double)pitch {
+  _wYaw += yaw;
+  _wPitch = std::clamp(_wPitch + pitch, -1.48, 1.48);
+  const double cp = std::cos(_wPitch);
+  const bm::Vec3 fwd{cp * std::sin(_wYaw), std::sin(_wPitch), cp * std::cos(_wYaw)};
+  _wEye = _wTarget - fwd * _wDist;
+  [self moved];
+}
+
+- (bmr::WorldFrameOptions&)worldOptions { return _session->worldOptions; }
+
+/// The session's options with the lens filled in from the depth-of-field settings.
+- (bmr::WorldFrameOptions)frameOptions {
+  bmr::WorldFrameOptions o = _session->worldOptions;
+  if (_dof && _aperture > 0 && !_wFreeFly) {
+    const bm::Box& b = _session->world->bounds();
+    const double diag = b.empty() ? 1.0 : std::max(1e-3, bm::length(b.max - b.min));
+    // Squared so the low end of the slider is fine-grained; at 1 the lens spans 6% of the model.
+    o.lensRadius = static_cast<float>(_aperture * _aperture * 0.06 * diag);
+    o.focusDistance = static_cast<float>(std::max(_wDist * 0.05, _wDist + _focus * diag * 0.5));
+  } else {
+    o.lensRadius = 0, o.focusDistance = 0;
+  }
+  return o;
+}
+
+- (void)setDepthOfField:(BOOL)on aperture:(double)aperture focus:(double)focus {
+  _dof = on, _aperture = std::clamp(aperture, 0.0, 1.0), _focus = std::clamp(focus, -1.0, 1.0);
+  [self changed];
+}
+
+- (void)worldOptionsChanged {
+  if (_session->world) _session->world->resetHistory();
+  [self changed];
+}
+
+- (void)setViewPreset:(BmViewPreset)preset {
+  if (!_session->isWorld) return;
+  _wFreeFly = false;
+  // fwd is the direction the camera looks: Front looks down -Z at the +Z face.
+  switch (preset) {
+    case BmViewPreset::Front: _wYaw = M_PI, _wPitch = 0; break;
+    case BmViewPreset::Back: _wYaw = 0, _wPitch = 0; break;
+    case BmViewPreset::Side: _wYaw = -M_PI / 2, _wPitch = 0; break;
+    case BmViewPreset::Top: _wYaw = M_PI, _wPitch = -1.48; break;
+  }
+  [self orbitWorldBy:0 pitch:0];
+}
+
+- (double)focalLengthMm { return 12.0 / std::tan(_wFovDeg * M_PI / 360.0); }
+
+- (void)setFocalLengthMm:(double)mm {
+  if (!_session->isWorld || mm <= 0) return;
+  const double oldTan = std::tan(_wFovDeg * M_PI / 360.0);
+  _wFovDeg = 2.0 * std::atan(12.0 / mm) * 180.0 / M_PI;
+  const double newTan = std::tan(_wFovDeg * M_PI / 360.0);
+  if (!_wFreeFly) {
+    _wDist = std::max(1e-3, _wDist * oldTan / newTan);
+    _wEye = _wTarget - bm::normalized(_wTarget - _wEye) * _wDist;
+  }
+  [self moved];
+}
+
+- (void)setAutoRotate:(BOOL)on {
+  _autoRotate = on;
+  _rotateTick = CACurrentMediaTime();
+  [self changed];
+}
+
+- (void)setCropAspect:(double)aspect {
+  _crop.aspect = aspect;
+  _crop.needsDisplay = YES;
+}
+
+- (BOOL)renderPngTo:(NSURL*)url width:(int)width height:(int)height samples:(int)samples {
+  if (!_session->isWorld || width < 16 || height < 16) return NO;
+  bmr::WorldRenderer& w = *_session->world;
+  _link.paused = YES;
+  // Same vertical field as the viewport when the output is narrower; when it is wider, the same
+  // horizontal field, so the picture is what the crop guide frames.
+  bmr::Camera c = [self worldCamera];
+  const double outAspect = double(width) / height;
+  if (outAspect > self.aspect) c.fovY = 2.0 * std::atan(std::tan(c.fovY / 2) * self.aspect / outAspect);
+  c.aspect = outAspect;
+  bmr::WorldFrameOptions o = [self frameOptions];
+  o.renderScale = 1.0f;
+  o.maxSamples = std::max(1, samples);
+  w.resize(width, height);
+  w.resetHistory();
+  for (int i = 0; i < o.maxSamples + 4; i++) {
+    const bmr::FrameStats s = w.draw(c, o, nullptr);
+    if (i >= 8 && !s.settling) break;
+  }
+  const bmr::Image image = w.readback();
+  const bool ok = bmr::writePng(image, url.fileSystemRepresentation);
+  w.resize(_width, _height);
+  w.resetHistory();
+  [self changed];
+  return ok;
+}
+
 // ---- the mouse ----
 
 - (void)mouseDown:(NSEvent*)event {
@@ -449,11 +600,8 @@ constexpr double kReadoutSeconds = 0.25;
       const bm::Vec3 fwd{cp * std::sin(_wYaw), std::sin(_wPitch), cp * std::cos(_wYaw)};
       _wTarget = _wEye + fwd * _wDist;
     } else {
-      _wYaw -= dx * 0.007;
-      _wPitch = std::clamp(_wPitch - dy * 0.007, -1.48, 1.48);
-      const double cp = std::cos(_wPitch);
-      const bm::Vec3 fwd{cp * std::sin(_wYaw), std::sin(_wPitch), cp * std::cos(_wYaw)};
-      _wEye = _wTarget - fwd * _wDist;
+      [self orbitWorldBy:-dx * 0.007 pitch:-dy * 0.007];
+      return;
     }
     [self moved];
     return;

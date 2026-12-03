@@ -64,7 +64,7 @@ target_link_libraries(bmexport PRIVATE bmrender bmtools_common bmsound bmmovie b
 target_compile_definitions(bmexport PRIVATE BM_WEB_SNAPS="${CMAKE_SOURCE_DIR}/../public/sounds/snaps")
 
 # bmview: a window on the viewport.
-add_executable(bmview MACOSX_BUNDLE tools/bmview/main.mm tools/bmview/AppDelegate.mm tools/bmview/ViewportView.mm)
+add_executable(bmview MACOSX_BUNDLE tools/bmview/main.mm tools/bmview/AppDelegate.mm tools/bmview/ViewportView.mm tools/bmview/SidePanel.mm)
 set_target_properties(bmview PROPERTIES MACOSX_BUNDLE_BUNDLE_NAME bmview MACOSX_BUNDLE_GUI_IDENTIFIER com.brickmotion.bmview)
 target_compile_options(bmview PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 target_link_libraries(bmview PRIVATE bmrender bmtools_common bm_warnings "-framework AppKit" "-framework QuartzCore" "-framework Metal")

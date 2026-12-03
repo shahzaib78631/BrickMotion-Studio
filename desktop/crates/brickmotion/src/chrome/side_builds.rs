@@ -66,9 +66,69 @@ pub fn apply(app: &mut BrickMotionApp, action: JoinAction) {
     }
 }
 
+pub const BAR_H: f32 = 20.0;
+pub const ROW_GAP: f32 = 3.0;
+pub const ROW_PITCH: f32 = BAR_H + ROW_GAP;
+pub const LANE_INSET: f32 = 3.0;
+
+/// One packed submodel bar: its index in `lanes.submodels` and assigned vertical sub-row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PackedBar {
+    pub index: usize,
+    pub row: usize,
+}
+
+/// Packed layout for one `(scheduled, depth)` lane.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PackedLane {
+    pub bars: Vec<PackedBar>,
+    pub rows: usize,
+}
+
+/// Packs bars for one `(scheduled, depth)` lane into the minimum number of non-overlapping
+/// horizontal sub-rows. Packing uses time intervals so row assignments stay stable while
+/// zooming and panning; touching intervals (`a.end == b.start`) share a row cleanly.
+pub fn pack_lane(submodels: &[LaneSubmodel], scheduled: bool, depth: i32) -> PackedLane {
+    let mut order: Vec<usize> = submodels
+        .iter()
+        .enumerate()
+        .filter_map(|(i, g)| (g.scheduled == scheduled && g.depth == depth).then_some(i))
+        .collect();
+    order.sort_by(|&a, &b| {
+        let (ga, gb) = (&submodels[a], &submodels[b]);
+        ga.start
+            .total_cmp(&gb.start)
+            .then_with(|| ga.end.total_cmp(&gb.end))
+            .then_with(|| a.cmp(&b))
+    });
+    let mut row_ends: Vec<f64> = Vec::new();
+    let mut bars = Vec::with_capacity(order.len());
+    for idx in order {
+        let g = &submodels[idx];
+        let start = g.start;
+        // Give zero-duration bars a tiny span so simultaneous marks stack instead of colliding.
+        let end = g.end.max(start + 1e-3);
+        let row = if let Some(r) = row_ends.iter().position(|&prev_end| prev_end <= start + 1e-4) {
+            row_ends[r] = end;
+            r
+        } else {
+            row_ends.push(end);
+            row_ends.len() - 1
+        };
+        bars.push(PackedBar { index: idx, row });
+    }
+    PackedLane { bars, rows: row_ends.len().max(1) }
+}
+
+/// Pixel height of a lane with `rows` stacked sub-rows (26 px for 1 row, +23 px per extra row).
+pub fn lane_height(rows: usize) -> f32 {
+    let n = rows.max(1);
+    2.0 * LANE_INSET + n as f32 * BAR_H + (n - 1) as f32 * ROW_GAP
+}
+
 /// One lane of groups: those joined first (`scheduled`), or the file's submodels whose pieces
 /// fly straight into the model.
-pub fn lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64, depth: i32, scheduled: bool) {
+pub fn lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64, packed: &PackedLane, scheduled: bool) {
     let Some(lanes) = app.transport.lanes.clone() else { return };
     if dur <= 0.0 {
         return;
@@ -81,18 +141,29 @@ pub fn lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64, depth: i32
     let clip_p = ui.painter_at(r);
     let selected: std::collections::HashSet<u32> = app.doc.session().selection().into_iter().collect();
 
+    if packed.rows > 1 {
+        let sub_sep = Stroke::new(1.0, t.ink(10));
+        for row in 1..packed.rows {
+            let y = r.top() + LANE_INSET + row as f32 * ROW_PITCH - ROW_GAP * 0.5;
+            clip_p.hline(r.x_range(), y, sub_sep);
+        }
+    }
+
     let mut action: Option<JoinAction> = None;
-    for (idx, group) in lanes.submodels.iter().enumerate() {
-        if group.scheduled != scheduled || group.depth != depth || group.end < vis0 || group.start > vis1 {
+    for &PackedBar { index: idx, row } in &packed.bars {
+        let Some(group) = lanes.submodels.get(idx) else { continue };
+        if group.end < vis0 || group.start > vis1 {
             continue;
         }
         let x0 = r.left() + view.screen_x(group.start, dur) as f32;
         let x1 = r.left() + view.screen_x(group.end, dur) as f32;
         let w = (x1 - x0 - 2.0).max(4.0);
-        let rect = Rect::from_min_size(pos2(x0 + 1.0, r.top() + 4.0), vec2(w, r.height() - 8.0));
+        let y = r.top() + LANE_INSET + row as f32 * ROW_PITCH;
+        let rect = Rect::from_min_size(pos2(x0 + 1.0, y), vec2(w, BAR_H));
         if rect.right() < r.left() || rect.left() > r.right() {
             continue;
         }
+        let visible = rect.intersect(r);
         let pieces = || group.pieces.iter().map(|&p| app.transport.current_piece(p)).collect::<Vec<_>>();
         let apart = group.joined == JoinMode::OneByOne;
         let place = match group.joined {
@@ -102,10 +173,17 @@ pub fn lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64, depth: i32
             JoinMode::Automatic => "Built in place",
         };
         let resp = ui
-            .interact(rect.intersect(r), ui.scope_id().with(("tl-sub", scheduled, idx)), Sense::click())
+            .interact(visible, ui.scope_id().with(("tl-sub", scheduled, idx)), Sense::click())
             .on_hover_ui(|ui| {
                 ui.set_max_width(280.0);
                 ui.label(RichText::new(format!("{} · {place}", group.name)).size(12.0).color(t.text1));
+                let n = group.pieces.len();
+                let noun = if n == 1 { "part" } else { "parts" };
+                ui.label(
+                    RichText::new(format!("{n} {noun} · {:.1}s – {:.1}s", group.start, group.end))
+                        .size(11.0)
+                        .color(t.text3),
+                );
                 if !group.reason.is_empty() {
                     ui.label(RichText::new(&group.reason).size(11.0).color(t.text2));
                 }
@@ -117,7 +195,14 @@ pub fn lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64, depth: i32
             (false, true) => t.bg2,
             (false, false) => t.bg3,
         };
-        clip_p.rect(rect, CornerRadius::same(4), fill, Stroke::new(1.0, if is_sel { t.accent } else { t.border2 }), StrokeKind::Inside);
+        let stroke = if is_sel {
+            t.accent
+        } else if resp.hovered() {
+            t.accent_a(170)
+        } else {
+            t.border2
+        };
+        clip_p.rect(rect, CornerRadius::same(4), fill, Stroke::new(1.0, stroke), StrokeKind::Inside);
         if let Some(att) = group.attach {
             let ax = r.left() + view.screen_x(att, dur) as f32;
             if ax >= rect.left() && ax <= rect.right() {
@@ -128,22 +213,25 @@ pub fn lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64, depth: i32
                 );
             }
         }
-        // Where it is joined: on the stage, at the model, or (one by one) nowhere.
-        let mut text_x = rect.left() + 6.0;
-        if scheduled && w > 22.0 && rect.left() >= r.left() - 1.0 {
+        // Keep the icon and label pinned to the visible left edge when zoomed into a long bar.
+        let pinned_left = visible.left();
+        let vis_w = visible.width();
+        let mut text_x = pinned_left + 6.0;
+        if scheduled && vis_w > 22.0 {
             let glyph = match group.joined {
                 JoinMode::Model => Icon::Seat,
                 JoinMode::OneByOne => Icon::Step,
                 _ => Icon::Stage,
             };
-            let at = Rect::from_center_size(pos2(rect.left() + 11.0, rect.center().y), vec2(12.0, 12.0));
+            let at = Rect::from_center_size(pos2(pinned_left + 11.0, rect.center().y), vec2(12.0, 12.0));
             icons::paint(ui, glyph, at, 12.0, if apart { t.text3 } else { t.text2 });
-            text_x = rect.left() + 20.0;
+            text_x = pinned_left + 20.0;
         }
-        if w > 44.0 && !group.name.is_empty() {
-            let tc = Rect::from_min_max(pos2(text_x, rect.top()), pos2(rect.right() - 4.0, rect.bottom())).intersect(r);
+        if vis_w > 44.0 && !group.name.is_empty() {
+            let tc = Rect::from_min_max(pos2(text_x, rect.top()), pos2(rect.right() - 4.0, rect.bottom()))
+                .intersect(clip_p.clip_rect());
             if tc.width() > 2.0 {
-                ui.painter().with_clip_rect(tc).text(
+                clip_p.with_clip_rect(tc).text(
                     pos2(text_x, rect.center().y),
                     Align2::LEFT_CENTER,
                     &group.name,
@@ -180,5 +268,75 @@ pub fn lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64, depth: i32
     }
     if let Some(action) = action {
         apply(app, action);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sub(name: &str, start: f64, end: f64, scheduled: bool, depth: i32) -> LaneSubmodel {
+        LaneSubmodel {
+            item: 0,
+            scheduled,
+            flight: 0,
+            depth,
+            start,
+            attach: None,
+            end,
+            name: name.to_owned(),
+            path: vec![name.to_owned()],
+            pieces: vec![1],
+            reason: String::new(),
+            from_file: true,
+            adjustable: true,
+            needed: false,
+            choice: JoinMode::Automatic,
+            joined: JoinMode::Side,
+        }
+    }
+
+    #[test]
+    fn pack_lane_stacks_overlapping_groups_into_distinct_rows() {
+        let items = vec![
+            sub("step 46.ldr", 40.0, 48.0, true, 0),
+            sub("step 47.ldr", 42.5, 50.0, true, 0),
+            sub("step 49.ldr", 43.0, 46.0, true, 0),
+            sub("step 48.ldr", 48.0, 54.0, true, 0),
+            sub("nested.ldr", 41.0, 49.0, true, 1),
+        ];
+        let packed = pack_lane(&items, true, 0);
+        assert_eq!(packed.rows, 3);
+        assert_eq!(lane_height(packed.rows), 72.0);
+        let row_of = |i: usize| packed.bars.iter().find(|b| b.index == i).unwrap().row;
+        assert_eq!(row_of(0), 0); // 40.0..48.0
+        assert_eq!(row_of(1), 1); // 42.5..50.0 overlaps row 0
+        assert_eq!(row_of(2), 2); // 43.0..46.0 overlaps rows 0 & 1
+        assert_eq!(row_of(3), 0); // 48.0..54.0 reuses row 0 cleanly after 48.0
+        assert!(packed.bars.iter().all(|b| b.index != 4));
+    }
+
+    #[test]
+    fn pack_lane_keeps_sequential_groups_on_single_row() {
+        let items = vec![
+            sub("a.ldr", 0.0, 5.0, true, 0),
+            sub("b.ldr", 5.0, 10.0, true, 0),
+            sub("c.ldr", 10.0, 15.0, true, 0),
+        ];
+        let packed = pack_lane(&items, true, 0);
+        assert_eq!(packed.rows, 1);
+        assert_eq!(lane_height(packed.rows), 26.0);
+        assert!(packed.bars.iter().all(|b| b.row == 0));
+    }
+
+    #[test]
+    fn pack_lane_separates_simultaneous_zero_duration_marks() {
+        let items = vec![
+            sub("a.ldr", 5.0, 5.0, false, 0),
+            sub("b.ldr", 5.0, 5.0, false, 0),
+        ];
+        let packed = pack_lane(&items, false, 0);
+        assert_eq!(packed.rows, 2);
+        assert_ne!(packed.bars[0].row, packed.bars[1].row);
     }
 }

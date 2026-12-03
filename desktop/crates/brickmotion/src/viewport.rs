@@ -128,6 +128,12 @@ pub(crate) fn beep() {
     }
 }
 
+/// Whether any of `pieces` is drawn away from its seat. Such a piece gets no gizmo and no
+/// snap-drag: both would edit the built model instead of what is on screen.
+fn off_seat(doc: &mut bm::Document, pieces: &[u32]) -> bool {
+    doc.viewport().is_some_and(|vp| pieces.iter().any(|&p| vp.is_piece_unseated(p)))
+}
+
 /// What a right-click in the viewport landed on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContextTarget {
@@ -188,6 +194,10 @@ pub struct ViewportWidget {
     /// The last total change an Auto Key drag keyed (tests read it).
     pub(crate) last_auto_change: Option<bm::Vec3>,
     waiting_drag: Option<u32>,
+    /// Result of committing a waiting-part drag; the chrome forwards any refusal as a notice.
+    pub(crate) waiting_changed: Option<bm::Changed>,
+    /// A drag was refused because its pieces are off their seats; the chrome says why.
+    pub(crate) refused_staged: Option<Vec<u32>>,
     /// What the last right-click hit, for the chrome's context menu.
     pub context_target: Option<ContextTarget>,
     /// This frame's viewport response, for the chrome's context menu.
@@ -231,6 +241,21 @@ impl ViewportWidget {
         self.last_rect
     }
 
+    /// True while a waiting-part floor drag is active or armed.
+    pub fn is_waiting_drag(&self) -> bool {
+        self.waiting_drag.is_some() || self.pending_waiting_drag.is_some()
+    }
+
+    /// Cancels an active waiting-part drag and returns the piece to its spot without saving.
+    pub fn cancel_waiting_drag(&mut self, doc: &mut bm::Document) {
+        self.pending_waiting_drag = None;
+        if self.waiting_drag.take().is_some()
+            && let Some(vp) = doc.viewport()
+        {
+            let _ = vp.end_waiting_drag();
+        }
+    }
+
     /// Forget the view's setup: the next frame sets up whatever document it is given.
     pub fn reset(&mut self) {
         self.generation = None;
@@ -243,6 +268,8 @@ impl ViewportWidget {
         self.double_clicked_piece = None;
         self.auto_drag = None;
         self.waiting_drag = None;
+        self.waiting_changed = None;
+        self.refused_staged = None;
         self.context_target = None;
         self.last_auto_plan = None;
     }
@@ -288,6 +315,7 @@ impl ViewportWidget {
         let mut changed = false;
         let is_dragging = self.drag.is_some()
             || self.waiting_drag.is_some()
+            || self.pending_waiting_drag.is_some()
             || self.pending_piece_drag.is_some()
             || edit.placement.as_ref().is_some_and(|p| p.is_moving())
             || self.block_primary
@@ -342,7 +370,7 @@ impl ViewportWidget {
             }
         };
         let sel = doc.session().selection();
-        let show_gizmo = !playing && gizmo_kind.is_some() && !sel.is_empty();
+        let show_gizmo = !playing && gizmo_kind.is_some() && !sel.is_empty() && !off_seat(doc, &sel);
 
         // Build the gizmo shape before input so a press on frame 1 hits immediately.
         if show_gizmo {
@@ -553,13 +581,14 @@ impl ViewportWidget {
                     {
                         let pt = to_bm(pos);
                         vp.drag_waiting_part(pt.x, pt.y);
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                         changed = true;
                     }
                 } else {
                     self.waiting_drag = None;
                     let delta = doc.viewport().map_or(bm::Vec3::ZERO, |vp| vp.end_waiting_drag());
                     if delta.x.abs() > 1e-6 || delta.y.abs() > 1e-6 || delta.z.abs() > 1e-6 {
-                        doc.session().shift_waiting_part(piece, delta);
+                        self.waiting_changed = Some(doc.session().shift_waiting_part(piece, delta));
                         changed = true;
                     }
                 }
@@ -604,7 +633,14 @@ impl ViewportWidget {
         // - Move tool: drag any clicked piece to slide & snap onto studs/connectors under the pointer.
         // - Select tool: drag an already-selected piece to slide & snap it.
         // Suppressed when an explicit camera drag mode (Orbit/Pan/Zoom) is active in the viewbar.
-        if playing || edit.placement.is_some() || self.waiting_drag.is_some() || self.drag.is_some() || self.nav_mode.is_some() || self.auto_key.is_some() {
+        if playing
+            || edit.placement.is_some()
+            || self.waiting_drag.is_some()
+            || self.pending_waiting_drag.is_some()
+            || self.drag.is_some()
+            || self.nav_mode.is_some()
+            || self.auto_key.is_some()
+        {
             self.pending_piece_drag = None;
         } else if !gizmo_consumed_primary && matches!(edit.tool, Tool::Select | Tool::Move) {
             if let Some((start_pos, anchor, pieces)) = self.pending_piece_drag.clone() {
@@ -615,6 +651,11 @@ impl ViewportWidget {
                         && curr.distance(start_pos) > 3.5
                     {
                         self.pending_piece_drag = None;
+                        // Never move the built piece by dragging where it waits.
+                        if off_seat(doc, &pieces) {
+                            self.refused_staged = Some(pieces);
+                            beep();
+                        } else {
                         if doc.session().selection() != pieces {
                             doc.session().select(&pieces, bm::SelectMode::Replace);
                         }
@@ -633,6 +674,7 @@ impl ViewportWidget {
                         {
                             edit.placement = Some(p);
                             changed = true;
+                        }
                         }
                     }
                 } else {
@@ -672,6 +714,7 @@ impl ViewportWidget {
         let marquee_allowed = !playing
             && !placing
             && self.waiting_drag.is_none()
+            && self.pending_waiting_drag.is_none()
             && self.drag.is_none()
             && self.nav_mode.is_none()
             && self.auto_key.is_none()
@@ -881,7 +924,7 @@ impl ViewportWidget {
 
         // Refresh and paint the gizmo after any camera/selection change this frame.
         let sel_now = doc.session().selection();
-        if let Some(kind) = gizmo_kind.filter(|_| !playing && !sel_now.is_empty()) {
+        if let Some(kind) = gizmo_kind.filter(|_| !playing && !sel_now.is_empty() && !off_seat(doc, &sel_now)) {
             let axes = match &self.drag {
                 Some(d) => d.axes,
                 None => gizmo::axes(doc.session(), edit),

@@ -41,3 +41,15 @@ fn rounding_switches_are_on_and_each_turns_its_rounding_off() {
     assert!(h.state().session().render_look().smooth_curves);
     assert_eq!(h.state().session().undo_depth(), depth + 1, "one undo step a switch");
 }
+
+#[test]
+fn logo_on_studs_is_on_like_the_web_and_switches_off_in_the_web_key() {
+    let mut h = look_open();
+    assert!(h.state().session().render_look().stud_logos, "on by default, as in the web");
+    h.get_by_role_and_label(Role::Switch, "Logo on studs").click();
+    h.run_steps(3);
+    assert!(!h.state().session().render_look().stud_logos);
+    h.get_by_role_and_label(Role::Switch, "Logo on studs").click();
+    h.run_steps(3);
+    assert!(h.state().session().render_look().stud_logos);
+}

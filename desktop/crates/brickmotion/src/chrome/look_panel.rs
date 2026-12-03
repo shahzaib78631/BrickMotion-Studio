@@ -36,11 +36,28 @@ pub struct LookPanel {
     tab: usize,
     /// Last `look.scene` synced to `tab`, so undo or opening a project follows its scene.
     synced_scene: Option<String>,
+    /// Live value while dragging the path-tracing samples slider (committed on release).
+    samples_draft: Option<i32>,
+    /// The custom backdrop colour picker is open.
+    colour_open: bool,
+    /// The picker's live colour (committed when the pointer is released).
+    colour_draft: Option<Color32>,
+    /// The picker's hue, saturation and value, so the hue survives greys.
+    colour_hsv: [f32; 3],
+    /// The picker's hex field while it is typed in.
+    colour_hex: String,
+    /// The colour the picker opened on; only a change from it is committed.
+    colour_base: Option<Color32>,
 }
 
 impl LookPanel {
     pub fn shows(&self, section: Section) -> bool {
         self.open && self.section == section
+    }
+
+    /// The custom backdrop colour picker is open.
+    pub fn colour_open(&self) -> bool {
+        self.colour_open
     }
 }
 
@@ -135,6 +152,176 @@ fn floor_band(v: bm::Vec3) -> Color32 {
     Color32::from_rgb(b(v.x), b(v.y), b(v.z)) // data colour
 }
 
+/// A colour as the `#rrggbb` scene id the session keeps for a custom backdrop.
+pub fn colour_scene(c: Color32) -> String {
+    format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
+}
+
+/// The colour of a custom `#rrggbb` scene id.
+fn scene_colour(id: &str) -> Option<Color32> {
+    let hex = id.strip_prefix('#').filter(|h| h.len() == 6)?;
+    let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    Some(Color32::from_rgb(byte(0)?, byte(2)?, byte(4)?)) // data colour
+}
+
+/// A custom backdrop shown as a scene (footer, heading, hover preview).
+fn custom_scene(colour: Color32, theme: bool) -> ScenePreset {
+    let v = |c: u8| f64::from(c) / 255.0;
+    ScenePreset {
+        id: colour_scene(colour),
+        label: if theme { "Theme colour" } else { "Custom colour" }.to_owned(),
+        hint: if theme {
+            format!("The current theme's viewport colour {}, fixed so videos keep it", colour_scene(colour))
+        } else {
+            format!("Your own backdrop colour {}, with a floor", colour_scene(colour))
+        },
+        collection: SceneCollection::Classic,
+        background: bm::Vec3 { x: v(colour.r()), y: v(colour.g()), z: v(colour.b()) },
+        floor: true,
+    }
+}
+
+/// sRGB colour → hue, saturation, value (each 0–1).
+fn hsv_of(c: Color32) -> [f32; 3] {
+    let [r, g, b] = [c.r(), c.g(), c.b()].map(|x| f32::from(x) / 255.0);
+    let max = r.max(g).max(b);
+    let d = max - r.min(g).min(b);
+    let h = if d <= 0.0 {
+        0.0
+    } else if max == r {
+        ((g - b) / d).rem_euclid(6.0) / 6.0
+    } else if max == g {
+        ((b - r) / d + 2.0) / 6.0
+    } else {
+        ((r - g) / d + 4.0) / 6.0
+    };
+    [h, if max <= 0.0 { 0.0 } else { d / max }, max]
+}
+
+/// Hue, saturation, value (each 0–1) → sRGB colour.
+fn colour_of([h, s, v]: [f32; 3]) -> Color32 {
+    let i = (h.rem_euclid(1.0) * 6.0).floor();
+    let f = h.rem_euclid(1.0) * 6.0 - i;
+    let (p, q, u) = (v * (1.0 - s), v * (1.0 - s * f), v * (1.0 - s * (1.0 - f)));
+    let (r, g, b) = match i as i32 {
+        0 => (v, u, p),
+        1 => (q, v, p),
+        2 => (p, v, u),
+        3 => (p, q, v),
+        4 => (u, p, v),
+        _ => (v, p, q),
+    };
+    let byte = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Color32::from_rgb(byte(r), byte(g), byte(b)) // data colour
+}
+
+/// The backdrop colour picker: a saturation × value square, a hue strip and a hex field.
+/// Returns the colour when it changed this frame.
+fn colour_picker(ui: &mut Ui, t: &Theme, hsv: &mut [f32; 3], hex: &mut String) -> Option<Color32> {
+    const W: f32 = 208.0;
+    let before = *hsv;
+    ui.spacing_mut().item_spacing.y = 8.0;
+
+    // Saturation (across) × value (up), for the current hue.
+    let (sq, resp) = ui.allocate_exact_size(vec2(W, 132.0), Sense::click_and_drag());
+    resp.widget_info(|| WidgetInfo::labeled(Role::Slider, true, "Saturation and brightness"));
+    if let Some(pos) = resp.interact_pointer_pos() {
+        hsv[1] = ((pos.x - sq.left()) / sq.width()).clamp(0.0, 1.0);
+        hsv[2] = 1.0 - ((pos.y - sq.top()) / sq.height()).clamp(0.0, 1.0);
+    }
+    let pure = colour_of([hsv[0], 1.0, 1.0]);
+    let mut mesh = egui::Mesh::default();
+    for (corner, colour) in [
+        (sq.left_top(), Color32::WHITE), // data colour: gradient end
+        (sq.right_top(), pure),
+        (sq.right_bottom(), Color32::BLACK), // data colour: gradient end
+        (sq.left_bottom(), Color32::BLACK), // data colour: gradient end
+    ] {
+        mesh.colored_vertex(corner, colour);
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    let p = ui.painter();
+    p.add(mesh);
+    p.rect_stroke(sq, CornerRadius::same(4), Stroke::new(1.0, t.border2), StrokeKind::Inside);
+    let knob = pos2(sq.left() + hsv[1] * sq.width(), sq.top() + (1.0 - hsv[2]) * sq.height());
+    p.circle_stroke(knob, 6.0, Stroke::new(2.0, Color32::WHITE)); // data colour: knob over any colour
+    p.circle_stroke(knob, 7.0, Stroke::new(1.0, Color32::from_black_alpha(120))); // data colour: knob over any colour
+
+    // Hue.
+    let (bar, resp) = ui.allocate_exact_size(vec2(W, 12.0), Sense::click_and_drag());
+    resp.widget_info(|| WidgetInfo::labeled(Role::Slider, true, "Hue"));
+    if let Some(pos) = resp.interact_pointer_pos() {
+        hsv[0] = ((pos.x - bar.left()) / bar.width()).clamp(0.0, 1.0);
+    }
+    let mut mesh = egui::Mesh::default();
+    const STEPS: usize = 12;
+    for i in 0..=STEPS {
+        let f = i as f32 / STEPS as f32;
+        let x = bar.left() + f * bar.width();
+        let c = colour_of([f, 1.0, 1.0]);
+        mesh.colored_vertex(pos2(x, bar.top()), c);
+        mesh.colored_vertex(pos2(x, bar.bottom()), c);
+        if i > 0 {
+            let k = (2 * i) as u32;
+            mesh.add_triangle(k - 2, k - 1, k);
+            mesh.add_triangle(k - 1, k, k + 1);
+        }
+    }
+    let p = ui.painter();
+    p.add(mesh);
+    p.rect_stroke(bar, CornerRadius::same(3), Stroke::new(1.0, t.border2), StrokeKind::Inside);
+    let x = bar.left() + hsv[0] * bar.width();
+    let handle = Rect::from_center_size(pos2(x, bar.center().y), vec2(5.0, bar.height() + 4.0));
+    p.rect_filled(handle, CornerRadius::same(2), Color32::WHITE); // data colour: knob over any colour
+    p.rect_stroke(handle, CornerRadius::same(2), Stroke::new(1.0, Color32::from_black_alpha(120)), StrokeKind::Outside); // data colour: knob over any colour
+
+    // Hex, typed.
+    let mut typed = None;
+    ui.horizontal(|ui| {
+        let (chip, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
+        ui.painter().rect_filled(chip, CornerRadius::same(4), colour_of(*hsv));
+        ui.painter().rect_stroke(chip, CornerRadius::same(4), Stroke::new(1.0, t.border2), StrokeKind::Inside);
+        let edit = ui.add(egui::TextEdit::singleline(hex).desired_width(84.0).font(FontId::monospace(12.0)));
+        if edit.changed() {
+            let text = hex.trim();
+            let text = if text.starts_with('#') { text.to_owned() } else { format!("#{text}") };
+            typed = scene_colour(&text);
+        }
+        ui.label(RichText::new("Hex").size(10.5).color(t.text3));
+    });
+    if let Some(c) = typed {
+        *hsv = hsv_of(c);
+        return Some(c);
+    }
+    if *hsv != before {
+        let c = colour_of(*hsv);
+        *hex = colour_scene(c);
+        return Some(c);
+    }
+    None
+}
+
+/// A small backdrop chip button (colour over a floor band) for the Colour row.
+fn colour_chip(ui: &mut Ui, t: &Theme, colour: Color32, selected: bool, label: &str) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(34.0, 26.0), Sense::click());
+    resp.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label));
+    let p = ui.painter();
+    let inner = r.shrink(2.5);
+    p.rect_filled(inner, CornerRadius::same(5), colour);
+    let v = |c: u8| f64::from(c) / 255.0;
+    let band = Rect::from_min_max(pos2(inner.left(), inner.bottom() - inner.height() * 0.34), inner.max);
+    let tone = floor_band(bm::Vec3 { x: v(colour.r()), y: v(colour.g()), z: v(colour.b()) });
+    p.rect_filled(band, CornerRadius { nw: 0, ne: 0, sw: 5, se: 5 }, tone);
+    p.rect_stroke(inner, CornerRadius::same(5), Stroke::new(1.0, t.border2), StrokeKind::Inside);
+    if selected {
+        p.rect_stroke(r, CornerRadius::same(7), Stroke::new(2.0, t.accent), StrokeKind::Inside);
+    } else if resp.hovered() {
+        p.rect_stroke(r, CornerRadius::same(7), Stroke::new(1.0, t.text3), StrokeKind::Inside);
+    }
+    resp.on_hover_cursor(CursorIcon::PointingHand)
+}
+
 fn paint_editor_chip(p: &egui::Painter, rect: Rect, t: &Theme, radius: u8) {
     p.rect_filled(rect, CornerRadius::same(radius), Color32::from_gray(236)); // data colour: light backdrop
     let half = Rect::from_min_max(pos2(rect.center().x, rect.top()), rect.max);
@@ -227,7 +414,7 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
         scene(ui, app, &t, &look, &mut pending);
     }
     if app.look.section != Section::Scene {
-        renderer(ui, &t, &look, &mut pending);
+        renderer(ui, &t, &look, &mut app.look.samples_draft, &mut pending);
     }
 
     // Commit once at the end of the frame so the panel never collapses or drops sections mid-frame.
@@ -239,7 +426,16 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp) {
 
 fn scene(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, look: &RenderLook, pending: &mut Option<RenderLook>) {
     let t = *t;
-    let current = app.look.scenes.iter().find(|s| s.id == look.scene).cloned();
+    let theme_colour = t.bg1;
+    let theme_id = colour_scene(theme_colour);
+    let custom = scene_colour(&look.scene);
+    let current = app
+        .look
+        .scenes
+        .iter()
+        .find(|s| s.id == look.scene)
+        .cloned()
+        .or_else(|| custom.map(|c| custom_scene(c, look.scene == theme_id)));
     group_heading(ui, &t, "Scene", current.as_ref().map_or("Editor", |s| s.label.as_str()));
 
     let mut hovered_scene: Option<Option<ScenePreset>> = None;
@@ -316,6 +512,67 @@ fn scene(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, look: &RenderLook, pe
 
         card_hairline(ui, &t, 0.0);
 
+        // Colour row: the theme's own viewport colour, and a picker for any other colour.
+        let theme_on = look.scene == theme_id;
+        let custom_on = custom.is_some() && !theme_on;
+        let (cr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
+        let p = ui.painter();
+        p.text(pos2(cr.left() + 12.0, cr.center().y - 7.0), Align2::LEFT_CENTER, "Colour", FontId::proportional(12.5), t.text1);
+        p.text(
+            pos2(cr.left() + 12.0, cr.center().y + 8.0),
+            Align2::LEFT_CENTER,
+            "Theme colour or your own",
+            FontId::proportional(10.5),
+            t.text3,
+        );
+        let chips = Rect::from_min_max(pos2(cr.right() - 92.0, cr.top()), pos2(cr.right() - 10.0, cr.bottom()));
+        let mut chips_ui = ui.new_child(UiBuilder::new().max_rect(chips).layout(Layout::left_to_right(Align::Center)));
+        chips_ui.spacing_mut().item_spacing.x = 8.0;
+        let theme_resp = colour_chip(&mut chips_ui, &t, theme_colour, theme_on, "Theme colour");
+        if theme_resp.hovered() {
+            hovered_scene = Some(Some(custom_scene(theme_colour, true)));
+        }
+        if theme_resp.clicked() && !theme_on {
+            chosen_scene = Some(theme_id.clone());
+        }
+        let well = app.look.colour_draft.or(custom).unwrap_or(theme_colour);
+        let well_resp = colour_chip(&mut chips_ui, &t, well, custom_on, "Custom colour");
+        if well_resp.hovered() {
+            hovered_scene = Some(Some(custom_scene(well, false)));
+        }
+        let well_resp = well_resp.on_hover_text("Pick any backdrop colour");
+        if well_resp.clicked() {
+            app.look.colour_open = !app.look.colour_open;
+            app.look.colour_draft = app.look.colour_open.then_some(well);
+            app.look.colour_base = app.look.colour_draft;
+            app.look.colour_hsv = hsv_of(well);
+            app.look.colour_hex = colour_scene(well);
+        }
+        let mut open = app.look.colour_open;
+        egui::Popup::from_response(&well_resp)
+            .open_bool(&mut open)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .gap(4.0)
+            .show(|ui| {
+                let picked = colour_picker(ui, &t, &mut app.look.colour_hsv, &mut app.look.colour_hex);
+                if let Some(c) = picked {
+                    app.look.colour_draft = Some(c);
+                }
+            });
+        app.look.colour_open = open && app.look.colour_open;
+        // Commit the picked colour when the pointer is up, so a drag is one undo step.
+        if let Some(c) = app.look.colour_draft {
+            let id = colour_scene(c);
+            if id != look.scene && Some(c) != app.look.colour_base && !ui.input(|i| i.pointer.any_down()) {
+                chosen_scene = Some(id);
+            }
+            if !app.look.colour_open {
+                app.look.colour_draft = None;
+            }
+        }
+
+        card_hairline(ui, &t, 0.0);
+
         // Stable-height recessed footer strip: previews the hovered swatch live, or shows the active scene.
         let shown_scene: Option<&ScenePreset> = match &hovered_scene {
             Some(opt) => opt.as_ref(),
@@ -370,7 +627,13 @@ fn scene(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, look: &RenderLook, pe
 
 }
 
-fn renderer(ui: &mut Ui, t: &Theme, look: &RenderLook, pending: &mut Option<RenderLook>) {
+fn renderer(
+    ui: &mut Ui,
+    t: &Theme,
+    look: &RenderLook,
+    samples_draft: &mut Option<i32>,
+    pending: &mut Option<RenderLook>,
+) {
     let t = *t;
     // ---- Shading ----
     group_heading(ui, &t, "Shading", shading_title(look.shading));
@@ -433,9 +696,10 @@ fn renderer(ui: &mut Ui, t: &Theme, look: &RenderLook, pending: &mut Option<Rend
         });
     }
     if matches!(look.shading, Shading::PathTraced | Shading::RealTimePathTraced) {
-        group_heading(ui, &t, "Path tracing", &format!("{} spp", look.path_samples));
+        let shown_samples = samples_draft.unwrap_or(look.path_samples);
+        group_heading(ui, &t, "Path tracing", &format!("{shown_samples} spp"));
         look_card(ui, &t, |ui| {
-            let mut v = f64::from(look.path_samples);
+            let mut v = f64::from(shown_samples);
             let ev = slider_row(
                 ui,
                 &t,
@@ -448,11 +712,28 @@ fn renderer(ui: &mut Ui, t: &Theme, look: &RenderLook, pending: &mut Option<Rend
                 parse_number,
                 true,
             );
-            if let SliderEvent::Committed(x) = ev {
-                *pending = Some(RenderLook { path_samples: x.round() as i32, ..look.clone() });
+            match ev {
+                SliderEvent::Changing => {
+                    let next = v.round() as i32;
+                    if *samples_draft != Some(next) {
+                        *samples_draft = Some(next);
+                        ui.ctx().request_repaint();
+                    }
+                }
+                SliderEvent::Committed(x) => {
+                    *samples_draft = None;
+                    *pending = Some(RenderLook { path_samples: x.round() as i32, ..look.clone() });
+                }
+                SliderEvent::None => {
+                    if samples_draft.take().is_some() {
+                        ui.ctx().request_repaint();
+                    }
+                }
             }
         });
         footnote(ui, &t, "Samples a pixel: the viewport refines to this many while still; every video frame is drawn with them.");
+    } else {
+        *samples_draft = None;
     }
 
     // ---- Detail ----

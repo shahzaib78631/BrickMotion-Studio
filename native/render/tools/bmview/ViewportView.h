@@ -43,10 +43,29 @@ struct Session {
 
 }  // namespace bmview
 
+enum class BmViewPreset { Front, Back, Side, Top };
+
 @interface ViewportView : NSView
 - (instancetype)initWithFrame:(NSRect)frame session:(bmview::Session*)session;
 /// The plan has arrived (main thread): playing is possible; with `play`, it starts.
 - (void)planReady:(BOOL)play;
 /// Stops drawing; called before the session goes.
 - (void)stop;
+
+// ---- 3D scene settings, for the side panel ----
+/// The scene's frame options; call -worldOptionsChanged after changing them.
+- (bmr::WorldFrameOptions&)worldOptions;
+- (void)worldOptionsChanged;
+- (void)setViewPreset:(BmViewPreset)preset;
+/// Full-frame (36 x 24 mm) focal length; keeps the subject the same size on screen.
+- (void)setFocalLengthMm:(double)mm;
+- (double)focalLengthMm;
+- (void)setAutoRotate:(BOOL)on;
+/// Thin-lens blur: aperture 0..1 (share of the largest blur), focus -1..1 (from the orbit target
+/// toward the near or far side of the model). Applied once the view is still.
+- (void)setDepthOfField:(BOOL)on aperture:(double)aperture focus:(double)focus;
+/// Output frame shown over the viewport; 0 hides it.
+- (void)setCropAspect:(double)aspect;
+/// Renders the current view at width x height with `samples` accumulated frames and writes a PNG.
+- (BOOL)renderPngTo:(NSURL*)url width:(int)width height:(int)height samples:(int)samples;
 @end

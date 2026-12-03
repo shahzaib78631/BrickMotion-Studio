@@ -87,6 +87,7 @@ struct WrUniformsGpu {
   simd_uint4 flags;
   simd_uint4 params;
   simd_uint4 outSize;
+  simd_float4 grade;  // x: contrast, y: saturation, z: curve (0 neutral, 1 ACES, 2 standard), w: unused
 };
 
 struct WrSharcAccumGpu {
@@ -163,7 +164,9 @@ bool sameOpt(const WorldFrameOptions& a, const WorldFrameOptions& b) {
          eq(a.sunDir[0], b.sunDir[0]) && eq(a.sunDir[1], b.sunDir[1]) && eq(a.sunDir[2], b.sunDir[2]) &&
          eq(a.sunIntensity, b.sunIntensity) && eq(a.sunAngularRadius, b.sunAngularRadius) &&
          eq(a.skyIntensity, b.skyIntensity) && eq(a.background[0], b.background[0]) &&
-         eq(a.background[1], b.background[1]) && eq(a.background[2], b.background[2]);
+         eq(a.background[1], b.background[1]) && eq(a.background[2], b.background[2]) &&
+         a.lightBounce == b.lightBounce && a.reflections == b.reflections && a.shadows == b.shadows &&
+         a.relief == b.relief && eq(a.lensRadius, b.lensRadius) && eq(a.focusDistance, b.focusDistance);
 }
 
 void camBasis(const Camera& c, bm::Vec3& right, bm::Vec3& up, bm::Vec3& forward) {
@@ -1307,7 +1310,9 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
   double traceScale = 1.0;
   const double totalPx = static_cast<double>(width) * static_cast<double>(height);
   const double targetTracePx = (totalTriangles > 1500000ULL) ? 920000.0 : 1250000.0;
-  if (const char* envScale = std::getenv("BM_RTPT_SCALE")) {
+  if (options.renderScale > 0.0f) {
+    traceScale = std::clamp(static_cast<double>(options.renderScale), 0.25, 1.0);
+  } else if (const char* envScale = std::getenv("BM_RTPT_SCALE")) {
     const double s = std::atof(envScale);
     if (s >= 0.30 && s <= 1.0) traceScale = s;
   } else if (totalPx > targetTracePx) {
@@ -1360,8 +1365,32 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
   const float jx = (frameIdx == 0u && !hasHistory) ? 0.0f : (halton(jitterIdx, 2u) - 0.5f);
   const float jy = (frameIdx == 0u && !hasHistory) ? 0.0f : (halton(jitterIdx, 3u) - 0.5f);
 
-  const Mat4 view = viewMatrix(camera, {0, 0, 0});
+  Mat4 view = viewMatrix(camera, {0, 0, 0});
   const Mat4 proj = projectionMatrix(camera);
+  // Thin lens: once the view is still, each frame looks from a point on the lens disk, sheared so
+  // the focus plane stays put; the still-frame accumulation averages them into the blur.
+  bm::Vec3 lensEye = camera.eye;
+  if (options.lensRadius > 0.0f && camera.orthoHalfHeight <= 0 && stillFrames >= 2u) {
+    const double focus = options.focusDistance > 0.0f ? static_cast<double>(options.focusDistance)
+                                                      : std::max(1e-3, bm::length(camera.target - camera.eye));
+    // Concentric (Shirley-Chiu) map of a Halton (5, 7) point onto the unit disk.
+    const double a = 2.0 * halton(stillFrames, 5u) - 1.0, b = 2.0 * halton(stillFrames, 7u) - 1.0;
+    double r = 0, phi = 0;
+    if (a != 0 || b != 0) {
+      if (std::abs(a) > std::abs(b)) r = a, phi = (M_PI / 4) * (b / a);
+      else r = b, phi = (M_PI / 2) - (M_PI / 4) * (a / b);
+    }
+    const double ox = options.lensRadius * r * std::cos(phi), oy = options.lensRadius * r * std::sin(phi);
+    Mat4 lens{{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}};
+    lens.m[8] = static_cast<float>(-ox / focus);  // x += -ox * z / F (z is negative ahead)
+    lens.m[9] = static_cast<float>(-oy / focus);
+    lens.m[12] = static_cast<float>(-ox);
+    lens.m[13] = static_cast<float>(-oy);
+    view = multiply(lens, view);
+    bm::Vec3 r0, u0, f0;
+    camBasis(camera, r0, u0, f0);
+    lensEye = camera.eye + r0 * ox + u0 * oy;
+  }
   Mat4 projJittered = proj;
   const float dxNdc = (2.0f * jx) / static_cast<float>(traceW);
   const float dyNdc = (-2.0f * jy) / static_cast<float>(traceH);
@@ -1409,7 +1438,7 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
   u.viewProjJittered = vpJittered;
   u.viewProjUnjittered = vpUnjittered;
   u.prevViewProj = hasHistory ? prevViewProj : vpUnjittered;
-  u.eye = f4(camera.eye, std::tan(camera.fovY * 0.5));
+  u.eye = f4(lensEye, std::tan(camera.fovY * 0.5));
   u.right = f4(right, camera.aspect);
   u.up = f4(up, camera.orthoHalfHeight);
   u.forward = f4(forward, camera.near);
@@ -1432,10 +1461,13 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
   u.size = simd_make_uint4(static_cast<uint32_t>(traceW), static_cast<uint32_t>(traceH), frameIdx, stillFrames);
   const uint32_t modeBits = (options.clay ? 1u : 0u) | (options.studioRig ? 2u : 0u) |
                             (options.floor ? 4u : 0u) | (hasHdr ? 8u : 0u) |
-                            (hasDynamicMotion ? 16u : 0u) | (options.debugMotionVectors ? 32u : 0u);
+                            (hasDynamicMotion ? 16u : 0u) | (options.debugMotionVectors ? 32u : 0u) |
+                            (options.lightBounce ? 0u : 64u) | (options.reflections ? 0u : 128u) |
+                            (options.shadows ? 0u : 256u) | (options.relief ? 0u : 512u);
   u.flags = simd_make_uint4(tlas != nil ? 1u : 0u, hasHistory ? 1u : 0u, hasAlphaMask ? 1u : 0u, modeBits);
   u.params = simd_make_uint4(static_cast<uint32_t>(std::max(1, options.maxSamples)), 1u, static_cast<uint32_t>(hostInstances.size()), 0u);
   u.outSize = simd_make_uint4(static_cast<uint32_t>(width), static_cast<uint32_t>(height), taauActive ? 1u : 0u, 0u);
+  u.grade = simd_make_float4(options.contrast, options.saturation, static_cast<float>(static_cast<int>(options.curve)), 0.0f);
 
   const int cur = static_cast<int>(frameIdx & 1u);
   const int prev = cur ^ 1;

@@ -702,6 +702,11 @@ TEST_CASE("a waiting spot dragged across the floor: the web's floorShift, laid o
   viewport.requestPlan();
   finishPlan(viewport);
   viewport.seek(0);
+  // At 0:00, even the first piece to fly (startFrame == 0) is still sitting on the floor and movable.
+  const auto order = viewport.buildOrder();
+  REQUIRE(!order.empty());
+  CHECK(viewport.canMoveWaitingPart(order.front()));
+  CHECK(viewport.waitingBlock(order.front()) == 0);
   int waiting = -1;
   for (double t = 0; t < viewport.length() && waiting < 0; t += 0.1) {
     viewport.seek(t);

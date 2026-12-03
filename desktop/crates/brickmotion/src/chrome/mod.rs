@@ -82,6 +82,12 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
             ui.set_clip_rect(view);
             app.viewport.show(ui, &mut app.doc, &mut app.edit, &t, app.prefs.auto_plan, playing, planning);
         });
+        if let Some(c) = app.viewport.waiting_changed.take() {
+            app.edited(c);
+        }
+        if let Some(pieces) = app.viewport.refused_staged.take() {
+            crate::edit::refuse_staged(app, &pieces, crate::edit::StagedAsk::Move);
+        }
         if let Some(resp) = app.viewport.response.take() {
             context_menu::show(app, &resp);
         }
