@@ -1,0 +1,359 @@
+// Live viewport modes scored against the path-trace reference (hidden; research). For each scene and
+// view of the TALLY gate (same cameras, size and PT1024 reference, cached under .cache/tally_l0/),
+// renders every live mode the Renderer has, at rest, and the real-time path tracer at frames 1..256
+// and while orbiting, and writes PNGs plus timings under .cache/live_score/<scene>_<view>/ for
+// native/tools/live_score.py.
+//
+//   BM_LDRAW_DIR=$PWD/public/ldraw native/build/render/bmrender_tests "[live_score]" -s
+//   BM_LIVE_SCENES=calib:0,glass:180,nutcracker,10030   BM_LIVE_MOTION=1 (orbit clip)  BM_LIVE_HD=1 (1080p timings)
+//   BM_LIVE_LONG=1 (real-time path tracer to 4096 frames)  BM_LIVE_DENOISE=1 (PT 32/128 spp with and without OIDN)
+//   nutcracker:seated  the finished model (last frame), with its own PT1024/PT64/mask rendered here
+#include <algorithm>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <sstream>
+#include <string>
+#include <vector>
+#include "bm/io.h"
+#include "bm/ldraw/part_cache.h"
+#include "bm/model.h"
+#include "bm/plan/plan.h"
+#include "bm/plan/timeline.h"
+#include "bmr/denoise.h"
+#include "bmr/device.h"
+#include "bmr/image.h"
+#include "bmr/path_scene.h"
+#include "bmr/path_tracer.h"
+#include "bmr/renderer.h"
+#include "bmr/scene.h"
+#include "engine.h"
+
+namespace fs = std::filesystem;
+using namespace bm;
+using namespace bmr;
+
+namespace {
+
+std::vector<std::string> splitList(const std::string& s, char sep) {
+  std::vector<std::string> out;
+  std::stringstream ss(s);
+  for (std::string item; std::getline(ss, item, sep);)
+    if (!item.empty()) out.push_back(item);
+  return out;
+}
+bool saveHalf(const PathImage& p, const fs::path& base) {
+  const size_t n = static_cast<size_t>(p.width) * static_cast<size_t>(p.height) * 3;
+  if (p.beauty.size() < n) return false;
+  std::vector<_Float16> half(n);
+  for (size_t i = 0; i < n; i++) {
+    float v = p.beauty[i];
+    v = std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f;
+    half[i] = static_cast<_Float16>(v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f);
+  }
+  std::FILE* f = std::fopen((base.string() + ".h16").c_str(), "wb");
+  if (!f) return false;
+  const bool ok = std::fwrite(half.data(), sizeof(_Float16), n, f) == n;
+  return std::fclose(f) == 0 && ok;
+}
+bool savePath(const PathImage& p, const fs::path& base) { return writePng(toImage(p), fs::path(base.string() + ".png")) && saveHalf(p, base); }
+
+/// The TALLY gate's calib/glass orbit (calib_eyesight.py: 25 studs out, 25 degrees up, 30 degree field).
+OrbitCamera calibOrbit(double azDeg, double aspect, const Box& bounds) {
+  const double az = azDeg * M_PI / 180, el = 25 * M_PI / 180, d = 25;
+  const Vec3 c{-2.0, 0.6, 3.0};
+  const Vec3 eyeS{c.x + d * std::cos(el) * std::sin(az), c.y + d * std::sin(el), c.z + d * std::cos(el) * std::cos(az)};
+  auto ld = [](Vec3 p) { return Vec3{p.x * 20, -p.y * 20, -p.z * 20}; };
+  const Vec3 eye = ld(eyeS), target = ld(c);
+  OrbitCamera orbit = OrbitCamera::fitted(bounds, 0.6, aspect, 0.6, 0.45);
+  const Vec3 from = eye - target;
+  orbit.target = target, orbit.distance = length(from);
+  orbit.elevation = std::asin(std::clamp(-from.y / orbit.distance, -1.0, 1.0));
+  orbit.azimuth = std::atan2(-from.x, -from.z);
+  orbit.fovY = 30 * M_PI / 180;
+  return orbit;
+}
+
+struct Timed {
+  FrameStats last;
+  double meanGpuMs = 0;
+};
+/// Draws `frames` frames of one mode, unmoved, and returns the last one's stats and the mean GPU time
+/// of the frames after the first (the first may build caches).
+Timed drawFrames(Renderer& r, const Camera& cam, const FrameOptions& o, int frames) {
+  Timed t;
+  double sum = 0;
+  int n = 0;
+  for (int i = 0; i < frames; i++) {
+    t.last = r.draw(cam, o);
+    const double g = t.last.gpuMs > 0 ? t.last.gpuMs : r.lastGpuMs();
+    if (i > 0 || frames == 1) sum += g, n++;
+  }
+  t.meanGpuMs = n ? sum / n : 0;
+  return t;
+}
+
+}  // namespace
+
+TEST_CASE("Live viewport modes against the path-trace reference", "[.][gpu][live_score]") {
+  if (!gpuAvailable()) SKIP("no Metal device");
+  const std::string ldraw = bmtools::ldrawDir();
+  if (ldraw.empty()) SKIP("no LDraw library found");
+  std::string err;
+  auto pathScene = PathScene::create(&err);
+  if (!pathScene) SKIP("no compute ray tracing: " + err);
+  auto tracer = PathTracer::create(&err);
+  REQUIRE(tracer);
+
+  const int w = 960, h = 540;
+  const double aspect = double(w) / h;
+  const fs::path repo = fs::path(BM_FIXTURES).parent_path().parent_path().parent_path();
+  const fs::path refRoot = repo / ".cache" / "tally_l0";
+  const fs::path outRoot = repo / ".cache" / "live_score";
+  fs::create_directories(outRoot);
+  const bool motion = std::getenv("BM_LIVE_MOTION") != nullptr;
+  const bool hd = std::getenv("BM_LIVE_HD") != nullptr;
+
+  const ldraw::Library library(ldraw);
+  ldraw::PartCache full(library, ldraw::PartCache::defaultDirectory());
+  ldraw::FlattenOptions lowOpts;
+  lowOpts.lowResPrimitives = true;
+  ldraw::PartCache low(library, ldraw::PartCache::defaultDirectory().parent_path() / "parts-low", lowOpts);
+
+  const char* sceneEnv = std::getenv("BM_LIVE_SCENES");
+  for (const std::string& spec : splitList(sceneEnv ? sceneEnv : "calib:0,glass:180,nutcracker,10030", ',')) {
+    const std::vector<std::string> parts = splitList(spec, ':');
+    const std::string name = parts[0];
+    fs::path modelPath;
+    int frame = -1;
+    if (name == "calib" || name == "glass") modelPath = repo / "native/corpus/calib" / (name + ".ldr");
+    else if (name == "nutcracker") modelPath = repo / "dist/data/omr/40425-1/40425-1.mpd", frame = 962;
+    else if (name == "10030") modelPath = repo / "dist/data/omr/10030-1/10030-1.mpd";
+    if (modelPath.empty() || !fs::exists(modelPath)) {
+      WARN("skipping " << spec);
+      continue;
+    }
+    Model model = io::load(modelPath, library, &full);
+    auto renderer = Renderer::create(model, full, low);
+    REQUIRE(renderer);
+    renderer->resize(w, h);
+    const bool seated = name == "nutcracker" && parts.size() > 1 && parts[1] == "seated";
+    if (frame >= 0) {
+      bm::plan::Options planOpts;
+      bm::plan::Style style = bm::plan::styleOf(modelPath);
+      style.fps = 24.0;
+      auto planned = bmtools::planModel(model, library, full, ldraw, planOpts, style, aspect);
+      frame = seated ? planned.timeline.frames - 1 : std::min(frame, planned.timeline.frames - 1);
+      renderer->setFrame(planned.plan, planned.timeline, frame);
+    }
+    MeshLibrary meshes(model, full, low);
+    pathScene->prepare(renderer->scene(), meshes);
+
+    const bool calibLike = name == "calib" || name == "glass";
+    // BM_LIVE_NOLIGHTS: the white world alone, in the reference and in the real-time path tracer (diagnostic).
+    const bool noLights = std::getenv("BM_LIVE_NOLIGHTS") != nullptr;
+    if (noLights) setenv("BM_RTPT_NOLIGHTS", "1", 1);
+    // BM_LIVE_SPLIT=n: one share of the picture in both renderers (BM_PT_SPLIT / BM_RTPT_SPLIT; diagnostic).
+    const char* splitEnv = std::getenv("BM_LIVE_SPLIT");
+    const std::string split = (splitEnv ? std::string("_split") + splitEnv : std::string()) + (std::getenv("BM_RTPT_NOCACHE") ? "_nocache" : "") +
+                              (std::getenv("BM_LIVE_FULLDETAIL") ? "_full" : "") + (std::getenv("BM_RTPT_NOBOX") ? "_nobox" : "") + (std::getenv("BM_RTPT_BIGEPS") ? "_bigeps" : "");
+    if (splitEnv) setenv("BM_PT_SPLIT", splitEnv, 1), setenv("BM_RTPT_SPLIT", splitEnv, 1);
+    const std::string tag = (calibLike ? "az" + (parts.size() > 1 ? parts[1] : std::string("0")) : seated ? "seated" : "main") +
+                            (noLights ? std::string("_nolights") : std::string()) + split;
+    OrbitCamera orbit = calibLike ? calibOrbit(std::atof(tag.c_str() + 2), aspect, renderer->scene().bounds)
+                                  : OrbitCamera::fitted(renderer->scene().bounds, 0.6, aspect, 0.55, 0.48);
+    const Camera cam = orbit.camera(aspect, renderer->scene().bounds);
+    const fs::path dir = outRoot / (name + "_" + tag);
+    fs::create_directories(dir);
+    const fs::path refDir = refRoot / (name + "_" + tag);
+    std::printf("[live_score] %s %s %dx%d (reference %s)\n", name.c_str(), tag.c_str(), w, h,
+                fs::exists(refDir / "pt1024.h16") ? "cached" : "missing");
+    for (const char* f : {"pt1024.png", "pt1024.h16", "pt64.png", "pt64.h16", "mask.png"})
+      if (!noLights && !splitEnv && fs::exists(refDir / f)) fs::copy_file(refDir / f, dir / f, fs::copy_options::overwrite_existing);
+    if (!fs::exists(dir / "pt1024.h16")) {  // no TALLY view for it: render the reference here
+      PathOptions po;
+      po.width = w, po.height = h;
+      po.samples = 1024, po.seed = 0xA11CE;
+      po.lights = !noLights;
+      REQUIRE(savePath(tracer->render(*pathScene, cam, po), dir / "pt1024"));
+      po.samples = 64, po.seed = 0x5EED64;
+      REQUIRE(savePath(tracer->render(*pathScene, cam, po), dir / "pt64"));
+      FrameOptions plain;
+      plain.edges = plain.shadows = plain.ambientOcclusion = plain.floor = false;
+      renderer->draw(cam, plain);
+      writePng(renderer->readback(), dir / "mask.png");
+    }
+
+    std::FILE* meta = std::fopen((dir / "meta.json").c_str(), "w");
+    REQUIRE(meta);
+    std::fprintf(meta, "{\"scene\":\"%s\",\"view\":\"%s\",\"width\":%d,\"height\":%d,\"modes\":{", name.c_str(), tag.c_str(), w, h);
+    bool firstRow = true;
+    auto row = [&](const std::string& key, const Timed& t, int frames) {
+      writePng(renderer->readback(), dir / (key + ".png"));
+      std::fprintf(meta, "%s\"%s\":{\"gpu_ms\":%.2f,\"frames\":%d,\"samples\":%u}", firstRow ? "" : ",", key.c_str(), t.meanGpuMs, frames,
+                   t.last.pathSamples);
+      firstRow = false;
+      std::printf("[live_score]   %-14s %3d frames, %7.2f ms/frame, %u samples\n", key.c_str(), frames, t.meanGpuMs, t.last.pathSamples);
+    };
+
+    // Raster modes, without outlines (the path tracer draws none). Temporal ones settle for 64 frames.
+    FrameOptions base;
+    base.edges = false;
+    base.mapTrianglesPerFrame = 0;
+    struct Mode {
+      const char* key;
+      void (*set)(FrameOptions&);
+      int frames;
+    };
+    const Mode modes[] = {
+        {"raster", [](FrameOptions&) {}, 4},
+        {"studio", [](FrameOptions& o) { o.studioLook = true; }, 16},
+        {"ssgi", [](FrameOptions& o) { o.screenSpaceGi = true; }, 64},
+        {"hybrid", [](FrameOptions& o) { o.hybridRt = true; }, 64},
+        {"neural", [](FrameOptions& o) { o.neuralShader = true; }, 16},
+        {"worldgi", [](FrameOptions& o) { o.worldGi = true; }, 4},
+    };
+    for (const Mode& m : modes) {
+      if (noLights || splitEnv) break;
+      FrameOptions o = base;
+      m.set(o);
+      row(m.key, drawFrames(*renderer, cam, o, m.frames), m.frames);
+    }
+
+    // The real-time path tracer at rest: frames 1, 4, 16, 64, 256 of one accumulation.
+    FrameOptions rt = base;
+    rt.realtimePathTrace = true;
+    if (std::getenv("BM_LIVE_FULLDETAIL")) rt.forceDetail = 0;  // diagnostic: the G-buffer at the traced detail
+    const bool longRun = std::getenv("BM_LIVE_LONG") != nullptr;
+    rt.pathMaxSamples = longRun ? 4096 : 256;
+    drawFrames(*renderer, orbit.camera(aspect, renderer->scene().bounds), base, 1);  // a different mode in between resets history
+    int done = 0;
+    double rtSum = 0;
+    std::string intervals;
+    std::vector<int> stops = {1, 4, 16, 64, 256};
+    if (longRun) stops.push_back(1024), stops.push_back(4096);
+    for (int stop : stops) {
+      Timed t;
+      const int from = done;
+      double gpu = 0;
+      const auto t0 = std::chrono::steady_clock::now();
+      for (; done < stop; done++) {
+        t.last = renderer->draw(cam, rt);
+        gpu += t.last.gpuMs > 0 ? t.last.gpuMs : renderer->lastGpuMs();
+      }
+      const double wall = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      rtSum += gpu;
+      t.meanGpuMs = rtSum / done;
+      intervals += (intervals.empty() ? "" : ",") + std::string("{\"from\":") + std::to_string(from + 1) + ",\"to\":" + std::to_string(stop) +
+                   ",\"gpu_ms\":" + std::to_string(gpu / (stop - from)) + ",\"wall_ms\":" + std::to_string(wall / (stop - from)) + "}";
+      std::printf("[live_score]   rtpt frames %d-%d: %.2f ms GPU, %.2f ms wall a frame\n", from + 1, stop, gpu / (stop - from), wall / (stop - from));
+      row("rtpt_f" + std::to_string(stop), t, stop);
+      if (stop == 1) std::printf("[live_score]   detail full %u low %u box %u\n", t.last.byDetail[0], t.last.byDetail[1], t.last.byDetail[2]);
+    }
+    std::fprintf(meta, ",\"rtpt_intervals\":[%s]", intervals.c_str());
+    // The progressive path tracer (bmexport's, with OIDN): 2 samples a frame.
+    FrameOptions pt = base;
+    pt.pathTraced = true;
+    pt.pathMaxSamples = 128;
+    drawFrames(*renderer, cam, base, 1);
+    done = 0;
+    double ptSum = 0;
+    for (int stop : {1, 16, 64}) {
+      if (noLights || splitEnv) break;
+      Timed t;
+      for (; done < stop; done++) {
+        t.last = renderer->draw(cam, pt);
+        ptSum += t.last.gpuMs > 0 ? t.last.gpuMs : renderer->lastGpuMs();
+      }
+      t.meanGpuMs = ptSum / done;
+      row("ptlive_f" + std::to_string(stop), t, stop);
+    }
+
+    if (std::getenv("BM_LIVE_DENOISE")) {
+      for (int spp : {32, 128}) {
+        PathOptions po;
+        po.width = w, po.height = h, po.samples = spp, po.seed = 0xD0 + spp;
+        const auto t0 = std::chrono::steady_clock::now();
+        PathImage img = tracer->render(*pathScene, cam, po);
+        const double traceMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        REQUIRE(savePath(img, dir / ("pt" + std::to_string(spp) + "_raw")));
+        std::string derr;
+        const auto t1 = std::chrono::steady_clock::now();
+        const bool ok = denoise(img, DenoiseDevice::Metal, &derr);
+        const double dnMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count();
+        INFO(derr);
+        REQUIRE(ok);
+        REQUIRE(savePath(img, dir / ("pt" + std::to_string(spp) + "_oidn")));
+        std::fprintf(meta, ",\"pt%d_raw\":{\"gpu_ms\":%.1f},\"pt%d_oidn\":{\"gpu_ms\":%.1f}", spp, traceMs, spp, traceMs + dnMs);
+        std::printf("[live_score]   pt%d trace %.0f ms, OIDN (Metal) %.0f ms\n", spp, traceMs, dnMs);
+      }
+    }
+
+    // Moving: settle 64 frames, orbit 0.5 degrees a frame for 32 frames (saved at 8, 16, 32 with a
+    // PT256 reference at each pose), then stop and keep drawing (saved 1, 4, 16 frames after).
+    if (motion) {
+      drawFrames(*renderer, cam, base, 1);
+      for (int i = 0; i < 64; i++) renderer->draw(cam, rt);
+      OrbitCamera o = orbit;
+      double mvSum = 0;
+      PathOptions po;
+      po.width = w, po.height = h, po.samples = 256;
+      auto keyFrame = [&](const std::string& key, const Camera& c, uint64_t seed, bool newRef) {
+        writePng(renderer->readback(), dir / (key + ".png"));
+        if (newRef) {
+          po.seed = seed;
+          REQUIRE(savePath(tracer->render(*pathScene, c, po), dir / (key + "_ref")));
+          FrameOptions plain;
+          plain.edges = plain.shadows = plain.ambientOcclusion = plain.floor = false;
+          renderer->draw(c, plain);
+          writePng(renderer->readback(), dir / (key + "_mask.png"));
+        }
+      };
+      // The reference and mask draws reset the live history, so each saved moving frame is drawn
+      // after a fresh run-up of the same orbit: frames 1..k from the settled start.
+      for (int k : {8, 16, 32}) {
+        drawFrames(*renderer, cam, base, 1);
+        for (int i = 0; i < 64; i++) renderer->draw(cam, rt);
+        o = orbit;
+        for (int i = 1; i <= k; i++) {
+          o.azimuth += 0.5 * M_PI / 180;
+          const FrameStats s = renderer->draw(o.camera(aspect, renderer->scene().bounds), rt);
+          mvSum += s.gpuMs > 0 ? s.gpuMs : renderer->lastGpuMs();
+        }
+        keyFrame("move_f" + std::to_string(k), o.camera(aspect, renderer->scene().bounds), 0x50000 + k, true);
+      }
+      // Stopped after the 32-frame orbit: same pose as move_f32 (its reference and mask apply).
+      drawFrames(*renderer, cam, base, 1);
+      for (int i = 0; i < 64; i++) renderer->draw(cam, rt);
+      o = orbit;
+      for (int i = 1; i <= 32; i++) {
+        o.azimuth += 0.5 * M_PI / 180;
+        renderer->draw(o.camera(aspect, renderer->scene().bounds), rt);
+      }
+      const Camera stopCam = o.camera(aspect, renderer->scene().bounds);
+      int after = 0;
+      for (int k : {1, 4, 16}) {
+        for (; after < k; after++) renderer->draw(stopCam, rt);
+        keyFrame("stop_f" + std::to_string(k), stopCam, 0, false);
+      }
+      std::fprintf(meta, ",\"move\":{\"gpu_ms\":%.2f,\"step_deg\":0.5}", mvSum / (8 + 16 + 32));
+    }
+
+    // 1080p frame time of the real-time path tracer and the raster look (same view, 32 frames).
+    if (hd) {
+      renderer->resize(1920, 1080);
+      const Camera hdCam = orbit.camera(16.0 / 9.0, renderer->scene().bounds);
+      drawFrames(*renderer, hdCam, base, 1);
+      const Timed r1 = drawFrames(*renderer, hdCam, rt, 32);
+      const Timed r2 = drawFrames(*renderer, hdCam, base, 8);
+      std::fprintf(meta, ",\"hd_rtpt\":{\"gpu_ms\":%.2f},\"hd_raster\":{\"gpu_ms\":%.2f}", r1.meanGpuMs, r2.meanGpuMs);
+      std::printf("[live_score]   1080p rtpt %.2f ms/frame, raster %.2f ms/frame\n", r1.meanGpuMs, r2.meanGpuMs);
+      renderer->resize(w, h);
+    }
+    std::fprintf(meta, "}}\n");
+    std::fclose(meta);
+  }
+}

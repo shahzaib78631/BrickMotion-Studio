@@ -108,7 +108,7 @@ inline PtHit ptTrace(float3 origin, float3 dir, constant PtUniforms& u, metal::r
                      device const PtInstance* instances, device const PtMesh* meshes) {
   PtHit out;
   out.hit = false;
-  if (u.seed.z == 0u) return out;
+  if ((u.seed.z & 0xffu) == 0u) return out;
   metal::raytracing::intersector<metal::raytracing::triangle_data, metal::raytracing::instancing> isect;
   isect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
   isect.force_opacity(metal::raytracing::forced_opacity::opaque);
@@ -199,6 +199,11 @@ kernel void pathTrace(constant PtUniforms& u [[buffer(0)]], metal::raytracing::i
     float3 throughput = float3(1.0f), radiance = float3(0.0f), absorb = float3(0.0f);
     bool passedOnly = true, aov = false, floorSeen = false, bounced = false;
     float mattPdf = -1.0f;  // the last bounce's density when it was a matt one, for joining with the disks
+    uint lobe0 = 0u;        // diagnostic split: the first vertex's lobe (1 matt, 2 base GGX, 3 coat, 4 glass)
+    bool skyAt1 = false;    // diagnostic split: the path left to the world right after the first vertex
+    uint lobe1 = 0u;        // diagnostic split: the second vertex's lobe
+    bool skyAt2 = false;    // diagnostic split: the path left to the world right after the second vertex
+    const uint splitMode = (u.seed.z >> 8u) & 15u;
     for (uint bounce = 0; bounce <= u.seed.w; bounce++) {
       PtHit h = ptTrace(origin, dir, u, scene, instances, meshes);
       if (any(absorb > 0.0f)) throughput *= exp(-absorb * (h.hit ? h.t : 1e4f));
@@ -235,6 +240,8 @@ kernel void pathTrace(constant PtUniforms& u [[buffer(0)]], metal::raytracing::i
         break;
       }
       if (!h.hit) {
+        if (bounce == 1u) skyAt1 = true;
+        if (bounce == 2u) skyAt2 = true;
         if (passedOnly) {
           radiance += throughput * u.background.rgb;
         } else {
@@ -262,6 +269,8 @@ kernel void pathTrace(constant PtUniforms& u [[buffer(0)]], metal::raytracing::i
         const bool entering = dot(dir, h.ng) < 0.0f;
         float3 n = entering ? h.ns : -h.ns;
         if (dot(dir, n) >= 0.0f) n = entering ? h.ng : -h.ng;
+        if (bounce == 0u) lobe0 = 4u;
+        if (bounce == 1u) lobe1 = 4u;
         const float eta = entering ? 1.0f / u.glass.x : u.glass.x;
         const float cosi = -dot(dir, n);
         const float f = ptFresnel(cosi, eta);
@@ -297,15 +306,21 @@ kernel void pathTrace(constant PtUniforms& u [[buffer(0)]], metal::raytracing::i
           float u1 = rng.next(), u2 = rng.next();
           dir = ptGgx(n, v, 0.03f, u1, u2, w);
           throughput *= w;
+          if (bounce == 0u) lobe0 = 3u;
+          if (bounce == 1u) lobe1 = 3u;
           mattPdf = -1.0f;
         } else if (rng.next() < specShare) {
           float u1 = rng.next(), u2 = rng.next();
           dir = ptGgx(n, v, roughness, u1, u2, w);
           throughput *= fb * (w / specShare);
+          if (bounce == 0u) lobe0 = 2u;
+          if (bounce == 1u) lobe1 = 2u;
           mattPdf = -1.0f;
         } else {
           throughput *= matt / (1.0f - specShare);
-          if (u.rig.w > 0.5f) {
+          if (bounce == 0u) lobe0 = 1u;
+          if (bounce == 1u) lobe1 = 1u;
+          if (u.rig.w > 0.5f && !(splitMode >= 5u && bounce == 0u)) {
             // Next-event: a direction toward a disk, joined with the matt bounce by the power heuristic.
             float3 l = ptDrawDisk(u, rng);
             float c = dot(n, l);
@@ -330,6 +345,15 @@ kernel void pathTrace(constant PtUniforms& u [[buffer(0)]], metal::raytracing::i
       }
     }
     if (any(isnan(radiance)) || any(isinf(radiance))) radiance = float3(0.0f);
+    {  // diagnostic split (BM_PT_SPLIT): 1 matt first, 2 glossy first, 3 matt then the world, 4 matt then a surface
+      const uint split = (u.seed.z >> 8u) & 15u;
+      const bool keep = split == 0u || (split == 1u && lobe0 == 1u) || (split == 2u && (lobe0 == 2u || lobe0 == 3u)) ||
+                        (split == 3u && lobe0 == 1u && skyAt1) || (split == 4u && lobe0 == 1u && !skyAt1) ||
+                        (split == 5u && lobe0 == 1u && !skyAt1) || (split == 6u && lobe0 == 1u && (lobe1 == 2u || lobe1 == 3u)) ||
+                        (split == 7u && lobe0 == 1u && lobe1 == 1u) || (split == 8u && lobe0 == 1u && lobe1 == 1u && skyAt2) ||
+                        (split == 9u && lobe0 == 1u && lobe1 == 1u && !skyAt2);
+      if (!keep) radiance = float3(0.0f);
+    }
     acc += float4(radiance, floorSeen ? 1.0f : 0.0f);
   }
   accum[pixel] = acc;

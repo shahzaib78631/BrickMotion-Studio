@@ -156,6 +156,7 @@ Pipelines makePipelines(Device& device, std::string& error) {
   p.rtptSharcResolve = makeCompute(@"rtptSharcResolve");
   p.rtptSurfCacheResolve = makeCompute(@"rtptSurfCacheResolve");
   p.rtptDirectPass = makeCompute(@"rtptDirectPass");
+  p.rtptSnapGbuffer = makeCompute(@"rtptSnapGbuffer");
   p.rtptFloorPlateBake = makeCompute(@"rtptFloorPlateBake");
   p.rtptFloorPlateAbsorb = makeCompute(@"rtptFloorPlateAbsorb");
   p.rtptFloorPlateCommit = makeCompute(@"rtptFloorPlateCommit");

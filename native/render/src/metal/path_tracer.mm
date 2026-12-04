@@ -1,5 +1,6 @@
 #import "metal/path_impl.h"
 
+#include <cstdlib>
 #include <algorithm>
 #include <cmath>
 #include "bmr/path_tracer.h"
@@ -83,7 +84,8 @@ PathImage PathTracer::render(PathScene& pathScene, const Camera& camera, const P
   u.floorPlane = simd_make_float4(s.floorY, o.floor ? 1.0f : 0.0f, kFloorKeyShare, 0);
   u.glass = simd_make_float4(kGlassIor, kGlassAbsorption, kGlassAbsorption / kPathGlassWall, kFloorThroughGlass);
   const bool hasScene = s.instances != nil;
-  u.seed = simd_make_uint4(static_cast<uint32_t>(o.seed), static_cast<uint32_t>(o.seed >> 32), hasScene ? 1u : 0u, kPathMaxBounces);
+  u.seed = simd_make_uint4(static_cast<uint32_t>(o.seed), static_cast<uint32_t>(o.seed >> 32), (hasScene ? 1u : 0u) | (std::getenv("BM_PT_SPLIT") ? (static_cast<uint32_t>(std::atoi(std::getenv("BM_PT_SPLIT"))) & 15u) << 8 : 0u),  // diagnostic split
+                           kPathMaxBounces);
 
   // A few samples a dispatch, so no one command runs long; each pixel sums its own samples in order.
   const int perPass = std::max(1, std::min(o.samples, static_cast<int>(kPathRaysPerPass / pixels)));

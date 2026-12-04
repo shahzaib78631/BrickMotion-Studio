@@ -128,7 +128,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       !pipelines.rtptGbufFloor || !pipelines.rtptMsaaOpaque || !pipelines.rtptMsaaGlass ||
       !pipelines.rtptMsaaFloor || !pipelines.rtptPresent || !pipelines.rtptSharcResolve ||
       !pipelines.rtptSurfCacheResolve ||
-      !pipelines.rtptDirectPass || !pipelines.rtptFloorPlateBake || !pipelines.rtptFloorPlateAbsorb ||
+      !pipelines.rtptDirectPass || !pipelines.rtptSnapGbuffer || !pipelines.rtptFloorPlateBake || !pipelines.rtptFloorPlateAbsorb ||
       !pipelines.rtptFloorPlateCommit || !pipelines.rtptFloorPlateFilter || !pipelines.rtptTraceFloorDeltaHalf || !pipelines.rtptFilterFloorDeltaHalf ||
       !pipelines.rtptTraceFloor || !pipelines.rtptTraceGiQuarter ||
       !pipelines.rtptUpsampleGi || !pipelines.rtptTraceSpec || !pipelines.rtptTraceGlass ||
@@ -184,6 +184,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       return [dev newTextureWithDescriptor:d];
     };
     const MTLTextureUsage gbufUsage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+    const MTLTextureUsage gbufRwUsage = gbufUsage | MTLTextureUsageShaderWrite;  // position and normals: put on the traced surface
     const MTLTextureUsage rwUsage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
     rtptDepth = mkTex(traceW, traceH, MTLPixelFormatDepth32Float, MTLTextureUsageRenderTarget);
     {
@@ -203,8 +204,8 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       rtptMsaaDepth = mkMsaa(MTLPixelFormatDepth32Float, MTLTextureUsageRenderTarget, tileMode);
     }
     for (int i = 0; i < 2; i++) {
-      rtptPosId[i] = mkTex(traceW, traceH, MTLPixelFormatRGBA32Float, gbufUsage);
-      rtptNorm[i] = mkTex(traceW, traceH, MTLPixelFormatRGBA16Float, gbufUsage);
+      rtptPosId[i] = mkTex(traceW, traceH, MTLPixelFormatRGBA32Float, gbufRwUsage);
+      rtptNorm[i] = mkTex(traceW, traceH, MTLPixelFormatRGBA16Float, gbufRwUsage);
       rtptDi[i] = mkTex(traceW, traceH, MTLPixelFormatRGBA16Float, rwUsage);
       rtptDiffHist[i] = mkTex(traceW, traceH, MTLPixelFormatRGBA16Float, rwUsage);
       rtptSpecHist[i] = mkTex(traceW, traceH, MTLPixelFormatRGBA16Float, rwUsage);
@@ -306,7 +307,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       add(seen, g, static_cast<Detail>(d), inView[g].above[d], true);
       add(seen, g, static_cast<Detail>(d), inView[g].below[d]);
     }
-    add(seen, g, Detail::Box, inView[g].byDetail[2]);
+    add(seen, g, std::getenv("BM_RTPT_NOBOX") ? Detail::Low : Detail::Box, inView[g].byDetail[2]);  // diagnostic: no boxes
     stats.culled += inView[g].culled;
   }
 
@@ -598,8 +599,9 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   ru.right = rtptF4(right, camAspect);
   ru.up = rtptF4(up, camera.orthoHalfHeight);
   ru.forward = rtptF4(forward, camera.near);
+  const bool noLights = std::getenv("BM_RTPT_NOLIGHTS") != nullptr;  // diagnostic: the white world alone (PathOptions::lights = false)
   for (int i = 0; i < 4; i++) {
-    ru.lights[i] = rtptF4(rig.toward[i], rig.strength[i] * (i == 0 ? 1.0f : kPathFillShare));
+    ru.lights[i] = rtptF4(rig.toward[i], noLights ? 0.0f : rig.strength[i] * (i == 0 ? 1.0f : kPathFillShare));
   }
   const double cosR = std::sqrt(1.0 - kRigSinSquared);
   ru.rig = simd_make_float4(kWorldStrength, kRigSinSquared, static_cast<float>(cosR), 1.0f);
@@ -645,7 +647,9 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   ru.flags = simd_make_uint4(ps.instances != nil ? 1u : 0u, rtptHasHistory ? 1u : 0u, geoMoved ? 1u : 0u, hasPlaceholders ? 1u : 0u);
   const uint32_t modeBits = (options.clay ? 1u : 0u) | (instantOneSpp ? 2u : 0u) | (giChecker ? 4u : 0u) |
                             (camStill ? 8u : 0u) | (fullDynamic ? 16u : 0u) | (msaaActive ? 32u : 0u) |
-                            (useScreenFloor ? 64u : 0u) | (lightsRotated ? 128u : 0u) | (nativeExport ? 256u : 0u);
+                            (useScreenFloor ? 64u : 0u) | (lightsRotated ? 128u : 0u) | (nativeExport ? 256u : 0u) |
+                            (std::getenv("BM_RTPT_SPLIT") ? (static_cast<uint32_t>(std::atoi(std::getenv("BM_RTPT_SPLIT"))) & 15u) << 9 : 0u) |
+                            (std::getenv("BM_RTPT_NOCACHE") ? 8192u : 0u) | (std::getenv("BM_RTPT_BIGEPS") ? 16384u : 0u) | (std::getenv("BM_RTPT_NOSNAP") ? 32768u : 0u);  // diagnostic
   ru.params = simd_make_uint4(maxSamples, 1u, (geoMoved && rtptHasHistory && rtptHasPrevPose && prevPoseBuf != nil) ? 1u : 0u, pieceCount);
   ru.outSize = simd_make_uint4(static_cast<uint32_t>(width), static_cast<uint32_t>(height), taauActive ? 1u : 0u, modeBits);
   ru.movedMin = hasMovedBox ? rtptF4(movedBox.min, 1.0) : simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -974,6 +978,15 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
                                             (static_cast<NSUInteger>(traceH) + 7) / 8, 1);
     const MTLSize outGrid = MTLSizeMake(static_cast<NSUInteger>(width), static_cast<NSUInteger>(height), 1);
     id<MTLComputeCommandEncoder> ce = [commands computeCommandEncoder];
+
+    // Pass 2b: the first hit put on the traced (Full) surface, whatever mesh drew it.
+    [ce setComputePipelineState:pipelines.rtptSnapGbuffer];
+    [ce setBytes:&ru length:sizeof(ru) atIndex:0];
+    bindScene(ce);
+    [ce setTexture:rtptPosId[cur] atIndex:0];
+    [ce setTexture:rtptNorm[cur] atIndex:1];
+    [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
+    if (profile) { [ce endEncoding]; submitStage("2b_snap"); ce = [commands computeCommandEncoder]; }
 
     // Pass 3: Exact Analytical Adaptive Control-Variate Direct Lighting + 8x8 Material Tile Classification
     [ce setComputePipelineState:pipelines.rtptDirectPass];
