@@ -2896,12 +2896,12 @@ inline float3 rtptTraceSpecLobe(
       float gf = ptFresnel(saturate(-dot(reflDir, rqn)), gEnter ? (1.0f / u.glass.x) : u.glass.x);
       float3 rReflDir = reflect(reflDir, rqn);
       float3 rSky = float3(u.rig.x + rtptDiskSpecAnalytical(rReflDir, max(lobeRough, 0.03f), u));
-      // What lies behind the glass along the ray: the open world and lamps only if nothing opaque is there (the
-      // material-only ray, from p, tints by every glass wall it crosses). It was the world and lamps as if open:
-      // a glossy hood under a windshield mirrored a bright cyan sky where the reference sees the dark cab.
-      const float3 behind = rtptShadowThroughGlass(p + ng * eps, reflDir, u, scene, instances, materials);
-      float3 transCol = behind * float3(u.rig.x + rtptDiskSpecAnalytical(reflDir, max(lobeRough, 0.04f), u));
-      reflIn = mix(transCol, rSky, gf);
+      // Through the glass, traced (rtptTraceThroughGlass: each wall's Fresnel at the ray's own angle, absorption by the
+      // length inside, what lies behind). A shortcut that took a fixed loss per wall and the open world behind made
+      // a glossy hood under a windshield mirror a bright cyan sky at grazing angles, where the reference is dark.
+      const float3 transmitted = rtptTraceThroughGlass(rh, p + ng * eps, reflDir, true, u, scene, instances, meshes, materials,
+                                                       sharcResolved, sharcAccum, rng);  // includes the first wall's 1 - gf
+      reflIn = transmitted + gf * rSky;
     } else {
       reflIn = float3(u.rig.x);
     }

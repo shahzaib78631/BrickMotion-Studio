@@ -171,7 +171,17 @@ TEST_CASE("Live viewport modes against the path-trace reference", "[.][gpu][live
                             (noLights ? std::string("_nolights") : std::string()) + split;
     OrbitCamera orbit = calibLike ? calibOrbit(std::atof(tag.c_str() + 2), aspect, renderer->scene().bounds)
                                   : OrbitCamera::fitted(renderer->scene().bounds, 0.6, aspect, 0.55, 0.48);
-    if (name == "truck") orbit.distance *= (parts.size() > 1 && parts[1] == "close") ? 0.12 : 0.3;  // the app's close view of the black plates
+    if (name == "truck") orbit.distance *= (parts.size() > 1 && parts[1] == "close") ? 0.12 : 0.3;
+    if (name == "truck" && parts.size() > 1 && parts[1] == "side") orbit.distance *= 0.1, orbit.elevation = 0.12;  // low, studs side-on  // the app's close view of the black plates
+    if (name == "truck" && parts.size() > 1 && parts[1] == "cockpit") {  // the helicopter's windshield over its black hood
+      const bm::Vec3 eye{-10, -300, 350}, target{-290, -245, 470};
+      const bm::Vec3 d = eye - target;
+      orbit.target = target;
+      orbit.distance = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+      orbit.elevation = std::asin(-d.y / orbit.distance);
+      orbit.azimuth = std::atan2(-d.x, -d.z);
+      orbit.fovY = 34.4 / 57.29578;
+    }
     const Camera cam = orbit.camera(aspect, renderer->scene().bounds);
     { const bm::Vec3 e = orbit.eye(); std::printf("[live_score] eye %.3f,%.3f,%.3f target %.3f,%.3f,%.3f fov %.1f\n", e.x, e.y, e.z, orbit.target.x, orbit.target.y, orbit.target.z, orbit.fovY * 57.29578); }
     const fs::path dir = outRoot / (name + "_" + tag);
