@@ -40,13 +40,14 @@ struct WrInstanceGpu {
 //   bit 0: alphaMask    bit 1: alphaBlend   bit 2: doubleSided   bit 3: bc5Normal
 //   bit 4: hasAlbedo    bit 5: hasNormal    bit 6: hasMr         bit 7: hasEmissive
 //   bit 8: hasAlpha     bit 9: mrIsObjSpec  bit 10: isGlass      bit 11: thinGlass
+//   bit 12: hasCoatTex (KHR_materials_clearcoat clearcoatTexture, R = coat factor)
 struct WrMaterialGpu {
   texture2d<float> albedoTex;
   texture2d<float> normalTex;
   texture2d<float> mrTex;
   texture2d<float> emissiveTex;
   texture2d<float> alphaTex;
-  texture2d<float> padTex;
+  texture2d<float> coatTex;  // clearcoat factor mask (R); white when absent
   float4 baseColor;    // linear rgb + alpha
   float4 emissive;     // linear HDR rgb + unused
   float4 pbr;          // x: metallic, y: roughness, z: clearcoat, w: clearcoatRoughness
@@ -54,6 +55,7 @@ struct WrMaterialGpu {
   float4 attenuation;  // rgb: Beer-Lambert sigma_a per world unit, w: as_type<float>(flags)
   float4 meanAlbedo;   // rgb: precomputed linear mean albedo (zero-stall GI), w: unused
   float4 uvScale;      // xy: normalUvScale, zw: albedoUvScale (KHR_texture_transform)
+  float4 sheen;        // rgb: KHR_materials_sheen sheenColor (0 = no sheen), w: sheenRoughness
 };
 
 // Must match WrUniformsGpu in world_rtpt.mm field for field.
@@ -287,6 +289,12 @@ inline float3 wrSampleSpecIbl(float3 r, float roughness, constant WrUniforms& u,
   return wrSampleEnvMip(r, lod, envMips) * u.sky.x;
 }
 
+inline float3 wrLayeredSpecIbl(float3 r, float roughness, float coatRough, float coat, float3 fb,
+                               constant WrUniforms& u, texture2d<float, access::sample> envMips) {
+  float3 baseL = (1.0f - coat) * fb * wrSampleSpecIbl(r, roughness, u, envMips);
+  return (coat > 1e-4f) ? (baseL + coat * wrSampleSpecIbl(r, coatRough, u, envMips)) : baseL;
+}
+
 // Physical daylight Nishita-inspired sky + prefiltered HDRI skybox (with mip level support!).
 inline float3 wrSampleSky(float3 dir, constant WrUniforms& u, texture2d<float, access::sample> envMips, bool includeSunDisk, float lod = 0.0f) {
   bool clay = (u.flags.w & 1u) != 0u;
@@ -355,6 +363,71 @@ inline float wrGgxSpecTerm(float3 n, float3 v, float3 l, float roughness) {
   return min((D * G) / max(4.0f * nv, 1e-4f), 28.0f);
 }
 
+// Share of the specular lobe taken from the ray-traced reflection (specFilt) rather than the pre-filtered IBL.
+// One definition for the tile classifier, wrTraceSpec and wrReModulate: > 0 exactly where the old hard cut traced
+// (rough < 0.14, or metal > 0.55 and rough < 0.34, or clearcoat > 0.35), fading to 0 at those edges instead of
+// switching, so textured roughness/metalness near a cut no longer shows two estimators side by side.
+inline float wrSpecTraceWeight(float effRough, float metalness, float clearcoat) {
+  if (clearcoat > 0.35f) return 1.0f;
+  float wDiel = 1.0f - smoothstep(0.08f, 0.14f, effRough);
+  float wMetal = (1.0f - smoothstep(0.26f, 0.34f, effRough)) * smoothstep(0.55f, 0.70f, metalness);
+  return max(wDiel, wMetal);
+}
+
+inline float wrCoatRoughness(device const WrMaterialGpu& m) { return clamp(m.pbr.w, 0.03f, 0.98f); }
+
+// Clear coat over base, both pre-filtered: coat * L(coatRough) + (1 - coat) * Fb * L(rough).
+inline float3 wrLayeredSpecIbl(float3 r, float roughness, float coatRough, float coat, float3 fb,
+                               constant WrUniforms& u, texture2d<float, access::sample> envMips);
+
+// Lagarde & de Rousiers 2014 specular occlusion from ambient visibility: ~ao for rough lobes, less for sharp ones.
+inline float wrSpecOcclusion(float nv, float ao, float roughness) {
+  return saturate(pow(nv + ao, exp2(-16.0f * roughness - 1.0f)) - 1.0f + ao);
+}
+
+// KHR_materials_sheen: directional albedo E(nv, r) of the Charlie sheen lobe (Neubelt visibility), integrated offline.
+// Rows r = {0.05, 0.125, 0.25, ..., 1}; columns nv = {0.02, 0.125, 0.25, ..., 1}. Entries clamped to <= 1 (the raw
+// integral exceeds 1 at grazing low roughness) so the layering below never takes more than the base gives.
+constant float kWrSheenE[81] = {
+  1.0000f,0.2294f,0.0037f,0.0f,0.0f,0.0f,0.0f,0.0f,0.0f,
+  1.0000f,0.7300f,0.1925f,0.0431f,0.0073f,0.0008f,0.0f,0.0f,0.0f,
+  1.0000f,0.7482f,0.3945f,0.2041f,0.0989f,0.0428f,0.0153f,0.0037f,0.0002f,
+  1.0000f,0.6634f,0.4334f,0.2844f,0.1819f,0.1103f,0.0609f,0.0280f,0.0077f,
+  0.8375f,0.5958f,0.4314f,0.3165f,0.2296f,0.1616f,0.1077f,0.0650f,0.0313f,
+  0.7312f,0.5481f,0.4209f,0.3289f,0.2561f,0.1960f,0.1450f,0.1010f,0.0628f,
+  0.6642f,0.5146f,0.4102f,0.3336f,0.2716f,0.2189f,0.1727f,0.1313f,0.0935f,
+  0.6195f,0.4907f,0.4012f,0.3351f,0.2811f,0.2346f,0.1932f,0.1553f,0.1198f,
+  0.5882f,0.4734f,0.3939f,0.3352f,0.2873f,0.2458f,0.2085f,0.1740f,0.1414f};
+
+inline float wrSheenAxis(float x, float first) {  // table coordinate: index 0 at `first`, then 0.125 steps
+  x = clamp(x, first, 1.0f);
+  return (x < 0.125f) ? (x - first) / (0.125f - first) : 1.0f + (x - 0.125f) / 0.125f;
+}
+
+inline float wrSheenAlbedo(float nv, float r) {
+  float fr = wrSheenAxis(r, 0.05f), fv = wrSheenAxis(nv, 0.02f);
+  int r0 = min(int(fr), 7), v0 = min(int(fv), 7);
+  float tr = fr - float(r0), tv = fv - float(v0);
+  float a = mix(kWrSheenE[r0 * 9 + v0], kWrSheenE[r0 * 9 + v0 + 1], tv);
+  float b = mix(kWrSheenE[(r0 + 1) * 9 + v0], kWrSheenE[(r0 + 1) * 9 + v0 + 1], tv);
+  return saturate(mix(a, b, tr));
+}
+
+// Charlie D * Neubelt V * n.l for one light direction (radiance per unit light intensity, before sheenColor).
+inline float wrSheenTerm(float3 n, float3 v, float3 l, float r) {
+  float nl = dot(n, l), nv = dot(n, v);
+  if (nl <= 0.0f || nv <= 0.0f) return 0.0f;
+  float3 h = normalize(v + l);
+  float nh = saturate(dot(n, h));
+  float a = max(r * r, 1e-3f);
+  float sin2 = max(1.0f - nh * nh, 1e-7f);
+  float d = (2.0f + 1.0f / a) * pow(sin2, 0.5f / a) / (2.0f * kWrPi);
+  float vis = 1.0f / (4.0f * (nl + nv - nl * nv));
+  return d * vis * nl;
+}
+
+inline float wrMax3(float3 c) { return max(c.x, max(c.y, c.z)); }
+
 inline void wrBrdfParams(float3 base, float roughness, float metalness, float clearcoat, float nv,
                          thread float& outCoat, thread float3& outFb,
                          thread float3& outDiffAlbedo, thread float3& outSpecAlbedo) {
@@ -410,6 +483,7 @@ inline void wrEvalMaterial(device const WrMaterialGpu& m, float2 uv, float lod, 
   outMetal = m.pbr.x;
   outRough = m.pbr.y;
   outCoat = m.pbr.z;
+  if ((flags & 4096u) != 0u) outCoat *= m.coatTex.sample(s, uv, level(lod)).r;
   if ((flags & 64u) != 0u) {
     float4 mr = m.mrTex.sample(s, uv, level(lod));
     if ((flags & 512u) != 0u) {
@@ -543,6 +617,7 @@ fragment WrGbufFragOut wrGbufOpaqueFragment(
     metal = m.pbr.x;
     rough = m.pbr.y;
     coat = m.pbr.z;
+    if ((mFlags & 4096u) != 0u) coat *= m.coatTex.sample(s, in.uv).r;
     if ((mFlags & 64u) != 0u) {
       float4 mr = m.mrTex.sample(s, in.uv);
       if ((mFlags & 512u) != 0u) {
@@ -708,6 +783,42 @@ inline WrHit wrTraceGi(float3 origin, float3 dir, float tMinInit, constant WrUni
   return wrFetchHit(dir, res.distance, res.instance_id, res.geometry_id, res.primitive_id, res.triangle_barycentric_coord, instances, geomMeshes, meshes);
 }
 
+
+#if BM_RTPT_GLASS_DEFER
+inline RtptGlassCandidate wrGlassIntersect(
+    float3 origin, float3 dir, float tMinInit, constant WrUniforms& u,
+    metal::raytracing::instance_acceleration_structure scene,
+    device const WrInstanceGpu* instances, device const uint* geomMeshes,
+    device const WrMeshGpu* meshes, uint mask) {
+  RtptGlassCandidate raw;
+  raw.hit = false; raw.t = 0.0f; raw.instance = raw.geometry = raw.primitive = raw.material = 0u; raw.bc = float2(0.0f);
+  if (u.flags.x == 0u) return raw;
+  metal::raytracing::intersector<metal::raytracing::triangle_data, metal::raytracing::instancing> isect;
+  isect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
+  isect.force_opacity(metal::raytracing::forced_opacity::opaque);
+  metal::raytracing::ray r(origin, dir, tMinInit, INFINITY);
+  auto res = isect.intersect(r, scene, mask);
+  if (res.type != metal::raytracing::intersection_type::triangle) return raw;
+  raw.hit = true; raw.t = res.distance; raw.instance = res.instance_id;
+  raw.geometry = res.geometry_id; raw.primitive = res.primitive_id; raw.bc = res.triangle_barycentric_coord;
+  raw.material = meshes[geomMeshes[instances[raw.instance].meshIndex + raw.geometry]].material;
+  return raw;
+}
+// Alpha holes require UVs, not normals. Preserve wrFetchHit's interpolation verbatim.
+inline float2 wrGlassFetchUv(RtptGlassCandidate raw,
+                              device const WrInstanceGpu* instances, device const uint* geomMeshes,
+                              device const WrMeshGpu* meshes) {
+  const device WrInstanceGpu& inst = instances[raw.instance];
+  const device WrMeshGpu& mesh = meshes[geomMeshes[inst.meshIndex + raw.geometry]];
+  const device WrVertex& a = mesh.vertices[mesh.indices[raw.primitive * 3u + 0u]];
+  const device WrVertex& b = mesh.vertices[mesh.indices[raw.primitive * 3u + 1u]];
+  const device WrVertex& c = mesh.vertices[mesh.indices[raw.primitive * 3u + 2u]];
+  const float2 bc = raw.bc;
+  float w0 = 1.0f - bc.x - bc.y;
+  return float2(a.uv) * w0 + float2(b.uv) * bc.x + float2(c.uv) * bc.y;
+}
+#endif
+
 // Fast single-pass closest-hit trace over Unified Multi-Geometry BLASes (zero TLAS overlap!).
 inline WrHit wrTrace(float3 origin, float3 dir, float tMinInit, constant WrUniforms& u,
                      metal::raytracing::instance_acceleration_structure scene,
@@ -751,7 +862,7 @@ inline float wrShadow(float3 origin, float3 dir, float tMinInit, constant WrUnif
                       device const WrInstanceGpu* instances, device const uint* geomMeshes,
                       device const WrMeshGpu* meshes, device const WrMaterialGpu* materials, bool testAlphaCutout = true) {
   if (u.flags.x == 0u || (u.flags.w & 256u) != 0u) return 1.0f;  // no scene, or shadows off
-  metal::raytracing::intersector<metal::raytracing::triangle_data, metal::raytracing::instancing> anyIsect;
+  RtptCoreVisibilityIntersector anyIsect;
   anyIsect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
   anyIsect.force_opacity(metal::raytracing::forced_opacity::opaque);
   anyIsect.accept_any_intersection(true);
@@ -994,9 +1105,11 @@ kernel void wrDirectPass(
     float r = gMat.read(gid).a;
     float m = wrUnpackMetal(posId.w);
     float c = wrUnpackCoat(posId.w);
-    float effR = (c > 0.25f) ? mix(r, 0.05f, c * 0.70f) : r;
-    if (effR < 0.14f || (m > 0.55f && effR < 0.34f) || c > 0.35f) bit |= 8u;
+    if (wrSpecTraceWeight(r, m, c) > 0.0f) bit |= 8u;
   }
+#if BM_RTPT_GLASS_PACK
+  rtptGlassAppend(inBounds && rtptGlassEligible(kind, true), gid, glassTiles, tileIndirect);
+#endif
   uint sgMask = simd_or(bit);
   if (simd_is_first() && sgMask != 0u) atomic_fetch_or_explicit(&tgMask, sgMask, memory_order_relaxed);
   threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -1005,8 +1118,18 @@ kernel void wrDirectPass(
     uint m = atomic_load_explicit(&tgMask, memory_order_relaxed);
     if (m != 0u) {
       uint packedTile = (tgid.x & 0xFFFFu) | (tgid.y << 16u);
+#if !BM_RTPT_GLASS_PACK
       if ((m & 1u) != 0u) glassTiles[atomic_fetch_add_explicit(&tileIndirect[0], 1u, memory_order_relaxed)] = packedTile;
-      if ((m & 2u) != 0u) opaqueTiles[atomic_fetch_add_explicit(&tileIndirect[4], 1u, memory_order_relaxed)] = packedTile;
+#endif
+      if ((m & 2u) != 0u) {
+        uint idx = atomic_fetch_add_explicit(&tileIndirect[4], 1u, memory_order_relaxed);
+        opaqueTiles[idx] = packedTile;
+#if BM_RTPT_CORE_GI
+        uint perGroup = rtptCoreGiTilesPerGroup(u.flags.y != 0u);
+        if ((idx & (perGroup - 1u)) == 0u)
+          atomic_fetch_add_explicit(&tileIndirect[16], 1u, memory_order_relaxed);
+#endif
+      }
       if ((m & 4u) != 0u) floorTiles[atomic_fetch_add_explicit(&tileIndirect[8], 1u, memory_order_relaxed)] = packedTile;
       if ((m & 8u) != 0u) specTiles[atomic_fetch_add_explicit(&tileIndirect[12], 1u, memory_order_relaxed)] = packedTile;
     }
@@ -1246,7 +1369,7 @@ inline float3 wrShadeBounceHit(
     if (updateColdCache) wrSharcInsert(q, qn, totalIrradQ, u, sharcAccum);
   }
 
-  float3 outRad = emissive + diffAlbedo * totalIrradQ;
+  float3 outRad = diffAlbedo * totalIrradQ;
   float3 r = reflect(rayDir, qn);
   if (dot(r, qng) > 0.0f) {
     float a2 = max(roughness * roughness, 2e-3f);
@@ -1255,7 +1378,13 @@ inline float3 wrShadeBounceHit(
     float visProxy = saturate(wrLum(totalIrradQ) / max(u.sky.x + 1.0f, 1e-4f));
     outRad += specAlbedo * g1 * wrSampleSpecIbl(r, roughness, u, envTex) * visProxy;
   }
-  return outRad;
+  // Sheen at the bounce: same layering as wrReModulate, lit by the cached irradiance (so red cloth bleeds red).
+  float3 sc = clay ? float3(0.0f) : m.sheen.rgb;
+  if (wrMax3(sc) > 1e-4f) {
+    float eV = wrSheenAlbedo(nv, clamp(m.sheen.w, 0.05f, 1.0f));
+    outRad = outRad * (1.0f - wrMax3(sc) * eV) + sc * (eV * totalIrradQ);
+  }
+  return emissive + outRad;
 }
 
 kernel void wrTraceFloor(
@@ -1436,14 +1565,28 @@ kernel void wrTraceGiQuarter(
     device const WrSharcResolved* sharcResolved [[buffer(5)]],
     device WrSharcAccum* sharcAccum [[buffer(6)]],
     device const uint* geomMeshes [[buffer(7)]],
+#if BM_RTPT_CORE_GI
+    device const uint* giOpaqueTiles [[buffer(8)]],
+    device const uint* giDispatch [[buffer(9)]],
+#endif
     texture2d<float, access::read> gPosId [[texture(0)]],
     texture2d<float, access::read> gNorm [[texture(1)]],
     texture2d<float, access::read> diIn [[texture(2)]],
     texture2d<float, access::sample> envMips [[texture(3)]],
     texture2d<float, access::write> giQuarterOut [[texture(4)]],
-    uint2 tid [[thread_position_in_grid]]) {
+    uint2 tid [[thread_position_in_grid]],
+    uint2 lid [[thread_position_in_threadgroup]],
+    uint2 tgid [[threadgroup_position_in_grid]]) {
   uint2 qSize = (u.size.xy + 1u) >> 1u;
+#if BM_RTPT_CORE_GI
+  uint lane = lid.y * 8u + lid.x;
+  uint tileIndex = rtptCoreGiTileIndex(tgid.x, lane, u.flags.y != 0u);
+  if (tileIndex >= giDispatch[4]) return;
+  RtptCoreGiLane work = rtptCoreGiLane(tgid.x, lane, giOpaqueTiles[tileIndex], u.flags.y != 0u, u.size.z);
+  uint2 qid = uint2(work.qx, work.qy);
+#else
   uint2 qid = (u.flags.y != 0u) ? uint2(tid.x * 2u + ((tid.y ^ u.size.z) & 1u), tid.y) : tid;
+#endif
   if (qid.x >= qSize.x || qid.y >= qSize.y) return;
 
   uint2 phaseOff = uint2(u.size.z & 1u, (u.size.z >> 1u) & 1u);
@@ -1470,7 +1613,10 @@ kernel void wrTraceGiQuarter(
 
   float3 bounceRgb = float3(0.0f);
   float skyVis = 0.0f;
-  if (metalness < 0.98f) {
+  // Metals need no diffuse bounce, but their sky visibility still drives specular occlusion in wrReModulate:
+  // it used to be left at a 0.35 placeholder, a 3x too dark pre-filtered reflection on every rough metal.
+  const bool diffuseNeeded = (metalness < 0.98f);
+  {
     for (uint s = 0u; s < giSamples; s++) {
       float2 rGi = wrR2(u.size.z * 4u + s, qid);
       float u1 = (giSamples > 1u) ? ((float(s) + rGi.x) / float(giSamples)) : rGi.x;
@@ -1480,7 +1626,7 @@ kernel void wrTraceGiQuarter(
         WrHit gh = wrTraceGi(p + ng * eps, giDir, eps, u, scene, instances, geomMeshes, meshes, 0x01u);
         if (!gh.hit) {
           skyVis += 1.0f;
-        } else {
+        } else if (diffuseNeeded) {
           bounceRgb += wrShadeBounceHit(gh, p + ng * eps, giDir, u, scene, instances, geomMeshes, meshes, materials, sharcResolved, sharcAccum, envMips, rng, doCacheUpdate && (s == 0u), false);
         }
       }
@@ -1488,7 +1634,7 @@ kernel void wrTraceGiQuarter(
     float invS = 1.0f / float(giSamples);
     bounceRgb = min(bounceRgb * invS, float3(8.0f));
     skyVis = saturate(skyVis * invS);
-    if (doCacheUpdate) {
+    if (doCacheUpdate && diffuseNeeded) {
       float4 di = diIn.read(gid);
       float dirScalar = di.r * saturate(di.a);
       bool studioRig = (u.flags.w & 2u) != 0u;
@@ -1530,7 +1676,7 @@ kernel void wrUpsampleGi(
 
   float3 bounceRgb = float3(0.0f);
   float skyVis = 0.35f;
-  if (metalness < 0.98f) {
+  {
     int2 qSize = int2((u.size.xy + 1u) >> 1u);
     int2 qCenter = int2(gid >> 1u);
     uint2 phaseOff = uint2(u.size.z & 1u, (u.size.z >> 1u) & 1u);
@@ -1546,10 +1692,18 @@ kernel void wrUpsampleGi(
         int2 qpx = qCenter + int2(dx, dy);
         if (qpx.x < 0 || qpx.y < 0 || qpx.x >= qSize.x || qpx.y >= qSize.y) continue;
         if (checker && (((uint(qpx.x) ^ uint(qpx.y) ^ u.size.z) & 1u) != 0u)) continue;
+#if BM_RTPT_CORE_GI
+        uint2 srcGid = min(uint2(qpx) * 2u + phaseOff, u.size.xy - 1u);
+        float4 sPos = gPosId.read(srcGid);
+        if (wrUnpackKind(sPos.w) != 1u) continue; // never sample stale GI from skipped tiles
+        float4 giTap = giQuarterIn.read(uint2(qpx));
+        if (giTap.a < -0.5f) continue;
+#else
         float4 giTap = giQuarterIn.read(uint2(qpx));
         if (giTap.a < -0.5f) continue;
         uint2 srcGid = min(uint2(qpx) * 2u + phaseOff, u.size.xy - 1u);
         float4 sPos = gPosId.read(srcGid);
+#endif
         float3 sn = wrOctDecode(gNorm.read(srcGid).xy);
         float dxp = float(int(srcGid.x) - int(gid.x));
         float dyp = float(int(srcGid.y) - int(gid.y));
@@ -1607,8 +1761,11 @@ kernel void wrTraceSpec(
   float roughness = gMat.read(gid).a;
   float metalness = wrUnpackMetal(posId.w);
   float clearcoat = wrUnpackCoat(posId.w);
-  float effRough = (clearcoat > 0.25f) ? mix(roughness, 0.05f, clearcoat * 0.70f) : roughness;
-  if (!(effRough < 0.14f || (metalness > 0.55f && effRough < 0.34f) || clearcoat > 0.35f)) return;
+  if (!(wrSpecTraceWeight(roughness, metalness, clearcoat) > 0.0f)) return;
+  // Clear coat (> 0.35): specFilt holds the coat lobe (dielectric layer at clearcoatRoughness); the base lobe under it
+  // is shaded from the pre-filtered IBL in wrReModulate. Otherwise specFilt holds the base lobe.
+  const bool coatLobe = (clearcoat > 0.35f);
+  float effRough = coatLobe ? wrCoatRoughness(materials[wrUnpackMat(posId.w)]) : roughness;
 
   float3 p = posId.xyz;
   float4 nPacked = gNorm.read(gid);
@@ -1749,14 +1906,24 @@ kernel void wrTraceGlass(
     device WrSharcAccum* sharcAccum [[buffer(6)]],
     device const uint* glassTiles [[buffer(7)]],
     device const uint* geomMeshes [[buffer(8)]],
+#if BM_RTPT_GLASS_PACK
+    device const uint* glassArgs [[buffer(9)]],
+#endif
     texture2d<float, access::read> gPosId [[texture(0)]],
     texture2d<float, access::read> gNorm [[texture(1)]],
     texture2d<float, access::sample> envTex [[texture(2)]],
     texture2d<float, access::write> specOut [[texture(3)]],
     uint2 lid [[thread_position_in_threadgroup]],
     uint2 tgid [[threadgroup_position_in_grid]]) {
+#if BM_RTPT_GLASS_PACK
+  const uint item = tgid.x * BM_RTPT_GLASS_GROUP + lid.y * 8u + lid.x;
+  if (item >= glassArgs[3]) return;
+  const uint packedPixel = glassTiles[item];
+  uint2 gid = uint2(rtptGlassPixelX(packedPixel), rtptGlassPixelY(packedPixel));
+#else
   uint packedTile = glassTiles[tgid.x];
   uint2 gid = uint2(packedTile & 0xFFFFu, packedTile >> 16u) * 8u + lid;
+#endif
   if (gid.x >= u.size.x || gid.y >= u.size.y) return;
   float4 gPos = gPosId.read(gid);
   if (wrUnpackKind(gPos.w) != 2u) return;
@@ -1864,7 +2031,12 @@ kernel void wrTraceGlass(
 
     for (uint step = 0u; step < maxSteps; step++) {
       uint traceMask = startThinGlass ? (isReflRay ? 0x01u : 0x05u) : 0xFFu;
+#if BM_RTPT_GLASS_DEFER
+      const RtptGlassCandidate rawHit = wrGlassIntersect(origin, dir, eps, u, scene, instances, geomMeshes, meshes, traceMask);
+      WrHit h; h.hit = rawHit.hit; h.t = rawHit.t; h.material = rawHit.material;
+#else
       WrHit h = wrTraceGi(origin, dir, eps, u, scene, instances, geomMeshes, meshes, traceMask);
+#endif
       if (h.hit && any(absorb > 0.0f)) throughput *= exp(-absorb * h.t);
 
       bool rayDone = false;
@@ -1889,10 +2061,17 @@ kernel void wrTraceGlass(
         float3 hp = origin + dir * h.t;
         device const WrMaterialGpu& m = materials[h.material];
         uint mFlags = as_type<uint>(m.attenuation.w);
+#if BM_RTPT_GLASS_DEFER
+        if ((mFlags & 1u) != 0u) h.uv = wrGlassFetchUv(rawHit, instances, geomMeshes, meshes);
+#endif
         if ((mFlags & 1u) != 0u && wrSampleAlpha(m, h.uv, 1.5f) < m.glass.w) {
           origin = hp + dir * eps;
           continue;
         }
+#if BM_RTPT_GLASS_DEFER
+        h = wrFetchHit(dir, rawHit.t, rawHit.instance, rawHit.geometry, rawHit.primitive, rawHit.bc,
+                       instances, geomMeshes, meshes);
+#endif
         if ((mFlags & 1024u) != 0u) {
           bool thinGlass = (mFlags & 2048u) != 0u;
           bool entering = dot(dir, h.ng) < 0.0f;
@@ -2016,7 +2195,7 @@ kernel void wrTraceGlass(
           float coat;
           float3 fb, diffAlbedo, specAlbedo;
           wrBrdfParams(base, roughness, metalness, clearcoat, nv, coat, fb, diffAlbedo, specAlbedo);
-          float effRough = (clearcoat > 0.25f) ? mix(roughness, 0.05f, clearcoat * 0.70f) : roughness;
+          const float coatRough = wrCoatRoughness(m);
 
           if (bounced) {
             float4 c2 = wrSharcQuery(hp, qn, u, sharcResolved);
@@ -2033,14 +2212,14 @@ kernel void wrTraceGlass(
             bool refresh = (rng.next() < (domain == 1u ? 0.12f : 0.06f));
             if (metalness >= 0.98f) {
               float3 r = reflect(dir, qn);
-              radiance += throughput * (emissive + specAlbedo * wrSampleSpecIbl(r, effRough, u, envTex));
+              radiance += throughput * (emissive + wrLayeredSpecIbl(r, roughness, coatRough, coat, fb, u, envTex));
               rayDone = true;
             } else if (cached.w > 0.5f && !refresh) {
               float3 diffIrrad = cached.rgb;
               float3 r = reflect(dir, qn);
               float visProxy = saturate(wrLum(diffIrrad) / max(u.sky.x + 1.0f, 1e-4f));
-              float3 specRad = (dot(r, qng) > 0.0f) ? (wrSampleSpecIbl(r, effRough, u, envTex) * visProxy) : float3(0.0f);
-              radiance += throughput * (emissive + diffAlbedo * diffIrrad + specAlbedo * specRad);
+              float3 specRad = (dot(r, qng) > 0.0f) ? (wrLayeredSpecIbl(r, roughness, coatRough, coat, fb, u, envTex) * visProxy) : float3(0.0f);
+              radiance += throughput * (emissive + diffAlbedo * diffIrrad + specRad);
               rayDone = true;
             } else {
               float3 directH = wrSecondaryDirect(hp, qn, qng, eps, u, scene, instances, geomMeshes, meshes, materials, rng);
@@ -2056,7 +2235,7 @@ kernel void wrTraceGlass(
                 sharcWriteDiffW = throughput * diffAlbedo;
                 sharcWriteSpecW = throughput * specAlbedo;
                 sharcWriteReflDir = reflect(dir, qn);
-                sharcWriteRough = effRough;
+                sharcWriteRough = roughness;
                 origin = hp + qng * eps;
                 dir = giDir;
                 throughput = float3(1.0f);
@@ -2828,7 +3007,8 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
                            texture2d<float, access::read> specFilt,
                            texture2d<float, access::sample> envMips,
                            texture2d<float, access::read> diIn,
-                           texture2d<float, access::read> visFilt) {
+                           texture2d<float, access::read> visFilt,
+                           device const WrMaterialGpu* materials) {
   float4 posId = gPosId.read(at);
   uint kind = wrUnpackKind(posId.w);
   bool clay = (u.flags.w & 1u) != 0u;
@@ -2882,16 +3062,19 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
   float visEst = saturate(visFilt.read(at).r);
 
   float3 F0 = mix(float3(0.04f), base, metal);
-  float effRough = (coatP > 0.25f) ? mix(rough, 0.05f, coatP * 0.70f) : rough;
+  // Clear coat is its own dielectric lobe at the material's clearcoatRoughness over an unchanged base lobe.
+  const float coatRough = (coatP > 1e-3f) ? wrCoatRoughness(materials[wrUnpackMat(posId.w)]) : 0.05f;
   // Sebastien Lagarde roughness-aware IBL Fresnel: prevents white grazing rim glow on rough foliage, hedges, and stone!
   float f5 = pow(saturate(1.0f - nv), 5.0f);
   float coatIbl = coatP * (0.04f + (max(1.0f - 0.08f, 0.04f) - 0.04f) * f5);
-  float3 fbIbl = F0 + (max(float3(1.0f - effRough), F0) - F0) * f5;
-  float3 specIblAlbedo = min(float3(coatIbl) + (1.0f - coatIbl) * fbIbl, float3(1.0f));
+  float3 fbIbl = F0 + (max(float3(1.0f - rough), F0) - F0) * f5;
+  float3 baseIblAlbedo = (1.0f - coatIbl) * fbIbl;
+  float3 specIblAlbedo = min(float3(coatIbl) + baseIblAlbedo, float3(1.0f));
   float3 diffIblAlbedo = base * (1.0f - metal) * (1.0f - specIblAlbedo);
 
   float3 directDiff = float3(0.0f);
-  float3 directSpec = float3(0.0f);
+  float3 directSpecBase = float3(0.0f);
+  float3 directSpecCoat = float3(0.0f);
 
   if (!studioRig) {
     float nlSun = max(dot(n, u.sun.xyz), 0.0f);
@@ -2899,18 +3082,20 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
     float3 sunColor = clay ? float3(1.0f, 0.99f, 0.97f) : float3(1.0f, 0.97f, 0.91f);
     directDiff = sunColor * (sunPow * nlSun * visEst / kWrPi);
     if (!clay && nlSun > 1e-4f && visEst > 1e-3f) {
-      float ggx = wrGgxSpecTerm(n, v, u.sun.xyz, effRough);
-      directSpec = sunColor * (sunPow * visEst * ggx * 0.42f);
+      directSpecBase = sunColor * (sunPow * visEst * wrGgxSpecTerm(n, v, u.sun.xyz, rough) * 0.42f);
+      if (coatP > 1e-3f) directSpecCoat = sunColor * (sunPow * visEst * wrGgxSpecTerm(n, v, u.sun.xyz, coatRough) * 0.42f);
     }
   } else {
     // White studio exact analytical 4-softbox sumE * 4-pass Shadow A-Trous visibility!
     directDiff = float3(max(di.r, 0.0f) * visEst);
     if (!clay && visEst > 1e-3f) {
-      float specSum = 0.0f;
+      float sumBase = 0.0f, sumCoat = 0.0f;
       for (int i = 0; i < 4; i++) {
-        specSum += u.studioLights[i].w * wrGgxSpecTerm(n, v, u.studioLights[i].xyz, max(effRough, 0.14f)) * 0.12f;
+        sumBase += u.studioLights[i].w * wrGgxSpecTerm(n, v, u.studioLights[i].xyz, max(rough, 0.14f)) * 0.12f;
+        if (coatP > 1e-3f) sumCoat += u.studioLights[i].w * wrGgxSpecTerm(n, v, u.studioLights[i].xyz, max(coatRough, 0.14f)) * 0.12f;
       }
-      directSpec = float3(specSum * visEst);
+      directSpecBase = float3(sumBase * visEst);
+      directSpecCoat = float3(sumCoat * visEst);
     }
   }
 
@@ -2920,19 +3105,47 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
   float3 iblDiff = wrSampleDiffuseIbl(n, u, envMips) * skyTransfer;
   float3 diffuseOut = diffIblAlbedo * (directDiff + iblDiff + bounceRgb * ((studioRig || clay) ? 1.0f : 1.35f));
 
-  // 4. Split-Roughness Specular: denoised RT reflection (mirrors/cars/watches) OR 0%-noise Prefiltered GGX IBL!
+  // 4. Specular: coat lobe + base lobe. Each is the pre-filtered IBL (with Lagarde specular occlusion) unless the
+  //    denoised RT reflection in specFilt holds it: the coat lobe on coated pixels, else the base lobe, blended by
+  //    wrSpecTraceWeight so there is no hard switch between the two estimators.
   float3 specOutCol = float3(0.0f);
   if (!clay) {
     float4 sp = specFilt.read(at);
-    if (noReflections) {
-      specOutCol = specAlbedo * directSpec;
-    } else if (sp.a >= 0.0f) {
-      specOutCol = specAlbedo * (directSpec + max(sp.rgb, float3(0.0f)));
-    } else {
+    float3 baseInd = float3(0.0f), coatInd = float3(0.0f);
+    if (!noReflections) {
       float3 rDir = reflect(-v, n);
-      float3 envSpec = wrSampleSpecIbl(rDir, effRough, u, envMips);
-      float specOcc = saturate(skyVis * 1.15f + wrLum(bounceRgb) * 0.30f) * saturate(1.05f - rough * 0.65f);
-      specOutCol = specIblAlbedo * (directSpec + envSpec * specOcc);
+      float specAo = saturate(skyVis * 1.15f + wrLum(bounceRgb) * 0.30f);
+      baseInd = wrSampleSpecIbl(rDir, rough, u, envMips) * wrSpecOcclusion(nv, specAo, rough);
+      if (coatP > 1e-3f) coatInd = wrSampleSpecIbl(rDir, coatRough, u, envMips) * wrSpecOcclusion(nv, specAo, coatRough);
+      float wTrace = wrSpecTraceWeight(rough, metal, coatP);
+      if (sp.a >= 0.0f && wTrace > 0.0f) {
+        float3 traced = max(sp.rgb, float3(0.0f));
+        if (coatP > 0.35f) coatInd = traced;
+        else baseInd = mix(baseInd, traced, wTrace);
+      }
+    }
+    specOutCol = coatIbl * (directSpecCoat + coatInd) + baseIblAlbedo * (directSpecBase + baseInd);
+  }
+  // 5. KHR_materials_sheen: a Charlie lobe over the base (energy-conserving layering: base * (1 - max(sc) * E)).
+  //    Lit by the sun/studio lights directly and by the same diffuse irradiance the base sees.
+  if (!clay) {
+    device const WrMaterialGpu& mSheen = materials[wrUnpackMat(posId.w)];
+    float3 sc = mSheen.sheen.rgb;
+    if (wrMax3(sc) > 1e-4f) {
+      float sr = clamp(mSheen.sheen.w, 0.05f, 1.0f);
+      float eV = wrSheenAlbedo(nv, sr);
+      float3 sheenDirect = float3(0.0f);
+      if (!studioRig) {
+        float sunPow = u.sun.w;
+        sheenDirect = float3(1.0f, 0.97f, 0.91f) * (sunPow * visEst * wrSheenTerm(n, v, u.sun.xyz, sr));
+      } else if (visEst > 1e-3f) {
+        float sum = 0.0f;
+        for (int i = 0; i < 4; i++) sum += u.studioLights[i].w * wrSheenTerm(n, v, u.studioLights[i].xyz, max(sr, 0.14f)) * 0.12f;
+        sheenDirect = float3(sum * visEst);
+      }
+      float3 sheenInd = eV * (iblDiff + bounceRgb * (studioRig ? 1.0f : 1.35f));
+      float scale = 1.0f - wrMax3(sc) * eV;
+      return (diffuseOut + specOutCol) * scale + sc * (sheenDirect + sheenInd);
     }
   }
   return diffuseOut + specOutCol;
@@ -2949,10 +3162,11 @@ kernel void wrReModulateTrace(
     texture2d<float, access::write> colorOut [[texture(6)]],
     texture2d<float, access::read> diIn [[texture(7)]],
     texture2d<float, access::read> visFilt [[texture(8)]],
+    device const WrMaterialGpu* materials [[buffer(1)]],
     uint2 gid [[thread_position_in_grid]]) {
   if (gid.x >= u.size.x || gid.y >= u.size.y) return;
   uint kind = wrUnpackKind(gPosId.read(gid).w);
-  float3 rgb = wrReModulate(gid, u, gPosId, gNorm, gMat, diffFilt, specFilt, envMips, diIn, visFilt);
+  float3 rgb = wrReModulate(gid, u, gPosId, gNorm, gMat, diffFilt, specFilt, envMips, diIn, visFilt, materials);
   colorOut.write(float4(max(rgb, float3(0.0f)), float(kind)), gid);
 }
 

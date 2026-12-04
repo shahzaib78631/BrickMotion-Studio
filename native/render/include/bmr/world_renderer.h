@@ -73,6 +73,9 @@ struct WorldMaterial {
   int mrTex = -1;
   int emissiveTex = -1;
   int alphaTex = -1;
+  int coatTex = -1;                       // KHR_materials_clearcoat clearcoatTexture (R = coat factor)
+  float sheenColor[3] = {0.0f, 0.0f, 0.0f};  // KHR_materials_sheen sheenColorFactor (0 = no sheen)
+  float sheenRoughness = 0.0f;
   std::string name;
 };
 

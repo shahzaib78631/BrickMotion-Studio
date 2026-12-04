@@ -1,6 +1,10 @@
+#include "rtpt_core/config.h"
 #import "metal/impl.h"
 
 #include "bmr/tolerances.h"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 
 namespace bmr {
 
@@ -143,6 +147,14 @@ Pipelines makePipelines(Device& device, std::string& error) {
   auto makeCompute = [&](NSString* name) -> id<MTLComputePipelineState> {
     if (id<MTLFunction> fn = [device.library newFunctionWithName:name]) {
       NSError* ce = nil;
+      if (rtptCoreConfig().pipelines && [name hasPrefix:@"rtpt"]) {
+        MTLComputePipelineDescriptor* d = [MTLComputePipelineDescriptor new];
+        d.computeFunction = fn;
+        d.label = name;
+        d.maxTotalThreadsPerThreadgroup = ([name isEqualToString:@"rtptSharcResolve"] ||
+                                           [name isEqualToString:@"rtptSurfCacheResolve"]) ? 256 : 64;
+        return [device.device newComputePipelineStateWithDescriptor:d options:MTLPipelineOptionNone reflection:nil error:&ce];
+      }
       return [device.device newComputePipelineStateWithFunction:fn error:&ce];
     }
     return nil;
@@ -167,7 +179,25 @@ Pipelines makePipelines(Device& device, std::string& error) {
   p.rtptTraceGiQuarter = makeCompute(@"rtptTraceGiQuarter");
   p.rtptUpsampleGi = makeCompute(@"rtptUpsampleGi");
   p.rtptTraceSpec = makeCompute(@"rtptTraceSpec");
-  p.rtptTraceGlass = makeCompute(@"rtptTraceGlass");
+  // RTPT_Glass_NoDiag_v1: the default specialization keeps every diagnostic; the no-diagnostic one is built only when
+  // BM_RTPT_GLASS_NODIAG=1 at launch (and used only for split view 0).
+  auto makeGlassVariant = [&](bool fast, bool required) -> id<MTLComputePipelineState> {
+    MTLFunctionConstantValues* cv = [MTLFunctionConstantValues new];
+    [cv setConstantValue:&fast type:MTLDataTypeBool atIndex:31];
+    NSError* fnErr = nil;
+    id<MTLFunction> fn = [device.library newFunctionWithName:@"rtptTraceGlass" constantValues:cv error:&fnErr];
+    NSError* psErr = nil;
+    id<MTLComputePipelineState> ps = fn ? [device.device newComputePipelineStateWithFunction:fn error:&psErr] : nil;
+    if (!ps) {
+      NSString* detail = fnErr ? fnErr.localizedDescription : (psErr ? psErr.localizedDescription : @"unknown error");
+      if (!required) NSLog(@"[RTPT] Optional no-diagnostic glass pipeline unavailable: %@. Using original.", detail);
+      else std::fprintf(stderr, "rtptTraceGlass: %s\n", detail.UTF8String);
+    }
+    return ps;
+  };
+  p.rtptTraceGlass = makeGlassVariant(false, true);
+  if (const char* fastGlass = std::getenv("BM_RTPT_GLASS_NODIAG"); fastGlass && std::strcmp(fastGlass, "1") == 0)
+    p.rtptTraceGlassNoDiag = makeGlassVariant(true, false);
   p.rtptSvgfTemporal = makeCompute(@"rtptSvgfTemporal");
   p.rtptSvgfAtrous = makeCompute(@"rtptSvgfAtrous");
   p.rtptSvgfAtrousDiff = makeCompute(@"rtptSvgfAtrousDiff");

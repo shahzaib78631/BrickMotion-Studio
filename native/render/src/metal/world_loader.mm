@@ -529,8 +529,17 @@ WorldAsset loadGltfAsset(const fs::path& path, std::string* error) {
           for (int i = 0; i < 3; i++) mat.emissive[i] *= s;
         }
         if (ext.contains("KHR_materials_clearcoat")) {
-          mat.clearcoat = ext["KHR_materials_clearcoat"].value("clearcoatFactor", 0.0f);
-          mat.clearcoatRoughness = ext["KHR_materials_clearcoat"].value("clearcoatRoughnessFactor", 0.05f);
+          const auto& cc = ext["KHR_materials_clearcoat"];
+          mat.clearcoat = cc.value("clearcoatFactor", 0.0f);
+          mat.clearcoatRoughness = cc.value("clearcoatRoughnessFactor", 0.05f);
+          if (cc.contains("clearcoatTexture")) mat.coatTex = loadGltfTex(cc["clearcoatTexture"]["index"].get<int>(), false);
+        }
+        if (ext.contains("KHR_materials_sheen")) {
+          const auto& sh = ext["KHR_materials_sheen"];
+          if (sh.contains("sheenColorFactor") && sh["sheenColorFactor"].size() == 3) {
+            for (int i = 0; i < 3; i++) mat.sheenColor[i] = sh["sheenColorFactor"][i].get<float>();
+          }
+          mat.sheenRoughness = sh.value("sheenRoughnessFactor", 0.0f);
         }
         if (ext.contains("KHR_materials_ior")) {
           mat.ior = ext["KHR_materials_ior"].value("ior", 1.5f);

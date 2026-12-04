@@ -5,7 +5,10 @@
 #import "metal/impl.h"
 #import "metal/path_impl.h"
 
+#include "rtpt_core/config.h"
+#include <atomic>
 #include <algorithm>
+#include <stdexcept>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -15,6 +18,14 @@
 #include "bmr/tolerances.h"
 
 namespace bmr {
+namespace {
+std::atomic<double> rtptGlassGpuStart{0}, rtptGlassGpuEnd{0};  // GPU clock of the last overlapped glass buffer
+// BM_RTPT_GLASS_OVERLAP: the glass queue, its event, the event's last value, and the value the last glass pass signals.
+id<MTLCommandQueue> glassQueue = nil;
+id<MTLEvent> glassEvent = nil;
+uint64_t glassEventValue = 0, glassLastDone = 0;
+}
+
 namespace {
 
 constexpr uint32_t kRtptSharcCap = 262144u;
@@ -123,6 +134,7 @@ simd_float4 rtptF4(bm::Vec3 v, double w) {
 FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const FrameOptions& options, id<CAMetalDrawable> drawable) {
   FrameStats stats;
   const auto started = std::chrono::steady_clock::now();
+  if (!rtptCoreLog) rtptCoreLog = RtptCoreFrameLog::open("brick");
   id<MTLTexture> target = drawable ? drawable.texture : final;
   if (!target || width < 1 || height < 1 || !pipelines.rtptGbufOpaque || !pipelines.rtptGbufGlass ||
       !pipelines.rtptGbufFloor || !pipelines.rtptMsaaOpaque || !pipelines.rtptMsaaGlass ||
@@ -244,16 +256,24 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     const NSUInteger tilesX = static_cast<NSUInteger>((traceW + 7) / 8);
     const NSUInteger tilesY = static_cast<NSUInteger>((traceH + 7) / 8);
     const NSUInteger tileBytes = std::max<NSUInteger>(tilesX * tilesY * sizeof(uint32_t), 16);
-    rtptGlassTiles = [dev newBufferWithLength:tileBytes options:MTLResourceStorageModePrivate];
+    // Glass queue holds one coordinate per eligible pixel; no fixed-size truncation.
+    if (rtptGlassConfig().pack && (traceW <= 0 || traceH <= 0 || traceW > 65535 || traceH > 65535))
+      throw std::runtime_error("RTPT packed glass dimensions exceed the lossless coordinate format");
+    const NSUInteger glassBytes = rtptGlassConfig().pack
+        ? std::max<NSUInteger>(static_cast<NSUInteger>(traceW) * static_cast<NSUInteger>(traceH) * sizeof(uint32_t), 16)
+        : tileBytes;
+    rtptGlassTiles = [dev newBufferWithLength:glassBytes options:MTLResourceStorageModePrivate];
+    if (!rtptGlassTiles) throw std::runtime_error("RTPT glass queue allocation failed; restart with BM_RTPT_GLASS_PACK=0");
     rtptOpaqueTiles = [dev newBufferWithLength:tileBytes options:MTLResourceStorageModePrivate];
     rtptFloorTiles = [dev newBufferWithLength:tileBytes options:MTLResourceStorageModePrivate];
     rtptSpecTiles = [dev newBufferWithLength:tileBytes options:MTLResourceStorageModePrivate];
     if (!rtptTileIndirect) {
-      const uint32_t initArgs[16] = {
+      const uint32_t initArgs[20] = {
           0u, 1u, 1u, 0u,  // offset  0: glassTiles
           0u, 1u, 1u, 0u,  // offset 16: opaqueTiles
           0u, 1u, 1u, 0u,  // offset 32: floorTiles
           0u, 1u, 1u, 0u,  // offset 48: specTiles
+          0u, 1u, 1u, 0u,  // offset 64: packed diffuse GI groups
       };
       rtptTileIndirectZero = [dev newBufferWithBytes:initArgs length:sizeof(initArgs) options:MTLResourceStorageModeShared];
       rtptTileIndirect = [dev newBufferWithLength:sizeof(initArgs) options:MTLResourceStorageModePrivate];
@@ -269,6 +289,10 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
         rtptSurfResolved = [dev newBufferWithLength:kRtptSurfCap * sizeof(RtptSurfResolvedGpu) options:MTLResourceStorageModePrivate];
         rtptSurfCacheValid = false;
       }
+      if (rtptCoreConfig().init) {
+        rtptSharcInitPending = true;
+        rtptSurfCacheValid = false;
+      } else {
       id<MTLCommandBuffer> initCmd = [device->queue commandBuffer];
       id<MTLBlitCommandEncoder> blit = [initCmd blitCommandEncoder];
       [blit fillBuffer:rtptSharcAccum range:NSMakeRange(0, rtptSharcAccum.length) value:0];
@@ -278,6 +302,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       [blit endEncoding];
       [initCmd commit];
       [initCmd waitUntilCompleted];
+      }
     }
     rtptW = width;
     rtptH = height;
@@ -360,7 +385,9 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   rtptLastClay = options.clay;
   std::copy(std::begin(options.background), std::end(options.background), std::begin(rtptLastBg));
 
+  const auto coreWaitStart = std::chrono::steady_clock::now();
   dispatch_semaphore_wait(inFlight, DISPATCH_TIME_FOREVER);
+  const double coreWaitMs = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-coreWaitStart).count();
   frame++;
   const int slot = static_cast<int>(frame % 3);
   flush(slot);
@@ -540,6 +567,9 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   // Create command buffer early and encode ring-buffered fast TLAS update directly into it
   // (zero separate command buffer, zero waitUntilCompleted CPU stall, zero per-frame Metal allocs).
   id<MTLCommandBuffer> commands = [device->queue commandBuffer];
+  // An overlapped glass pass of the previous frame still reads this frame's targets (rtptMat, the glass tile list, the
+  // tile counters reset below): nothing of this frame may start before it ends.
+  if (glassEvent && glassLastDone) [commands encodeWaitForEvent:glassEvent value:glassLastDone];
   PathScene::Impl& ps = ptScene->impl();
   if (sceneChanged || maskChanged || !liftedPrev.empty() || !prebakeInsts.empty()) {
     ps.prepareInto(scene, *meshes, commands, slot, true, &rtptPieceMask,
@@ -783,7 +813,10 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     [commands commit];
     [commands waitUntilCompleted];
     const double ms = (commands.GPUEndTime - commands.GPUStartTime) * 1000.0;
-    if (rtptFrameIdx == 15u) std::fprintf(stderr, "rtpt-prof %-18s %6.2f ms\n", label, ms);
+    // BM_RTPT_PROFILE=all logs every frame (with the frame counter and still-frame count); anything else logs frame 15 only.
+    static const bool profileAll = std::strcmp(std::getenv("BM_RTPT_PROFILE"), "all") == 0;
+    if (profileAll) std::fprintf(stderr, "rtpt-prof f=%llu still=%u %-18s %6.2f ms\n", static_cast<unsigned long long>(frame), ru.size.w, label, ms);
+    else if (rtptFrameIdx == 15u) std::fprintf(stderr, "rtpt-prof %-18s %6.2f ms\n", label, ms);
     commands = [device->queue commandBuffer];
   };
 
@@ -793,8 +826,9 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   if (surfReset) rtptSurfCacheValid = true;
   {
     id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
-    [blit copyFromBuffer:rtptTileIndirectZero sourceOffset:0 toBuffer:rtptTileIndirect destinationOffset:0 size:64];
-    if (lookChanged || bigSceneJump) {
+    [blit copyFromBuffer:rtptTileIndirectZero sourceOffset:0 toBuffer:rtptTileIndirect destinationOffset:0 size:rtptTileIndirectZero.length];
+    if (lookChanged || bigSceneJump || rtptSharcInitPending) {
+      rtptSharcInitPending = false;
       [blit fillBuffer:rtptSharcAccum range:NSMakeRange(0, rtptSharcAccum.length) value:0];
       [blit fillBuffer:rtptSharcResolved range:NSMakeRange(0, rtptSharcResolved.length) value:0];
     }
@@ -975,6 +1009,97 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     if (ps.materialTable) [ce setBuffer:ps.materialTable offset:0 atIndex:4];
   };
 
+  // The glass pass (4c) is a few hundred SIMD groups of long serial ray chains: on its own it leaves the GPU mostly idle
+  // (960x600 costs nearly what 1920x1200 does). BM_RTPT_GLASS_OVERLAP=1 runs it on a second queue from the end of pass 3
+  // (which builds its tile list) alongside floor / GI / spec, which never write a glass pixel; the frame waits for it
+  // before the cache resolve that reads its SHaRC inserts. Same kernel, same inputs: only the schedule changes.
+  auto encodeGlass = [&](id<MTLComputeCommandEncoder> gce, id<MTLCommandBuffer> gcb) {
+      const uint32_t glassSplit = (ru.outSize.w >> 9u) & 15u;  // no-diagnostic variant only for the normal view
+      [gce setComputePipelineState:(glassSplit == 0u && pipelines.rtptTraceGlassNoDiag) ? pipelines.rtptTraceGlassNoDiag
+                                                                                         : pipelines.rtptTraceGlass];
+      if (rtptGlassConfig().stats) {
+        // Four slots so a frame's counters are read (and cleared) by its completion handler while later frames run.
+        static id<MTLBuffer> statBufs[4];
+        static std::atomic<uint64_t>* totals = new std::atomic<uint64_t>[33]();
+        static std::atomic<uint32_t> longest{0};
+        const int slot = static_cast<int>(rtptFrameIdx & 3u);
+        if (!statBufs[slot]) {
+          statBufs[slot] = [device->device newBufferWithLength:32 * sizeof(uint32_t) options:MTLResourceStorageModeShared];
+          std::memset(statBufs[slot].contents, 0, 32 * sizeof(uint32_t));
+        }
+        id<MTLBuffer> sb = statBufs[slot];
+        [gce setBuffer:sb offset:0 atIndex:10];
+        [gcb addCompletedHandler:^(id<MTLCommandBuffer>) {
+          auto* c = static_cast<uint32_t*>(sb.contents);
+          for (int i = 0; i < 32; i++)
+            if (i != 19) totals[i] += c[i];
+          if (c[19] > longest) longest = c[19];
+          std::memset(c, 0, 32 * sizeof(uint32_t));
+          const uint64_t frames = ++totals[32];
+          if (frames % 60 == 0) {
+            static const char* names[16] = {"pixels", "samples", "loop traces", "traces inside glass", "hit glass", "hit opaque",
+                                            "miss", "floor", "alpha pass", "opaque cache fast", "opaque warming", "opaque after bounce",
+                                            "gloss-at-hit calls", "secondary direct", "SHaRC queries", "metal hits"};
+            const double f = double(frames);
+            std::fprintf(stderr, "[glass-stats] frames %llu, per frame:", (unsigned long long)frames);
+            for (int i = 0; i < 16; i++) std::fprintf(stderr, " %s=%.0f;", names[i], double(totals[i]) / f);
+            std::fprintf(stderr, "\n[glass-stats] simd groups %.0f, active lanes/group %.1f of 32, lane use %.1f%% (loop steps / 32 x longest per group), longest chain %u\n",
+                         double(totals[18]) / f, double(totals[17]) / std::max(1.0, double(totals[18])),
+                         100.0 * double(totals[2]) / std::max(1.0, double(totals[16])), longest.load());
+            std::fprintf(stderr, "[glass-stats] chains 0-4 %.0f | 5-8 %.0f | 9-12 %.0f | 13-16 %.0f | 17-24 %.0f | 25-32 %.0f | 33-48 %.0f | 49+ %.0f\n",
+                         totals[20] / f, totals[21] / f, totals[22] / f, totals[23] / f, totals[24] / f, totals[25] / f, totals[26] / f, totals[27] / f);
+          }
+        }];
+      }
+      [gce setBytes:&ru length:sizeof(ru) atIndex:0];
+      bindScene(gce);
+      [gce setBuffer:rtptSharcResolved offset:0 atIndex:5];
+      [gce setBuffer:rtptSharcAccum offset:0 atIndex:6];
+      [gce setBuffer:rtptGlassTiles offset:0 atIndex:7];
+      [gce setTexture:rtptPosId[cur] atIndex:0];
+      [gce setTexture:rtptNorm[cur] atIndex:1];
+      [gce setTexture:rtptMat atIndex:2];
+      [gce setTexture:rtptSpecRaw atIndex:3];
+      if (rtptGlassConfig().pack) [gce setBuffer:rtptTileIndirect offset:0 atIndex:9];
+      const MTLSize glassTg = rtptGlassConfig().pack ? MTLSizeMake(8, rtptGlassConfig().group / 8, 1) : tg;
+      if (rtptGlassConfig().overlap == 2 && !rtptGlassConfig().pack)
+        [gce dispatchThreadgroups:MTLSizeMake((static_cast<NSUInteger>(traceW) + 7) / 8, (static_cast<NSUInteger>(traceH) + 7) / 8, 1)
+            threadsPerThreadgroup:glassTg];
+      else
+        [gce dispatchThreadgroupsWithIndirectBuffer:rtptTileIndirect indirectBufferOffset:0 threadsPerThreadgroup:glassTg];
+  };
+  const bool glassOverlap = rtptGlassConfig().overlap != 0 && !profile && glassInView && !rtptGlassConfig().skip;
+  uint64_t glassDoneValue = 0;
+  const bool glassSplitCommit = glassOverlap && std::getenv("BM_RTPT_GLASS_OVERLAP_SPLIT") != nullptr;
+  id<MTLCommandBuffer> frameFirstCommands = nil;  // set when the frame is split into two main-queue buffers
+  if (glassOverlap && !glassQueue) {
+    glassQueue = [device->device newCommandQueue];
+    glassEvent = [device->device newEvent];
+  }
+
+  auto launchGlass = [&](id<MTLComputeCommandEncoder> __strong& ce) {
+      [ce endEncoding];
+      const uint64_t ready = ++glassEventValue;
+      glassDoneValue = ++glassEventValue;
+      glassLastDone = glassDoneValue;
+      [commands encodeSignalEvent:glassEvent value:ready];
+      if (glassSplitCommit) {
+        // End the main buffer here so the signal fires at a real buffer end (a mid-buffer signal may only be delivered
+        // when the buffer stalls). The frame's GPU time is then measured from this buffer's start (see below).
+        [commands commit];
+        frameFirstCommands = commands;
+        commands = [device->queue commandBuffer];
+      }
+      id<MTLCommandBuffer> glassCmd = [glassQueue commandBuffer];
+      [glassCmd encodeWaitForEvent:glassEvent value:ready];
+      id<MTLComputeCommandEncoder> gce = [glassCmd computeCommandEncoder];
+      encodeGlass(gce, glassCmd);
+      [gce endEncoding];
+      [glassCmd encodeSignalEvent:glassEvent value:glassDoneValue];
+      [glassCmd addCompletedHandler:^(id<MTLCommandBuffer> b) { rtptGlassGpuStart = b.GPUStartTime; rtptGlassGpuEnd = b.GPUEndTime; }];
+      [glassCmd commit];
+      ce = [commands computeCommandEncoder];
+  };
   // ---- PASSES 3, 4, 5, 6: Compute Pipeline ----
   {
     const MTLSize traceGrid = MTLSizeMake(static_cast<NSUInteger>(traceW), static_cast<NSUInteger>(traceH), 1);
@@ -991,6 +1116,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     [ce setTexture:rtptNorm[cur] atIndex:1];
     [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
     if (profile) { [ce endEncoding]; submitStage("2b_snap"); ce = [commands computeCommandEncoder]; }
+    if (glassOverlap && rtptGlassConfig().overlap == 2) launchGlass(ce);
 
     // Pass 3: Exact Analytical Adaptive Control-Variate Direct Lighting + 8x8 Material Tile Classification
     [ce setComputePipelineState:pipelines.rtptDirectPass];
@@ -1016,6 +1142,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     [ce setTexture:rtptMat atIndex:7];
     [ce dispatchThreadgroups:traceTgGrid threadsPerThreadgroup:tg];
     if (profile) { [ce endEncoding]; submitStage("3_direct_cv"); ce = [commands computeCommandEncoder]; }
+    if (glassOverlap && rtptGlassConfig().overlap == 1) launchGlass(ce);
 
     // Pass 3b + 4a: Dual-Tier World-Space Floor Plate (wide-shot playback) OR Exact Per-Pixel Screen-Space Floor (orbit/zoom/still)!
     if (options.floor) {
@@ -1271,6 +1398,16 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       }  // if (!useScreenFloor)
     }
 
+    // BM_RTPT_GLASS_CONCURRENT: 1 = glass + spec in one concurrent encoder; 2 = glass + GI + GI upsample + spec, with
+    // resource barriers for the GI chain's own dependencies (giQuarter, then the spec sentinel in rtptSpecRaw).
+    const char* concEnv = std::getenv("BM_RTPT_GLASS_CONCURRENT");
+    const int glassConcMode = (!glassOverlap && !profile && glassInView && !rtptGlassConfig().skip && concEnv && (concEnv[0] == '1' || concEnv[0] == '2') && !concEnv[1]) ? concEnv[0] - '0' : 0;
+    if (glassConcMode == 2) {
+      [ce endEncoding];
+      ce = [commands computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
+      encodeGlass(ce, commands);
+    }
+
     // Pass 4b-1: 100%-SIMD-Dense Checkerboard Control-Variate Half-Res GI -> Separated (bounceRgb, skyVis)
     {
       const NSUInteger qW = static_cast<NSUInteger>(giFull ? traceW : (traceW + 1) / 2);
@@ -1289,8 +1426,19 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       [ce setTexture:rtptPosId[prev] atIndex:4];
       [ce setTexture:rtptHLen[prev] atIndex:5];
       [ce setTexture:rtptDiffHist[prev] atIndex:6];
+      if (rtptCoreConfig().gi && !giFull) {
+        [ce setBuffer:rtptOpaqueTiles offset:0 atIndex:8];
+        [ce setBuffer:rtptTileIndirect offset:0 atIndex:9];
+        [ce dispatchThreadgroupsWithIndirectBuffer:rtptTileIndirect indirectBufferOffset:64 threadsPerThreadgroup:tg];
+      } else {
       [ce dispatchThreads:MTLSizeMake(dispW, qH, 1) threadsPerThreadgroup:tg];
+      }
       if (profile) { [ce endEncoding]; submitStage("4b1_gi_quarter"); ce = [commands computeCommandEncoder]; }
+    }
+
+    if (glassConcMode == 2) {
+      id<MTLResource> giOut[] = {rtptGiQuarter};
+      [ce memoryBarrierWithResources:giOut count:1];
     }
 
     // Pass 4b-2a: Zero-RT Bilateral Upsample of (bounceRgb, skyVis) + Specular Sentinel Init
@@ -1304,6 +1452,19 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       [ce setTexture:rtptDiffRaw atIndex:3];
       [ce setTexture:rtptSpecRaw atIndex:4];
       [ce dispatchThreadgroupsWithIndirectBuffer:rtptTileIndirect indirectBufferOffset:16 threadsPerThreadgroup:tg];
+    }
+
+    // BM_RTPT_GLASS_CONCURRENT=1: glass (4c) and spec (4b-2b) in one concurrent encoder with no barrier between them,
+    // glass first so its long chains start early. They write different pixels of rtptSpecRaw (glass kinds 2/4, spec
+    // kind 1), read only what earlier passes wrote, and share only SHaRC atomics. The encoder's end is the barrier.
+    const bool glassConcurrent = glassConcMode != 0;
+    if (glassConcMode == 2) {
+      id<MTLResource> sentinel[] = {rtptSpecRaw, rtptDiffRaw};
+      [ce memoryBarrierWithResources:sentinel count:2];
+    } else if (glassConcMode == 1) {
+      [ce endEncoding];
+      ce = [commands computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
+      encodeGlass(ce, commands);
     }
 
     // Pass 4b-2b: Indirect Tile-Compacted Glossy ABS/Metal VNDF Specular (skips matte clay & rubber!)
@@ -1325,18 +1486,16 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     if (profile) { [ce endEncoding]; submitStage("4b2_up_spec"); ce = [commands computeCommandEncoder]; }
 
     // Pass 4c: Indirect Tile-Compacted Dielectric Glass RT (dispatches ONLY on tiles containing glass!)
-    if (glassInView) {
-      [ce setComputePipelineState:pipelines.rtptTraceGlass];
-      [ce setBytes:&ru length:sizeof(ru) atIndex:0];
-      bindScene(ce);
-      [ce setBuffer:rtptSharcResolved offset:0 atIndex:5];
-      [ce setBuffer:rtptSharcAccum offset:0 atIndex:6];
-      [ce setBuffer:rtptGlassTiles offset:0 atIndex:7];
-      [ce setTexture:rtptPosId[cur] atIndex:0];
-      [ce setTexture:rtptNorm[cur] atIndex:1];
-      [ce setTexture:rtptMat atIndex:2];
-      [ce setTexture:rtptSpecRaw atIndex:3];
-      [ce dispatchThreadgroupsWithIndirectBuffer:rtptTileIndirect indirectBufferOffset:0 threadsPerThreadgroup:tg];
+    // With BM_RTPT_GLASS_OVERLAP=1 it was already encoded on the glass queue after pass 3; wait for it here.
+    if (glassOverlap) {
+      [ce endEncoding];
+      [commands encodeWaitForEvent:glassEvent value:glassDoneValue];
+      ce = [commands computeCommandEncoder];
+    } else if (glassConcurrent) {
+      [ce endEncoding];
+      ce = [commands computeCommandEncoder];
+    } else if (glassInView && !rtptGlassConfig().skip) {
+      encodeGlass(ce, commands);
       if (profile) { [ce endEncoding]; submitStage("4c_trace_glass"); ce = [commands computeCommandEncoder]; }
     }
 
@@ -1555,10 +1714,45 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
 
   dispatch_semaphore_t done = inFlight;
   std::atomic<double>* gpu = &gpuMs;
+  id<MTLCommandBuffer> firstOfFrame = frameFirstCommands;
+  const bool logOverlap = glassOverlap && std::getenv("BM_RTPT_GLASS_OVERLAP_LOG") != nullptr;
+  const uint64_t logFrame = rtptFrameIdx;
   [commands addCompletedHandler:^(id<MTLCommandBuffer> finished) {
-    gpu->store((finished.GPUEndTime - finished.GPUStartTime) * 1000.0);
+    // A split frame (BM_RTPT_GLASS_OVERLAP_SPLIT) is timed from its first buffer's start to the last buffer's end.
+    const double start = firstOfFrame ? firstOfFrame.GPUStartTime : finished.GPUStartTime;
+    gpu->store((finished.GPUEndTime - start) * 1000.0);
+    if (logOverlap && logFrame % (std::getenv("BM_RTPT_GLASS_OVERLAP_LOG")[0] == 'a' ? 1 : 30) == 0)
+      std::fprintf(stderr, "[glass-overlap] frame %llu: frame %.2f ms%s, glass buffer starts at +%.2f, ends at +%.2f ms\n",
+                   (unsigned long long)logFrame, (finished.GPUEndTime - start) * 1e3, firstOfFrame ? " (split)" : "",
+                   (rtptGlassGpuStart - start) * 1e3, (rtptGlassGpuEnd - start) * 1e3);
     dispatch_semaphore_signal(done);
   }];
+  // Completion/presentation callbacks own only this small record and shared log.
+  const auto coreLog = rtptCoreLog;
+  RtptCoreFrameRecord coreRecord;
+  if (coreLog) {
+    coreRecord.sequence = coreLog->nextSequence();
+    coreRecord.mask = rtptOptimizationMask();
+    coreRecord.frame = ru.size.z; coreRecord.still = ru.size.w;
+    coreRecord.width = uint32_t(width); coreRecord.height = uint32_t(height);
+    coreRecord.traceWidth = uint32_t(traceW); coreRecord.traceHeight = uint32_t(traceH);
+    coreRecord.maxSamples = ru.params.x;
+    coreRecord.camera = rtptCoreHash(&ru.viewProjUnjittered, sizeof(ru.viewProjUnjittered));
+    coreRecord.lighting = rtptCoreHash(&ru.lights, sizeof(ru.lights));
+    coreRecord.lighting = rtptCoreHash(&ru.rig, sizeof(ru.rig), coreRecord.lighting);
+    coreRecord.lighting = rtptCoreHash(&ru.background, sizeof(ru.background), coreRecord.lighting);
+    coreRecord.revision = lastChange;
+    coreRecord.split = profile; coreRecord.drawable = (drawable != nil);
+    coreRecord.cpuMs = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
+    coreRecord.waitMs = coreWaitMs;
+    [commands addCompletedHandler:^(id<MTLCommandBuffer> finished) {
+      const double duration = (finished.GPUEndTime-finished.GPUStartTime)*1000.0;
+      coreLog->complete(coreRecord, finished.status == MTLCommandBufferStatusCompleted, duration);
+    }];
+    if (drawable) [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
+      coreLog->present(coreRecord, shown.presentedTime);
+    }];
+  }
   if (drawable) [commands presentDrawable:drawable];
   [commands commit];
 
@@ -1568,7 +1762,8 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   stats.cpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
   if (!drawable) {
     [commands waitUntilCompleted];
-    stats.gpuMs = (commands.GPUEndTime - commands.GPUStartTime) * 1000.0;
+    // A split frame (BM_RTPT_GLASS_OVERLAP_SPLIT) runs as two main-queue buffers: time it from the first one's start.
+    stats.gpuMs = (commands.GPUEndTime - (frameFirstCommands ? frameFirstCommands.GPUStartTime : commands.GPUStartTime)) * 1000.0;
     drewOffscreen = true;
   }
   return stats;

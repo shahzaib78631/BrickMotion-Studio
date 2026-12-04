@@ -716,6 +716,97 @@ inline PtHit rtptTrace(float3 origin, float3 dir, constant RtptUniforms& u,
   return rtptTraceMask(origin, dir, 0xFFu, u, scene, instances, meshes);
 }
 
+#if BM_RTPT_GLASS_FLOORCAP
+// rtpt_floor_cap.patch (BM_RTPT_GLASS_FLOORCAP=1): rtptTraceMask with a finite query distance, for the glass loop.
+inline PtHit rtptTraceGlassBounded(float3 origin, float3 dir, uint rayMask, constant RtptUniforms& u,
+                                   metal::raytracing::instance_acceleration_structure scene,
+                                   device const PtInstance* instances, device const PtMesh* meshes, float capDist) {
+  PtHit out;
+  out.hit = false;
+  if (u.flags.x == 0u) return out;
+  metal::raytracing::intersector<metal::raytracing::triangle_data, metal::raytracing::instancing> isect;
+  isect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
+  isect.force_opacity(metal::raytracing::forced_opacity::opaque);
+  metal::raytracing::ray r(origin, dir, 1e-3f, capDist);
+  auto res = isect.intersect(r, scene, rayMask);
+  if (res.type != metal::raytracing::intersection_type::triangle) return out;
+  const device PtInstance& in = instances[res.instance_id];
+  const device PtMesh& mesh = meshes[in.structure];
+  const uint i0 = mesh.indices[res.primitive_id * 3];
+  const uint i1 = mesh.indices[res.primitive_id * 3 + 1];
+  const uint i2 = mesh.indices[res.primitive_id * 3 + 2];
+  const device PtVertex& a = mesh.vertices[i0];
+  const device PtVertex& b = mesh.vertices[i1];
+  const device PtVertex& c = mesh.vertices[i2];
+  const float2 uv = res.triangle_barycentric_coord;
+  float3 n = float3(a.n) * (1.0f - uv.x - uv.y) + float3(b.n) * uv.x + float3(c.n) * uv.y;
+  float3 g = cross(float3(b.p) - float3(a.p), float3(c.p) - float3(a.p));
+  float3 ns = in.ncol[0].xyz * n.x + in.ncol[1].xyz * n.y + in.ncol[2].xyz * n.z;
+  float3 ng = in.ncol[0].xyz * g.x + in.ncol[1].xyz * g.y + in.ncol[2].xyz * g.z;
+  out.hit = true;
+  out.t = res.distance;
+  out.ng = length(ng) > 0.0f ? normalize(ng) : -dir;
+  out.ns = length(ns) > 0.0f ? normalize(ns) : out.ng;
+  out.material = in.material;
+  out.color = a.color;
+  return out;
+}
+#endif
+
+
+#if BM_RTPT_GLASS_DEFER
+// Small geometric candidate. Do not fetch vertices or reconstruct normals until
+// floor ordering and placeholder rejection have established that they are used.
+struct RtptGlassCandidate {
+  bool hit;
+  float t;
+  uint instance, geometry, primitive, material;
+  float2 bc;
+};
+inline RtptGlassCandidate rtptGlassIntersect(
+    float3 origin, float3 dir, constant RtptUniforms& u,
+    metal::raytracing::instance_acceleration_structure scene,
+    device const PtInstance* instances) {
+  RtptGlassCandidate raw;
+  raw.hit = false; raw.t = 0.0f; raw.instance = raw.geometry = raw.primitive = raw.material = 0u; raw.bc = float2(0.0f);
+  if (u.flags.x == 0u) return raw;
+  metal::raytracing::intersector<metal::raytracing::triangle_data, metal::raytracing::instancing> isect;
+  isect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
+  isect.force_opacity(metal::raytracing::forced_opacity::opaque);
+  metal::raytracing::ray r(origin, dir, 1e-3f, INFINITY);
+  auto res = isect.intersect(r, scene, 0xFFu);
+  if (res.type != metal::raytracing::intersection_type::triangle) return raw;
+  raw.hit = true; raw.t = res.distance; raw.instance = res.instance_id;
+  raw.primitive = res.primitive_id; raw.bc = res.triangle_barycentric_coord;
+  raw.material = instances[res.instance_id].material;
+  return raw;
+}
+inline PtHit rtptGlassFetch(float3 dir, RtptGlassCandidate raw,
+                            device const PtInstance* instances, device const PtMesh* meshes) {
+  PtHit out;
+  const device PtInstance& in = instances[raw.instance];
+  const device PtMesh& mesh = meshes[in.structure];
+  const uint i0 = mesh.indices[raw.primitive * 3];
+  const uint i1 = mesh.indices[raw.primitive * 3 + 1];
+  const uint i2 = mesh.indices[raw.primitive * 3 + 2];
+  const device PtVertex& a = mesh.vertices[i0];
+  const device PtVertex& b = mesh.vertices[i1];
+  const device PtVertex& c = mesh.vertices[i2];
+  const float2 uv = raw.bc;
+  float3 n = float3(a.n) * (1.0f - uv.x - uv.y) + float3(b.n) * uv.x + float3(c.n) * uv.y;
+  float3 g = cross(float3(b.p) - float3(a.p), float3(c.p) - float3(a.p));
+  float3 ns = in.ncol[0].xyz * n.x + in.ncol[1].xyz * n.y + in.ncol[2].xyz * n.z;
+  float3 ng = in.ncol[0].xyz * g.x + in.ncol[1].xyz * g.y + in.ncol[2].xyz * g.z;
+  out.hit = true;
+  out.t = raw.t;
+  out.ng = length(ng) > 0.0f ? normalize(ng) : -dir;
+  out.ns = length(ns) > 0.0f ? normalize(ns) : out.ng;
+  out.material = in.material;
+  out.color = a.color;
+  return out;
+}
+#endif
+
 inline bool rtptRayHitsBox(float3 origin, float3 dir, float3 bmin, float3 bmax) {
   float3 invD = 1.0f / select(dir, copysign(float3(1e-8f), dir), abs(dir) < 1e-8f);
   float3 t0 = (bmin - origin) * invD;
@@ -735,7 +826,7 @@ inline float rtptShadowFastMask(float3 origin, float3 dir, uint rayMask, float3 
   if (u.flags.x == 0u || rayMask == 0u) return 1.0f;
   if (!rtptRayHitsBox(origin, dir, boxMin, boxMax)) return 1.0f;
   if (u.flags.w == 0u) {
-    metal::raytracing::intersector<metal::raytracing::triangle_data, metal::raytracing::instancing> isect;
+    RtptCoreVisibilityIntersector isect;
     isect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
     isect.force_opacity(metal::raytracing::forced_opacity::opaque);
     isect.accept_any_intersection(true);
@@ -745,13 +836,26 @@ inline float rtptShadowFastMask(float3 origin, float3 dir, uint rayMask, float3 
   }
   float through = 1.0f;
   for (int i = 0; i < 16; i++) {
+#if BM_RTPT_CORE_SHADOW
+    // Same nearest hit, distance, mask and placeholder attenuation; no shaded-hit payload.
+    RtptCoreVisibilityIntersector materialIsect;
+    materialIsect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
+    materialIsect.force_opacity(metal::raytracing::forced_opacity::opaque);
+    metal::raytracing::ray materialRay(origin, dir, 1e-3f, INFINITY);
+    auto h = materialIsect.intersect(materialRay, scene, rayMask);
+    if (h.type != metal::raytracing::intersection_type::triangle) return through;
+    PtMaterial m = materials[instances[h.instance_id].material];
+    float hitDistance = h.distance;
+#else
     PtHit h = rtptTraceMask(origin, dir, rayMask, u, scene, instances, meshes);
     if (!h.hit) return through;
     PtMaterial m = materials[h.material];
+    float hitDistance = h.t;
+#endif
     if (m.surface.w < 1.5f) return 0.0f;
     through *= (1.0f - m.base.a);
     if (through < 1e-4f) return 0.0f;
-    origin = origin + dir * (h.t + kPtEps);
+    origin = origin + dir * (hitDistance + kPtEps);
   }
   return 0.0f;
 }
@@ -766,7 +870,7 @@ inline float rtptShadowFast(float3 origin, float3 dir, constant RtptUniforms& u,
 inline bool rtptFloorPointCovered(float3 floorPos, uint rayMask, constant RtptUniforms& u,
                                   metal::raytracing::instance_acceleration_structure scene) {
   if (u.flags.x == 0u || rayMask == 0u) return false;
-  metal::raytracing::intersector<metal::raytracing::triangle_data, metal::raytracing::instancing> isect;
+  RtptCoreVisibilityIntersector isect;
   isect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
   isect.force_opacity(metal::raytracing::forced_opacity::opaque);
   isect.accept_any_intersection(false);
@@ -874,7 +978,7 @@ inline float3 rtptShadowThroughGlass(float3 origin, float3 dir, constant RtptUni
                                      device const PtMaterial* materials) {
   if (u.flags.x == 0u) return float3(1.0f);
   if (!rtptRayHitsBox(origin, dir, u.sceneMin.xyz, u.sceneMax.xyz)) return float3(1.0f);
-  metal::raytracing::intersector<metal::raytracing::triangle_data, metal::raytracing::instancing> isect;
+  RtptCoreVisibilityIntersector isect;
   isect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
   isect.force_opacity(metal::raytracing::forced_opacity::opaque);
   float3 through = float3(1.0f);
@@ -1465,6 +1569,9 @@ kernel void rtptDirectPass(
     // matte clay & rough rubber skip RT specular cleanly (0.0 ms in Clay mode!).
     if (!(rough > 0.48f && coat <= 0.12f && metal < 0.15f)) bit |= 8u;
   }
+#if BM_RTPT_GLASS_PACK
+  rtptGlassAppend(inBounds && rtptGlassEligible(kind, false), gid, glassTiles, tileIndirect);
+#endif
   uint sgMask = simd_or(bit);
   if (simd_is_first() && sgMask != 0u) {
     atomic_fetch_or_explicit(&tgMask, sgMask, memory_order_relaxed);
@@ -1475,13 +1582,20 @@ kernel void rtptDirectPass(
     uint m = atomic_load_explicit(&tgMask, memory_order_relaxed);
     if (m != 0u) {
       uint packedTile = (tgid.x & 0xFFFFu) | (tgid.y << 16u);
+#if !BM_RTPT_GLASS_PACK
       if ((m & 1u) != 0u) {
         uint idx = atomic_fetch_add_explicit(&tileIndirect[0], 1u, memory_order_relaxed);
         glassTiles[idx] = packedTile;
       }
+#endif
       if ((m & 2u) != 0u) {
         uint idx = atomic_fetch_add_explicit(&tileIndirect[4], 1u, memory_order_relaxed);
         opaqueTiles[idx] = packedTile;
+#if BM_RTPT_CORE_GI
+        uint perGroup = rtptCoreGiTilesPerGroup((u.outSize.w & 4u) != 0u);
+        if ((idx & (perGroup - 1u)) == 0u)
+          atomic_fetch_add_explicit(&tileIndirect[16], 1u, memory_order_relaxed);
+#endif
       }
       if ((m & 3u) != 0u) {
         uint idx = atomic_fetch_add_explicit(&tileIndirect[8], 1u, memory_order_relaxed);
@@ -2921,6 +3035,10 @@ kernel void rtptTraceGiQuarter(
     device const RtptSharcResolved* sharcResolved [[buffer(5)]],
     device RtptSharcAccum* sharcAccum [[buffer(6)]],
     device RtptSurfAccum* surfAccum [[buffer(7)]],
+#if BM_RTPT_CORE_GI
+    device const uint* giOpaqueTiles [[buffer(8)]],
+    device const uint* giDispatch [[buffer(9)]],
+#endif
     texture2d<float, access::read> gPosId [[texture(0)]],
     texture2d<float, access::read> gNorm [[texture(1)]],
     texture2d<float, access::read> diIn [[texture(2)]],
@@ -2928,11 +3046,23 @@ kernel void rtptTraceGiQuarter(
     texture2d<float, access::read> prevPosId [[texture(4)]],
     texture2d<float, access::read> hLenPrev [[texture(5)]],
     texture2d<float, access::read> diffHistPrev [[texture(6)]],
-    uint2 tid [[thread_position_in_grid]]) {
+    uint2 tid [[thread_position_in_grid]],
+    uint2 lid [[thread_position_in_threadgroup]],
+    uint2 tgid [[threadgroup_position_in_grid]]) {
   const bool giFull = (u.outSize.w & 65536u) != 0u;  // one ray per pixel (no 2x2 seed, no upsample)
   uint2 qSize = giFull ? u.size.xy : ((u.size.xy + 1u) >> 1u);
   bool checker = !giFull && ((u.outSize.w & 4u) != 0u);
   uint2 qid = checker ? uint2(tid.x * 2u + ((tid.y ^ u.size.z) & 1u), tid.y) : tid;
+#if BM_RTPT_CORE_GI
+  // Packed opaque-tile dispatch covers the quarter-res grid only; GIFULL keeps the dense dispatch.
+  if (!giFull) {
+    uint lane = lid.y * 8u + lid.x;
+    uint tileIndex = rtptCoreGiTileIndex(tgid.x, lane, checker);
+    if (tileIndex >= giDispatch[4]) return;
+    RtptCoreGiLane work = rtptCoreGiLane(tgid.x, lane, giOpaqueTiles[tileIndex], checker, u.size.z);
+    qid = uint2(work.qx, work.qy);
+  }
+#endif
   if (qid.x >= qSize.x || qid.y >= qSize.y) return;
 
   uint2 phaseOff = uint2(u.size.z & 1u, (u.size.z >> 1u) & 1u);
@@ -3068,10 +3198,18 @@ kernel void rtptUpsampleGi(
         int2 qpx = qCenter + int2(dx, dy);
         if (qpx.x < 0 || qpx.y < 0 || qpx.x >= qSize.x || qpx.y >= qSize.y) continue;
         if (checker && (((uint(qpx.x) ^ uint(qpx.y) ^ u.size.z) & 1u) != 0u)) continue;
+#if BM_RTPT_CORE_GI
+        uint2 srcGid = min(uint2(qpx) * 2u + phaseOff, u.size.xy - 1u);
+        float4 sPos = gPosId.read(srcGid);
+        if (rtptUnpackKind(sPos.w) != 1u) continue; // never sample stale GI from skipped tiles
+        float4 giTap = giQuarterIn.read(uint2(qpx));
+        if (giTap.a < -0.5f) continue;
+#else
         float4 giTap = giQuarterIn.read(uint2(qpx));
         if (giTap.a < -0.5f) continue;
         uint2 srcGid = min(uint2(qpx) * 2u + phaseOff, u.size.xy - 1u);
         float4 sPos = gPosId.read(srcGid);
+#endif
         float3 sn = rtptOctDecode(gNorm.read(srcGid).xy);
         float dxp = float(int(srcGid.x) - int(gid.x));
         float dyp = float(int(srcGid.y) - int(gid.y));
@@ -3215,6 +3353,11 @@ kernel void rtptTraceSpec(
 // - Uses strictly isolated Dual-Domain SHaRC (domain=1u, fine LOD) for opaque bricks behind glass (water baseplates,
 //   window interiors, studs inside glass bricks) -> zero exterior sunlight bleed, exact path_trace.metal parity,
 //   and 8x-15x faster glass rendering!
+// Optional, compile-time normal-view diagnostic elimination (index 31; RTPT_Glass_NoDiag_v1, BM_RTPT_GLASS_NODIAG=1).
+// It drops ONLY display-split bookkeeping used by modes 10/11/12. Optical paths, Fresnel, absorption, RNG and cache
+// writes are unchanged.
+constant bool kRtptGlassNoDiag [[function_constant(31)]];
+
 kernel void rtptTraceGlass(
     constant RtptUniforms& u [[buffer(0)]],
     metal::raytracing::instance_acceleration_structure scene [[buffer(1)]],
@@ -3224,18 +3367,43 @@ kernel void rtptTraceGlass(
     device const RtptSharcResolved* sharcResolved [[buffer(5)]],
     device RtptSharcAccum* sharcAccum [[buffer(6)]],
     device const uint* glassTiles [[buffer(7)]],
+#if BM_RTPT_GLASS_PACK
+    device const uint* glassArgs [[buffer(9)]],
+#endif
+#if BM_RTPT_GLASS_STATS
+    device atomic_uint* glassStats [[buffer(10)]],  // diagnostic counters, see GSTAT below
+#endif
     texture2d<float, access::read> gPosId [[texture(0)]],
     texture2d<float, access::read> gNorm [[texture(1)]],
     texture2d<float, access::read> gMat [[texture(2)]],
     texture2d<float, access::write> specOut [[texture(3)]],
     uint2 lid [[thread_position_in_threadgroup]],
     uint2 tgid [[threadgroup_position_in_grid]]) {
+#if BM_RTPT_GLASS_PACK
+  const uint item = tgid.x * BM_RTPT_GLASS_GROUP + lid.y * 8u + lid.x;
+  if (item >= glassArgs[3]) return;
+  const uint packedPixel = glassTiles[item];
+  uint2 gid = uint2(rtptGlassPixelX(packedPixel), rtptGlassPixelY(packedPixel));
+#elif BM_RTPT_GLASS_FULLGRID
+  uint2 gid = tgid * 8u + lid;  // every tile (BM_RTPT_GLASS_OVERLAP=2): the same pixels, found by the kind test below
+#else
   uint packedTile = glassTiles[tgid.x];
   uint2 gid = uint2(packedTile & 0xFFFFu, packedTile >> 16u) * 8u + lid;
+#endif
   if (gid.x >= u.size.x || gid.y >= u.size.y) return;
   float4 gPos = gPosId.read(gid);
   uint kind = rtptUnpackKind(gPos.w);
   if (kind != 2u && kind != 4u) return;
+  // Diagnostic counters (BM_RTPT_GLASS_STATS=1): 0 pixels, 1 samples, 2 loop traces, 3 traces started inside glass,
+  // 4 hit glass, 5 hit opaque, 6 miss, 7 floor, 8 alpha pass-through, 9 opaque cache fast path, 10 opaque warming path,
+  // 11 opaque after bounce, 12 rtptGlossAtHit calls, 13 secondary-direct calls, 14 SHaRC queries, 15 metal hits.
+#if BM_RTPT_GLASS_STATS
+  uint gst[16] = {0u};
+#define GSTAT(i) (gst[i]++)
+#else
+#define GSTAT(i) ((void)0)
+#endif
+  GSTAT(0);
 
   float2 sub = float2(0.5f) - u.jitter.xy;
   float sx = (float(gid.x) + sub.x) / float(u.size.x) * 2.0f - 1.0f;
@@ -3267,6 +3435,9 @@ kernel void rtptTraceGlass(
   for (uint gs = 0u; gs < glassSamples; gs++) {
     PtRng rng;
     rng.s = ptHash(ptHash(gid.x * 2971u + gid.y * 6553u) ^ ((u.size.z * 2u + gs) * 0x9E3779B9u + 313u));
+    GSTAT(1);
+    bool inGlass = false;  // the next trace starts inside a glass solid (the query CCGE would replace)
+    uint pendIn = 0u;      // per pending slot: that reflection started inside glass
     float3 origin = baseOrigin, dir = baseDir;
     float3 throughput = float3(1.0f), radiance = float3(0.0f), absorb = float3(0.0f);
     float3 radO = float3(0.0f);  // diagnostic split 10/11: the share that met an opaque piece
@@ -3324,6 +3495,7 @@ kernel void rtptTraceGlass(
         dir = normalize(refract(dir, gn, eta));
         origin = hp - gng * eps;
         absorb = bulkAbsorb;
+        inGlass = true;
         rayBounce = 1u;
       } else {
         dir = reflect(dir, gn);
@@ -3336,7 +3508,31 @@ kernel void rtptTraceGlass(
 
     bool terminated = false;
     for (uint step = 0u; step < maxSteps; step++) {
+#if BM_RTPT_GLASS_DEFER
+      const RtptGlassCandidate rawHit = rtptGlassIntersect(origin, dir, u, scene, instances);
+      PtHit h; h.hit = rawHit.hit; h.t = rawHit.t; h.material = rawHit.material;
+#elif BM_RTPT_GLASS_FLOORCAP
+      // The floor wins only for 0.001 < tf < the geometry hit: a query capped just past tf keeps every hit that can
+      // beat or tie it (a geometry hit is never read once the floor wins).
+      PtHit h;
+      {
+        const float tfCap = (!bounced && u.floorPlane.y > 0.5f && dir.y > 1e-6f) ? (u.floorPlane.x - origin.y) / dir.y : -1.0f;
+        const float capDist = (isfinite(tfCap) && tfCap > 1e-3f) ? tfCap + max(1e-3f, abs(tfCap) * 1e-5f) : INFINITY;
+        h = rtptTraceGlassBounded(origin, dir, 0xFFu, u, scene, instances, meshes, capDist);
+      }
+#else
       PtHit h = rtptTrace(origin, dir, u, scene, instances, meshes);
+#if BM_RTPT_GLASS_X2
+      // Timing ablation: the same query again (all loop traces at 1, only those inside glass at 2). Its result is
+      // never used (t is never negative), so the image is unchanged and the extra time is what these queries cost.
+      if (BM_RTPT_GLASS_X2 == 1 || inGlass) {
+        PtHit h2 = rtptTrace(origin + dir * 1e-6f, dir, u, scene, instances, meshes);
+        if (h2.hit && h2.t < -1.0f) h.t = 0.0f;
+      }
+#endif
+#endif
+      GSTAT(2);
+      if (inGlass) GSTAT(3);
       float tf = (!bounced && u.floorPlane.y > 0.5f && dir.y > 1e-6f) ? (u.floorPlane.x - origin.y) / dir.y : -1.0f;
       bool hitsFloor = (tf > 1e-3f && (!h.hit || tf < h.t));
       if (any(absorb > 0.0f) && (hitsFloor || h.hit)) {
@@ -3346,6 +3542,7 @@ kernel void rtptTraceGlass(
       bool rayDone = false;
       float3 bounceResult = float3(0.0f);
 
+      if (hitsFloor) GSTAT(7); else if (!h.hit) GSTAT(6);
       if (hitsFloor) {
         if (rayBounce == 0u && !isReflRay) {
           radiance += throughput * u.background.rgb;
@@ -3360,7 +3557,7 @@ kernel void rtptTraceGlass(
           float diskPdf;
           const float disks = bounceReflected ? rtptDisksWithPdf(dir, u, diskPdf) : 0.0f;
           bounceResult = throughput * float3(u.rig.x + disks);
-          bounceMissed = true;
+          if (!kRtptGlassNoDiag) bounceMissed = true;
         } else if (passedOnly) {
           radiance += throughput * u.background.rgb;
         } else {
@@ -3380,13 +3577,19 @@ kernel void rtptTraceGlass(
             else continue;
           } else if (rng.next() >= m.base.a) {
             origin = hp + dir * kPtEps;
+            GSTAT(8);
             continue;
           } else {
             mKind = 0.0f;
           }
         }
 
+#if BM_RTPT_GLASS_DEFER
+        if (!rayDone) h = rtptGlassFetch(dir, rawHit, instances, meshes);
+#endif
+
         if (!rayDone && mKind > 0.5f) {
+          GSTAT(4);
           bool entering = dot(dir, h.ng) < 0.0f;
           float3 gn = entering ? h.ns : -h.ns;
           if (dot(dir, gn) >= 0.0f) gn = entering ? h.ng : -h.ng;
@@ -3406,6 +3609,7 @@ kernel void rtptTraceGlass(
               dir = normalize(refract(dir, gn, eta));
               origin = hp - gn * kPtEps;
               absorb = entering ? bulkAbsorb : float3(0.0f);
+              inGlass = entering;
             }
           } else if (f >= 0.999f) {
             dir = reflect(dir, gn);
@@ -3427,6 +3631,7 @@ kernel void rtptTraceGlass(
               splitDet = true;
             } else if (pendCount < 3u && maxReflW > 0.008f) {
               float3 rAbsorb = entering ? float3(0.0f) : absorb;
+              if (!entering) pendIn |= 1u << pendCount;
               if (pendCount == 0u) {
                 pendOrigin0 = rOrigin; pendDir0 = rDir; pendWeight0 = reflW; pendAbsorb0 = rAbsorb;
               } else if (pendCount == 1u) {
@@ -3454,6 +3659,7 @@ kernel void rtptTraceGlass(
               dir = normalize(refract(dir, gn, eta));
               origin = hp - gn * kPtEps;
               absorb = entering ? bulkAbsorb : float3(0.0f);
+              inGlass = entering;
             } else if (rng.next() < f) {
               dir = rDir;
               origin = rOrigin;
@@ -3462,11 +3668,14 @@ kernel void rtptTraceGlass(
               dir = normalize(refract(dir, gn, eta));
               origin = hp - gn * kPtEps;
               absorb = entering ? bulkAbsorb : float3(0.0f);
+              inGlass = entering;
             }
           }
           rayBounce++;
         } else if (!rayDone) {
           // Opaque brick hit!
+          GSTAT(5);
+          if (bounced) GSTAT(11);
           bool clayMode = ((u.outSize.w & 1u) != 0u);
           float3 base = clayMode ? float3(0.56f, 0.58f, 0.60f) : (h.color != 0u ? ptLinear(h.color) : m.base.rgb);
           float roughness = clayMode ? 0.57f : m.surface.x;
@@ -3490,7 +3699,9 @@ kernel void rtptTraceGlass(
             float4 c2 = (sharcWriteDomain == 1u)
                             ? rtptSharcQueryBehindGlass(hp, n, float2(0.5f), u, sharcResolved)
                             : float4(0.0f);
+            GSTAT(14);
             if (c2.w <= 0.5f) c2 = rtptSharcQuery(hp, n, u, sharcResolved);
+            if (c2.w <= 0.5f) GSTAT(13);
             float3 irrad2 = (c2.w > 0.5f)
                                 ? c2.rgb
                                 : (((sharcWriteDomain == 1u)
@@ -3510,27 +3721,34 @@ kernel void rtptTraceGlass(
             float4 cached = (domain == 1u)
                                 ? rtptSharcQueryBehindGlass(hp, n, sharcJit, u, sharcResolved)
                                 : rtptSharcQuery(hp, n, u, sharcResolved);
+            GSTAT(14);
             if (exactStillBehindGlass && cached.w > 4.0f) cached.w = 4.0f;
             bool warmCell = !exactStillBehindGlass && ((u.outSize.w >> 9u) & 15u) != 12u &&  // split 12 traces every hit
                             ((domain == 1u) ? (cached.w >= 4.0f) : (cached.w >= 2.0f));
             bool refresh = (rng.next() < (domain == 1u ? 0.08f : 0.06f));
             if (metalness >= 0.98f) {
+              GSTAT(15);
               float3 r = reflect(dir, n);
               float3 sRad = float3(u.rig.x + rtptDiskSpecAnalytical(r, max(effRough, 0.03f), u));
               radiance += throughput * specAlbedo * sRad;
-              radO += throughput * specAlbedo * sRad;
+              if (!kRtptGlassNoDiag) radO += throughput * specAlbedo * sRad;
               rayDone = true;
             } else if (warmCell && !refresh) {
               // FAST PATH (~92-94% of pixels once cell has >= 4 samples): ZERO extra RT rays!
               // Glossy share traced (rtptGlossAtHit), as at the bounce: the openness guess was 16% dark here.
+              GSTAT(9);
+              GSTAT(12);
               float3 diffIrrad = cached.rgb;
               float3 glossRad = rtptGlossAtHit(hp, n, ng, -dir, coat, fb, roughness, clayMode, u, scene, instances, meshes,
                                                materials, sharcResolved, rng);
               radiance += throughput * (diffAlbedo * diffIrrad + glossRad);
-              radO += throughput * (diffAlbedo * diffIrrad + glossRad);
+              if (!kRtptGlassNoDiag) radO += throughput * (diffAlbedo * diffIrrad + glossRad);
               rayDone = true;
             } else {
               // WARMING / 8%-REFRESH PATH: single-ray glass-transmitting directH + 1 cosine bounce!
+              GSTAT(10);
+              GSTAT(12);
+              GSTAT(13);
               float3 directH = (domain == 1u)
                                    ? rtptSecondaryDirectGlass(hp, n, ng, u, scene, instances, materials, rng)
                                    : rtptSecondaryDirect(hp, n, ng, u, scene, instances, meshes, materials, rng);
@@ -3542,7 +3760,7 @@ kernel void rtptTraceGlass(
                 const float3 glossRad = throughput * rtptGlossAtHit(hp, n, ng, -dir, coat, fb, roughness, clayMode, u, scene,
                                                                     instances, meshes, materials, sharcResolved, rng);
                 radiance += glossRad;
-                radO += glossRad;
+                if (!kRtptGlassNoDiag) radO += glossRad;
               }
               if (dot(giDir, ng) > 0.0f && (step + 2u < maxSteps)) {
                 sharcWritePending = true;
@@ -3559,6 +3777,7 @@ kernel void rtptTraceGlass(
                 dir = giDir;
                 throughput = float3(1.0f);
                 absorb = float3(0.0f);
+                inGlass = false;
                 bounced = true;
                 bounceReflected = false;
                 rayBounce = 0u;
@@ -3568,7 +3787,7 @@ kernel void rtptTraceGlass(
                 else rtptSharcInsert(hp, n, directH, u, sharcAccum);
                 float3 fallbackIrrad = (cached.w > 0.5f) ? mix(cached.rgb, directH, 1.0f / (cached.w + 1.0f)) : directH;
                 radiance += throughput * diffAlbedo * fallbackIrrad;
-                radO += throughput * diffAlbedo * fallbackIrrad;
+                if (!kRtptGlassNoDiag) radO += throughput * diffAlbedo * fallbackIrrad;
                 rayDone = true;
               }
             }
@@ -3599,13 +3818,14 @@ kernel void rtptTraceGlass(
                                     ? mix(sharcWriteCached.rgb, diffIrrad, 1.0f / (sharcWriteCached.w + 1.0f))
                                     : diffIrrad;
           radiance += sharcWriteDiffW * displayIrrad;
-          radO += sharcWriteDiffW * displayIrrad;
-          rad12 += sharcWriteDiffW * (sharcWriteDirect + (bounceMissed ? bounceResult : float3(0.0f)));
-          bounceMissed = false;
+          if (!kRtptGlassNoDiag) radO += sharcWriteDiffW * displayIrrad;
+          if (!kRtptGlassNoDiag) rad12 += sharcWriteDiffW * (sharcWriteDirect + (bounceMissed ? bounceResult : float3(0.0f)));
+          if (!kRtptGlassNoDiag) bounceMissed = false;
           sharcWritePending = false;
         }
         if (pendCount > 0u) {
           pendCount--;
+          inGlass = ((pendIn >> pendCount) & 1u) != 0u;
           if (pendCount == 2u) {
             origin = pendOrigin2; dir = pendDir2; throughput = pendWeight2; absorb = pendAbsorb2;
           } else if (pendCount == 1u) {
@@ -3627,22 +3847,44 @@ kernel void rtptTraceGlass(
       if (sharcWritePending) {
         float3 displayIrrad = (sharcWriteCached.w > 0.5f) ? sharcWriteCached.rgb : (sharcWriteDirect + float3(u.rig.x * 0.25f));
         radiance += sharcWriteDiffW * displayIrrad;
-        radO += sharcWriteDiffW * displayIrrad;
+        if (!kRtptGlassNoDiag) radO += sharcWriteDiffW * displayIrrad;
       } else {
         radiance += throughput * float3(u.rig.x * 0.5f);
       }
     }
     {
       const uint splitG = (u.outSize.w >> 9u) & 15u;
-      if (splitG == 10u) radiance = max(radiance - radO, float3(0.0f));
-      if (splitG == 11u) radiance = radO;
-      if (splitG == 12u) radiance = rad12;
+      if (!kRtptGlassNoDiag && splitG == 10u) radiance = max(radiance - radO, float3(0.0f));
+      if (!kRtptGlassNoDiag && splitG == 11u) radiance = radO;
+      if (!kRtptGlassNoDiag && splitG == 12u) radiance = rad12;
     }
     glassAccum += (!any(isnan(radiance)) && !any(isinf(radiance))) ? min(radiance, float3(10.0f)) : float3(0.0f);
   }
 
   float3 outGlass = glassAccum / float(glassSamples);
   specOut.write(float4(outGlass, 1.0f), gid);
+#if BM_RTPT_GLASS_STATS
+  for (uint i = 0u; i < 16u; i++)
+    if (gst[i] != 0u) atomic_fetch_add_explicit(&glassStats[i], gst[i], memory_order_relaxed);
+  {
+    // Chain length and lane use: 16 = lane-slots paid (32 x the longest chain in each SIMD group), 17 = active glass
+    // lanes, 18 = SIMD groups with glass, 19 = the longest chain, 20..27 = chains of 0-4, 5-8, 9-12, 13-16, 17-24,
+    // 25-32, 33-48, 49+ loop steps (summed over the pixel's samples).
+    const uint steps = gst[2];
+    const uint smax = simd_max(steps);
+    const uint active = simd_sum(1u);
+    if (simd_is_first()) {
+      atomic_fetch_add_explicit(&glassStats[16], 32u * smax, memory_order_relaxed);
+      atomic_fetch_add_explicit(&glassStats[17], active, memory_order_relaxed);
+      atomic_fetch_add_explicit(&glassStats[18], 1u, memory_order_relaxed);
+    }
+    atomic_fetch_max_explicit(&glassStats[19], steps, memory_order_relaxed);
+    const uint b = steps <= 4u ? 0u : steps <= 8u ? 1u : steps <= 12u ? 2u : steps <= 16u ? 3u : steps <= 24u ? 4u
+                 : steps <= 32u ? 5u : steps <= 48u ? 6u : 7u;
+    atomic_fetch_add_explicit(&glassStats[20u + b], 1u, memory_order_relaxed);
+  }
+#endif
+#undef GSTAT
 }
 
 // ============================================================================

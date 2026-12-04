@@ -54,9 +54,11 @@ Spread spread(std::vector<double> v) {
 /// Frames drawn offscreen, one after another, as the camera goes once round the model at the
 /// framing distance. The first kWarmUp are left out (pipelines and buffers settling). With a
 /// timeline, the build plays as well, one of its frames per frame drawn from `first` on.
+bool benchStill = false;
+
 int bench(bmr::Renderer& renderer, const Model& model, int frames, int width, int height, const bmr::FrameOptions& options, const plan::Plan* plan = nullptr,
           const plan::Timeline* timeline = nullptr, int first = 0, const std::string& out = {}) {
-  constexpr int kWarmUp = 30;
+  const int kWarmUp = std::getenv("BMSHOT_WARMUP") ? std::max(0, std::atoi(std::getenv("BMSHOT_WARMUP"))) : 30;
   const double aspect = double(width) / height;
   bmr::OrbitCamera orbit = bmr::OrbitCamera::framing(renderer.scene().bounds, 0.6, aspect);
   bmr::FrameOptions viewer = options;  // as the viewer draws: the maps drawn again over frames, unless --maps-whole
@@ -66,20 +68,26 @@ int bench(bmr::Renderer& renderer, const Model& model, int frames, int width, in
   bmr::FrameStats last;
   uint64_t shadowTriangles = 0;  // the most drawn into the shadow map in one frame
   int wholeMaps = 0;             // frames before which a map was drawn whole
+  auto wallStart = std::chrono::steady_clock::now();  // reset when the measured frames begin
   for (int i = 0; i < kWarmUp + frames; i++) {
-    orbit.azimuth = 2 * M_PI * i / (kWarmUp + frames);
+    if (i == kWarmUp) wallStart = std::chrono::steady_clock::now();
+    if (!benchStill) orbit.azimuth = 2 * M_PI * i / (kWarmUp + frames);  // --bench-still: settled camera
     if (plan && timeline) renderer.setFrame(*plan, *timeline, std::min(first + i, timeline->frames));
     last = renderer.draw(orbit.camera(aspect, renderer.scene().bounds), viewer);
     shadowTriangles = std::max(shadowTriangles, last.shadowTriangles);
     if (i < kWarmUp) continue;
     wholeMaps += last.mapWhole ? 1 : 0;
     cpu.push_back(last.cpuMs), gpu.push_back(last.gpuMs), total.push_back(last.cpuMs + last.gpuMs);
+    if (std::getenv("BMSHOT_FRAME_LOG")) std::fprintf(stderr, "bench-frame %d gpu %.3f cpu %.3f\n", i, last.gpuMs, last.cpuMs);
   }
   auto json = [](const Spread& s) {
     char buf[96];
     std::snprintf(buf, sizeof buf, "{\"p50\":%.3f,\"p95\":%.3f,\"max\":%.3f}", s.p50, s.p95, s.max);
     return std::string(buf);
   };
+  // Wall clock per measured frame: what a viewer would see, whatever the renderer reports as GPU time.
+  const double wallMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - wallStart).count() / std::max(1, frames);
+  std::fprintf(stderr, "bench wall %.3f ms/frame\n", wallMs);
   std::printf("{\"pieces\":%zu,\"size\":\"%dx%d\",\"triangles\":%llu,\"shadowTriangles\":%llu,\"wholeMapFrames\":%d,\"frames\":%d,\"cpuMs\":%s,\"gpuMs\":%s,\"frameMs\":%s,\"byDetail\":[%u,%u,%u],\"drawCalls\":%u,\"culled\":%u}\n",
               model.pieces().size(), width, height, static_cast<unsigned long long>(last.triangles), static_cast<unsigned long long>(shadowTriangles), wholeMaps, frames, json(spread(cpu)).c_str(), json(spread(gpu)).c_str(), json(spread(total)).c_str(),
               last.byDetail[0], last.byDetail[1], last.byDetail[2], last.drawCalls, last.culled);
@@ -135,6 +143,14 @@ int main(int argc, char** argv) {
     else if (a == "--sun-intensity") { worldOpt.sunIntensity = std::strtof(value().c_str(), nullptr); }
     else if (a == "--sky-intensity") { worldOpt.skyIntensity = std::strtof(value().c_str(), nullptr); }
     else if (a == "--exposure") { worldOpt.exposure = std::strtof(value().c_str(), nullptr); }
+    else if (a == "--world-samples") { worldOpt.maxSamples = std::max(1, std::atoi(value().c_str())); }
+    else if (a == "--curve") {
+      const std::string c = value();
+      if (c == "neutral") worldOpt.curve = bmr::WorldFrameOptions::Curve::Neutral;
+      else if (c == "aces") worldOpt.curve = bmr::WorldFrameOptions::Curve::Aces;
+      else if (c == "standard") worldOpt.curve = bmr::WorldFrameOptions::Curve::Standard;
+      else return usage();
+    }
     else if (a == "--pt") {
       options.pathTraced = true;
       options.pathMaxSamples = std::max(1, std::atoi(value().c_str()));
@@ -152,6 +168,7 @@ int main(int argc, char** argv) {
       detail = std::atoi(value().c_str());
       if (detail < 0 || detail > 2) return usage();
     } else if (a == "--stats") stats = true;
+    else if (a == "--bench-still") benchStill = true;
     else if (a == "--bench") {
       benchFrames = std::atoi(value().c_str());
       if (benchFrames < 1) return usage();
@@ -271,15 +288,18 @@ int main(int argc, char** argv) {
 
     const int draws = rtptFrames > 0 ? rtptFrames : 24;
     bmr::FrameStats s;
+    const auto tRender0 = std::chrono::steady_clock::now();
     for (int d = 0; d < draws; d++) s = wr->draw(cam, worldOpt);
-    if (!bmr::writePng(wr->readback(), out)) {
+    const bmr::Image finalImage = wr->readback();  // waits for the GPU: render time includes every frame
+    const double renderMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tRender0).count();
+    if (!bmr::writePng(finalImage, out)) {
       std::fprintf(stderr, "bmshot: cannot write %s\n", out.c_str());
       return kFailure;
     }
     if (stats) {
-      std::printf("{\"world\":true,\"size\":\"%dx%d\",\"triangles\":%llu,\"meshes\":%u,\"textures\":%u,\"loadMs\":%.1f,\"frames\":%d,\"cpuMs\":%.3f,\"gpuMs\":%.3f,\"drawCalls\":%u}\n",
+      std::printf("{\"world\":true,\"size\":\"%dx%d\",\"triangles\":%llu,\"meshes\":%u,\"textures\":%u,\"loadMs\":%.1f,\"renderMs\":%.1f,\"frames\":%d,\"cpuMs\":%.3f,\"gpuMs\":%.3f,\"drawCalls\":%u}\n",
                   width, height, static_cast<unsigned long long>(wr->triangleCount()), wr->meshCount(), wr->textureCount(),
-                  loadMs, draws, s.cpuMs, s.gpuMs, s.drawCalls);
+                  loadMs, renderMs, draws, s.cpuMs, s.gpuMs, s.drawCalls);
     }
     return kOk;
   }

@@ -2,6 +2,7 @@
 #pragma once
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
+#include "rtpt_core/telemetry.h"
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -122,7 +123,7 @@ struct Pipelines {
   id<MTLRenderPipelineState> height = nil, brick = nil, glass = nil, glassDepth = nil, glassPreview = nil, transparent = nil, floor = nil, edges = nil, shadow = nil, composite = nil, mask = nil, ids = nil, ao = nil, aoBlur = nil, sspt = nil, ssptBlur = nil, rmidtFront = nil, rmidtBack = nil, rmidtResolve = nil, pathResolve = nil, lens = nil;
   id<MTLRenderPipelineState> rtptGbufOpaque = nil, rtptGbufGlass = nil, rtptGbufFloor = nil, rtptMsaaOpaque = nil, rtptMsaaGlass = nil, rtptMsaaFloor = nil, rtptPresent = nil;
   id<MTLComputePipelineState> pathTrace = nil, hybridRtGlass = nil, hybridRtGiRefl = nil, hybridRtTemporal = nil, neuralFeatures = nil, neuralInfer = nil;
-  id<MTLComputePipelineState> rtptSharcResolve = nil, rtptSurfCacheResolve = nil, rtptDirectPass = nil, rtptSnapGbuffer = nil, rtptFloorPlateBake = nil, rtptFloorPlateAbsorb = nil, rtptFloorPlateCommit = nil, rtptFloorPlateFilter = nil, rtptTraceFloorDeltaHalf = nil, rtptFilterFloorDeltaHalf = nil, rtptTraceFloor = nil, rtptTraceGiQuarter = nil, rtptUpsampleGi = nil, rtptTraceSpec = nil, rtptTraceGlass = nil, rtptSvgfTemporal = nil, rtptSvgfAtrous = nil, rtptSvgfAtrousDiff = nil, rtptMovieSpecBlur = nil, rtptResolveTaa = nil, rtptReModulateTrace = nil, rtptResolveTaau = nil;
+  id<MTLComputePipelineState> rtptSharcResolve = nil, rtptSurfCacheResolve = nil, rtptDirectPass = nil, rtptSnapGbuffer = nil, rtptFloorPlateBake = nil, rtptFloorPlateAbsorb = nil, rtptFloorPlateCommit = nil, rtptFloorPlateFilter = nil, rtptTraceFloorDeltaHalf = nil, rtptFilterFloorDeltaHalf = nil, rtptTraceFloor = nil, rtptTraceGiQuarter = nil, rtptUpsampleGi = nil, rtptTraceSpec = nil, rtptTraceGlass = nil, rtptTraceGlassNoDiag = nil, rtptSvgfTemporal = nil, rtptSvgfAtrous = nil, rtptSvgfAtrousDiff = nil, rtptMovieSpecBlur = nil, rtptResolveTaa = nil, rtptReModulateTrace = nil, rtptResolveTaau = nil;
   id<MTLDepthStencilState> depthWrite = nil, depthWriteLess = nil, depthRead = nil, depthNone = nil, shadowDepth = nil;
   id<MTLSamplerState> smooth = nil, shadowSampler = nil;
   bool ok = false;
@@ -290,6 +291,8 @@ struct Renderer::Impl {
   id<MTLBuffer> rtptSharcAccum = nil, rtptSharcResolved = nil;
   id<MTLBuffer> rtptSurfAccum = nil, rtptSurfResolved = nil;
   bool rtptSurfCacheValid = false;
+  bool rtptSharcInitPending = false;
+  std::shared_ptr<RtptCoreFrameLog> rtptCoreLog;
   id<MTLBuffer> rtptTileIndirect = nil, rtptTileIndirectZero = nil;
   id<MTLBuffer> rtptGlassTiles = nil, rtptOpaqueTiles = nil, rtptFloorTiles = nil, rtptSpecTiles = nil;
   id<MTLBuffer> rtptPoses[3] = {nil, nil, nil};

@@ -10,7 +10,10 @@
 #include "bmr/tolerances.h"
 #include "metal/device.h"
 
+#include "rtpt_core/config.h"
+#include "rtpt_core/telemetry.h"
 #include <algorithm>
+#include <stdexcept>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -55,7 +58,7 @@ struct WrMaterialGpuHost {
   uint64_t mrTex;
   uint64_t emissiveTex;
   uint64_t alphaTex;
-  uint64_t padTex;
+  uint64_t coatTex;  // clearcoat factor mask (R)
   simd_float4 baseColor;
   simd_float4 emissive;
   simd_float4 pbr;
@@ -63,9 +66,10 @@ struct WrMaterialGpuHost {
   simd_float4 attenuation;
   simd_float4 meanAlbedo;
   simd_float4 uvScale;
+  simd_float4 sheen;  // rgb: sheenColor, w: sheenRoughness (KHR_materials_sheen)
 };
 static_assert(sizeof(MTLResourceID) == 8);
-static_assert(sizeof(WrMaterialGpuHost) == 160);
+static_assert(sizeof(WrMaterialGpuHost) == 176);
 
 // Must match WrUniforms in shaders/rtpt_world.metal field for field.
 struct WrUniformsGpu {
@@ -415,6 +419,8 @@ struct WorldRenderer::Impl {
   id<MTLTexture> colorTrace = nil;
   id<MTLTexture> taa[2] = {nil, nil};
   id<MTLBuffer> sharcAccum = nil, sharcResolved = nil;
+  bool sharcInitPending = false;
+  std::shared_ptr<RtptCoreFrameLog> rtptCoreLog;
   id<MTLBuffer> tileIndirect = nil, tileIndirectZero = nil;
   id<MTLBuffer> glassTiles = nil, opaqueTiles = nil, floorTiles = nil, specTiles = nil;
 
@@ -454,7 +460,16 @@ bool WorldRenderer::Impl::buildPipelines(std::string& err) {
     id<MTLFunction> f = fn(name);
     if (!f) return nil;
     NSError* e = nil;
-    id<MTLComputePipelineState> pso = [dev newComputePipelineStateWithFunction:f error:&e];
+    id<MTLComputePipelineState> pso = nil;
+    if (rtptCoreConfig().pipelines) {
+      MTLComputePipelineDescriptor* d = [MTLComputePipelineDescriptor new];
+      d.computeFunction = f;
+      d.label = name;
+      d.maxTotalThreadsPerThreadgroup = [name isEqualToString:@"wrSharcResolve"] ? 256 : 64;
+      pso = [dev newComputePipelineStateWithDescriptor:d options:MTLPipelineOptionNone reflection:nil error:&e];
+    } else {
+      pso = [dev newComputePipelineStateWithFunction:f error:&e];
+    }
     if (!pso && err.empty()) err = e ? e.localizedDescription.UTF8String : (std::string("failed compute pipeline: ") + name.UTF8String);
     return pso;
   };
@@ -615,13 +630,13 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
   };
   for (const WorldMaterial& m : asset.materials) {
     WrMaterialGpuHost gm{};
-    bool hasAlb = false, hasNrm = false, hasMr = false, hasEm = false, hasAlp = false;
+    bool hasAlb = false, hasNrm = false, hasMr = false, hasEm = false, hasAlp = false, hasCoat = false;
     gm.albedoTex = pickTex(m.albedoTex, hasAlb);
     gm.normalTex = pickTex(m.normalTex, hasNrm);
     gm.mrTex = pickTex(m.mrTex, hasMr);
     gm.emissiveTex = pickTex(m.emissiveTex, hasEm);
     gm.alphaTex = pickTex(m.alphaTex, hasAlp);
-    gm.padTex = texHandle(dummyWhite);
+    gm.coatTex = pickTex(m.coatTex, hasCoat);
 
     gm.baseColor = simd_make_float4(m.baseColor[0], m.baseColor[1], m.baseColor[2], m.baseColor[3]);
     gm.emissive = simd_make_float4(m.emissive[0], m.emissive[1], m.emissive[2], 0.0f);
@@ -660,6 +675,7 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
     if (m.mrIsObjSpecular) mFlags |= 512u;
     if (isGlass) mFlags |= 1024u;
     if (m.thinGlass) mFlags |= 2048u;
+    if (hasCoat) mFlags |= 4096u;
 
     float flagsAsFloat = 0.0f;
     std::memcpy(&flagsAsFloat, &mFlags, sizeof(uint32_t));
@@ -673,11 +689,13 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
     }
     gm.meanAlbedo = simd_make_float4(mR, mG, mB, 1.0f);
     gm.uvScale = simd_make_float4(m.normalUvScale[0], m.normalUvScale[1], m.albedoUvScale[0], m.albedoUvScale[1]);
+    gm.sheen = simd_make_float4(std::max(m.sheenColor[0], 0.0f), std::max(m.sheenColor[1], 0.0f), std::max(m.sheenColor[2], 0.0f),
+                                std::clamp(m.sheenRoughness, 0.0f, 1.0f));
     gpuMats.push_back(gm);
   }
   if (gpuMats.empty()) {
     WrMaterialGpuHost def{};
-    def.albedoTex = def.normalTex = def.mrTex = def.emissiveTex = def.alphaTex = def.padTex = texHandle(dummyWhite);
+    def.albedoTex = def.normalTex = def.mrTex = def.emissiveTex = def.alphaTex = def.coatTex = texHandle(dummyWhite);
     def.baseColor = simd_make_float4(0.75f, 0.75f, 0.75f, 1.0f);
     def.meanAlbedo = simd_make_float4(0.75f, 0.75f, 0.75f, 1.0f);
     def.uvScale = simd_make_float4(1.0f, 1.0f, 1.0f, 1.0f);
@@ -1266,16 +1284,24 @@ void WorldRenderer::Impl::ensureTargets(int w, int h, int tw, int th) {
   const NSUInteger tilesX = static_cast<NSUInteger>((tw + 7) / 8);
   const NSUInteger tilesY = static_cast<NSUInteger>((th + 7) / 8);
   const NSUInteger tileBytes = std::max<NSUInteger>(tilesX * tilesY * sizeof(uint32_t), 16);
-  glassTiles = [dev newBufferWithLength:tileBytes options:MTLResourceStorageModePrivate];
+  // Glass queue holds one coordinate per eligible pixel; no fixed-size truncation.
+  if (rtptGlassConfig().pack && (tw <= 0 || th <= 0 || tw > 65535 || th > 65535))
+    throw std::runtime_error("RTPT packed glass dimensions exceed the lossless coordinate format");
+  const NSUInteger glassBytes = rtptGlassConfig().pack
+      ? std::max<NSUInteger>(static_cast<NSUInteger>(tw) * static_cast<NSUInteger>(th) * sizeof(uint32_t), 16)
+      : tileBytes;
+  glassTiles = [dev newBufferWithLength:glassBytes options:MTLResourceStorageModePrivate];
+  if (!glassTiles) throw std::runtime_error("RTPT glass queue allocation failed; restart with BM_RTPT_GLASS_PACK=0");
   opaqueTiles = [dev newBufferWithLength:tileBytes options:MTLResourceStorageModePrivate];
   floorTiles = [dev newBufferWithLength:tileBytes options:MTLResourceStorageModePrivate];
   specTiles = [dev newBufferWithLength:tileBytes options:MTLResourceStorageModePrivate];
   if (!tileIndirect) {
-    const uint32_t initArgs[16] = {
+    const uint32_t initArgs[20] = {
         0u, 1u, 1u, 0u,
         0u, 1u, 1u, 0u,
         0u, 1u, 1u, 0u,
         0u, 1u, 1u, 0u,
+        0u, 1u, 1u, 0u,  // offset 64: packed diffuse GI groups
     };
     tileIndirectZero = [dev newBufferWithBytes:initArgs length:sizeof(initArgs) options:MTLResourceStorageModeShared];
     tileIndirect = [dev newBufferWithLength:sizeof(initArgs) options:MTLResourceStorageModePrivate];
@@ -1283,6 +1309,9 @@ void WorldRenderer::Impl::ensureTargets(int w, int h, int tw, int th) {
   if (!sharcAccum) {
     sharcAccum = [dev newBufferWithLength:kWrSharcCap * sizeof(WrSharcAccumGpu) options:MTLResourceStorageModePrivate];
     sharcResolved = [dev newBufferWithLength:kWrSharcCap * sizeof(WrSharcResolvedGpu) options:MTLResourceStorageModePrivate];
+    if (rtptCoreConfig().init) {
+      sharcInitPending = true;
+    } else {
     id<MTLCommandBuffer> cmd = [device->queue commandBuffer];
     id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
     [blit fillBuffer:sharcAccum range:NSMakeRange(0, sharcAccum.length) value:0];
@@ -1290,6 +1319,7 @@ void WorldRenderer::Impl::ensureTargets(int w, int h, int tw, int th) {
     [blit endEncoding];
     [cmd commit];
     [cmd waitUntilCompleted];
+    }
   }
 
   width = w;
@@ -1303,6 +1333,7 @@ void WorldRenderer::Impl::ensureTargets(int w, int h, int tw, int th) {
 FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFrameOptions& options, id<CAMetalDrawable> drawable) {
   FrameStats stats;
   const auto started = std::chrono::steady_clock::now();
+  if (!rtptCoreLog) rtptCoreLog = RtptCoreFrameLog::open("world");
   if (width < 1 || height < 1) return stats;
 
   // Adaptive internal trace resolution: native 1:1 up to ~720p, Quality-mode Halton TAAU on 1080p/Retina/4K.
@@ -1357,7 +1388,9 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
   lastCamera = camera;
   lastOptions = options;
 
+  const auto coreWaitStart = std::chrono::steady_clock::now();
   dispatch_semaphore_wait(inFlight, DISPATCH_TIME_FOREVER);
+  const double coreWaitMs = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-coreWaitStart).count();
 
   // Halton(2, 3) subpixel jitter.
   const uint32_t jitterPeriod = taauActive ? 32u : 16u;
@@ -1487,8 +1520,9 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
   // Reset indirect tile counters (and SHaRC cache on look switches).
   {
     id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
-    [blit copyFromBuffer:tileIndirectZero sourceOffset:0 toBuffer:tileIndirect destinationOffset:0 size:64];
-    if (lookChanged) {
+    [blit copyFromBuffer:tileIndirectZero sourceOffset:0 toBuffer:tileIndirect destinationOffset:0 size:tileIndirectZero.length];
+    if (lookChanged || sharcInitPending) {
+      sharcInitPending = false;
       [blit fillBuffer:sharcAccum range:NSMakeRange(0, sharcAccum.length) value:0];
       [blit fillBuffer:sharcResolved range:NSMakeRange(0, sharcResolved.length) value:0];
     }
@@ -1658,7 +1692,13 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
       [ce setTexture:diTex[cur] atIndex:2];
       [ce setTexture:envMips atIndex:3];
       [ce setTexture:giQuarter atIndex:4];
+      if (rtptCoreConfig().gi) {
+        [ce setBuffer:opaqueTiles offset:0 atIndex:8];
+        [ce setBuffer:tileIndirect offset:0 atIndex:9];
+        [ce dispatchThreadgroupsWithIndirectBuffer:tileIndirect indirectBufferOffset:64 threadsPerThreadgroup:tg];
+      } else {
       [ce dispatchThreads:MTLSizeMake(dispW, qH, 1) threadsPerThreadgroup:tg];
+      }
       if (profile) { [ce endEncoding]; submitStage("4b1. GIQuarter"); ce = [cmd computeCommandEncoder]; bindRayResources(ce); }
     }
 
@@ -1710,7 +1750,9 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
       [ce setTexture:gNorm[cur] atIndex:1];
       [ce setTexture:envMips atIndex:2];
       [ce setTexture:specRaw atIndex:3];
-      [ce dispatchThreadgroupsWithIndirectBuffer:tileIndirect indirectBufferOffset:0 threadsPerThreadgroup:tg];
+      if (rtptGlassConfig().pack) [ce setBuffer:tileIndirect offset:0 atIndex:9];
+      const MTLSize glassTg = rtptGlassConfig().pack ? MTLSizeMake(8, rtptGlassConfig().group / 8, 1) : tg;
+      [ce dispatchThreadgroupsWithIndirectBuffer:tileIndirect indirectBufferOffset:0 threadsPerThreadgroup:glassTg];
       if (profile) { [ce endEncoding]; submitStage("4c. Glass"); ce = [cmd computeCommandEncoder]; bindRayResources(ce); }
     }
 
@@ -1781,6 +1823,7 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     // PASS 6a: Re-Modulate Trace Color (uses 4-pass Shadow A-Trous visPong & 2-pass Specular specRaw!)
     [ce setComputePipelineState:reModulate];
     [ce setBytes:&u length:sizeof(u) atIndex:0];
+    [ce setBuffer:materialTable offset:0 atIndex:1];  // coat roughness and sheen per material
     [ce setTexture:gPosId[cur] atIndex:0];
     [ce setTexture:gNorm[cur] atIndex:1];
     [ce setTexture:gMat atIndex:2];
@@ -1819,6 +1862,33 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     [re endEncoding];
   }
 
+  // Completion/presentation callbacks own only this small record and shared log.
+  const auto coreLog = rtptCoreLog;
+  RtptCoreFrameRecord coreRecord;
+  if (coreLog) {
+    coreRecord.sequence = coreLog->nextSequence();
+    coreRecord.mask = rtptOptimizationMask();
+    coreRecord.frame = u.size.z; coreRecord.still = u.size.w;
+    coreRecord.width = uint32_t(width); coreRecord.height = uint32_t(height);
+    coreRecord.traceWidth = uint32_t(traceW); coreRecord.traceHeight = uint32_t(traceH);
+    coreRecord.maxSamples = u.params.x;
+    coreRecord.camera = rtptCoreHash(&u.viewProjUnjittered, sizeof(u.viewProjUnjittered));
+    coreRecord.lighting = rtptCoreHash(&u.sun, sizeof(u.sun));
+    coreRecord.lighting = rtptCoreHash(&u.sky, sizeof(u.sky), coreRecord.lighting);
+    coreRecord.lighting = rtptCoreHash(&u.background, sizeof(u.background), coreRecord.lighting);
+    coreRecord.lighting = rtptCoreHash(&u.studioLights, sizeof(u.studioLights), coreRecord.lighting);
+    coreRecord.revision = hostInstances.size();
+    coreRecord.split = profile; coreRecord.drawable = (drawable != nil);
+    coreRecord.cpuMs = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
+    coreRecord.waitMs = coreWaitMs;
+    [cmd addCompletedHandler:^(id<MTLCommandBuffer> finished) {
+      const double duration = (finished.GPUEndTime-finished.GPUStartTime)*1000.0;
+      coreLog->complete(coreRecord, finished.status == MTLCommandBufferStatusCompleted, duration);
+    }];
+    if (drawable) [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
+      coreLog->present(coreRecord, shown.presentedTime);
+    }];
+  }
   if (drawable) [cmd presentDrawable:drawable];
   dispatch_semaphore_t sem = inFlight;
   std::atomic<double>* msOut = &gpuMs;
