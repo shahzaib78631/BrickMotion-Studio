@@ -39,6 +39,13 @@ std::string describe(const bm::LoadReport& r) {
 }
 }  // namespace
 
+// BM_VIEW_LOGOS=1: stud logos as the app draws them (diagnostic, to match the app's meshes).
+static bmr::Rounding bmViewRounding() {
+  bmr::Rounding r;
+  r.studLogos = std::getenv("BM_VIEW_LOGOS") != nullptr;
+  return r;
+}
+
 @implementation AppDelegate {
   NSString* _path;
   BOOL _play, _raytracedGlass, _rtpt, _noPlan, _correct, _cleanGrown;
@@ -152,7 +159,7 @@ std::string describe(const bm::LoadReport& r) {
     fail([NSString stringWithFormat:@"“%@” could not be opened.", _path.lastPathComponent], e.what());
   }
   if (s->model->pieces().empty()) fail([NSString stringWithFormat:@"“%@” has no pieces.", _path.lastPathComponent], describe(s->model->report()));
-  s->renderer = bmr::Renderer::create(*s->model, *s->full, *s->low);
+  s->renderer = bmr::Renderer::create(*s->model, *s->full, *s->low, bmViewRounding());
   if (!s->renderer) fail(@"This Mac cannot draw the model.", bmr::shaderError());
   _session = std::move(s);
 
@@ -208,7 +215,7 @@ std::string describe(const bm::LoadReport& r) {
       const bool moved = corrected && std::any_of(planned->corrections.begin(), planned->corrections.end(), [](const bm::connect::Correction& c) { return c.applied; });
       if (moved) {
         auto model = std::make_unique<bm::Model>(std::move(*corrected));
-        auto renderer = bmr::Renderer::create(*model, *session->full, *session->low);
+        auto renderer = bmr::Renderer::create(*model, *session->full, *session->low, bmViewRounding());
         if (renderer) {
           const double scale = me->_window.backingScaleFactor;
           renderer->resize(static_cast<int>(std::lround(me->_view.bounds.size.width * scale)), static_cast<int>(std::lround(me->_view.bounds.size.height * scale)));

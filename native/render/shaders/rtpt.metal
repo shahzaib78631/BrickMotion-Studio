@@ -1796,6 +1796,54 @@ kernel void rtptDirectPass(
 // PASS 4a, 4b, 4c: Specialized High-Occupancy Ray Tracing Kernels
 // ============================================================================
 
+// The glossy reflection off an opaque piece at q seen from v, drawn as the reference path tracer draws it: one GGX
+// direction from the coat (by the coat's Fresnel share) or the base, weighted as there. Where it leaves the model it
+// sees the white world and the disks' lobe-averaged light (about the mirror direction); where it meets a piece, that
+// piece's cached matt light; glass, the world behind it. Expected value: the plastic's glossy share of the incoming light.
+inline float3 rtptGlossAtHit(float3 q, float3 qn, float3 qng, float3 v, float coat, float3 fb, float roughness, bool clayMode,
+                             constant RtptUniforms& u, metal::raytracing::instance_acceleration_structure scene,
+                             device const PtInstance* instances, device const PtMesh* meshes,
+                             device const PtMaterial* materials, device const RtptSharcResolved* sharcResolved,
+                             thread PtRng& rng) {
+  const bool coatLobe = rng.next() < coat;
+  const float lobeRough = coatLobe ? 0.03f : roughness;
+  float w;
+  const float g1u = rng.next(), g2u = rng.next();
+  const float3 dirS = ptGgx(qn, v, lobeRough, g1u, g2u, w);
+  if (!(w > 0.0f) || dot(dirS, qng) <= 0.0f) return float3(0.0f);
+  const PtHit hs = rtptTrace(q + qng * kPtEps, dirS, u, scene, instances, meshes);
+  float3 ls = float3(0.0f);
+  if (!hs.hit) {
+    // Lamps seen at the bounce blurred to a 0.3 lobe: at the coat's 0.03 one ray in a few that missed the model
+    // met a lamp a hundred times the world's brightness, a white speck on dark glossy pieces (logos, edges).
+    ls = float3(u.rig.x + rtptDiskSpecAnalytical(reflect(-v, qn), max(lobeRough, 0.3f), u));
+  } else {
+    const PtMaterial ms = materials[hs.material];
+    if (ms.surface.w > 1.5f) {
+      ls = float3(u.rig.x * (1.0f - ms.base.a));
+    } else if (ms.surface.w > 0.5f) {
+      ls = float3(u.rig.x);  // glass: mostly the world behind it (tracing through it cost 2 ms for ~1% here)
+    } else {
+      const float3 qs = q + qng * kPtEps + dirS * hs.t;
+      const float3 qngS = dot(hs.ng, dirS) > 0.0f ? -hs.ng : hs.ng;
+      float3 qnS = hs.ns;
+      if (dot(qnS, qngS) < 0.0f) qnS = -qnS;
+      if (dot(qnS, -dirS) <= 0.0f) qnS = qngS;
+      const float4 cS = rtptSharcQuery(qs, qnS, u, sharcResolved);
+      if (cS.w > 0.5f) {
+        const float3 bS = clayMode ? float3(0.56f, 0.58f, 0.60f) : (hs.color != 0u ? ptLinear(hs.color) : ms.base.rgb);
+        const float metS = clayMode ? 0.0f : ms.surface.y;
+        const float nvS = max(dot(qnS, -dirS), 1e-4f);
+        const float coatS = (clayMode ? 0.10f : ms.surface.z) * ptSchlick(0.04f, nvS);
+        const float3 fbS = ptSchlick3(mix(float3(0.0337f), bS, metS), nvS);
+        ls = (1.0f - coatS) * bS * (1.0f - metS) * (1.0f - fbS) * cS.rgb;
+      }
+    }
+  }
+  // Held to twice the white world: what is left of a rare bright sample after the blur above.
+  return min((coatLobe ? float3(w) : fb * w) * ls, float3(2.0f * u.rig.x));
+}
+
 inline float3 rtptShadeBounceHit(
     PtHit h, float3 rayOrigin, float3 rayDir, constant RtptUniforms& u,
     metal::raytracing::instance_acceleration_structure scene,
@@ -1859,6 +1907,11 @@ inline float3 rtptShadeBounceHit(
             indirectQ = dAlb2 * c2.rgb;
             surfPartQ = indirectQ;
           }
+        } else if (m2.surface.w < 1.5f) {
+          // Glass at q2: the white world through it (was 0). Lamps not counted here: a cosine ray meeting a small
+          // disk is a rare, bright sample.
+          indirectQ = rtptShadowThroughGlass(q + qng * kPtEps, skyDir, u, scene, instances, materials) * float3(u.rig.x);
+          surfPartQ = indirectQ;
         } else if (m2.surface.w > 1.5f) {
           indirectQ = float3(u.rig.x * (1.0f - m2.base.a));
         }
@@ -1871,49 +1924,13 @@ inline float3 rtptShadeBounceHit(
   if (specPart && splitQ == 8u) *specPart += diffAlbedo * skyPartQ;
   if (specPart && splitQ == 9u) *specPart += diffAlbedo * surfPartQ;
 
-  // The glossy reflection at the bounce, drawn as the reference path tracer draws it: one GGX direction from the coat
-  // (by the coat's Fresnel share) or the base, weighted as there. Where it leaves the model it sees the white world
-  // and the disks' lobe-averaged light; where it meets a piece, that piece's cached matt light.
-  // (It was the white world scaled by a guess at openness, irradiance / (world + 0.65), squared: 27-37% dark lit
-  // and 70% dark with the lights off, the half of the live path tracer's dark bias on opaque pieces.)
+  // The glossy reflection at the bounce (rtptGlossAtHit). It was the white world scaled by a guess at openness,
+  // irradiance / (world + 0.65), squared: 27-37% dark lit, 70% dark with the lights off.
   {
-    const bool coatLobe = rng.next() < coat;
-    const float lobeRough = coatLobe ? 0.03f : roughness;
-    float w;
-    const float g1u = rng.next(), g2u = rng.next();
-    const float3 dirS = ptGgx(qn, v, lobeRough, g1u, g2u, w);
-    if (w > 0.0f && dot(dirS, qng) > 0.0f) {
-      const PtHit hs = rtptTrace(q + qng * kPtEps, dirS, u, scene, instances, meshes);
-      float3 ls = float3(0.0f);
-      if (!hs.hit) {
-        ls = float3(u.rig.x + rtptDiskSpecAnalytical(reflect(rayDir, qn), max(lobeRough, 0.03f), u));
-      } else {
-        const PtMaterial ms = materials[hs.material];
-        if (ms.surface.w > 1.5f) {
-          ls = float3(u.rig.x * (1.0f - ms.base.a));
-        } else if (ms.surface.w > 0.5f) {
-          ls = float3(u.rig.x);  // glass: mostly the world behind it
-        } else {
-          const float3 qs = q + qng * kPtEps + dirS * hs.t;
-          const float3 qngS = dot(hs.ng, dirS) > 0.0f ? -hs.ng : hs.ng;
-          float3 qnS = hs.ns;
-          if (dot(qnS, qngS) < 0.0f) qnS = -qnS;
-          if (dot(qnS, -dirS) <= 0.0f) qnS = qngS;
-          const float4 cS = rtptSharcQuery(qs, qnS, u, sharcResolved);
-          if (cS.w > 0.5f) {
-            const float3 bS = clayMode ? float3(0.56f, 0.58f, 0.60f) : (hs.color != 0u ? ptLinear(hs.color) : ms.base.rgb);
-            const float metS = clayMode ? 0.0f : ms.surface.y;
-            const float nvS = max(dot(qnS, -dirS), 1e-4f);
-            const float coatS = (clayMode ? 0.10f : ms.surface.z) * ptSchlick(0.04f, nvS);
-            const float3 fbS = ptSchlick3(mix(float3(0.0337f), bS, metS), nvS);
-            ls = (1.0f - coatS) * bS * (1.0f - metS) * (1.0f - fbS) * cS.rgb;
-          }
-        }
-      }
-      const float3 specOut = (coatLobe ? float3(w) : fb * w) * ls;
-      outRad += specOut;
-      if (specPart && (splitQ == 6u || splitQ == 7u)) *specPart += specOut;  // diagnostic split 6/7
-    }
+    const float3 specOut = (u.outSize.w & 131072u) != 0u ? float3(0.0f)  // diagnostic: no gloss at the bounce
+        : rtptGlossAtHit(q, qn, qng, v, coat, fb, roughness, clayMode, u, scene, instances, meshes, materials, sharcResolved, rng);
+    outRad += specOut;
+    if (specPart && (splitQ == 6u || splitQ == 7u)) *specPart += specOut;  // diagnostic split 6/7
   }
   return outRad;
 }
@@ -2879,7 +2896,11 @@ inline float3 rtptTraceSpecLobe(
       float gf = ptFresnel(saturate(-dot(reflDir, rqn)), gEnter ? (1.0f / u.glass.x) : u.glass.x);
       float3 rReflDir = reflect(reflDir, rqn);
       float3 rSky = float3(u.rig.x + rtptDiskSpecAnalytical(rReflDir, max(lobeRough, 0.03f), u));
-      float3 transCol = exp(-u.glass.y * (1.0f - rm.base.rgb)) * float3(u.rig.x + rtptDiskSpecAnalytical(reflDir, max(lobeRough, 0.04f), u));
+      // What lies behind the glass along the ray: the open world and lamps only if nothing opaque is there (the
+      // material-only ray, from p, tints by every glass wall it crosses). It was the world and lamps as if open:
+      // a glossy hood under a windshield mirrored a bright cyan sky where the reference sees the dark cab.
+      const float3 behind = rtptShadowThroughGlass(p + ng * eps, reflDir, u, scene, instances, materials);
+      float3 transCol = behind * float3(u.rig.x + rtptDiskSpecAnalytical(reflDir, max(lobeRough, 0.04f), u));
       reflIn = mix(transCol, rSky, gf);
     } else {
       reflIn = float3(u.rig.x);
@@ -2908,13 +2929,14 @@ kernel void rtptTraceGiQuarter(
     texture2d<float, access::read> hLenPrev [[texture(5)]],
     texture2d<float, access::read> diffHistPrev [[texture(6)]],
     uint2 tid [[thread_position_in_grid]]) {
-  uint2 qSize = (u.size.xy + 1u) >> 1u;
-  bool checker = ((u.outSize.w & 4u) != 0u);
+  const bool giFull = (u.outSize.w & 65536u) != 0u;  // one ray per pixel (no 2x2 seed, no upsample)
+  uint2 qSize = giFull ? u.size.xy : ((u.size.xy + 1u) >> 1u);
+  bool checker = !giFull && ((u.outSize.w & 4u) != 0u);
   uint2 qid = checker ? uint2(tid.x * 2u + ((tid.y ^ u.size.z) & 1u), tid.y) : tid;
   if (qid.x >= qSize.x || qid.y >= qSize.y) return;
 
   uint2 phaseOff = uint2(u.size.z & 1u, (u.size.z >> 1u) & 1u);
-  uint2 gid = min(qid * 2u + phaseOff, u.size.xy - 1u);
+  uint2 gid = giFull ? qid : min(qid * 2u + phaseOff, u.size.xy - 1u);
   float4 posId = gPosId.read(gid);
   if (rtptUnpackKind(posId.w) != 1u) {
     giQuarterOut.write(float4(0.0f, 0.0f, 0.0f, -1.0f), qid);
@@ -3026,7 +3048,10 @@ kernel void rtptUpsampleGi(
 
   float3 bounceRgb = float3(0.0f);
   float skyVis = 0.35f;
-  if (metalness < 0.98f) {
+  if (metalness < 0.98f && (u.outSize.w & 65536u) != 0u) {
+    const float4 own = giQuarterIn.read(gid);  // per-pixel GI: this pixel's own ray
+    if (own.a >= -0.5f) bounceRgb = own.rgb, skyVis = saturate(own.a);
+  } else if (metalness < 0.98f) {
     uint piece = rtptUnpackPiece(posId.w);
     int2 qSize = int2((u.size.xy + 1u) >> 1u);
     int2 qCenter = int2(gid >> 1u);
@@ -3244,8 +3269,12 @@ kernel void rtptTraceGlass(
     rng.s = ptHash(ptHash(gid.x * 2971u + gid.y * 6553u) ^ ((u.size.z * 2u + gs) * 0x9E3779B9u + 313u));
     float3 origin = baseOrigin, dir = baseDir;
     float3 throughput = float3(1.0f), radiance = float3(0.0f), absorb = float3(0.0f);
+    float3 radO = float3(0.0f);  // diagnostic split 10/11: the share that met an opaque piece
+    float3 rad12 = float3(0.0f);  // diagnostic split 12: matt light at the first opaque piece from lamps/world, no second piece
+    bool bounceMissed = false;
     bool passedOnly = true;
     bool bounced = false;
+    bool bounceReflected = false;  // the bounce ray left glass by a reflection: not a straight line to a lamp
     bool isReflRay = false;
     uint rayBounce = 0u;
 
@@ -3326,8 +3355,12 @@ kernel void rtptTraceGlass(
         rayDone = true;
       } else if (!h.hit) {
         if (sharcWritePending) {
-          // Direct studio disks through glass are importance-sampled via rtptSecondaryDirectGlass -> sky-only here (zero 15x fireflies!).
-          bounceResult = throughput * float3(u.rig.x);
+          // Lamps straight through glass are importance-sampled by rtptSecondaryDirectGlass: sky only here, unless
+          // the ray was reflected by glass on the way (a path that straight-line shadow ray never finds).
+          float diskPdf;
+          const float disks = bounceReflected ? rtptDisksWithPdf(dir, u, diskPdf) : 0.0f;
+          bounceResult = throughput * float3(u.rig.x + disks);
+          bounceMissed = true;
         } else if (passedOnly) {
           radiance += throughput * u.background.rgb;
         } else {
@@ -3363,12 +3396,13 @@ kernel void rtptTraceGlass(
 
           if (bounced) {
             // Returning through glass walls from an opaque brick behind glass (water tiles, windows, studs):
-            // deterministic Snell transmission + genuine TIR bounce -> zero fake TIR & zero nested loop!
-            if (f >= 0.999f) {
+            // reflected or refracted by Fresnel, as the reference. (Transmission weighted by 1 - f with the
+            // reflection dropped lost ~9% per surface: light behind glass came out ~15% dark.)
+            if (f >= 0.999f || rng.next() < f) {
               dir = reflect(dir, gn);
               origin = hp + gn * kPtEps;
+              if (f < 0.999f) bounceReflected = true;
             } else {
-              throughput *= (1.0f - f);
               dir = normalize(refract(dir, gn, eta));
               origin = hp - gn * kPtEps;
               absorb = entering ? bulkAbsorb : float3(0.0f);
@@ -3402,7 +3436,9 @@ kernel void rtptTraceGlass(
               }
               pendCount++;
               splitDet = true;
-            } else if (maxReflW < 0.03f || (u.size.w <= 4u && f < 0.55f)) {
+            } else if (u.size.w <= 4u && (maxReflW < 0.03f || f < 0.55f)) {
+              // (At rest the reflection is chosen by Fresnel below, as the reference: dropping the faint ones
+              // lost light along multi-wall glass.)
               // Live orbit fallback past 3 Fresnel splits: keep transmitting cleanly + analytical reflection
               // so oblique 4th+ glass walls NEVER drop black 1-SPP reflection pepper dots onto bright sky!
               if (maxReflW >= 0.03f) {
@@ -3475,22 +3511,23 @@ kernel void rtptTraceGlass(
                                 ? rtptSharcQueryBehindGlass(hp, n, sharcJit, u, sharcResolved)
                                 : rtptSharcQuery(hp, n, u, sharcResolved);
             if (exactStillBehindGlass && cached.w > 4.0f) cached.w = 4.0f;
-            bool warmCell = !exactStillBehindGlass && ((domain == 1u) ? (cached.w >= 4.0f) : (cached.w >= 2.0f));
+            bool warmCell = !exactStillBehindGlass && ((u.outSize.w >> 9u) & 15u) != 12u &&  // split 12 traces every hit
+                            ((domain == 1u) ? (cached.w >= 4.0f) : (cached.w >= 2.0f));
             bool refresh = (rng.next() < (domain == 1u ? 0.08f : 0.06f));
             if (metalness >= 0.98f) {
               float3 r = reflect(dir, n);
               float3 sRad = float3(u.rig.x + rtptDiskSpecAnalytical(r, max(effRough, 0.03f), u));
               radiance += throughput * specAlbedo * sRad;
+              radO += throughput * specAlbedo * sRad;
               rayDone = true;
             } else if (warmCell && !refresh) {
               // FAST PATH (~92-94% of pixels once cell has >= 4 samples): ZERO extra RT rays!
+              // Glossy share traced (rtptGlossAtHit), as at the bounce: the openness guess was 16% dark here.
               float3 diffIrrad = cached.rgb;
-              float3 r = reflect(dir, n);
-              float visProxy = saturate(rtptLum(diffIrrad) / max(u.rig.x + 0.65f, 1e-4f));
-              float3 specRad = (dot(r, ng) > 0.0f)
-                                   ? (float3(u.rig.x + rtptDiskSpecAnalytical(r, max(effRough, 0.04f), u) * visProxy) * visProxy)
-                                   : float3(0.0f);
-              radiance += throughput * (diffAlbedo * diffIrrad + specAlbedo * specRad);
+              float3 glossRad = rtptGlossAtHit(hp, n, ng, -dir, coat, fb, roughness, clayMode, u, scene, instances, meshes,
+                                               materials, sharcResolved, rng);
+              radiance += throughput * (diffAlbedo * diffIrrad + glossRad);
+              radO += throughput * (diffAlbedo * diffIrrad + glossRad);
               rayDone = true;
             } else {
               // WARMING / 8%-REFRESH PATH: single-ray glass-transmitting directH + 1 cosine bounce!
@@ -3501,6 +3538,12 @@ kernel void rtptTraceGlass(
               float u1 = fract(rng.next() + bnG);
               float u2 = fract(rng.next() + bnG * 0.618034f);
               float3 giDir = ptCosine(n, u1, u2);
+              {
+                const float3 glossRad = throughput * rtptGlossAtHit(hp, n, ng, -dir, coat, fb, roughness, clayMode, u, scene,
+                                                                    instances, meshes, materials, sharcResolved, rng);
+                radiance += glossRad;
+                radO += glossRad;
+              }
               if (dot(giDir, ng) > 0.0f && (step + 2u < maxSteps)) {
                 sharcWritePending = true;
                 sharcWriteCached = cached;
@@ -3509,7 +3552,7 @@ kernel void rtptTraceGlass(
                 sharcWriteNorm = n;
                 sharcWriteDirect = directH;
                 sharcWriteDiffW = throughput * diffAlbedo;
-                sharcWriteSpecW = throughput * specAlbedo;
+                sharcWriteSpecW = float3(0.0f);  // the glossy share is traced above
                 sharcWriteReflDir = reflect(dir, n);
                 sharcWriteRough = effRough;
                 origin = hp + ng * kPtEps;
@@ -3517,6 +3560,7 @@ kernel void rtptTraceGlass(
                 throughput = float3(1.0f);
                 absorb = float3(0.0f);
                 bounced = true;
+                bounceReflected = false;
                 rayBounce = 0u;
               } else {
                 // Step budget exhausted: still insert directH and shade cleanly without dark flicker.
@@ -3524,6 +3568,7 @@ kernel void rtptTraceGlass(
                 else rtptSharcInsert(hp, n, directH, u, sharcAccum);
                 float3 fallbackIrrad = (cached.w > 0.5f) ? mix(cached.rgb, directH, 1.0f / (cached.w + 1.0f)) : directH;
                 radiance += throughput * diffAlbedo * fallbackIrrad;
+                radO += throughput * diffAlbedo * fallbackIrrad;
                 rayDone = true;
               }
             }
@@ -3550,12 +3595,13 @@ kernel void rtptTraceGlass(
           } else {
             rtptSharcInsert(sharcWritePos, sharcWriteNorm, diffIrrad, u, sharcAccum);
           }
-          float3 displayIrrad = (sharcWriteCached.w > 0.5f)
+          float3 displayIrrad = (sharcWriteCached.w > 0.5f && (u.outSize.w & 8192u) == 0u)
                                     ? mix(sharcWriteCached.rgb, diffIrrad, 1.0f / (sharcWriteCached.w + 1.0f))
                                     : diffIrrad;
-          float visProxy = saturate(rtptLum(displayIrrad) / max(u.rig.x + 0.65f, 1e-4f));
-          float3 specRad = float3(u.rig.x + rtptDiskSpecAnalytical(sharcWriteReflDir, max(sharcWriteRough, 0.04f), u) * visProxy) * visProxy;
-          radiance += sharcWriteDiffW * displayIrrad + sharcWriteSpecW * specRad;
+          radiance += sharcWriteDiffW * displayIrrad;
+          radO += sharcWriteDiffW * displayIrrad;
+          rad12 += sharcWriteDiffW * (sharcWriteDirect + (bounceMissed ? bounceResult : float3(0.0f)));
+          bounceMissed = false;
           sharcWritePending = false;
         }
         if (pendCount > 0u) {
@@ -3581,9 +3627,16 @@ kernel void rtptTraceGlass(
       if (sharcWritePending) {
         float3 displayIrrad = (sharcWriteCached.w > 0.5f) ? sharcWriteCached.rgb : (sharcWriteDirect + float3(u.rig.x * 0.25f));
         radiance += sharcWriteDiffW * displayIrrad;
+        radO += sharcWriteDiffW * displayIrrad;
       } else {
         radiance += throughput * float3(u.rig.x * 0.5f);
       }
+    }
+    {
+      const uint splitG = (u.outSize.w >> 9u) & 15u;
+      if (splitG == 10u) radiance = max(radiance - radO, float3(0.0f));
+      if (splitG == 11u) radiance = radO;
+      if (splitG == 12u) radiance = rad12;
     }
     glassAccum += (!any(isnan(radiance)) && !any(isinf(radiance))) ? min(radiance, float3(10.0f)) : float3(0.0f);
   }
@@ -4061,6 +4114,14 @@ kernel void rtptSvgfTemporal(
   if ((u.outSize.w & 256u) != 0u && sOut.a >= 0.0f && sCur.a >= 0.0f) sOut.a = sCur.a;
 
   diffHistOut.write(dOut, gid);
+  // Still camera, jittered: where this pixel's surface turns from the last frame's (a seam or rounded edge, the
+  // flat top one frame and the steep fillet the next) the reflection starts over. Kept, it averaged the top's sky
+  // into the fillet's grazing reflectance: a bright dashed line along every seam where the reference is dark.
+  if (camStill && kind == 1u && sOut.a >= 0.0f && sCur.a >= 0.0f) {
+    const float3 nPrev = rtptOctDecode(prevNorm.read(gid).xy);
+    if (dot(n, nPrev) < 0.97f || rtptUnpackPiece(prevPosId.read(gid).w) != piece) sOut = sCur;
+  }
+  if ((u.outSize.w & 262144u) != 0u && sOut.a >= 0.0f) sOut = sCur;  // diagnostic: no spec history
   specHistOut.write(sOut, gid);
   momentsOut.write(mOut, gid);
   hLenOut.write(float4(dynamicShock ? -1.0f : hLen.x, lightingShock ? -hLen.y : hLen.y, 0.0f, 0.0f), gid);
@@ -4603,6 +4664,7 @@ inline float3 rtptYCoCgToRgb(float3 y) {
 inline float3 rtptSplitCompose(constant RtptUniforms& u, float3 diffAlbedo, float3 specAlbedo, float directIrrad, float skyVis,
                                float3 bounceRgb, float3 specRad) {
   const uint split = (u.outSize.w >> 9u) & 15u;
+  if (split == 10u || split == 11u || split == 12u) return float3(0.0f);  // glass shares only
   const float3 totalDiff = float3(directIrrad) + float3(u.rig.x) * skyVis + bounceRgb;
   if (split == 1u) return diffAlbedo * totalDiff;
   if (split == 2u) return specAlbedo * specRad;
@@ -4639,7 +4701,10 @@ inline float3 rtptReModulate(uint2 at, constant RtptUniforms& u,
     float2 uv = (float2(at) + 0.5f) / float2(u.size.xy);
     return rtptEvalFloorColor(posId.xz, uv, u, plateInner, plateOuter, deltaHalf);
   }
-  if (kind == 2u || kind == 4u) return ((u.outSize.w >> 9u) & 15u) != 0u ? float3(0.0f) : max(specFilt.read(at).rgb, float3(0.0f));
+  if (kind == 2u || kind == 4u) {
+    const uint splitK = (u.outSize.w >> 9u) & 15u;
+    return (splitK != 0u && splitK != 10u && splitK != 11u && splitK != 12u) ? float3(0.0f) : max(specFilt.read(at).rgb, float3(0.0f));
+  }
 
   float3 p = posId.xyz;
   float4 nPacked = gNorm.read(at);

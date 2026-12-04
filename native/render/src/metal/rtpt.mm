@@ -215,7 +215,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     }
     rtptMat = mkTex(traceW, traceH, MTLPixelFormatRGBA8Unorm, gbufUsage);
     rtptMotion = mkTex(traceW, traceH, MTLPixelFormatRG16Float, gbufUsage);
-    rtptGiQuarter = mkTex((traceW + 1) / 2, (traceH + 1) / 2, MTLPixelFormatRGBA16Float, rwUsage);
+    rtptGiQuarter = mkTex(traceW, traceH, MTLPixelFormatRGBA16Float, rwUsage);  // full size: the per-pixel GI mode uses all of it
     rtptDiffRaw = mkTex(traceW, traceH, MTLPixelFormatRGBA16Float, rwUsage);
     rtptSpecRaw = mkTex(traceW, traceH, MTLPixelFormatRGBA16Float, rwUsage);
     rtptDiffPing = mkTex(traceW, traceH, MTLPixelFormatRGBA16Float, rwUsage);
@@ -645,11 +645,15 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   ru.selection = simd_make_float4(accent.x, accent.y, accent.z, selected.empty() ? 0.0f : kSelectionWidth);
   ru.size = simd_make_uint4(static_cast<uint32_t>(traceW), static_cast<uint32_t>(traceH), rtptFrameIdx, rtptStillFrames);
   ru.flags = simd_make_uint4(ps.instances != nil ? 1u : 0u, rtptHasHistory ? 1u : 0u, geoMoved ? 1u : 0u, hasPlaceholders ? 1u : 0u);
+  // BM_RTPT_GIFULL: one GI ray per pixel, no upsample (opt-in). Closer to PT1024 on dense models (the quarter pass
+  // loses stud-scale bounce light at 540p) but 4x the GI rays and noisier per pixel: rejected as the default.
+  const bool giFull = std::getenv("BM_RTPT_GIFULL") != nullptr;
   const uint32_t modeBits = (options.clay ? 1u : 0u) | (instantOneSpp ? 2u : 0u) | (giChecker ? 4u : 0u) |
                             (camStill ? 8u : 0u) | (fullDynamic ? 16u : 0u) | (msaaActive ? 32u : 0u) |
                             (useScreenFloor ? 64u : 0u) | (lightsRotated ? 128u : 0u) | (nativeExport ? 256u : 0u) |
                             (std::getenv("BM_RTPT_SPLIT") ? (static_cast<uint32_t>(std::atoi(std::getenv("BM_RTPT_SPLIT"))) & 15u) << 9 : 0u) |
-                            (std::getenv("BM_RTPT_NOCACHE") ? 8192u : 0u) | (std::getenv("BM_RTPT_BIGEPS") ? 16384u : 0u) | (std::getenv("BM_RTPT_NOSNAP") ? 32768u : 0u);  // diagnostic
+                            (std::getenv("BM_RTPT_NOCACHE") ? 8192u : 0u) | (std::getenv("BM_RTPT_BIGEPS") ? 16384u : 0u) | (std::getenv("BM_RTPT_NOSNAP") ? 32768u : 0u) |  // diagnostic
+                            (giFull ? 65536u : 0u) | (std::getenv("BM_RTPT_NOGLOSSB") ? 131072u : 0u) | (std::getenv("BM_RTPT_NOSPECHIST") ? 262144u : 0u);  // diagnostic
   ru.params = simd_make_uint4(maxSamples, 1u, (geoMoved && rtptHasHistory && rtptHasPrevPose && prevPoseBuf != nil) ? 1u : 0u, pieceCount);
   ru.outSize = simd_make_uint4(static_cast<uint32_t>(width), static_cast<uint32_t>(height), taauActive ? 1u : 0u, modeBits);
   ru.movedMin = hasMovedBox ? rtptF4(movedBox.min, 1.0) : simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -1269,9 +1273,9 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
 
     // Pass 4b-1: 100%-SIMD-Dense Checkerboard Control-Variate Half-Res GI -> Separated (bounceRgb, skyVis)
     {
-      const NSUInteger qW = static_cast<NSUInteger>((traceW + 1) / 2);
-      const NSUInteger qH = static_cast<NSUInteger>((traceH + 1) / 2);
-      const NSUInteger dispW = giChecker ? ((qW + 1) / 2) : qW;
+      const NSUInteger qW = static_cast<NSUInteger>(giFull ? traceW : (traceW + 1) / 2);
+      const NSUInteger qH = static_cast<NSUInteger>(giFull ? traceH : (traceH + 1) / 2);
+      const NSUInteger dispW = (giChecker && !giFull) ? ((qW + 1) / 2) : qW;
       [ce setComputePipelineState:pipelines.rtptTraceGiQuarter];
       [ce setBytes:&ru length:sizeof(ru) atIndex:0];
       bindScene(ce);

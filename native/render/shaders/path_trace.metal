@@ -202,7 +202,11 @@ kernel void pathTrace(constant PtUniforms& u [[buffer(0)]], metal::raytracing::i
     uint lobe0 = 0u;        // diagnostic split: the first vertex's lobe (1 matt, 2 base GGX, 3 coat, 4 glass)
     bool skyAt1 = false;    // diagnostic split: the path left to the world right after the first vertex
     uint lobe1 = 0u;        // diagnostic split: the second vertex's lobe
-    bool skyAt2 = false;    // diagnostic split: the path left to the world right after the second vertex
+    bool skyAt2 = false;
+    uint opaqueCount = 0u;  // diagnostic split 12
+    bool firstMatt = false;  // diagnostic split 12: the first opaque vertex took the matt lobe
+    float3 rad12 = float3(0.0f);
+    bool opaqueSeen = false;  // diagnostic split 10/11: a plastic or metal vertex on the path    // diagnostic split: the path left to the world right after the second vertex
     const uint splitMode = (u.seed.z >> 8u) & 15u;
     for (uint bounce = 0; bounce <= u.seed.w; bounce++) {
       PtHit h = ptTrace(origin, dir, u, scene, instances, meshes);
@@ -249,6 +253,7 @@ kernel void pathTrace(constant PtUniforms& u [[buffer(0)]], metal::raytracing::i
           float3 disks = ptDisks(dir, u, pdf);
           float w = mattPdf > 0.0f ? mattPdf * mattPdf / (mattPdf * mattPdf + pdf * pdf) : 1.0f;
           radiance += throughput * (float3(u.rig.x) + disks * w);
+          if (opaqueCount == 1u && lobe0 == 4u && firstMatt) rad12 += throughput * (float3(u.rig.x) + disks * w);
         }
         if (!aov) alb.rgb += u.background.rgb, aov = true;
         break;
@@ -286,6 +291,8 @@ kernel void pathTrace(constant PtUniforms& u [[buffer(0)]], metal::raytracing::i
         mattPdf = -1.0f;
       } else {
         // Plastic or metal.
+        opaqueCount++;
+        opaqueSeen = true;
         const float3 base = h.color != 0u ? ptLinear(h.color) : m.base.rgb;
         const float roughness = m.surface.x, metalness = m.surface.y, clearcoat = m.surface.z;
         const float3 ng = dot(h.ng, dir) > 0.0f ? -h.ng : h.ng;
@@ -320,6 +327,7 @@ kernel void pathTrace(constant PtUniforms& u [[buffer(0)]], metal::raytracing::i
           throughput *= matt / (1.0f - specShare);
           if (bounce == 0u) lobe0 = 1u;
           if (bounce == 1u) lobe1 = 1u;
+          if (opaqueCount == 1u) firstMatt = true;
           if (u.rig.w > 0.5f && !(splitMode >= 5u && bounce == 0u)) {
             // Next-event: a direction toward a disk, joined with the matt bounce by the power heuristic.
             float3 l = ptDrawDisk(u, rng);
@@ -329,7 +337,9 @@ kernel void pathTrace(constant PtUniforms& u [[buffer(0)]], metal::raytracing::i
               float3 disks = ptDisks(l, u, pdf);
               float b = c / kPtPi;
               float3 seen = ptShadow(p + ng * kPtEps, l, u, scene, instances, meshes, materials);
-              radiance += throughput * disks * seen * (c / kPtPi) * (pdf / (pdf * pdf + b * b));
+              const float3 nee = throughput * disks * seen * (c / kPtPi) * (pdf / (pdf * pdf + b * b));
+              radiance += nee;
+              if (opaqueCount == 1u && lobe0 == 4u) rad12 += nee;
             }
           }
           dir = ptCosine(n, rng.next(), rng.next());
@@ -351,8 +361,11 @@ kernel void pathTrace(constant PtUniforms& u [[buffer(0)]], metal::raytracing::i
                         (split == 3u && lobe0 == 1u && skyAt1) || (split == 4u && lobe0 == 1u && !skyAt1) ||
                         (split == 5u && lobe0 == 1u && !skyAt1) || (split == 6u && lobe0 == 1u && (lobe1 == 2u || lobe1 == 3u)) ||
                         (split == 7u && lobe0 == 1u && lobe1 == 1u) || (split == 8u && lobe0 == 1u && lobe1 == 1u && skyAt2) ||
-                        (split == 9u && lobe0 == 1u && lobe1 == 1u && !skyAt2);
+                        (split == 9u && lobe0 == 1u && lobe1 == 1u && !skyAt2) ||
+                        (split == 10u && lobe0 == 4u && !opaqueSeen) || (split == 11u && lobe0 == 4u && opaqueSeen) ||
+                        (split == 12u && lobe0 == 4u && opaqueSeen);
       if (!keep) radiance = float3(0.0f);
+      if (split == 12u) radiance = rad12;
     }
     acc += float4(radiance, floorSeen ? 1.0f : 0.0f);
   }

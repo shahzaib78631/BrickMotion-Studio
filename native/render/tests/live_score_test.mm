@@ -108,7 +108,8 @@ TEST_CASE("Live viewport modes against the path-trace reference", "[.][gpu][live
   auto tracer = PathTracer::create(&err);
   REQUIRE(tracer);
 
-  const int w = 960, h = 540;
+  const bool full1080 = std::getenv("BM_LIVE_1080") != nullptr;  // diagnostic: score at 1920x1080
+  const int w = full1080 ? 1920 : 960, h = full1080 ? 1080 : 540;
   const double aspect = double(w) / h;
   const fs::path repo = fs::path(BM_FIXTURES).parent_path().parent_path().parent_path();
   const fs::path refRoot = repo / ".cache" / "tally_l0";
@@ -132,12 +133,15 @@ TEST_CASE("Live viewport modes against the path-trace reference", "[.][gpu][live
     if (name == "calib" || name == "glass") modelPath = repo / "native/corpus/calib" / (name + ".ldr");
     else if (name == "nutcracker") modelPath = repo / "dist/data/omr/40425-1/40425-1.mpd", frame = 962;
     else if (name == "10030") modelPath = repo / "dist/data/omr/10030-1/10030-1.mpd";
+    else if (name == "truck") modelPath = repo / "samples/5590_-_whirl_n_wheel_super_truck.mpd";  // black studs close up
     if (modelPath.empty() || !fs::exists(modelPath)) {
       WARN("skipping " << spec);
       continue;
     }
     Model model = io::load(modelPath, library, &full);
-    auto renderer = Renderer::create(model, full, low);
+    Rounding rounding;
+    rounding.studLogos = std::getenv("BM_LIVE_LOGOS") != nullptr;  // diagnostic: the app's stud logos
+    auto renderer = Renderer::create(model, full, low, rounding);
     REQUIRE(renderer);
     renderer->resize(w, h);
     const bool seated = name == "nutcracker" && parts.size() > 1 && parts[1] == "seated";
@@ -149,7 +153,7 @@ TEST_CASE("Live viewport modes against the path-trace reference", "[.][gpu][live
       frame = seated ? planned.timeline.frames - 1 : std::min(frame, planned.timeline.frames - 1);
       renderer->setFrame(planned.plan, planned.timeline, frame);
     }
-    MeshLibrary meshes(model, full, low);
+    MeshLibrary meshes(model, full, low, rounding);
     pathScene->prepare(renderer->scene(), meshes);
 
     const bool calibLike = name == "calib" || name == "glass";
@@ -159,13 +163,17 @@ TEST_CASE("Live viewport modes against the path-trace reference", "[.][gpu][live
     // BM_LIVE_SPLIT=n: one share of the picture in both renderers (BM_PT_SPLIT / BM_RTPT_SPLIT; diagnostic).
     const char* splitEnv = std::getenv("BM_LIVE_SPLIT");
     const std::string split = (splitEnv ? std::string("_split") + splitEnv : std::string()) + (std::getenv("BM_RTPT_NOCACHE") ? "_nocache" : "") +
-                              (std::getenv("BM_LIVE_FULLDETAIL") ? "_full" : "") + (std::getenv("BM_RTPT_NOBOX") ? "_nobox" : "") + (std::getenv("BM_RTPT_BIGEPS") ? "_bigeps" : "");
+                              (std::getenv("BM_LIVE_FULLDETAIL") ? "_full" : "") + (std::getenv("BM_RTPT_NOBOX") ? "_nobox" : "") + (std::getenv("BM_RTPT_BIGEPS") ? "_bigeps" : "") +
+                              (std::getenv("BM_LIVE_1080") ? "_1080" : "") + (std::getenv("BM_LIVE_LOGOS") ? "_logos" : "") +
+                              (std::getenv("BM_RTPT_GIFULL") ? "_gifull" : "");
     if (splitEnv) setenv("BM_PT_SPLIT", splitEnv, 1), setenv("BM_RTPT_SPLIT", splitEnv, 1);
-    const std::string tag = (calibLike ? "az" + (parts.size() > 1 ? parts[1] : std::string("0")) : seated ? "seated" : "main") +
+    const std::string tag = (calibLike ? "az" + (parts.size() > 1 ? parts[1] : std::string("0")) : seated ? "seated" : (name == "truck" && parts.size() > 1) ? parts[1] : "main") +
                             (noLights ? std::string("_nolights") : std::string()) + split;
     OrbitCamera orbit = calibLike ? calibOrbit(std::atof(tag.c_str() + 2), aspect, renderer->scene().bounds)
                                   : OrbitCamera::fitted(renderer->scene().bounds, 0.6, aspect, 0.55, 0.48);
+    if (name == "truck") orbit.distance *= (parts.size() > 1 && parts[1] == "close") ? 0.12 : 0.3;  // the app's close view of the black plates
     const Camera cam = orbit.camera(aspect, renderer->scene().bounds);
+    { const bm::Vec3 e = orbit.eye(); std::printf("[live_score] eye %.3f,%.3f,%.3f target %.3f,%.3f,%.3f fov %.1f\n", e.x, e.y, e.z, orbit.target.x, orbit.target.y, orbit.target.z, orbit.fovY * 57.29578); }
     const fs::path dir = outRoot / (name + "_" + tag);
     fs::create_directories(dir);
     const fs::path refDir = refRoot / (name + "_" + tag);
@@ -201,7 +209,7 @@ TEST_CASE("Live viewport modes against the path-trace reference", "[.][gpu][live
 
     // Raster modes, without outlines (the path tracer draws none). Temporal ones settle for 64 frames.
     FrameOptions base;
-    base.edges = false;
+    base.edges = std::getenv("BM_LIVE_EDGES") != nullptr;  // diagnostic: the app's outlines over the picture
     base.mapTrianglesPerFrame = 0;
     struct Mode {
       const char* key;
