@@ -186,6 +186,16 @@ bool sameOpt(const WorldFrameOptions& a, const WorldFrameOptions& b) {
          a.relief == b.relief && eq(a.lensRadius, b.lensRadius) && eq(a.focusDistance, b.focusDistance);
 }
 
+// Fog runs ahead of TAA, so changing it must restart accumulation (the post-TAA effects need not).
+bool sameFog(const WorldFrameOptions::Cinematic& a, const WorldFrameOptions::Cinematic& b) {
+  if (a.fog != b.fog) return false;
+  if (!a.fog) return true;
+  auto eq = [](float x, float y) { return std::abs(x - y) <= 1e-5f; };
+  return eq(a.fogDensity, b.fogDensity) && eq(a.fogHeight, b.fogHeight) && eq(a.fogFalloff, b.fogFalloff) &&
+         eq(a.fogAnisotropy, b.fogAnisotropy) && eq(a.fogSkyDistance, b.fogSkyDistance) &&
+         eq(a.fogColor[0], b.fogColor[0]) && eq(a.fogColor[1], b.fogColor[1]) && eq(a.fogColor[2], b.fogColor[2]);
+}
+
 void camBasis(const Camera& c, bm::Vec3& right, bm::Vec3& up, bm::Vec3& forward) {
   forward = c.target - c.eye;
   forward = bm::length(forward) > 1e-12 ? bm::normalized(forward) : bm::Vec3{0, 0, -1};
@@ -1561,6 +1571,10 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
   const bool camSame = hasHistory && sameCam(camera, lastCamera);
   if (lookChanged) {
     hasHistory = false;
+    stillFrames = 0;
+  }
+  if (hasHistory && !sameFog(options.cinematic, lastOptions.cinematic)) {
+    hasHistory = false;  // TAA history only; the light caches stay valid
     stillFrames = 0;
   }
   const bool sceneMoving = dynamicSceneMoved;
