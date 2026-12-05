@@ -92,6 +92,7 @@ struct WrUniformsGpu {
   simd_uint4 params;
   simd_uint4 outSize;
   simd_float4 grade;  // x: contrast, y: saturation, z: curve (0 neutral, 1 ACES, 2 standard), w: unused
+  simd_float4 sunColor;  // rgb: sun colour (unit luminance), w: 1 when the sun was extracted from the HDR
 };
 
 struct WrSharcAccumGpu {
@@ -198,8 +199,111 @@ uint16_t floatToHalf(float f) {
   return static_cast<uint16_t>(sign | (static_cast<uint32_t>(exp) << 10) | ((mant + 0x1000u) >> 13));
 }
 
-// Decodes a Radiance .hdr (RGBE, raw or RLE) image into half-float RGBA pixels.
-bool decodeRadianceHdr(const std::filesystem::path& path, int& outW, int& outH, std::vector<uint16_t>& outRgba16) {
+struct HdrSunInfo {
+  bool found = false;
+  float dir[3] = {0, 1, 0};
+  float irradiance[3] = {0, 0, 0};  // RGB irradiance on a surface facing the sun
+  float angularRadius = 0.0f;       // radians
+};
+
+// BM_WR_HDR_SUN (default 1): a captured sun is a few texels far above half-float range (spruit_sunrise peaks at 161k,
+// 78% of the map's energy). Find a compact blob far brighter than its surroundings, move its energy above the
+// surrounding level into an analytic sun (direction, RGB irradiance, angular radius), and leave the rest in the map.
+// Energy is conserved exactly. Large soft sources (lightroom_14b's window, peak 54) are left alone.
+// BM_WR_DEBUG_VIEW: 1 diffuse IBL radiance, 2 sky visibility, 3 shading normal (diagnostics; 0 = off).
+static uint32_t debugViewMode() {
+  static const uint32_t m = [] {
+    const char* e = std::getenv("BM_WR_DEBUG_VIEW");
+    return e ? static_cast<uint32_t>(std::atoi(e)) : 0u;
+  }();
+  return m;
+}
+
+static int hdrSunMode() {  // 0 off, 1 on, 2 extract but drop the sun (debug: environment-only lighting)
+  static const int mode = [] {
+    const char* e = std::getenv("BM_WR_HDR_SUN");
+    return e ? std::atoi(e) : 1;
+  }();
+  return mode;
+}
+static bool hdrSunEnabled() { return hdrSunMode() != 0; }
+
+static HdrSunInfo extractHdrSun(std::vector<float>& rgb, int w, int h) {
+  HdrSunInfo out;
+  auto lum = [](const float* c) { return 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2]; };
+  auto dirOf = [&](int x, int y, double d[3]) {
+    const double th = (y + 0.5) / h * M_PI, ph = ((x + 0.5) / w - 0.5) * 2.0 * M_PI;  // inverse of wrDirToEquirect
+    d[0] = std::sin(th) * std::cos(ph);
+    d[1] = std::cos(th);
+    d[2] = std::sin(th) * std::sin(ph);
+  };
+  size_t peakIdx = 0;
+  float peak = -1.0f;
+  for (size_t i = 0; i < static_cast<size_t>(w) * h; i++) {
+    const float l = lum(&rgb[i * 3]);
+    if (l > peak) peak = l, peakIdx = i;
+  }
+  if (peak <= 0.0f) return out;
+  double pk[3];
+  dirOf(static_cast<int>(peakIdx % w), static_cast<int>(peakIdx / w), pk);
+  const int py = static_cast<int>(peakIdx / w);
+  // Only rows within the outer ring can matter; columns are tested by angle.
+  const double kCone = 3.0 * M_PI / 180.0, kRing0 = 4.0 * M_PI / 180.0, kRing1 = 8.0 * M_PI / 180.0;
+  const int dy = static_cast<int>(std::ceil(kRing1 / M_PI * h)) + 1;
+  const int y0 = std::max(0, py - dy), y1 = std::min(h - 1, py + dy);
+  std::vector<float> ringR, ringG, ringB;
+  for (int y = y0; y <= y1; y++)
+    for (int x = 0; x < w; x++) {
+      double d[3];
+      dirOf(x, y, d);
+      const double a = std::acos(std::clamp(d[0] * pk[0] + d[1] * pk[1] + d[2] * pk[2], -1.0, 1.0));
+      if (a >= kRing0 && a < kRing1) {
+        const float* c = &rgb[(static_cast<size_t>(y) * w + x) * 3];
+        ringR.push_back(c[0]), ringG.push_back(c[1]), ringB.push_back(c[2]);
+      }
+    }
+  if (ringR.empty()) return out;
+  auto median = [](std::vector<float>& v) {
+    std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+    return v[v.size() / 2];
+  };
+  const float fill[3] = {median(ringR), median(ringG), median(ringB)};
+  const float ring = lum(fill);
+  // A real sun peaks in the thousands even in a 1k map (venice_sunset 2.1e3, spruit 1.6e5); studio softboxes and
+  // windows peak in the hundreds (studio_small_09 518, empty_warehouse 400, bricklink_pano040 292) and keep their shape.
+  if (peak < 50.0f * std::max(ring, 1e-4f) || peak < 1000.0f) return out;
+  double e[3] = {0, 0, 0}, wd[3] = {0, 0, 0}, omega = 0, wsum = 0;
+  for (int y = y0; y <= y1; y++) {
+    const double dO = std::sin((y + 0.5) / h * M_PI) * (M_PI / h) * (2.0 * M_PI / w);
+    for (int x = 0; x < w; x++) {
+      double d[3];
+      dirOf(x, y, d);
+      const double a = std::acos(std::clamp(d[0] * pk[0] + d[1] * pk[1] + d[2] * pk[2], -1.0, 1.0));
+      float* c = &rgb[(static_cast<size_t>(y) * w + x) * 3];
+      if (a >= kCone || lum(c) <= 4.0f * ring) continue;
+      double exl = 0;
+      for (int k = 0; k < 3; k++) {
+        const float ex = std::max(c[k] - fill[k], 0.0f);
+        e[k] += ex * dO;
+        c[k] -= ex;
+        exl += (k == 0 ? 0.2126 : (k == 1 ? 0.7152 : 0.0722)) * ex;
+      }
+      for (int k = 0; k < 3; k++) wd[k] += d[k] * exl * dO;
+      wsum += exl * dO;
+      omega += dO;
+    }
+  }
+  const double len = std::sqrt(wd[0] * wd[0] + wd[1] * wd[1] + wd[2] * wd[2]);
+  if (wsum <= 0.0 || len <= 0.0) return out;
+  out.found = true;
+  for (int k = 0; k < 3; k++) out.dir[k] = static_cast<float>(wd[k] / len), out.irradiance[k] = static_cast<float>(e[k]);
+  out.angularRadius = static_cast<float>(std::sqrt(omega / M_PI));
+  return out;
+}
+
+// Decodes a Radiance .hdr (RGBE, raw or RLE) image into half-float RGBA pixels (sun extracted when one is found).
+bool decodeRadianceHdr(const std::filesystem::path& path, int& outW, int& outH, std::vector<uint16_t>& outRgba16,
+                       HdrSunInfo* outSun = nullptr) {
   std::ifstream f(path, std::ios::binary);
   if (!f) return false;
 
@@ -223,7 +327,7 @@ bool decodeRadianceHdr(const std::filesystem::path& path, int& outW, int& outH, 
 
   outW = w;
   outH = h;
-  outRgba16.assign(static_cast<size_t>(w) * static_cast<size_t>(h) * 4u, 0);
+  std::vector<float> rgb(static_cast<size_t>(w) * static_cast<size_t>(h) * 3u, 0.0f);
   std::vector<uint8_t> scanline(static_cast<size_t>(w) * 4u);
 
   for (int y = 0; y < h; y++) {
@@ -266,20 +370,21 @@ bool decodeRadianceHdr(const std::filesystem::path& path, int& outW, int& outH, 
       }
     }
 
-    uint16_t* dst = outRgba16.data() + static_cast<size_t>(y) * static_cast<size_t>(w) * 4u;
+    float* dst = rgb.data() + static_cast<size_t>(y) * static_cast<size_t>(w) * 3u;
     for (int x = 0; x < w; x++) {
       const uint8_t* p = scanline.data() + static_cast<size_t>(x) * 4u;
-      if (p[3] == 0) {
-        dst[x * 4 + 0] = dst[x * 4 + 1] = dst[x * 4 + 2] = 0;
-        dst[x * 4 + 3] = floatToHalf(1.0f);
-      } else {
-        const float scale = std::ldexp(1.0f, static_cast<int>(p[3]) - 136);
-        dst[x * 4 + 0] = floatToHalf(static_cast<float>(p[0]) * scale);
-        dst[x * 4 + 1] = floatToHalf(static_cast<float>(p[1]) * scale);
-        dst[x * 4 + 2] = floatToHalf(static_cast<float>(p[2]) * scale);
-        dst[x * 4 + 3] = floatToHalf(1.0f);
-      }
+      if (p[3] == 0) continue;
+      const float scale = std::ldexp(1.0f, static_cast<int>(p[3]) - 136);
+      for (int k = 0; k < 3; k++) dst[x * 3 + k] = static_cast<float>(p[k]) * scale;
     }
+  }
+  HdrSunInfo sun;
+  if (hdrSunEnabled()) sun = extractHdrSun(rgb, w, h);
+  if (outSun) *outSun = sun;
+  outRgba16.assign(static_cast<size_t>(w) * static_cast<size_t>(h) * 4u, 0);
+  for (size_t i = 0; i < static_cast<size_t>(w) * h; i++) {
+    for (int k = 0; k < 3; k++) outRgba16[i * 4 + k] = floatToHalf(rgb[i * 3 + k]);
+    outRgba16[i * 4 + 3] = floatToHalf(1.0f);
   }
   return true;
 }
@@ -400,6 +505,7 @@ struct WorldRenderer::Impl {
   id<MTLTexture> envTex = nil;
   id<MTLTexture> envMips = nil;
   bool hasHdr = false;
+  HdrSunInfo hdrSun;  // the loaded HDR's extracted sun (found = false: none, or not an HDR)
   float envSunDir[3] = {0.22f, 0.82f, 0.52f};
   std::vector<id<MTLTexture>> bindlessTextures;
   std::vector<id<MTLResource>> allRayResources;
@@ -534,13 +640,28 @@ bool WorldRenderer::Impl::buildPipelines(std::string& err) {
          resolveTaau && depthWrite && depthNone;
 }
 
+// BM_WR_ENV_FIS (HDR environments only; procedural sky and studio rig are unchanged): 1 = filtered importance sampled GGX/diffuse env mips (no clamps, roughness 1.0 mip),
+// +2 = also drop the warm below-horizon fill in the diffuse mip, +4 = plain sky visibility / unscaled bounce in
+// the final diffuse (no look lifts), +8 = split-sum DFG for the IBL specular albedo. Default 15; BM_WR_ENV_FIS=0 = the old 64-sample prefilter.
+static uint32_t envFisBits() {
+  static const uint32_t bits = [] {
+    const char* e = std::getenv("BM_WR_ENV_FIS");
+    return e ? static_cast<uint32_t>(std::atoi(e)) & 15u : 15u;  // default on (owner, 2026-12-05)
+  }();
+  return bits;
+}
+
 void WorldRenderer::Impl::rebuildEnvMips(const float sunDir[3]) {
   if (!prefilterEnv || !envTex) return;
   id<MTLDevice> dev = device->device;
+  // With BM_WR_ENV_FIS the base is 2048x1024 so the diffuse mip (5) is 64x32: at 16x8, bilinear interpolation of
+  // a studio HDR's irradiance was 12% off (lightroom_14b, +z normal) against Cycles.
+  const uint32_t envW = (hasHdr && (envFisBits() & 1u)) ? 2048u : 512u, envH = envW / 2u;
+  if (envMips && envMips.width != envW) envMips = nil;
   if (!envMips) {
     MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float
-                                                                                 width:512
-                                                                                height:256
+                                                                                 width:envW
+                                                                                height:envH
                                                                              mipmapped:YES];
     d.mipmapLevelCount = 6;
     d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
@@ -559,15 +680,15 @@ void WorldRenderer::Impl::rebuildEnvMips(const float sunDir[3]) {
   [ce setComputePipelineState:prefilterEnv];
   [ce setTexture:envTex atIndex:0];
   for (uint32_t mip = 0; mip < 6u; mip++) {
-    const uint32_t mw = std::max(1u, 512u >> mip);
-    const uint32_t mh = std::max(1u, 256u >> mip);
+    const uint32_t mw = std::max(1u, envW >> mip);
+    const uint32_t mh = std::max(1u, envH >> mip);
     id<MTLTexture> view = [envMips newTextureViewWithPixelFormat:MTLPixelFormatRGBA16Float
                                                      textureType:MTLTextureType2D
                                                           levels:NSMakeRange(mip, 1)
                                                           slices:NSMakeRange(0, 1)];
     WrEnvPrefilterParamsGpu p{};
     p.sunDirHasHdr = simd_make_float4(sunDir[0], sunDir[1], sunDir[2], hasHdr ? 1.0f : 0.0f);
-    p.mipInfo = simd_make_uint4(mw, mh, mip, 0u);
+    p.mipInfo = simd_make_uint4(mw, mh, mip, envFisBits());
     [ce setBytes:&p length:sizeof(p) atIndex:0];
     [ce setTexture:view atIndex:1];
     [ce dispatchThreads:MTLSizeMake(mw, mh, 1) threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
@@ -775,7 +896,11 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
     const simd_float3 c1 = simd_make_float3(m[4], m[5], m[6]);
     const simd_float3 c2 = simd_make_float3(m[8], m[9], m[10]);
     const float det = simd_dot(c0, simd_cross(c1, c2));
-    const float sign = (det < 0.0f) ? -1.0f : 1.0f;
+    // The cofactor columns scale with s^2: at ToyCar's node scale of 1e-4 they were ~1e-8, under the shader's 1e-12
+    // squared-length guard, so every normal fell back to +Y (black chrome, flat paint). Normalise them to unit scale;
+    // the shader renormalises after the transform anyway.
+    const float cofScale = std::abs(det) > 0.0f ? std::pow(std::abs(det), -2.0f / 3.0f) : 1.0f;
+    const float sign = ((det < 0.0f) ? -1.0f : 1.0f) * cofScale;
 
     WrInstanceGpuHost gi{};
     gi.model0 = simd_make_float4(m[0], m[1], m[2], m[3]);
@@ -1475,11 +1600,27 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
   u.right = f4(right, camera.aspect);
   u.up = f4(up, camera.orthoHalfHeight);
   u.forward = f4(forward, camera.near);
-  u.sun = f4(sunD, options.sunIntensity);
+  // An HDR's own sun replaces the synthetic one: it is part of the environment, so the sky intensity scales it and
+  // options.sunDir / sunIntensity do not apply.
+  const bool hdrSunOn = hasHdr && hdrSun.found && !options.studioRig;
+  float sunCosRUse = sunCosR, sunSinSqUse = sunSinSq;
+  if (hdrSunOn) {
+    const float* E = hdrSun.irradiance;
+    const float lumE = std::max(0.2126f * E[0] + 0.7152f * E[1] + 0.0722f * E[2], 1e-6f);
+    u.sun = simd_make_float4(hdrSun.dir[0], hdrSun.dir[1], hdrSun.dir[2],
+                             hdrSunMode() == 2 ? 0.0f : lumE * options.skyIntensity);
+    u.sunColor = simd_make_float4(E[0] / lumE, E[1] / lumE, E[2] / lumE, 1.0f);
+    const float r = std::clamp(hdrSun.angularRadius, 0.003f, 0.25f);
+    sunCosRUse = std::cos(r);
+    sunSinSqUse = 1.0f - sunCosRUse * sunCosRUse;
+  } else {
+    u.sun = f4(sunD, options.sunIntensity);
+    u.sunColor = simd_make_float4(1.0f, 1.0f, 1.0f, 0.0f);
+  }
   u.sky = simd_make_float4(options.studioRig ? static_cast<float>(kWorldStrength) : options.skyIntensity,
-                           sunCosR,
+                           sunCosRUse,
                            std::max(options.exposure, 0.05f),
-                           sunSinSq);
+                           sunSinSqUse);
   for (int i = 0; i < 4; i++) {
     const bm::Vec3 d = bm::normalized(rigRight * kRigToward[i][0] + ahead * kRigToward[i][1] + upY * kRigToward[i][2]);
     u.studioLights[i] = f4(d, kRigStrength[i] * (i == 0 ? 1.0f : kPathFillShare));
@@ -1496,9 +1637,11 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
                             (options.floor ? 4u : 0u) | (hasHdr ? 8u : 0u) |
                             (hasDynamicMotion ? 16u : 0u) | (options.debugMotionVectors ? 32u : 0u) |
                             (options.lightBounce ? 0u : 64u) | (options.reflections ? 0u : 128u) |
-                            (options.shadows ? 0u : 256u) | (options.relief ? 0u : 512u);
+                            (options.shadows ? 0u : 256u) | (options.relief ? 0u : 512u) |
+                            ((hasHdr && (envFisBits() & 1u)) ? 1024u : 0u) | ((hasHdr && (envFisBits() & 4u)) ? 2048u : 0u) |
+                            ((hasHdr && (envFisBits() & 8u)) ? 4096u : 0u);
   u.flags = simd_make_uint4(tlas != nil ? 1u : 0u, hasHistory ? 1u : 0u, hasAlphaMask ? 1u : 0u, modeBits);
-  u.params = simd_make_uint4(static_cast<uint32_t>(std::max(1, options.maxSamples)), 1u, static_cast<uint32_t>(hostInstances.size()), 0u);
+  u.params = simd_make_uint4(static_cast<uint32_t>(std::max(1, options.maxSamples)), 1u, static_cast<uint32_t>(hostInstances.size()), debugViewMode());
   u.outSize = simd_make_uint4(static_cast<uint32_t>(width), static_cast<uint32_t>(height), taauActive ? 1u : 0u, 0u);
   u.grade = simd_make_float4(options.contrast, options.saturation, static_cast<float>(static_cast<int>(options.curve)), 0.0f);
 
@@ -1513,7 +1656,10 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     [cmd commit];
     [cmd waitUntilCompleted];
     const double ms = (cmd.GPUEndTime - cmd.GPUStartTime) * 1000.0;
-    if (frameIdx == 15u) std::fprintf(stderr, "world-rtpt-prof %-18s %6.2f ms\n", label, ms);
+    // BM_RTPT_PROFILE=all logs every frame (with the frame counter); anything else logs frame 15 only.
+    static const bool profileAll = std::strcmp(std::getenv("BM_RTPT_PROFILE"), "all") == 0;
+    if (profileAll) std::fprintf(stderr, "world-rtpt-prof f=%u %-18s %6.2f ms\n", static_cast<unsigned>(frameIdx), label, ms);
+    else if (frameIdx == 15u) std::fprintf(stderr, "world-rtpt-prof %-18s %6.2f ms\n", label, ms);
     cmd = [device->queue commandBuffer];
   };
 
@@ -1953,13 +2099,15 @@ std::unique_ptr<WorldRenderer> WorldRenderer::create(const WorldAsset& asset, st
 bool WorldRenderer::loadEnvironmentHdr(const std::filesystem::path& hdrPath) {
   int w = 0, h = 0;
   std::vector<uint16_t> rgba16;
-  if (!decodeRadianceHdr(hdrPath, w, h, rgba16)) return false;
+  HdrSunInfo sun;
+  if (!decodeRadianceHdr(hdrPath, w, h, rgba16, &sun)) return false;
+  impl_->hdrSun = sun;
   @autoreleasepool {
     id<MTLDevice> dev = impl_->device->device;
     MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float
                                                                                  width:static_cast<NSUInteger>(w)
                                                                                 height:static_cast<NSUInteger>(h)
-                                                                             mipmapped:NO];
+                                                                             mipmapped:YES];
     d.usage = MTLTextureUsageShaderRead;
     d.storageMode = MTLStorageModePrivate;
     id<MTLTexture> tex = [dev newTextureWithDescriptor:d];
@@ -1976,6 +2124,7 @@ bool WorldRenderer::loadEnvironmentHdr(const std::filesystem::path& hdrPath) {
            destinationSlice:0
            destinationLevel:0
           destinationOrigin:MTLOriginMake(0, 0, 0)];
+    [blit generateMipmapsForTexture:tex];  // source mips for the filtered importance sampled prefilter
     [blit endEncoding];
     [cmd commit];
     [cmd waitUntilCompleted];

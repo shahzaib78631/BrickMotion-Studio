@@ -79,7 +79,11 @@ struct WrUniforms {
   uint4 params;       // x: maxSamples, y: atrousStep | (passIdx << 16), z: instanceCount, w: unused
   uint4 outSize;      // x: displayW, y: displayH, z: taauActive, w: unused
   float4 grade;       // x: contrast, y: saturation, z: curve (0 neutral, 1 ACES, 2 standard), w: unused
+  float4 sunColor;    // rgb: sun colour (unit luminance), w: 1 when the sun was extracted from the HDR
 };
+
+// The HDR's own sun colour when it has one, else the renderer's fixed warm daylight tint.
+inline float3 wrSunTint(constant WrUniforms& u, float3 legacy) { return (u.sunColor.w > 0.5f) ? u.sunColor.rgb : legacy; }
 
 struct WrSharcAccum {
   atomic_uint key;
@@ -158,7 +162,9 @@ inline float3 wrEvalProceduralSky(float3 dir, float3 sunDir) {
 }
 
 inline float2 wrDirToEquirect(float3 dir) {
-  float phi = atan2(dir.z, dir.x);
+  // atan2(0, 0) is undefined under fast math: an exactly vertical direction (every flat floor or table top's
+  // normal) read NaN and sampled a dark texel (up-facing quad: 0.70 vs 1.147 diffuse IBL on lightroom_14b).
+  float phi = (abs(dir.x) + abs(dir.z) > 1e-8f) ? atan2(dir.z, dir.x) : 0.0f;
   float theta = acos(clamp(dir.y, -1.0f, 1.0f));
   return float2(phi * (0.5f / kWrPi) + 0.5f, theta / kWrPi);
 }
@@ -172,7 +178,7 @@ inline float3 wrEquirectToDir(float2 uv) {
 
 struct WrEnvPrefilterParams {
   float4 sunDirHasHdr;  // xyz: sunDir, w: hasHdr (1 or 0)
-  uint4 mipInfo;        // x: outW, y: outH, z: mipLevel (0..5), w: unused
+  uint4 mipInfo;        // x: outW, y: outH, z: mipLevel (0..5), w: BM_WR_ENV_FIS bits (1 filtered importance sampling, 2 no below-horizon fill)
 };
 
 kernel void wrPrefilterEnv(
@@ -181,7 +187,7 @@ kernel void wrPrefilterEnv(
     texture2d<float, access::write> dstMip [[texture(1)]],
     uint2 gid [[thread_position_in_grid]]) {
   if (gid.x >= p.mipInfo.x || gid.y >= p.mipInfo.y) return;
-  constexpr sampler envSamp(coord::normalized, filter::linear, address::repeat, t_address::clamp_to_edge);
+  constexpr sampler envSamp(coord::normalized, filter::linear, s_address::repeat, t_address::clamp_to_edge);
   float2 uv = (float2(gid) + 0.5f) / float2(p.mipInfo.xy);
   float3 N = normalize(wrEquirectToDir(uv));
   bool hasHdr = p.sunDirHasHdr.w > 0.5f;
@@ -191,12 +197,67 @@ kernel void wrPrefilterEnv(
   if (mip == 0u) {
     float3 c = hasHdr ? min(srcEnv.sample(envSamp, uv, level(0.0f)).rgb, float3(16.0f))
                       : wrEvalProceduralSky(N, sunDir);
+    if (hasHdr && (p.mipInfo.w & 1u) != 0u) c = min(srcEnv.sample(envSamp, uv, level(0.0f)).rgb, float3(60000.0f));
     dstMip.write(float4(max(c, float3(0.0f)), 1.0f), gid);
     return;
   }
 
   float3 T, B;
   ptBasis(N, T, B);
+  if (hasHdr && (p.mipInfo.w & 1u) != 0u) {
+    // Filtered importance sampling (Krivanek & Colbert 2008): each sample reads the source mip whose texel covers
+    // the sample's share of solid angle, so 256 samples of a bright window integrate smoothly instead of aliasing.
+    constexpr sampler fisSamp(coord::normalized, filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge);
+    const float srcW = float(srcEnv.get_width()), srcH = float(srcEnv.get_height());
+    const float maxLod = float(srcEnv.get_num_mip_levels() - 1u);
+    const float texelK = (2.0f * kWrPi / srcW) * (kWrPi / srcH);
+    const bool diffuseMip = mip >= 5u;
+    // The diffuse mip is 16x8 texels, so it can afford many samples and a sharp source; coarse equirect mips
+    // average rows by texel, not solid angle, and over-weight the poles.
+    const uint kN = diffuseMip ? 4096u : 256u;
+    const float lodBias = diffuseMip ? 0.0f : 0.5f;
+    float3 acc = float3(0.0f);
+    float wSum = 0.0f;
+    const float fisRough[4] = {0.14f, 0.30f, 0.54f, 1.0f};
+    const float rough = diffuseMip ? 1.0f : fisRough[min(mip - 1u, 3u)];
+    const float a2 = rough * rough * rough * rough;
+    for (uint i = 0u; i < kN; i++) {
+      float u1 = (float(i) + 0.5f) / float(kN);
+      float u2 = float(reverse_bits(i)) * 2.3283064365386963e-10f;  // Hammersley
+      float phi = 2.0f * kWrPi * u2;
+      float3 L;
+      float pdf;
+      if (diffuseMip) {
+        float r = sqrt(u1);
+        float ct = sqrt(max(1.0f - u1, 0.0f));
+        L = normalize(T * (r * cos(phi)) + B * (r * sin(phi)) + N * ct);
+        pdf = ct / kWrPi;
+      } else {
+        float ct = sqrt(saturate((1.0f - u1) / (1.0f + (a2 - 1.0f) * u1)));
+        float st = sqrt(saturate(1.0f - ct * ct));
+        float3 H = normalize(T * (st * cos(phi)) + B * (st * sin(phi)) + N * ct);
+        L = reflect(-N, H);
+        float d = ct * ct * (a2 - 1.0f) + 1.0f;
+        pdf = a2 / (kWrPi * d * d) * 0.25f;  // D(h) nh / (4 vh) with V = N
+      }
+      float nl = dot(N, L);
+      if (nl <= 0.0f) continue;
+      float sinT = sqrt(saturate(1.0f - L.y * L.y));
+      float omegaS = 1.0f / (float(kN) * max(pdf, 1e-6f));
+      float omegaP = texelK * max(sinT, 1e-3f);
+      float lodS = clamp(0.5f * log2(omegaS / omegaP) + lodBias, 0.0f, min(maxLod, 6.0f));
+      float3 s = min(srcEnv.sample(fisSamp, wrDirToEquirect(L), level(lodS)).rgb, float3(60000.0f));
+      if (diffuseMip && (p.mipInfo.w & 2u) == 0u && L.y < 0.05f) {
+        float gBlend = saturate((0.05f - L.y) * 2.2f);
+        s = mix(s, max(s, float3(0.56f, 0.54f, 0.51f)), gBlend * 0.72f);
+      }
+      float w = diffuseMip ? 1.0f : nl;
+      acc += max(s, float3(0.0f)) * w;
+      wSum += w;
+    }
+    dstMip.write(float4(acc / max(wSum, 1e-4f), 1.0f), gid);
+    return;
+  }
   float3 acc = float3(0.0f);
   float wSum = 0.0f;
 
@@ -249,7 +310,7 @@ kernel void wrPrefilterEnv(
 }
 
 inline float3 wrSampleEnvMip(float3 dir, float lod, texture2d<float, access::sample> envMips) {
-  constexpr sampler mipSamp(coord::normalized, filter::linear, mip_filter::linear, address::repeat, t_address::clamp_to_edge);
+  constexpr sampler mipSamp(coord::normalized, filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge);
   return max(envMips.sample(mipSamp, wrDirToEquirect(dir), level(lod)).rgb, float3(0.0f));
 }
 
@@ -286,6 +347,14 @@ inline float3 wrSampleSpecIbl(float3 r, float roughness, constant WrUniforms& u,
   bool studioRig = (u.flags.w & 2u) != 0u;
   if (studioRig) return float3(u.sky.x + wrDiskSpecAnalytical(r, max(roughness, 0.03f), u));
   float lod = clamp(roughness * 4.2f, 0.0f, 4.0f);
+  if ((u.flags.w & 1024u) != 0u) {
+    // BM_WR_ENV_FIS: mips 1..4 are GGX at roughness 0.14 / 0.30 / 0.54 / 1.0 (mip 0 = mirror); invert that table.
+    float rr = saturate(roughness);
+    lod = (rr < 0.14f) ? rr / 0.14f
+        : (rr < 0.30f) ? 1.0f + (rr - 0.14f) / 0.16f
+        : (rr < 0.54f) ? 2.0f + (rr - 0.30f) / 0.24f
+                       : 3.0f + (rr - 0.54f) / 0.46f;
+  }
   return wrSampleEnvMip(r, lod, envMips) * u.sky.x;
 }
 
@@ -296,7 +365,8 @@ inline float3 wrLayeredSpecIbl(float3 r, float roughness, float coatRough, float
 }
 
 // Physical daylight Nishita-inspired sky + prefiltered HDRI skybox (with mip level support!).
-inline float3 wrSampleSky(float3 dir, constant WrUniforms& u, texture2d<float, access::sample> envMips, bool includeSunDisk, float lod = 0.0f) {
+inline float3 wrSampleSky(float3 dir, constant WrUniforms& u, texture2d<float, access::sample> envMips, bool includeSunDisk, float lod = 0.0f,
+                          bool cameraSeen = false) {
   bool clay = (u.flags.w & 1u) != 0u;
   bool studioRig = (u.flags.w & 2u) != 0u;
   if (clay && !studioRig) {
@@ -321,7 +391,10 @@ inline float3 wrSampleSky(float3 dir, constant WrUniforms& u, texture2d<float, a
   float3 skyCol = wrSampleEnvMip(dir, lod, envMips) * u.sky.x;
   if (includeSunDisk && lod < 0.5f && dot(dir, u.sun.xyz) >= u.sky.y) {
     float solidAngle = max(2.0f * kWrPi * (1.0f - u.sky.y), 1e-5f);
-    skyCol += float3(1.0f, 0.95f, 0.86f) * min(u.sun.w / solidAngle, 22.0f);
+    // Seen directly by the camera, an extracted HDR sun shows at its true radiance (E / solid angle), as it did in the
+    // map before extraction. Glass and bounce paths keep the 22 cap (no fireflies, no double count with the analytic sun).
+    float discCap = (cameraSeen && u.sunColor.w > 0.5f) ? 60000.0f : 22.0f;
+    skyCol += wrSunTint(u, float3(1.0f, 0.95f, 0.86f)) * min(u.sun.w / solidAngle, discCap);
   }
   return skyCol;
 }
@@ -1049,7 +1122,7 @@ inline float3 wrSecondaryDirect(float3 q, float3 qn, float3 qng, float eps, cons
     // Secondary bounce shadow rays use pure opaque hardware any-hit (zero divergence, 10x faster!).
     float vis = wrShadow(q + qng * eps, l, eps, u, scene, instances, geomMeshes, meshes, materials, false);
     float sunPow = clay ? min(u.sun.w, 4.2f) : u.sun.w;
-    float3 sunCol = clay ? float3(1.0f, 0.99f, 0.97f) : float3(1.0f, 0.96f, 0.89f);
+    float3 sunCol = clay ? float3(1.0f, 0.99f, 0.97f) : wrSunTint(u, float3(1.0f, 0.96f, 0.89f));
     return sunCol * (vis * sunPow * nl / kWrPi);
   }
   float w[4], sumW = 0.0f;
@@ -1199,7 +1272,7 @@ kernel void wrDirectPass(
       visEst = saturate(mix(alpha, rawVis, wCur));
     }
     float sunPow = clay ? min(u.sun.w, 4.2f) : u.sun.w;
-    float3 sunColor = clay ? float3(1.0f, 0.99f, 0.97f) : float3(1.0f, 0.96f, 0.89f);
+    float3 sunColor = clay ? float3(1.0f, 0.99f, 0.97f) : wrSunTint(u, float3(1.0f, 0.96f, 0.89f));
     float3 sunUnocc = sunColor * (sunPow * nlSun / kWrPi);
     diOut.write(float4(wrLum(sunUnocc), saturate(rawVis), visLen, visEst), gid);
     return;
@@ -1640,7 +1713,7 @@ kernel void wrTraceGiQuarter(
       bool studioRig = (u.flags.w & 2u) != 0u;
       bool clay = (u.flags.w & 1u) != 0u;
       float3 dirIrrad = studioRig ? float3(dirScalar)
-                                  : ((clay ? float3(1.0f, 0.99f, 0.97f) : float3(1.0f, 0.96f, 0.89f)) * dirScalar);
+                                  : ((clay ? float3(1.0f, 0.99f, 0.97f) : wrSunTint(u, float3(1.0f, 0.96f, 0.89f))) * dirScalar);
       float3 iblIrrad = wrSampleDiffuseIbl(n, u, envMips) * skyVis;
       wrSharcInsert(p, n, dirIrrad + iblIrrad + bounceRgb, u, sharcAccum);
     }
@@ -3021,7 +3094,7 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
     float sx = (float(at.x) + sub.x) / float(u.size.x) * 2.0f - 1.0f;
     float sy = 1.0f - (float(at.y) + sub.y) / float(u.size.y) * 2.0f;
     float3 dir = normalize(u.forward.xyz + u.right.xyz * (sx * u.eye.w * u.right.w) + u.up.xyz * (sy * u.eye.w));
-    return wrSampleSky(dir, u, envMips, true, 0.0f);
+    return wrSampleSky(dir, u, envMips, true, 0.0f, true);
   }
   if (kind == 3u) {
     float4 df = diffFilt.read(at);
@@ -3068,6 +3141,16 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
   float f5 = pow(saturate(1.0f - nv), 5.0f);
   float coatIbl = coatP * (0.04f + (max(1.0f - 0.08f, 0.04f) - 0.04f) * f5);
   float3 fbIbl = F0 + (max(float3(1.0f - rough), F0) - F0) * f5;
+  if ((u.flags.w & 4096u) != 0u) {
+    // BM_WR_ENV_FIS bit 8: split-sum DFG (Karis 2014 analytic fit) with multiple-scattering energy compensation
+    // (Fdez-Aguera 2019). Schlick alone made rough dielectric IBL specular ~3x Cycles on a white quad.
+    const float4 c0 = float4(-1.0f, -0.0275f, -0.572f, 0.022f), c1 = float4(1.0f, 0.0425f, 1.04f, -0.04f);
+    float4 rr = rough * c0 + c1;
+    float a004 = min(rr.x * rr.x, exp2(-9.28f * nv)) * rr.x + rr.y;
+    float2 ab = float2(-1.04f, 1.04f) * a004 + rr.zw;
+    float eSs = max(ab.x + ab.y, 1e-3f);
+    fbIbl = (F0 * ab.x + ab.y) * (1.0f + F0 * (1.0f / eSs - 1.0f));
+  }
   float3 baseIblAlbedo = (1.0f - coatIbl) * fbIbl;
   float3 specIblAlbedo = min(float3(coatIbl) + baseIblAlbedo, float3(1.0f));
   float3 diffIblAlbedo = base * (1.0f - metal) * (1.0f - specIblAlbedo);
@@ -3079,7 +3162,7 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
   if (!studioRig) {
     float nlSun = max(dot(n, u.sun.xyz), 0.0f);
     float sunPow = clay ? min(u.sun.w, 4.4f) : u.sun.w;
-    float3 sunColor = clay ? float3(1.0f, 0.99f, 0.97f) : float3(1.0f, 0.97f, 0.91f);
+    float3 sunColor = clay ? float3(1.0f, 0.99f, 0.97f) : wrSunTint(u, float3(1.0f, 0.97f, 0.91f));
     directDiff = sunColor * (sunPow * nlSun * visEst / kWrPi);
     if (!clay && nlSun > 1e-4f && visEst > 1e-3f) {
       directSpecBase = sunColor * (sunPow * visEst * wrGgxSpecTerm(n, v, u.sun.xyz, rough) * 0.42f);
@@ -3100,10 +3183,16 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
   }
 
   // 3. Zero-Variance Control-Variate Diffuse IBL * Jimenez Multi-Bounce RT Sky Visibility + Multi-Bounce SHaRC GI!
-  float3 skyTransfer = (studioRig || clay) ? float3(skyVis)
+  // BM_WR_ENV_FIS bit 4 (flags.w 2048): plain sky visibility and unscaled traced bounce, no look lifts.
+  const bool plainDiffuse = (u.flags.w & 2048u) != 0u;
+  float3 skyTransfer = (studioRig || clay || plainDiffuse) ? float3(skyVis)
                                            : wrMultiBounceAo(mix(skyVis, pow(skyVis, 0.72f), 0.55f), base);
   float3 iblDiff = wrSampleDiffuseIbl(n, u, envMips) * skyTransfer;
-  float3 diffuseOut = diffIblAlbedo * (directDiff + iblDiff + bounceRgb * ((studioRig || clay) ? 1.0f : 1.35f));
+  if (u.params.w == 1u) return wrSampleDiffuseIbl(n, u, envMips);  // BM_WR_DEBUG_VIEW=1: diffuse IBL radiance
+  if (u.params.w == 2u) return float3(skyVis);                    // BM_WR_DEBUG_VIEW=2: sky visibility
+  if (u.params.w == 3u) return n * 0.5f + 0.5f;                   // BM_WR_DEBUG_VIEW=3: shading normal
+  if (u.params.w == 4u) return bounceRgb;                         // BM_WR_DEBUG_VIEW=4: traced diffuse bounce
+  float3 diffuseOut = diffIblAlbedo * (directDiff + iblDiff + bounceRgb * ((studioRig || clay || plainDiffuse) ? 1.0f : 1.35f));
 
   // 4. Specular: coat lobe + base lobe. Each is the pre-filtered IBL (with Lagarde specular occlusion) unless the
   //    denoised RT reflection in specFilt holds it: the coat lobe on coated pixels, else the base lobe, blended by
@@ -3115,8 +3204,14 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
     if (!noReflections) {
       float3 rDir = reflect(-v, n);
       float specAo = saturate(skyVis * 1.15f + wrLum(bounceRgb) * 0.30f);
-      baseInd = wrSampleSpecIbl(rDir, rough, u, envMips) * wrSpecOcclusion(nv, specAo, rough);
-      if (coatP > 1e-3f) coatInd = wrSampleSpecIbl(rDir, coatRough, u, envMips) * wrSpecOcclusion(nv, specAo, coatRough);
+      // With BM_WR_ENV_FIS the lookup uses the lobe's dominant direction (Lagarde & de Rousiers 2014): a rough
+      // lobe leans from the mirror direction toward the normal, so a rough sphere's far side is not lit from behind.
+      const bool fisEnv = (u.flags.w & 1024u) != 0u;
+      float aB = rough * rough, aC = coatRough * coatRough;
+      float3 rBase = fisEnv ? normalize(mix(n, rDir, (1.0f - aB) * (sqrt(1.0f - aB) + aB))) : rDir;
+      float3 rCoat = fisEnv ? normalize(mix(n, rDir, (1.0f - aC) * (sqrt(1.0f - aC) + aC))) : rDir;
+      baseInd = wrSampleSpecIbl(rBase, rough, u, envMips) * wrSpecOcclusion(nv, specAo, rough);
+      if (coatP > 1e-3f) coatInd = wrSampleSpecIbl(rCoat, coatRough, u, envMips) * wrSpecOcclusion(nv, specAo, coatRough);
       float wTrace = wrSpecTraceWeight(rough, metal, coatP);
       if (sp.a >= 0.0f && wTrace > 0.0f) {
         float3 traced = max(sp.rgb, float3(0.0f));
@@ -3124,7 +3219,17 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
         else baseInd = mix(baseInd, traced, wTrace);
       }
     }
-    specOutCol = coatIbl * (directSpecCoat + coatInd) + baseIblAlbedo * (directSpecBase + baseInd);
+    if ((u.flags.w & 4096u) != 0u && !studioRig) {
+      // Physical sun specular: Fresnel at the sun's half vector, not the hemisphere-averaged IBL albedo, and no
+      // 0.42 damping (rough dielectric cube under spruit_sunrise: 3.5x too dim against Cycles).
+      float vh = saturate(dot(v, normalize(v + u.sun.xyz)));
+      float coatSun = coatP * ptSchlick(0.04f, vh);
+      float3 baseSun = (1.0f - coatSun) * ptSchlick3(F0, vh);
+      specOutCol = coatSun * directSpecCoat * (1.0f / 0.42f) + coatIbl * coatInd +
+                   baseSun * directSpecBase * (1.0f / 0.42f) + baseIblAlbedo * baseInd;
+    } else {
+      specOutCol = coatIbl * (directSpecCoat + coatInd) + baseIblAlbedo * (directSpecBase + baseInd);
+    }
   }
   // 5. KHR_materials_sheen: a Charlie lobe over the base (energy-conserving layering: base * (1 - max(sc) * E)).
   //    Lit by the sun/studio lights directly and by the same diffuse irradiance the base sees.
@@ -3137,7 +3242,7 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
       float3 sheenDirect = float3(0.0f);
       if (!studioRig) {
         float sunPow = u.sun.w;
-        sheenDirect = float3(1.0f, 0.97f, 0.91f) * (sunPow * visEst * wrSheenTerm(n, v, u.sun.xyz, sr));
+        sheenDirect = wrSunTint(u, float3(1.0f, 0.97f, 0.91f)) * (sunPow * visEst * wrSheenTerm(n, v, u.sun.xyz, sr));
       } else if (visEst > 1e-3f) {
         float sum = 0.0f;
         for (int i = 0; i < 4; i++) sum += u.studioLights[i].w * wrSheenTerm(n, v, u.studioLights[i].xyz, max(sr, 0.14f)) * 0.12f;
