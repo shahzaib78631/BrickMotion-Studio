@@ -26,6 +26,9 @@ pub struct BrowserState {
     pub collapsed: bool,
     /// Whether the inline filter bar is visible (toggled by the header magnifying glass).
     pub show_filter: bool,
+    /// Docked (Studio layout): the height of everything but the body, measured last frame, so
+    /// the panel ends exactly at the bottom of its column.
+    pub docked_chrome: Option<f32>,
 }
 
 impl Default for BrowserState {
@@ -35,6 +38,7 @@ impl Default for BrowserState {
             width: DEFAULT_WIDTH,
             height: None,
             collapsed: false,
+            docked_chrome: None,
             show_filter: true,
         }
     }
@@ -55,27 +59,36 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
     let title = app.title();
     let count = app.piece_count();
 
+    // Studio layout: pinned to the left column, as wide and tall as it is.
+    let dock = app.regions.and_then(|r| r.left);
     let max_w = (area.width() - 360.0).clamp(MIN_WIDTH, MAX_WIDTH);
-    let width = app.browser.width.clamp(MIN_WIDTH, max_w);
+    let width = match dock {
+        Some(d) => d.width(),
+        None => app.browser.width.clamp(MIN_WIDTH, max_w),
+    };
     let max_panel_h = (area.height() - 20.0).max(MIN_HEIGHT);
     let auto_body_h = (max_panel_h - CHROME_H).clamp(240.0, 520.0);
-    let pinned_h = app.browser.height.is_some();
-    let body_h = match app.browser.height {
-        Some(h) => (h.clamp(MIN_HEIGHT, max_panel_h) - CHROME_H).max(96.0),
-        None => auto_body_h,
+    let pinned_h = app.browser.height.is_some() || dock.is_some();
+    let body_h = match (dock, app.browser.height) {
+        (Some(d), _) => (d.height() - app.browser.docked_chrome.unwrap_or(CHROME_H)).max(96.0),
+        (None, Some(h)) => (h.clamp(MIN_HEIGHT, max_panel_h) - CHROME_H).max(96.0),
+        (None, None) => auto_body_h,
     };
 
     let anchor = area.min + vec2(10.0, 10.0);
-    let pos = pos2(
-        (anchor.x + app.browser.offset.x).clamp(
-            area.left() + 4.0,
-            (area.right() - width - 4.0).max(area.left() + 4.0),
+    let pos = match dock {
+        Some(d) => d.min,
+        None => pos2(
+            (anchor.x + app.browser.offset.x).clamp(
+                area.left() + 4.0,
+                (area.right() - width - 4.0).max(area.left() + 4.0),
+            ),
+            (anchor.y + app.browser.offset.y).clamp(
+                area.top() + 4.0,
+                (area.bottom() - 46.0).max(area.top() + 4.0),
+            ),
         ),
-        (anchor.y + app.browser.offset.y).clamp(
-            area.top() + 4.0,
-            (area.bottom() - 46.0).max(area.top() + 4.0),
-        ),
-    );
+    };
 
     let mut moved = Vec2::ZERO;
     let mut toggle_collapse = false;
@@ -109,7 +122,12 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
                     &HeaderSpec {
                         id_salt: "browser",
                         icon: Icon::Brick,
-                        title: "Browser",
+                        // Docked, the Studio rail picks the tab, so the title names it.
+                        title: if dock.is_some() {
+                            TABS[app.browser_tab.min(TABS.len() - 1)]
+                        } else {
+                            "Browser"
+                        },
                         subtitle: "",
                         folded: collapsed,
                         back_label: None,
@@ -232,39 +250,44 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
                     return;
                 }
 
-                Frame::NONE
-                    .inner_margin(Margin {
-                        left: 8,
-                        right: 8,
-                        top: 8,
-                        bottom: 2,
-                    })
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 2.0;
-                            for (k, tab) in TABS.iter().enumerate() {
-                                let on = app.browser_tab == k;
-                                let b = egui::Button::new(RichText::new(*tab).color(if on {
-                                    t.text1
-                                } else {
-                                    t.text3
-                                }))
-                                .fill(if on {
-                                    t.bg3
-                                } else {
-                                    egui::Color32::TRANSPARENT
-                                })
-                                .min_size(vec2(0.0, 24.0));
-                                let resp = ui.add(b);
-                                resp.widget_info(|| {
-                                    egui::WidgetInfo::selected(egui::Role::Tab, true, on, *tab)
-                                });
-                                if resp.clicked() {
-                                    app.browser_tab = k;
+                // Docked, the Studio rail holds the tabs.
+                if dock.is_some() {
+                    ui.add_space(2.0);
+                } else {
+                    Frame::NONE
+                        .inner_margin(Margin {
+                            left: 8,
+                            right: 8,
+                            top: 8,
+                            bottom: 2,
+                        })
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                for (k, tab) in TABS.iter().enumerate() {
+                                    let on = app.browser_tab == k;
+                                    let b = egui::Button::new(RichText::new(*tab).color(if on {
+                                        t.text1
+                                    } else {
+                                        t.text3
+                                    }))
+                                    .fill(if on {
+                                        t.bg3
+                                    } else {
+                                        egui::Color32::TRANSPARENT
+                                    })
+                                    .min_size(vec2(0.0, 24.0));
+                                    let resp = ui.add(b);
+                                    resp.widget_info(|| {
+                                        egui::WidgetInfo::selected(egui::Role::Tab, true, on, *tab)
+                                    });
+                                    if resp.clicked() {
+                                        app.browser_tab = k;
+                                    }
                                 }
-                            }
+                            });
                         });
-                    });
+                }
                 if show_filter {
                     let filter_id = ui.make_persistent_id("browser-filter-input");
                     let filter_focused = ui.memory(|m| m.has_focus(filter_id));
@@ -380,7 +403,7 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
                 });
             });
 
-            if !collapsed {
+            if !collapsed && dock.is_none() {
                 let r = frame_resp.response.rect;
                 // Right-edge width resize handle.
                 let right_r = Rect::from_min_max(
@@ -439,6 +462,21 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
             }
         });
 
+    if dock.is_some() && !app.browser.collapsed {
+        let chrome = shown.response.rect.height() - body_h;
+        if app
+            .browser
+            .docked_chrome
+            .is_none_or(|c| (c - chrome).abs() > 0.5)
+        {
+            app.browser.docked_chrome = Some(chrome);
+            ui.ctx().request_repaint();
+        }
+    }
+    if dock.is_some() {
+        // A docked Browser keeps its place and size.
+        (moved, resize_dx, resize_dy) = (Vec2::ZERO, 0.0, 0.0);
+    }
     if moved != Vec2::ZERO {
         let next = pos + moved - anchor;
         app.browser.offset = vec2(

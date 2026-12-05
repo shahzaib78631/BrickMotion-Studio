@@ -58,6 +58,13 @@ const ROWS: &[Row] = &[
         control_w: 40.0,
     },
     Row {
+        id: "layout",
+        section: 1,
+        title: "Interface layout",
+        note: "Panels float over the model, or dock in columns.",
+        control_w: 184.0,
+    },
+    Row {
         id: "theme",
         section: 1,
         title: "Theme",
@@ -418,6 +425,9 @@ fn page(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme) {
             last_section = row.section;
         }
         if row.id == "theme" {
+            if i > 0 {
+                ui.add_space(4.0);
+            }
             theme_grid(ui, app, t);
             ui.add_space(18.0);
             if !searching {
@@ -601,6 +611,18 @@ fn control(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, row: &Row) {
                 app.prefs.viewport_background = IDS[i].to_owned();
                 let bg = app.viewport_background();
                 app.viewport.set_background(bg);
+                ui.ctx().request_repaint();
+                save = true;
+            }
+        }
+        "layout" => {
+            use super::layout;
+            let mut i = layout::IDS
+                .iter()
+                .position(|c| *c == app.prefs.interface_layout)
+                .unwrap_or(0);
+            if segment(ui, t, row.id, 180.0, &layout::TITLES, &mut i) {
+                app.prefs.interface_layout = layout::IDS[i].to_owned();
                 ui.ctx().request_repaint();
                 save = true;
             }

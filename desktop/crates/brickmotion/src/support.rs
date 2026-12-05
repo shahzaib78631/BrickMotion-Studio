@@ -141,6 +141,9 @@ pub struct Prefs {
     /// What the viewport draws behind the model: "theme", "studio" or "black".
     #[serde(default = "default_background")]
     pub viewport_background: String,
+    /// How the editor window is divided: "default" (floating cards) or "studio" (docked columns).
+    #[serde(default = "default_layout")]
+    pub interface_layout: String,
     /// Building defaults, kept between launches.
     #[serde(default)]
     pub pick_pieces: bool,
@@ -158,6 +161,10 @@ fn default_theme() -> String {
 
 fn default_background() -> String {
     "theme".to_owned()
+}
+
+fn default_layout() -> String {
+    crate::chrome::layout::DEFAULT.to_owned()
 }
 
 fn default_corner() -> String {
@@ -178,6 +185,7 @@ impl Default for Prefs {
             movie_device: String::new(),
             theme: default_theme(),
             viewport_background: default_background(),
+            interface_layout: default_layout(),
             pick_pieces: false,
             collision: true,
             smart_joints: false,

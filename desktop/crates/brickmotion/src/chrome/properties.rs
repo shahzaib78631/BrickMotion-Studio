@@ -79,7 +79,11 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
 
     // When hidden on the Inspector page, show a compact reopen pill tucked neatly on the right edge.
     if app.properties.hidden && !page.is_settings() {
-        let pill_top = area.top() + super::navigator::CLEARANCE;
+        let pill_top = if app.regions.is_some_and(|r| r.right.is_some()) {
+            area.top()
+        } else {
+            area.top() + super::navigator::CLEARANCE
+        };
         let mut reopen = false;
         Area::new(Id::unique("properties-reopen"))
             .order(Order::Middle)
@@ -136,25 +140,36 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
     } else {
         INSPECTOR_WIDTH
     };
-    let width = app
-        .properties
-        .width
-        .unwrap_or(default_w)
-        .clamp(MIN_WIDTH, max_w);
+    // Studio layout: pinned to the right column, as wide as it is.
+    let dock = app.regions.and_then(|r| r.right);
+    let width = match dock {
+        Some(d) => d.width() - 2.0 * super::layout::GAP,
+        None => app
+            .properties
+            .width
+            .unwrap_or(default_w)
+            .clamp(MIN_WIDTH, max_w),
+    };
     // Always align right-hand panels cleanly below the fixed Axis Navigator.
     let top = area.top() + super::navigator::CLEARANCE;
     let anchor = pos2(area.right() - 10.0 - width, top);
-    let pos = pos2(
-        (anchor.x + app.properties.offset.x).clamp(
-            area.left() + 4.0,
-            (area.right() - width - 4.0).max(area.left() + 4.0),
+    let pos = match dock {
+        Some(d) => pos2(d.left() + super::layout::GAP, d.top()),
+        None => pos2(
+            (anchor.x + app.properties.offset.x).clamp(
+                area.left() + 4.0,
+                (area.right() - width - 4.0).max(area.left() + 4.0),
+            ),
+            (anchor.y + app.properties.offset.y).clamp(
+                area.top() + 4.0,
+                (area.bottom() - 46.0).max(area.top() + 4.0),
+            ),
         ),
-        (anchor.y + app.properties.offset.y).clamp(
-            area.top() + 4.0,
-            (area.bottom() - 46.0).max(area.top() + 4.0),
-        ),
-    );
-    let max_h = (area.bottom() - pos.y - 12.0).max(200.0);
+    };
+    let max_h = match dock {
+        Some(d) => (d.bottom() - pos.y).max(200.0),
+        None => (area.bottom() - pos.y - 12.0).max(200.0),
+    };
 
     let mut run: Option<&'static str> = None;
     let mut go_back = false;
@@ -172,6 +187,10 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
             let frame_resp = float_frame(&t).show(ui, |ui| {
                 ui.set_width(width);
                 ui.set_max_height(max_h);
+                if dock.is_some() && !collapsed {
+                    // Docked: the card fills its column.
+                    ui.set_min_height(max_h);
+                }
                 ui.spacing_mut().item_spacing.y = 0.0;
 
                 let fold_label = if collapsed {
@@ -258,6 +277,10 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
             }
         });
 
+    if dock.is_some() {
+        // Docked Properties keep their place and width.
+        (moved, resize_dx) = (Vec2::ZERO, 0.0);
+    }
     if moved != Vec2::ZERO {
         let next = pos + moved - anchor;
         app.properties.offset = vec2(

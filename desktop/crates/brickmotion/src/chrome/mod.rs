@@ -18,6 +18,7 @@ pub mod home;
 pub mod joints;
 pub mod keys_panel;
 pub mod keys_track;
+pub mod layout;
 pub mod library;
 pub mod look_panel;
 pub mod loose_panel;
@@ -40,6 +41,7 @@ pub mod side_builds;
 pub mod sound;
 pub mod staging;
 pub mod steps;
+pub mod studio;
 pub mod swatches;
 pub mod timeline;
 pub mod titlebar;
@@ -63,7 +65,16 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
     let t = app.theme;
     egui::CentralPanel::no_frame().show(ui, |ui| {
         let rect = ui.max_rect();
-        ui.painter().rect_filled(rect, 0.0, t.bg1);
+        let kind = layout::kind(app);
+        ui.painter().rect_filled(
+            rect,
+            0.0,
+            if kind == layout::Kind::Studio {
+                t.bg0
+            } else {
+                t.bg1
+            },
+        );
         let playing = app.transport.state.playing;
         let planning = app.transport.busy() || app.transport.state.waiting_to_play;
         app.viewport.auto_key = (app.keys.auto_key
@@ -77,7 +88,36 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
         } else {
             0.0
         };
-        let view = crate::output_frame::sync(ui, app, rect, timeline);
+        if app.panels.take_opened() {
+            app.properties_page = properties::Page::Inspector;
+        }
+        let editing = !app.properties_page.is_settings()
+            && (app.camera_selection.is_some()
+                || app.panels.camera
+                || keys_panel::is_open(app)
+                || motion_panel::is_open(app)
+                || joints::is_open(app)
+                || look_panel::is_open(app)
+                || queue_panel::is_open(app)
+                || export_movie::is_open(app)
+                || export_still::is_open(app)
+                || checks_panel::is_open(app)
+                || loose_panel::is_open(app)
+                || fits_panel::is_open(app));
+        // Studio: an editor or a Properties settings page brings the right column back.
+        let regions = studio::regions(
+            app,
+            rect,
+            timeline,
+            editing || app.properties_page.is_settings(),
+        );
+        app.regions = Some(regions);
+        let view = if regions.docked() {
+            // The view region already ends above the timeline.
+            crate::output_frame::sync(ui, app, regions.view, 0.0)
+        } else {
+            crate::output_frame::sync(ui, app, rect, timeline)
+        };
         let path = crate::flight_path::handle_pointer(ui, app);
         let plane = assembly_planes::handle_pointer(ui, app);
         app.viewport.block_primary = path || plane || joints::handle_pointer(ui, app);
@@ -133,49 +173,35 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
                 }
             }
         }
-        crate::output_frame::paint(ui, app, rect);
+        crate::output_frame::paint(ui, app, regions.view);
         crate::flight_path::show(ui, app);
         joints::show(ui, app);
         assembly_planes::show_overlay(ui, app);
         // The ribbon floats over the top of the view; the other panels start below it.
         ribbon::show(ui, app, rect);
         submodel_breadcrumb(ui, app, rect);
-        let tl_clearance = if app.workspace == crate::Workspace::Animate {
-            app.timeline.shown_height() + 16.0
+        // Default: the panels float in `below`, the overlays keep to `safe` (both above the
+        // timeline). Studio: each has its own docked column, the overlays keep to the viewport.
+        let below = regions.panels;
+        let safe = if regions.docked() {
+            regions.view
         } else {
-            0.0
+            Rect::from_min_max(rect.min, below.max)
         };
-        let safe = Rect::from_min_max(
-            rect.min,
-            egui::pos2(
-                rect.right(),
-                (rect.bottom() - tl_clearance).max(rect.top() + ribbon::SPACE + 120.0),
-            ),
-        );
-        let below = Rect::from_min_max(
-            egui::pos2(safe.left(), safe.top() + ribbon::SPACE),
-            safe.max,
-        );
-        browser::show(ui, app, below);
+        if regions.docked() {
+            studio::show(ui, app, &regions);
+        }
+        // Studio hides a column the user closed from its rail.
+        if !regions.docked() || regions.left.is_some() {
+            browser::show(ui, app, regions.browser);
+        }
         // Floating editors take the top right under the navigator; Properties steps aside while one is open,
         // except when an explicit Properties settings page (Build Settings, Staging, Snap Sound) is active.
-        let mut next_top = below.top() + navigator::CLEARANCE;
-        if app.panels.take_opened() {
-            app.properties_page = properties::Page::Inspector;
-        }
-        let editing = !app.properties_page.is_settings()
-            && (app.camera_selection.is_some()
-                || app.panels.camera
-                || keys_panel::is_open(app)
-                || motion_panel::is_open(app)
-                || joints::is_open(app)
-                || look_panel::is_open(app)
-                || queue_panel::is_open(app)
-                || export_movie::is_open(app)
-                || export_still::is_open(app)
-                || checks_panel::is_open(app)
-                || loose_panel::is_open(app)
-                || fits_panel::is_open(app));
+        let mut next_top = if regions.right.is_some() {
+            below.top()
+        } else {
+            below.top() + navigator::CLEARANCE
+        };
         if editing {
             checks_panel::show(ui, app, below, &mut next_top);
             loose_panel::show(ui, app, below, &mut next_top);
@@ -191,10 +217,15 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
             motion_panel::show(ui, app, below, &mut next_top);
             keys_panel::show(ui, app, below, &mut next_top);
             camera_panel::show(ui, app, below, &mut next_top);
-        } else {
+        } else if !regions.docked() || regions.right.is_some() {
             properties::show(ui, app, below);
         }
-        navigator::show(ui, app, below);
+        let nav_area = if regions.docked() {
+            regions.view
+        } else {
+            below
+        };
+        navigator::show(ui, app, nav_area);
         callout::show(ui, app, safe);
         viewbar::show(ui, app, safe);
         notices::show(ui, app, safe);

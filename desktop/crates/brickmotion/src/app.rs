@@ -106,6 +106,10 @@ pub struct BrickMotionApp {
     pub state: DocState,
     pub support: Support,
     pub prefs: Prefs,
+    /// This frame's division of the window (Settings › Interface layout); set by `chrome::central`.
+    pub regions: Option<chrome::layout::Regions>,
+    /// Which Studio columns the rails have open.
+    pub studio: chrome::studio::StudioState,
     pub recents: Recents,
     /// Waiting for an answer to "Save changes?".
     pub confirm: Option<Pending>,
@@ -302,6 +306,8 @@ impl BrickMotionApp {
             state: DocState::default(),
             support,
             prefs,
+            regions: None,
+            studio: Default::default(),
             recents,
             confirm: None,
             naming: None,

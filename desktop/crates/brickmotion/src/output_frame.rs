@@ -87,8 +87,13 @@ pub fn clear_area(all: Rect, timeline: f32) -> Rect {
 
 /// The frame of `aspect`, centred in the view, between the panels at its sides.
 pub fn frame_rect(view: Rect, aspect: f64) -> Rect {
+    frame_rect_beside(view, aspect, SIDE)
+}
+
+/// As `frame_rect`, keeping `side` clear on the left and right.
+fn frame_rect_beside(view: Rect, aspect: f64, side: f32) -> Rect {
     let h = (view.height() - 2.0 * MARGIN).max(view.height() * 0.4);
-    let w = (view.width() - 2.0 * SIDE).max(view.width() * 0.4);
+    let w = (view.width() - 2.0 * side).max(view.width() * 0.4);
     let h = h.min(w / aspect as f32);
     Rect::from_center_size(view.center(), vec2(h * aspect as f32, h))
 }
@@ -154,9 +159,18 @@ pub fn sync(ui: &Ui, app: &mut BrickMotionApp, all: Rect, timeline: f32) -> Rect
         }
         return all;
     };
-    let view = clear_area(all, timeline);
+    // Studio layout: `all` is already the docked viewport, clear of the ribbon, timeline and panels.
+    let docked = app.regions.is_some_and(|r| r.docked());
+    let view = if docked {
+        Rect::from_min_max(
+            all.min,
+            pos2(all.right(), (all.bottom() - BAR).max(all.top() + 80.0)),
+        )
+    } else {
+        clear_area(all, timeline)
+    };
     let aspect = f64::from(w) / f64::from(h.max(1));
-    let rect = frame_rect(view, aspect);
+    let rect = frame_rect_beside(view, aspect, if docked { MARGIN } else { SIDE });
     let share = f64::from(rect.height() / view.height().max(1.0));
     let generation = app.doc.session().generation();
     let keyframes = app.transport.clock() == crate::transport::Clock::Keyframes;

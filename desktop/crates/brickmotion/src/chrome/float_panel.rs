@@ -320,7 +320,10 @@ pub fn show(
         area.right() - GAP - WIDTH,
         area.top() + super::navigator::CLEARANCE,
     );
-    let pos = match place.offset {
+    // Studio layout: the editors stack in the right column and cannot be dragged out of it.
+    let docked = app.regions.is_some_and(|r| r.right.is_some());
+    let offset = if docked { None } else { place.offset };
+    let pos = match offset {
         Some(off) => anchor + off,
         None => pos2(area.right() - GAP - WIDTH, *next_top),
     };
@@ -378,14 +381,14 @@ pub fn show(
         });
 
     let p = app.panels.places.entry(kind).or_default();
-    if moved != Vec2::ZERO {
+    if moved != Vec2::ZERO && !docked {
         let base = p.offset.unwrap_or_else(|| pos - anchor);
         p.offset = Some(base + moved);
     }
     if fold {
         p.folded = !p.folded;
     }
-    if place.offset.is_none() {
+    if offset.is_none() {
         *next_top = shown.response.rect.bottom() + GAP;
     }
     out
