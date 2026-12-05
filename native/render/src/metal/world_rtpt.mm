@@ -95,6 +95,18 @@ struct WrUniformsGpu {
   simd_float4 sunColor;  // rgb: sun colour (unit luminance), w: 1 when the sun was extracted from the HDR
 };
 
+// Must match WrCine in shaders/rtpt_world.metal field for field.
+struct WrCineGpu {
+  simd_float4 fog;        // x: extinction at base height, y: height falloff, z: base height, w: HG g
+  simd_float4 fogAlbedo;  // rgb: albedo, w: sky fog distance
+  simd_float4 sunE;       // rgb: sun irradiance the fog scatters
+  simd_float4 shafts;     // x: strength, y: facing fade
+  simd_float4 bloom;      // x: strength, y: levels
+  simd_float4 lift;       // rgb, w: grade on
+  simd_float4 gamma;
+  simd_float4 gain;
+};
+
 struct WrSharcAccumGpu {
   uint32_t key, radR, radG, radB, count, pad0, pad1, pad2;
 };
@@ -475,6 +487,15 @@ struct WorldRenderer::Impl {
   id<MTLComputePipelineState> prefilterEnv = nil, sharcResolve = nil, directPass = nil, traceFloor = nil, traceGiQuarter = nil, upsampleGi = nil, traceSpec = nil, traceGlass = nil;
   id<MTLComputePipelineState> svgfTemporal = nil, svgfAtrous = nil, svgfAtrousDiff = nil, reModulate = nil, resolveTaau = nil;
   id<MTLDepthStencilState> depthWrite = nil, depthNone = nil;
+  // Cinematic layer (opt-in; allocated on first use).
+  id<MTLComputePipelineState> cineFog = nil, cineShaftMask = nil, cineShaftBlur = nil, cineBloomDown = nil, cineBloomUp = nil,
+                              cineComposite = nil;
+  static constexpr int kCineBloomMaxLevels = 7;
+  id<MTLTexture> cineFogTex = nil, cineShaftMaskTex = nil, cineShaftTex = nil, cinePost[2] = {nil, nil};
+  id<MTLTexture> cineBloomDownTex[kCineBloomMaxLevels] = {}, cineBloomUpTex[kCineBloomMaxLevels] = {};
+  int cineBloomLevels = 0;
+  int cineW = 0, cineH = 0, cineTW = 0, cineTH = 0;
+  void ensureCineTargets();
 
   // Scene GPU resources
   std::vector<WrGpuMesh> meshes;
@@ -626,6 +647,12 @@ bool WorldRenderer::Impl::buildPipelines(std::string& err) {
   svgfAtrousDiff = makeCompute(@"wrSvgfAtrousDiff");
   reModulate = makeCompute(@"wrReModulateTrace");
   resolveTaau = makeCompute(@"wrResolveTaau");
+  cineFog = makeCompute(@"wrCineFog");
+  cineShaftMask = makeCompute(@"wrCineShaftMask");
+  cineShaftBlur = makeCompute(@"wrCineShaftBlur");
+  cineBloomDown = makeCompute(@"wrCineBloomDown");
+  cineBloomUp = makeCompute(@"wrCineBloomUp");
+  cineComposite = makeCompute(@"wrCineComposite");
 
   MTLDepthStencilDescriptor* ds = [MTLDepthStencilDescriptor new];
   ds.depthCompareFunction = MTLCompareFunctionGreaterEqual;  // Reverse-Z (near=1, far=0)
@@ -1367,6 +1394,35 @@ bool WorldRenderer::Impl::updateDynamicMesh(uint32_t assetMeshIdx, const std::ve
   return true;
 }
 
+void WorldRenderer::Impl::ensureCineTargets() {
+  if (cineW == width && cineH == height && cineTW == traceW && cineTH == traceH && cinePost[0]) return;
+  id<MTLDevice> dev = device->device;
+  auto mkTex = [&](int cw, int ch, MTLPixelFormat fmt) {
+    MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:fmt
+                                                                                 width:static_cast<NSUInteger>(std::max(cw, 1))
+                                                                                height:static_cast<NSUInteger>(std::max(ch, 1))
+                                                                             mipmapped:NO];
+    d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+    d.storageMode = MTLStorageModePrivate;
+    return [dev newTextureWithDescriptor:d];
+  };
+  cineFogTex = mkTex(traceW, traceH, MTLPixelFormatRGBA16Float);
+  cineShaftMaskTex = mkTex((width + 1) / 2, (height + 1) / 2, MTLPixelFormatR16Float);
+  cineShaftTex = mkTex((width + 1) / 2, (height + 1) / 2, MTLPixelFormatR16Float);
+  cinePost[0] = mkTex(width, height, MTLPixelFormatRGBA16Float);
+  cinePost[1] = mkTex(width, height, MTLPixelFormatRGBA16Float);
+  cineBloomLevels = 0;
+  int bw = (width + 1) / 2, bh = (height + 1) / 2;
+  while (cineBloomLevels < kCineBloomMaxLevels && std::min(bw, bh) >= 4) {
+    cineBloomDownTex[cineBloomLevels] = mkTex(bw, bh, MTLPixelFormatRGBA16Float);
+    cineBloomUpTex[cineBloomLevels] = mkTex(bw, bh, MTLPixelFormatRGBA16Float);
+    cineBloomLevels++;
+    bw = (bw + 1) / 2;
+    bh = (bh + 1) / 2;
+  }
+  cineW = width; cineH = height; cineTW = traceW; cineTH = traceH;
+}
+
 void WorldRenderer::Impl::ensureTargets(int w, int h, int tw, int th) {
   if (width == w && height == h && traceW == tw && traceH == th && gDepth && sharcAccum && finalTex) return;
   id<MTLDevice> dev = device->device;
@@ -1644,6 +1700,42 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
   u.params = simd_make_uint4(static_cast<uint32_t>(std::max(1, options.maxSamples)), 1u, static_cast<uint32_t>(hostInstances.size()), debugViewMode());
   u.outSize = simd_make_uint4(static_cast<uint32_t>(width), static_cast<uint32_t>(height), taauActive ? 1u : 0u, 0u);
   u.grade = simd_make_float4(options.contrast, options.saturation, static_cast<float>(static_cast<int>(options.curve)), 0.0f);
+
+  // Cinematic layer: lengths scale with the scene diagonal, so one setting suits any asset size.
+  const WorldFrameOptions::Cinematic& cin = options.cinematic;
+  const bool cineFogOn = cin.fog && cineFog != nil;
+  const bool cineShaftsOn = cin.shafts && cineShaftMask != nil && cineShaftBlur != nil && cineComposite != nil;
+  const bool cineBloomOn = cin.bloom && cineBloomDown != nil && cineBloomUp != nil && cineComposite != nil;
+  WrCineGpu cine{};
+  {
+    const float d = static_cast<float>(diag);
+    const float sceneH = bounds.empty() ? d : static_cast<float>(std::max(bounds.max.y - bounds.min.y, 1e-6));
+    const float baseY = static_cast<float>(floorY) + std::max(cin.fogHeight, 0.0f) * sceneH;
+    cine.fog = simd_make_float4(std::max(cin.fogDensity, 0.0f) / d, cin.fogFalloff / d, baseY,
+                                std::clamp(cin.fogAnisotropy, -0.95f, 0.95f));
+    cine.fogAlbedo = simd_make_float4(cin.fogColor[0], cin.fogColor[1], cin.fogColor[2], std::max(cin.fogSkyDistance, 0.0f) * d);
+    // The sun the shading uses: the HDR's own (its irradiance even when it is left in the environment), else the
+    // synthetic one with the renderer's warm daylight tint. The studio rig has no sun to scatter.
+    simd_float3 sunE = simd_make_float3(0.0f, 0.0f, 0.0f);
+    if (hdrSunOn) {
+      sunE = simd_make_float3(hdrSun.irradiance[0], hdrSun.irradiance[1], hdrSun.irradiance[2]) * options.skyIntensity;
+    } else if (!options.studioRig) {
+      const float p = options.clay ? std::min(options.sunIntensity, 4.2f) : options.sunIntensity;
+      sunE = options.clay ? simd_make_float3(1.0f, 0.99f, 0.97f) * p : simd_make_float3(1.0f, 0.96f, 0.89f) * p;
+    }
+    cine.sunE = simd_make_float4(sunE.x, sunE.y, sunE.z, 0.0f);
+    const float facing = static_cast<float>(bm::dot(forward, bm::Vec3{u.sun.x, u.sun.y, u.sun.z}));
+    const float fade = std::clamp((facing - 0.05f) / 0.35f, 0.0f, 1.0f);
+    cine.shafts = simd_make_float4(std::max(cin.shaftStrength, 0.0f), fade * fade * (3.0f - 2.0f * fade), 0.0f, 0.0f);
+    cine.bloom = simd_make_float4(std::clamp(cin.bloomStrength, 0.0f, 1.0f), 0.0f, 0.0f, 0.0f);
+    cine.lift = simd_make_float4(cin.lift[0], cin.lift[1], cin.lift[2], cin.grade ? 1.0f : 0.0f);
+    cine.gamma = simd_make_float4(cin.gamma[0], cin.gamma[1], cin.gamma[2], 0.0f);
+    cine.gain = simd_make_float4(cin.gain[0], cin.gain[1], cin.gain[2], 0.0f);
+  }
+  if (cineFogOn || cineShaftsOn || cineBloomOn) {
+    ensureCineTargets();
+    cine.bloom.y = static_cast<float>(cineBloomLevels);
+  }
 
   const int cur = static_cast<int>(frameIdx & 1u);
   const int prev = cur ^ 1;
@@ -1981,10 +2073,24 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     [ce setTexture:visPong atIndex:8];
     [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
 
+    // PASS 6a+: Cinematic height fog at trace resolution, into its own texture so TAA resolves it.
+    if (cineFogOn) {
+      if (profile) { [ce endEncoding]; submitStage("6a. ReModulate"); ce = [cmd computeCommandEncoder]; }
+      [ce setComputePipelineState:cineFog];
+      [ce setBytes:&u length:sizeof(u) atIndex:0];
+      [ce setBytes:&cine length:sizeof(cine) atIndex:1];
+      [ce setTexture:gPosId[cur] atIndex:0];
+      [ce setTexture:colorTrace atIndex:1];
+      [ce setTexture:envMips atIndex:2];
+      [ce setTexture:cineFogTex atIndex:3];
+      [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
+      if (profile) { [ce endEncoding]; submitStage("6x. Cine fog"); ce = [cmd computeCommandEncoder]; }
+    }
+
     // PASS 6b: Direct-Hit Sub-Pixel Halton TAAU Resolve
     [ce setComputePipelineState:resolveTaau];
     [ce setBytes:&u length:sizeof(u) atIndex:0];
-    [ce setTexture:colorTrace atIndex:0];
+    [ce setTexture:(cineFogOn ? cineFogTex : colorTrace) atIndex:0];
     [ce setTexture:gMotion atIndex:1];
     [ce setTexture:taa[prev] atIndex:2];
     [ce setTexture:taa[cur] atIndex:3];
@@ -1992,6 +2098,70 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     [ce endEncoding];
   }
   submitStage("6a. TAAU");
+
+  // PASS 6b+: Cinematic sun shafts and bloom at display resolution, into post textures. TAA history (taa[cur]) is
+  // never written, so the effects do not feed back into accumulation.
+  id<MTLTexture> presentSrc = taa[cur];
+  if (cineShaftsOn || cineBloomOn) {
+    int postIdx = 0;
+    const MTLSize outGridC = MTLSizeMake(static_cast<NSUInteger>(width), static_cast<NSUInteger>(height), 1);
+    auto grid = [](id<MTLTexture> t) { return MTLSizeMake(t.width, t.height, 1); };
+    if (cineShaftsOn) {
+      id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
+      [ce setComputePipelineState:cineShaftMask];
+      [ce setBytes:&u length:sizeof(u) atIndex:0];
+      [ce setTexture:gPosId[cur] atIndex:0];
+      [ce setTexture:cineShaftMaskTex atIndex:1];
+      [ce dispatchThreads:grid(cineShaftMaskTex) threadsPerThreadgroup:tg];
+      [ce setComputePipelineState:cineShaftBlur];
+      [ce setTexture:cineShaftMaskTex atIndex:0];
+      [ce setTexture:cineShaftTex atIndex:1];
+      [ce dispatchThreads:grid(cineShaftTex) threadsPerThreadgroup:tg];
+      const uint32_t mode = 1u;
+      [ce setComputePipelineState:cineComposite];
+      [ce setBytes:&cine length:sizeof(cine) atIndex:1];
+      [ce setBytes:&mode length:sizeof(mode) atIndex:2];
+      [ce setTexture:presentSrc atIndex:0];
+      [ce setTexture:cineShaftTex atIndex:1];
+      [ce setTexture:cinePost[postIdx] atIndex:2];
+      [ce dispatchThreads:outGridC threadsPerThreadgroup:tg];
+      [ce endEncoding];
+      presentSrc = cinePost[postIdx];
+      postIdx ^= 1;
+      submitStage("6y. Cine shafts");
+    }
+    if (cineBloomOn && cineBloomLevels > 0) {
+      id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
+      [ce setComputePipelineState:cineBloomDown];
+      for (int l = 0; l < cineBloomLevels; l++) {
+        const uint32_t karis = (l == 0) ? 1u : 0u;
+        [ce setBytes:&karis length:sizeof(karis) atIndex:0];
+        [ce setTexture:(l == 0 ? presentSrc : cineBloomDownTex[l - 1]) atIndex:0];
+        [ce setTexture:cineBloomDownTex[l] atIndex:1];
+        [ce dispatchThreads:grid(cineBloomDownTex[l]) threadsPerThreadgroup:tg];
+      }
+      [ce setComputePipelineState:cineBloomUp];
+      for (int l = cineBloomLevels - 2; l >= 0; l--) {
+        id<MTLTexture> coarse = (l == cineBloomLevels - 2) ? cineBloomDownTex[l + 1] : cineBloomUpTex[l + 1];
+        [ce setTexture:coarse atIndex:0];
+        [ce setTexture:cineBloomDownTex[l] atIndex:1];
+        [ce setTexture:cineBloomUpTex[l] atIndex:2];
+        [ce dispatchThreads:grid(cineBloomUpTex[l]) threadsPerThreadgroup:tg];
+      }
+      const uint32_t mode = 2u;
+      [ce setComputePipelineState:cineComposite];
+      [ce setBytes:&u length:sizeof(u) atIndex:0];
+      [ce setBytes:&cine length:sizeof(cine) atIndex:1];
+      [ce setBytes:&mode length:sizeof(mode) atIndex:2];
+      [ce setTexture:presentSrc atIndex:0];
+      [ce setTexture:(cineBloomLevels > 1 ? cineBloomUpTex[0] : cineBloomDownTex[0]) atIndex:1];
+      [ce setTexture:cinePost[postIdx] atIndex:2];
+      [ce dispatchThreads:outGridC threadsPerThreadgroup:tg];
+      [ce endEncoding];
+      presentSrc = cinePost[postIdx];
+      submitStage("6z. Cine bloom");
+    }
+  }
 
   // PASS 6c: ACES Filmic Tone Mapping & Present
   {
@@ -2003,7 +2173,8 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     [re setRenderPipelineState:present];
     [re setDepthStencilState:depthNone];
     [re setFragmentBytes:&u length:sizeof(u) atIndex:0];
-    [re setFragmentTexture:taa[cur] atIndex:0];
+    [re setFragmentBytes:&cine length:sizeof(cine) atIndex:1];
+    [re setFragmentTexture:presentSrc atIndex:0];
     [re drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     [re endEncoding];
   }

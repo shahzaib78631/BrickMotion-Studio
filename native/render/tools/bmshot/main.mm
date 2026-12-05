@@ -35,6 +35,9 @@ int usage() {
   std::fprintf(stderr,
                "usage: bmshot <model file> --out <png> [--size WxH] [--frame N | --strip N] [--azimuth a --elevation e | --eye x,y,z --target x,y,z] [--fov deg] [--no-edges] [--no-shadows] [--no-ao] [--no-floor]\n"
                "              [--no-cull] [--lights-fixed|--lights-follow] [--raytraced-glass] [--background r,g,b] [--detail 0|1|2] [--select piece,piece,...] [--stats] [--repeat CxR] [--save-model <ldr>] [--correct] [--flight web|arc]\n"
+               "       world (.glb/.gltf/.obj) cinematic layer, all off by default: [--cinematic] [--fog] [--fog-density d] [--fog-height h]\n"
+               "         [--fog-falloff f] [--fog-g g] [--fog-sky diagonals] [--fog-color r,g,b] [--shafts] [--shaft-strength s] [--bloom]\n"
+               "         [--bloom-strength s] [--grade] [--grade-lift r,g,b] [--grade-gamma r,g,b] [--grade-gain r,g,b]\n"
                "       bmshot <model file> --bench <frames> [--frame N] [--repeat CxR] [--size WxH] [--detail 0|1|2] [--maps-whole] [--no-...]\n");
   return kUsage;
 }
@@ -150,6 +153,29 @@ int main(int argc, char** argv) {
       else if (c == "aces") worldOpt.curve = bmr::WorldFrameOptions::Curve::Aces;
       else if (c == "standard") worldOpt.curve = bmr::WorldFrameOptions::Curve::Standard;
       else return usage();
+    }
+    // Cinematic layer (world renderer only; every effect off by default).
+    else if (a == "--cinematic") { auto& c = worldOpt.cinematic; c.fog = c.shafts = c.bloom = c.grade = true; }
+    else if (a == "--fog") worldOpt.cinematic.fog = true;
+    else if (a == "--fog-density") { worldOpt.cinematic.fog = true; worldOpt.cinematic.fogDensity = std::strtof(value().c_str(), nullptr); }
+    else if (a == "--fog-height") worldOpt.cinematic.fogHeight = std::strtof(value().c_str(), nullptr);
+    else if (a == "--fog-falloff") worldOpt.cinematic.fogFalloff = std::strtof(value().c_str(), nullptr);
+    else if (a == "--fog-g") worldOpt.cinematic.fogAnisotropy = std::strtof(value().c_str(), nullptr);
+    else if (a == "--fog-sky") worldOpt.cinematic.fogSkyDistance = std::strtof(value().c_str(), nullptr);
+    else if (a == "--fog-color") {
+      float* c = worldOpt.cinematic.fogColor;
+      if (std::sscanf(value().c_str(), "%f,%f,%f", &c[0], &c[1], &c[2]) != 3) return usage();
+    }
+    else if (a == "--shafts") worldOpt.cinematic.shafts = true;
+    else if (a == "--shaft-strength") { worldOpt.cinematic.shafts = true; worldOpt.cinematic.shaftStrength = std::strtof(value().c_str(), nullptr); }
+    else if (a == "--bloom") worldOpt.cinematic.bloom = true;
+    else if (a == "--bloom-strength") { worldOpt.cinematic.bloom = true; worldOpt.cinematic.bloomStrength = std::strtof(value().c_str(), nullptr); }
+    else if (a == "--grade") worldOpt.cinematic.grade = true;
+    else if (a == "--grade-lift" || a == "--grade-gamma" || a == "--grade-gain") {
+      auto& c = worldOpt.cinematic;
+      c.grade = true;
+      float* v = a == "--grade-lift" ? c.lift : (a == "--grade-gamma" ? c.gamma : c.gain);
+      if (std::sscanf(value().c_str(), "%f,%f,%f", &v[0], &v[1], &v[2]) != 3) return usage();
     }
     else if (a == "--pt") {
       options.pathTraced = true;

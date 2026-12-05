@@ -144,6 +144,32 @@ struct WorldFrameOptions {
   /// accumulates the blur over its samples.
   float lensRadius = 0.0f;
   float focusDistance = 0.0f;  ///< world units from the eye; 0 focuses on the camera's target
+
+  /// Opt-in art-direction layer on top of the physically matched image. Every effect is off by
+  /// default, and with all of them off the frame is bit-identical to the plain renderer.
+  /// Lengths are relative to the scene's bounding-box diagonal so one setting suits any scale.
+  struct Cinematic {
+    /// Analytic exponential height fog with single scattering toward the sun (Henyey-Greenstein
+    /// phase) plus isotropic sky ambient. Applied at trace resolution before TAA.
+    bool fog = false;
+    float fogDensity = 0.012f;     ///< optical depth across one scene diagonal at the base height
+    float fogHeight = 0.0f;      ///< base height as a share of the scene height above its floor
+    float fogFalloff = 1.5f;     ///< density falls by e^-falloff per diagonal of height
+    float fogAnisotropy = 0.65f;  ///< Henyey-Greenstein g (forward scattering toward the sun)
+    float fogColor[3] = {1.0f, 1.0f, 1.0f};  ///< scattering albedo
+    float fogSkyDistance = 1.0f;  ///< distance (diagonals) the sky behind the scene is fogged over
+    /// Screen-space sun shafts: radial blur of the visible-sky mask from the projected sun.
+    bool shafts = false;
+    float shaftStrength = 1.0f;
+    /// Threshold-free bloom: HDR downsample/upsample mip chain mixed in before the tone curve.
+    bool bloom = false;
+    float bloomStrength = 0.04f;
+    /// Lift / gamma / gain after the tone curve (display space). Defaults: a mild teal-and-warm look.
+    bool grade = false;
+    float lift[3] = {-0.012f, 0.004f, 0.022f};
+    float gamma[3] = {1.0f, 1.0f, 1.02f};
+    float gain[3] = {1.04f, 1.0f, 0.95f};
+  } cinematic;
 };
 
 class WorldRenderer {

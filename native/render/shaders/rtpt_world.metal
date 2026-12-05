@@ -3439,9 +3439,31 @@ inline float3 wrGrade(float3 lin, float contrast, float saturation) {
   return pow(saturate(d), float3(2.2f));
 }
 
+// Must match WrCineGpu in world_rtpt.mm field for field.
+struct WrCine {
+  float4 fog;        // x: extinction at the base height (1/world unit), y: height falloff (1/world unit),
+                     // z: base height (world y), w: Henyey-Greenstein g
+  float4 fogAlbedo;  // rgb: scattering albedo, w: distance the sky is fogged over (world units)
+  float4 sunE;       // rgb: sun irradiance (tinted) that the fog scatters, w: unused
+  float4 shafts;     // x: strength, y: facing fade (0..1), zw: unused
+  float4 bloom;      // x: strength, y: mip levels, zw: unused
+  float4 lift;       // rgb: lift, w: 1 when the grade is on
+  float4 gamma;      // rgb: gamma
+  float4 gain;       // rgb: gain
+};
+
+// Lift / gamma / gain in display (gamma 2.2) space, after the tone curve.
+inline float3 wrLiftGammaGain(float3 lin, constant WrCine& c) {
+  float3 d = pow(saturate(lin), float3(1.0f / 2.2f));
+  d = c.gain.rgb * (d + c.lift.rgb * (1.0f - d));
+  d = pow(max(d, float3(0.0f)), 1.0f / max(c.gamma.rgb, float3(0.05f)));
+  return pow(saturate(d), float3(2.2f));
+}
+
 fragment float4 wrPresentFragment(
     ScreenOut in [[stage_in]],
     constant WrUniforms& u [[buffer(0)]],
+    constant WrCine& cine [[buffer(1)]],
     texture2d<float> resolved [[texture(0)]]) {
   uint2 at = uint2(in.position.xy);
   if (at.x >= u.outSize.x || at.y >= u.outSize.y) return float4(0.0f, 0.0f, 0.0f, 1.0f);
@@ -3492,5 +3514,212 @@ fragment float4 wrPresentFragment(
       out = mix(out, aa, aaBlend);
     }
   }
-  return float4(wrGrade(out, u.grade.x, u.grade.y), 1.0f);
+  float3 graded = wrGrade(out, u.grade.x, u.grade.y);
+  if (cine.lift.w > 0.5f) graded = wrLiftGammaGain(graded, cine);
+  return float4(graded, 1.0f);
+}
+
+// ============================================================================================
+// Cinematic layer (opt-in art direction). Every pass below is dispatched only when its option is
+// on; with all of them off the frame takes exactly the plain path above.
+// ============================================================================================
+
+inline float wrHgPhase(float cosT, float g) {
+  float g2 = g * g;
+  float d = max(1.0f + g2 - 2.0f * g * cosT, 1e-4f);
+  return (1.0f - g2) / (4.0f * kWrPi * d * sqrt(d));
+}
+
+// Primary-ray direction through a trace/display uv (0..1, y down), unjittered.
+inline float3 wrCineViewDir(float2 uv, constant WrUniforms& u) {
+  float sx = uv.x * 2.0f - 1.0f;
+  float sy = 1.0f - uv.y * 2.0f;
+  return normalize(u.forward.xyz + u.right.xyz * (sx * u.eye.w * u.right.w) + u.up.xyz * (sy * u.eye.w));
+}
+
+// Analytic exponential height fog, single scattering: L = L0 * T + albedo * (sun * HG + ambient) * (1 - T).
+// Runs at trace resolution between re-modulation and TAA, so the resolve accumulates and anti-aliases it.
+kernel void wrCineFog(
+    constant WrUniforms& u [[buffer(0)]],
+    constant WrCine& c [[buffer(1)]],
+    texture2d<float, access::read> gPosId [[texture(0)]],
+    texture2d<float, access::read> colorIn [[texture(1)]],
+    texture2d<float, access::sample> envMips [[texture(2)]],
+    texture2d<float, access::write> colorOut [[texture(3)]],
+    uint2 gid [[thread_position_in_grid]]) {
+  if (gid.x >= u.size.x || gid.y >= u.size.y) return;
+  float4 src = colorIn.read(gid);
+  float4 posId = gPosId.read(gid);
+  uint kind = wrUnpackKind(posId.w);
+  float3 eye = u.eye.xyz;
+  float3 dir;
+  float dist;
+  if (kind == 0u) {
+    float2 uv = (float2(gid) + float2(0.5f) - u.jitter.xy) / float2(u.size.xy);
+    dir = wrCineViewDir(uv, u);
+    dist = c.fogAlbedo.w;
+  } else {
+    float3 d = posId.xyz - eye;
+    dist = length(d);
+    dir = d / max(dist, 1e-6f);
+  }
+  // Optical depth of sigma(y) = sigma0 * exp(-b (y - h0)) along eye + dir * t, t in [0, dist].
+  float sigmaEye = c.fog.x * exp(clamp(-c.fog.y * (eye.y - c.fog.z), -60.0f, 30.0f));
+  float k = clamp(c.fog.y * dir.y * dist, -30.0f, 60.0f);
+  float shape = (abs(k) > 1e-4f) ? (1.0f - exp(-k)) / k : (1.0f - 0.5f * k);
+  float od = clamp(sigmaEye * dist * shape, 0.0f, 60.0f);
+  float T = exp(-od);
+  float3 ambient = 0.5f * (wrSampleDiffuseIbl(float3(0.0f, 1.0f, 0.0f), u, envMips) +
+                           wrSampleDiffuseIbl(float3(0.0f, -1.0f, 0.0f), u, envMips));
+  float3 sunIn = c.sunE.rgb * wrHgPhase(dot(dir, u.sun.xyz), c.fog.w);
+  float3 inScatter = c.fogAlbedo.rgb * (sunIn + ambient) * (1.0f - T);
+  colorOut.write(float4(src.rgb * T + inScatter, src.a), gid);
+}
+
+// Where the sun projects on screen (uv, y down); w = 0 when it is behind the camera.
+inline float3 wrCineSunUv(constant WrUniforms& u) {
+  float4 cs = u.viewProjUnjittered * float4(u.sun.xyz, 0.0f);
+  if (cs.w <= 1e-5f) return float3(0.0f);
+  float2 ndc = cs.xy / cs.w;
+  return float3(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f, 1.0f);
+}
+
+// Shaft source: 1 where the sky is visible, 0 where geometry blocks it (half-resolution).
+kernel void wrCineShaftMask(
+    constant WrUniforms& u [[buffer(0)]],
+    texture2d<float, access::read> gPosId [[texture(0)]],
+    texture2d<float, access::write> maskOut [[texture(1)]],
+    uint2 gid [[thread_position_in_grid]]) {
+  uint2 sz = uint2(maskOut.get_width(), maskOut.get_height());
+  if (gid.x >= sz.x || gid.y >= sz.y) return;
+  float2 uv = (float2(gid) + 0.5f) / float2(sz);
+  int2 tPx = clamp(int2(uv * float2(u.size.xy)), int2(0), int2(u.size.xy) - 1);
+  float m = (wrUnpackKind(gPosId.read(uint2(tPx)).w) == 0u) ? 1.0f : 0.0f;
+  maskOut.write(float4(m, 0.0f, 0.0f, 0.0f), gid);
+}
+
+// Visibility toward the sun: decaying average of the sky mask along the screen line to the projected sun
+// (GPU Gems 3, ch. 13). Occluders between a pixel and the sun darken it, which carves the shafts.
+kernel void wrCineShaftBlur(
+    constant WrUniforms& u [[buffer(0)]],
+    texture2d<float, access::sample> maskIn [[texture(0)]],
+    texture2d<float, access::write> shaftOut [[texture(1)]],
+    uint2 gid [[thread_position_in_grid]]) {
+  uint2 sz = uint2(shaftOut.get_width(), shaftOut.get_height());
+  if (gid.x >= sz.x || gid.y >= sz.y) return;
+  float3 sun = wrCineSunUv(u);
+  if (sun.z < 0.5f) { shaftOut.write(float4(0.0f), gid); return; }
+  constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_zero);
+  constexpr int kN = 64;
+  float2 uv = (float2(gid) + 0.5f) / float2(sz);
+  float2 delta = (sun.xy - uv) * (1.0f / float(kN));
+  // Interleaved start offset breaks up banding; the blur hides the pattern.
+  float j = fract(52.9829189f * fract(0.06711056f * float(gid.x) + 0.00583715f * float(gid.y)));
+  float2 p = uv + delta * j;
+  float acc = 0.0f, w = 1.0f, wSum = 0.0f;
+  for (int i = 0; i < kN; i++) {
+    acc += maskIn.sample(s, p, level(0.0f)).r * w;
+    wSum += w;
+    w *= 0.97f;
+    p += delta;
+  }
+  shaftOut.write(float4(acc / wSum, 0.0f, 0.0f, 0.0f), gid);
+}
+
+// 13-tap dual-box downsample (Jimenez 2014). The first level uses Karis-weighted groups so the
+// sun disc does not flood the chain with single-pixel fireflies.
+kernel void wrCineBloomDown(
+    texture2d<float, access::sample> src [[texture(0)]],
+    texture2d<float, access::write> dst [[texture(1)]],
+    constant uint& karis [[buffer(0)]],
+    uint2 gid [[thread_position_in_grid]]) {
+  uint2 sz = uint2(dst.get_width(), dst.get_height());
+  if (gid.x >= sz.x || gid.y >= sz.y) return;
+  constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_edge);
+  float2 uv = (float2(gid) + 0.5f) / float2(sz);
+  float2 t = 1.0f / float2(src.get_width(), src.get_height());
+  float3 a = src.sample(s, uv + t * float2(-2, -2), level(0.0f)).rgb;
+  float3 b = src.sample(s, uv + t * float2(0, -2), level(0.0f)).rgb;
+  float3 cc = src.sample(s, uv + t * float2(2, -2), level(0.0f)).rgb;
+  float3 d = src.sample(s, uv + t * float2(-2, 0), level(0.0f)).rgb;
+  float3 e = src.sample(s, uv, level(0.0f)).rgb;
+  float3 f = src.sample(s, uv + t * float2(2, 0), level(0.0f)).rgb;
+  float3 g = src.sample(s, uv + t * float2(-2, 2), level(0.0f)).rgb;
+  float3 h = src.sample(s, uv + t * float2(0, 2), level(0.0f)).rgb;
+  float3 i = src.sample(s, uv + t * float2(2, 2), level(0.0f)).rgb;
+  float3 j = src.sample(s, uv + t * float2(-1, -1), level(0.0f)).rgb;
+  float3 k = src.sample(s, uv + t * float2(1, -1), level(0.0f)).rgb;
+  float3 l = src.sample(s, uv + t * float2(-1, 1), level(0.0f)).rgb;
+  float3 m = src.sample(s, uv + t * float2(1, 1), level(0.0f)).rgb;
+  float3 g0 = (j + k + l + m) * 0.25f;
+  float3 g1 = (a + b + d + e) * 0.25f;
+  float3 g2 = (b + cc + e + f) * 0.25f;
+  float3 g3 = (d + e + g + h) * 0.25f;
+  float3 g4 = (e + f + h + i) * 0.25f;
+  float3 out;
+  if (karis != 0u) {
+    // The solar disc is thousands of times the sky: cap each group so one tiny bright source cannot wash
+    // the whole frame (a calm, camera-like glare rather than a white-out).
+    constexpr float kCap = 24.0f;
+    g0 *= min(1.0f, kCap / max(rtptLum(g0), 1e-6f)); g1 *= min(1.0f, kCap / max(rtptLum(g1), 1e-6f));
+    g2 *= min(1.0f, kCap / max(rtptLum(g2), 1e-6f)); g3 *= min(1.0f, kCap / max(rtptLum(g3), 1e-6f));
+    g4 *= min(1.0f, kCap / max(rtptLum(g4), 1e-6f));
+    float w0 = 1.0f / (1.0f + rtptLum(g0)), w1 = 1.0f / (1.0f + rtptLum(g1));
+    float w2 = 1.0f / (1.0f + rtptLum(g2)), w3 = 1.0f / (1.0f + rtptLum(g3));
+    float w4 = 1.0f / (1.0f + rtptLum(g4));
+    out = (g0 * w0 * 0.5f + (g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4) * 0.125f) /
+          max(w0 * 0.5f + (w1 + w2 + w3 + w4) * 0.125f, 1e-6f);
+  } else {
+    out = g0 * 0.5f + (g1 + g2 + g3 + g4) * 0.125f;
+  }
+  dst.write(float4(max(out, float3(0.0f)), 1.0f), gid);
+}
+
+// 3x3 tent upsample of the coarser level, added to this level's downsample.
+kernel void wrCineBloomUp(
+    texture2d<float, access::sample> coarse [[texture(0)]],
+    texture2d<float, access::read> fine [[texture(1)]],
+    texture2d<float, access::write> dst [[texture(2)]],
+    uint2 gid [[thread_position_in_grid]]) {
+  uint2 sz = uint2(dst.get_width(), dst.get_height());
+  if (gid.x >= sz.x || gid.y >= sz.y) return;
+  constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_edge);
+  float2 uv = (float2(gid) + 0.5f) / float2(sz);
+  float2 t = 1.0f / float2(coarse.get_width(), coarse.get_height());
+  float3 sum = coarse.sample(s, uv, level(0.0f)).rgb * 4.0f;
+  sum += (coarse.sample(s, uv + float2(t.x, 0), level(0.0f)).rgb + coarse.sample(s, uv - float2(t.x, 0), level(0.0f)).rgb +
+          coarse.sample(s, uv + float2(0, t.y), level(0.0f)).rgb + coarse.sample(s, uv - float2(0, t.y), level(0.0f)).rgb) * 2.0f;
+  sum += coarse.sample(s, uv + t, level(0.0f)).rgb + coarse.sample(s, uv - t, level(0.0f)).rgb +
+         coarse.sample(s, uv + float2(t.x, -t.y), level(0.0f)).rgb + coarse.sample(s, uv + float2(-t.x, t.y), level(0.0f)).rgb;
+  dst.write(float4(fine.read(gid).rgb + sum * (1.0f / 16.0f), 1.0f), gid);
+}
+
+// Display-resolution composite into a post texture (never into the TAA history).
+// mode 1: add sun shafts; mode 2: mix in bloom.
+kernel void wrCineComposite(
+    constant WrUniforms& u [[buffer(0)]],
+    constant WrCine& c [[buffer(1)]],
+    constant uint& mode [[buffer(2)]],
+    texture2d<float, access::read> base [[texture(0)]],
+    texture2d<float, access::sample> extra [[texture(1)]],
+    texture2d<float, access::write> outTex [[texture(2)]],
+    uint2 gid [[thread_position_in_grid]]) {
+  if (gid.x >= u.outSize.x || gid.y >= u.outSize.y) return;
+  constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_edge);
+  float2 uv = (float2(gid) + 0.5f) / float2(u.outSize.xy);
+  float4 b = base.read(gid);
+  float3 rgb = b.rgb;
+  if (mode == 1u) {
+    float shaft = extra.sample(s, uv, level(0.0f)).r;
+    // Shaft radiance: the sun's in-scattered light along the unoccluded screen-space rays.
+    // Sun light scattered toward the eye (Henyey-Greenstein lobe, the fog's g) through an assumed thin optical
+    // depth of 0.012 per unit strength, times how much of the screen-space line to the sun is unblocked.
+    float3 dir = wrCineViewDir(uv, u);
+    float phase = wrHgPhase(dot(dir, u.sun.xyz), c.fog.w);
+    rgb += c.sunE.rgb * (phase * shaft * c.shafts.x * c.shafts.y * 0.012f);
+  } else {
+    float3 bloom = extra.sample(s, uv, level(0.0f)).rgb / max(c.bloom.y, 1.0f);
+    rgb = mix(rgb, bloom, c.bloom.x);
+  }
+  outTex.write(float4(max(rgb, float3(0.0f)), b.a), gid);
 }
