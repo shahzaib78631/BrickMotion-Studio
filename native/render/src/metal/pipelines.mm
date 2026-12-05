@@ -169,6 +169,7 @@ Pipelines makePipelines(Device& device, std::string& error) {
   p.rtptSurfCacheResolve = makeCompute(@"rtptSurfCacheResolve");
   p.rtptDirectPass = makeCompute(@"rtptDirectPass");
   p.rtptSnapGbuffer = makeCompute(@"rtptSnapGbuffer");
+  if (std::getenv("BM_RTPT_CENSUS")) p.rtptReuseCensus = makeCompute(@"rtptReuseCensus");  // foundation test 2
   p.rtptFloorPlateBake = makeCompute(@"rtptFloorPlateBake");
   p.rtptFloorPlateAbsorb = makeCompute(@"rtptFloorPlateAbsorb");
   p.rtptFloorPlateCommit = makeCompute(@"rtptFloorPlateCommit");

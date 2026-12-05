@@ -57,6 +57,9 @@ std::unique_ptr<PathTracer> PathTracer::create(std::string* error) {
 PathTracer::PathTracer(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 PathTracer::~PathTracer() = default;
 
+double gPathLastGpuMs = 0;
+double pathTracerLastGpuMs() { return gPathLastGpuMs; }
+
 PathImage PathTracer::render(PathScene& pathScene, const Camera& camera, const PathOptions& o) {
   PathImage out;
   if (o.width <= 0 || o.height <= 0 || o.samples <= 0) return out;
@@ -87,9 +90,47 @@ PathImage PathTracer::render(PathScene& pathScene, const Camera& camera, const P
   u.seed = simd_make_uint4(static_cast<uint32_t>(o.seed), static_cast<uint32_t>(o.seed >> 32), (hasScene ? 1u : 0u) | (std::getenv("BM_PT_SPLIT") ? (static_cast<uint32_t>(std::atoi(std::getenv("BM_PT_SPLIT"))) & 15u) << 8 : 0u),  // diagnostic split
                            kPathMaxBounces);
 
+  // Foundation test 3 (BM_PT_STORE=<mode>:<cell LDU>[:<cap>[:<cell px>]]): an ideal light store, kept between
+  // renders. Modes: build (cleared first, full paths, at most <cap> samples a record), read, readsky, update (one
+  // record a path, the tail reads the store; past <cap> samples a moving average), clear. <cell px>: cells grow with
+  // distance to about that many pixels at BM_PT_STORE_HREF rows (1200); 0 or absent: one size. BM_PT_STORE_STRIDE=k:
+  // one pixel in k traces (the update's budget).
+  static id<MTLBuffer> store = nil;
+  constexpr size_t kStoreCap = size_t(1) << 23, kSlot = 32;
+  static id<MTLBuffer> hits = nil;
+  if (!hits) hits = [dev newBufferWithLength:16 options:MTLResourceStorageModeShared];
+  std::memset(hits.contents, 0, 16);
+  uint32_t storeMode = 0, storeCap = 0;
+  float storeCell = 0, storePx = 0;
+  bool storeClear = false;
+  if (const char* st = std::getenv("BM_PT_STORE")) {
+    std::vector<std::string> f;
+    for (std::string v = st; ;) {
+      const size_t c = v.find(':');
+      f.push_back(v.substr(0, c));
+      if (c == std::string::npos) break;
+      v = v.substr(c + 1);
+    }
+    const std::string& mode = f[0];
+    storeCell = f.size() > 1 ? std::strtof(f[1].c_str(), nullptr) : 1.0f;
+    storeCap = f.size() > 2 ? static_cast<uint32_t>(std::atoi(f[2].c_str())) : 0u;
+    storePx = f.size() > 3 ? std::strtof(f[3].c_str(), nullptr) : 0.0f;
+    storeMode = mode == "build" ? 1u : mode == "read" ? 2u : mode == "readsky" ? 3u : mode == "update" ? 4u : 0u;
+    storeClear = mode == "clear";
+  }
+  if (!store) store = [dev newBufferWithLength:kStoreCap * kSlot options:MTLResourceStorageModeShared];
+  if (storeMode == 1u || storeClear) std::memset(store.contents, 0, kStoreCap * kSlot);
+  if (storeClear) return out;
+  u.seed.z |= (storeMode << 12) | (std::min(storeCap, 65535u) << 16);
+  if (std::getenv("BM_PT_STORE_DEBUG")) u.seed.z |= 1u << 15;
+  u.floorPlane.w = storeCell;
+  const float href = std::getenv("BM_PT_STORE_HREF") ? std::strtof(std::getenv("BM_PT_STORE_HREF"), nullptr) : 1200.0f;
+  u.up.w = storePx > 0 ? static_cast<float>(storePx * 2.0 * std::tan(camera.fovY / 2) / href) : 0.0f;
+  u.forward.w = std::getenv("BM_PT_STORE_STRIDE") ? std::strtof(std::getenv("BM_PT_STORE_STRIDE"), nullptr) : 1.0f;
+
   // A few samples a dispatch, so no one command runs long; each pixel sums its own samples in order.
   const int perPass = std::max(1, std::min(o.samples, static_cast<int>(kPathRaysPerPass / pixels)));
-  id<MTLCommandBuffer> last = nil;
+  id<MTLCommandBuffer> last = nil, firstCmd = nil;
   for (int first = 0; first < o.samples; first += perPass) {
     u.size = simd_make_uint4(static_cast<uint32_t>(o.width), static_cast<uint32_t>(o.height), static_cast<uint32_t>(std::min(perPass, o.samples - first)), static_cast<uint32_t>(first));
     id<MTLCommandBuffer> commands = [impl_->device->queue commandBuffer];
@@ -112,12 +153,30 @@ PathImage PathTracer::render(PathScene& pathScene, const Camera& camera, const P
     [enc setBuffer:albedo offset:0 atIndex:7];
     [enc setBuffer:normal offset:0 atIndex:8];
     [enc setBuffer:sky offset:0 atIndex:9];
+    [enc setBuffer:store offset:0 atIndex:10];
+    [enc setBuffer:hits offset:0 atIndex:11];
     [enc dispatchThreads:MTLSizeMake(static_cast<NSUInteger>(o.width), static_cast<NSUInteger>(o.height), 1) threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
     [enc endEncoding];
     [commands commit];
+    if (!firstCmd) firstCmd = commands;
     last = commands;
   }
   [last waitUntilCompleted];
+  gPathLastGpuMs = (last.GPUEndTime - firstCmd.GPUStartTime) * 1000.0;
+  if (storeMode >= 2u && !std::getenv("BM_PT_STORE_QUIET")) {
+    const auto* hc = static_cast<const uint32_t*>(hits.contents);
+    std::fprintf(stderr, "[store] %s %.2f LDU: %u answered, %u missed (%.2f%% traced on)\n", storeMode == 4u ? "update" : "read", storeCell, hc[0], hc[1],
+                 100.0 * hc[1] / std::max(1u, hc[0] + hc[1]));
+  }
+  if (storeMode == 1u || (storeMode == 4u && std::getenv("BM_PT_STORE_STATS"))) {
+    const auto* w = static_cast<const uint32_t*>(store.contents);
+    size_t used = 0;
+    double samples = 0;
+    for (size_t i = 0; i < kStoreCap; i++)
+      if (w[i * 8]) used++, samples += reinterpret_cast<const float*>(w)[i * 8 + 1];
+    std::fprintf(stderr, "[store] cell %.2f LDU: %zu records (%.1f MB at 32 B, %.1f%% of capacity), %.0f samples each on average\n",
+                 storeCell, used, used * 32.0 / 1048576.0, 100.0 * used / kStoreCap, samples / std::max<size_t>(used, 1));
+  }
 
   out.width = o.width, out.height = o.height;
   out.beauty.resize(pixels * 3), out.albedo.resize(pixels * 3), out.normal.resize(pixels * 3);

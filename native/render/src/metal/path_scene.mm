@@ -387,6 +387,59 @@ void PathScene::Impl::prepareInto(const Scene& scene, MeshLibrary& meshes, id<MT
       ccgeAudit(scene, all, traced, meshes);
     }
   }
+  if (std::getenv("BM_STORE_CENSUS")) {
+    // Foundation test 3: how many light-store records the whole model needs (every surface, seen or not): the
+    // distinct (piece, cell, normal bin) keys of points spaced at a quarter cell over every triangle.
+    static bool counted = false;
+    if (!counted) {
+      counted = true;
+      double area = 0;
+      for (const float cell : {0.5f, 1.0f, 2.0f, 4.0f}) {
+        std::vector<uint64_t> keys;
+        size_t distinct = 0;
+        const float step = cell * 0.5f;
+        for (size_t i = 0; i < traced.size(); i++) {
+          keys.clear();
+          const auto rm = pathMesh(meshes, all.parts[traced[i].mesh]);
+          if (!rm) continue;
+          const float* m = traced[i].model;
+          auto xf = [&](float x, float y, float z, float w, float* o) {
+            for (int r = 0; r < 3; r++) o[r] = m[r * 4] * x + m[r * 4 + 1] * y + m[r * 4 + 2] * z + m[r * 4 + 3] * w;
+          };
+          for (size_t t = 0; t + 2 < rm->indices.size(); t += 3) {
+            float a[3], b[3], c[3];
+            const auto& va = rm->vertices[rm->indices[t]];
+            const auto& vb = rm->vertices[rm->indices[t + 1]];
+            const auto& vc = rm->vertices[rm->indices[t + 2]];
+            xf(va.px, va.py, va.pz, 1, a), xf(vb.px, vb.py, vb.pz, 1, b), xf(vc.px, vc.py, vc.pz, 1, c);
+            float e1[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, e2[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+            float nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz = e1[0] * e2[1] - e1[1] * e2[0];
+            const float len = std::sqrt(nx * nx + ny * ny + nz * nz);
+            if (len <= 0) continue;
+            if (cell == 0.5f) area += 0.5 * len;
+            nx /= len, ny /= len, nz /= len;
+            const int nb = std::clamp(int(std::lround(nx * 1.5f)) + 2, 0, 4) * 25 + std::clamp(int(std::lround(ny * 1.5f)) + 2, 0, 4) * 5 +
+                           std::clamp(int(std::lround(nz * 1.5f)) + 2, 0, 4);
+            const float l1 = std::sqrt(e1[0] * e1[0] + e1[1] * e1[1] + e1[2] * e1[2]), l2 = std::sqrt(e2[0] * e2[0] + e2[1] * e2[1] + e2[2] * e2[2]);
+            const int n1 = std::max(1, int(std::ceil(l1 / step))), n2 = std::max(1, int(std::ceil(l2 / step)));
+            for (int ii = 0; ii <= n1; ii++)
+              for (int jj = 0; jj <= n2; jj++) {
+                const float s1 = float(ii) / n1, s2 = float(jj) / n2;
+                if (s1 + s2 > 1.0f) continue;
+                const float px = a[0] + e1[0] * s1 + e2[0] * s2, py = a[1] + e1[1] * s1 + e2[1] * s2, pz = a[2] + e1[2] * s1 + e2[2] * s2;
+                const uint64_t cx = uint64_t(int64_t(std::floor(px / cell)) & 0xFFFF), cy = uint64_t(int64_t(std::floor(py / cell)) & 0xFFFF),
+                               cz = uint64_t(int64_t(std::floor(pz / cell)) & 0xFFFF);
+                keys.push_back((uint64_t(nb) << 48) ^ (cx << 32) ^ (cy << 16) ^ cz);
+              }
+          }
+          std::sort(keys.begin(), keys.end());
+          distinct += size_t(std::unique(keys.begin(), keys.end()) - keys.begin());
+        }
+        std::fprintf(stderr, "[store-census] %zu instances, surface %.0f LDU^2; cell %.1f LDU: %zu records (%.0f MB at 16 B, %.0f MB at 32 B)\n",
+                     traced.size(), area, cell, distinct, distinct * 16.0 / 1048576.0, distinct * 32.0 / 1048576.0);
+      }
+    }
+  }
   origin = scene.origin;
   floorY = static_cast<float>((scene.bounds.empty() ? 0.0 : scene.bounds.max.y - scene.origin.y) + kFloorLift);
 

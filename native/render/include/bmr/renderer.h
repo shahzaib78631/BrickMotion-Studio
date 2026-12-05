@@ -52,6 +52,12 @@ struct FrameOptions {
   /// Modern Real-Time Path Tracing (ReSTIR DI + SHaRC World-Space Radiance Cache + Dual-Lobe Glossy RT
   /// + Ray-Traced Floor Shadow Catcher + Multi-Bounce Glass + Demodulated SVGF + Halton TAA/Progressive).
   bool realtimePathTrace = false;
+  /// RTPT-OL: while the camera orbits a still model with fixed lights, a settled brick pixel reuses the
+  /// previous frame's diffuse GI when its reprojected history is validated (same piece, plane and
+  /// normal within 0.995, full bilinear weight, >= 8 samples) instead of tracing its quarter-res GI ray.
+  /// Measured within FLIP noise of off over a 96-degree orbit and a hold; about 0.2 ms faster on
+  /// Nutcracker and glass. (The patch's direct-visibility lock was dropped: it drifted dark.)
+  bool orbitHistoryLock = false;
   bool exportOneSpp = false;  ///< native-resolution Instant-1SPP offline movie export mode
   /// With exportOneSpp: trace every output pixel. Otherwise a frame over 2.2M px (above 1080x1920) traces at about
   /// half size and the TAA upscales it, which is faster (about half the time at 4K) but a little softer.

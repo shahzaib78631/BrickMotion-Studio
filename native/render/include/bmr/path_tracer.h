@@ -52,4 +52,7 @@ class PathTracer {
 /// rounded; alpha 255. Never throws.
 Image toImage(const PathImage& image);
 
+/// GPU time of the last PathTracer::render, first command start to last end (diagnostic).
+double pathTracerLastGpuMs();
+
 }  // namespace bmr

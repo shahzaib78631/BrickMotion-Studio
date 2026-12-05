@@ -678,12 +678,15 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   // BM_RTPT_GIFULL: one GI ray per pixel, no upsample (opt-in). Closer to PT1024 on dense models (the quarter pass
   // loses stud-scale bounce light at 540p) but 4x the GI rays and noisier per pixel: rejected as the default.
   const bool giFull = std::getenv("BM_RTPT_GIFULL") != nullptr;
+  const char* orbitLockEnv = std::getenv("BM_RTPT_ORBITLOCK");
+  const bool orbitLock = options.orbitHistoryLock || (orbitLockEnv && std::atoi(orbitLockEnv) != 0);
   const uint32_t modeBits = (options.clay ? 1u : 0u) | (instantOneSpp ? 2u : 0u) | (giChecker ? 4u : 0u) |
                             (camStill ? 8u : 0u) | (fullDynamic ? 16u : 0u) | (msaaActive ? 32u : 0u) |
                             (useScreenFloor ? 64u : 0u) | (lightsRotated ? 128u : 0u) | (nativeExport ? 256u : 0u) |
                             (std::getenv("BM_RTPT_SPLIT") ? (static_cast<uint32_t>(std::atoi(std::getenv("BM_RTPT_SPLIT"))) & 15u) << 9 : 0u) |
                             (std::getenv("BM_RTPT_NOCACHE") ? 8192u : 0u) | (std::getenv("BM_RTPT_BIGEPS") ? 16384u : 0u) | (std::getenv("BM_RTPT_NOSNAP") ? 32768u : 0u) |  // diagnostic
-                            (giFull ? 65536u : 0u) | (std::getenv("BM_RTPT_NOGLOSSB") ? 131072u : 0u) | (std::getenv("BM_RTPT_NOSPECHIST") ? 262144u : 0u);  // diagnostic
+                            (giFull ? 65536u : 0u) | (std::getenv("BM_RTPT_NOGLOSSB") ? 131072u : 0u) | (std::getenv("BM_RTPT_NOSPECHIST") ? 262144u : 0u) |  // diagnostic
+                            (orbitLock ? 1048576u : 0u);  // RTPT-OL: orbit GI lock
   ru.params = simd_make_uint4(maxSamples, 1u, (geoMoved && rtptHasHistory && rtptHasPrevPose && prevPoseBuf != nil) ? 1u : 0u, pieceCount);
   ru.outSize = simd_make_uint4(static_cast<uint32_t>(width), static_cast<uint32_t>(height), taauActive ? 1u : 0u, modeBits);
   ru.movedMin = hasMovedBox ? rtptF4(movedBox.min, 1.0) : simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -1048,6 +1051,8 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
                          100.0 * double(totals[2]) / std::max(1.0, double(totals[16])), longest.load());
             std::fprintf(stderr, "[glass-stats] chains 0-4 %.0f | 5-8 %.0f | 9-12 %.0f | 13-16 %.0f | 17-24 %.0f | 25-32 %.0f | 33-48 %.0f | 49+ %.0f\n",
                          totals[20] / f, totals[21] / f, totals[22] / f, totals[23] / f, totals[24] / f, totals[25] / f, totals[26] / f, totals[27] / f);
+            std::fprintf(stderr, "[glass-stats] steps main %.0f | queued reflections %.0f | after bounce %.0f | samples out of steps %.0f\n",
+                         totals[28] / f, totals[29] / f, totals[30] / f, totals[31] / f);
           }
         }];
       }
@@ -1116,6 +1121,54 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     [ce setTexture:rtptNorm[cur] atIndex:1];
     [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
     if (profile) { [ce endEncoding]; submitStage("2b_snap"); ce = [commands computeCommandEncoder]; }
+    if (pipelines.rtptReuseCensus) {
+      // Foundation test 2 (BM_RTPT_CENSUS=1): reuse census, instrumentation only.
+      static id<MTLTexture> vis[2];
+      static id<MTLBuffer> bufs[4];
+      static simd_float4 prevCam[5] = {};
+      static std::atomic<uint64_t>* totals = new std::atomic<uint64_t>[17]();
+      if (!vis[0] || vis[0].width != NSUInteger(traceW) || vis[0].height != NSUInteger(traceH)) {
+        MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR32Uint width:traceW height:traceH mipmapped:NO];
+        d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+        d.storageMode = MTLStorageModePrivate;
+        vis[0] = [device->device newTextureWithDescriptor:d];
+        vis[1] = [device->device newTextureWithDescriptor:d];
+      }
+      const int slot = static_cast<int>(rtptFrameIdx & 3u);
+      if (!bufs[slot]) {
+        bufs[slot] = [device->device newBufferWithLength:16 * sizeof(uint32_t) options:MTLResourceStorageModeShared];
+        std::memset(bufs[slot].contents, 0, 16 * sizeof(uint32_t));
+      }
+      id<MTLBuffer> cb = bufs[slot];
+      [ce setComputePipelineState:pipelines.rtptReuseCensus];
+      [ce setBytes:&ru length:sizeof(ru) atIndex:0];
+      bindScene(ce);
+      [ce setBytes:prevCam length:sizeof(prevCam) atIndex:5];
+      [ce setBuffer:cb offset:0 atIndex:6];
+      [ce setTexture:rtptPosId[cur] atIndex:0];
+      [ce setTexture:rtptPosId[1 - cur] atIndex:1];
+      [ce setTexture:rtptNorm[cur] atIndex:2];
+      [ce setTexture:rtptNorm[1 - cur] atIndex:3];
+      [ce setTexture:rtptMotion atIndex:4];
+      [ce setTexture:rtptMat atIndex:5];
+      [ce setTexture:vis[1 - cur] atIndex:6];
+      [ce setTexture:vis[cur] atIndex:7];
+      [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
+      prevCam[0] = simd_make_float4(ru.eye.x, ru.eye.y, ru.eye.z, 0);
+      for (int i = 0; i < 4; i++) prevCam[1 + i] = ru.lights[i];
+      [commands addCompletedHandler:^(id<MTLCommandBuffer>) {
+        auto* c = static_cast<uint32_t*>(cb.contents);
+        for (int i = 0; i < 16; i++) totals[i] += c[i];
+        std::memset(c, 0, 16 * sizeof(uint32_t));
+        const uint64_t frames = ++totals[16];
+        if (frames % 30 == 0) {
+          std::fprintf(stderr, "[census] frame %llu", (unsigned long long)frames);
+          for (int i = 0; i < 16; i++) std::fprintf(stderr, " %llu", (unsigned long long)totals[i].load());
+          std::fprintf(stderr, "\n");
+          for (int i = 0; i < 16; i++) totals[i] = 0;
+        }
+      }];
+    }
     if (glassOverlap && rtptGlassConfig().overlap == 2) launchGlass(ce);
 
     // Pass 3: Exact Analytical Adaptive Control-Variate Direct Lighting + 8x8 Material Tile Classification
@@ -1426,6 +1479,8 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       [ce setTexture:rtptPosId[prev] atIndex:4];
       [ce setTexture:rtptHLen[prev] atIndex:5];
       [ce setTexture:rtptDiffHist[prev] atIndex:6];
+      [ce setTexture:rtptMotion atIndex:7];
+      [ce setTexture:rtptNorm[prev] atIndex:8];
       if (rtptCoreConfig().gi && !giFull) {
         [ce setBuffer:rtptOpaqueTiles offset:0 atIndex:8];
         [ce setBuffer:rtptTileIndirect offset:0 atIndex:9];
@@ -1453,6 +1508,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       [ce setTexture:rtptSpecRaw atIndex:4];
       [ce dispatchThreadgroupsWithIndirectBuffer:rtptTileIndirect indirectBufferOffset:16 threadsPerThreadgroup:tg];
     }
+    if (profile) { [ce endEncoding]; submitStage("4b2a_up_gi"); ce = [commands computeCommandEncoder]; }
 
     // BM_RTPT_GLASS_CONCURRENT=1: glass (4c) and spec (4b-2b) in one concurrent encoder with no barrier between them,
     // glass first so its long chains start early. They write different pixels of rtptSpecRaw (glass kinds 2/4, spec
@@ -1483,7 +1539,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       [ce setTexture:rtptHLen[prev] atIndex:5];
       [ce dispatchThreadgroupsWithIndirectBuffer:rtptTileIndirect indirectBufferOffset:48 threadsPerThreadgroup:tg];
     }
-    if (profile) { [ce endEncoding]; submitStage("4b2_up_spec"); ce = [commands computeCommandEncoder]; }
+    if (profile) { [ce endEncoding]; submitStage("4b2b_spec"); ce = [commands computeCommandEncoder]; }
 
     // Pass 4c: Indirect Tile-Compacted Dielectric Glass RT (dispatches ONLY on tiles containing glass!)
     // With BM_RTPT_GLASS_OVERLAP=1 it was already encoded on the glass queue after pass 3; wait for it here.

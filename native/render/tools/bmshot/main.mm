@@ -348,6 +348,12 @@ int main(int argc, char** argv) {
     const double aspect = double(width) / height;
     bmr::OrbitCamera orbit;
     if (!bmtools::shotCamera(shot, renderer->scene().bounds, nullptr, orbit)) return usage();
+    if (std::getenv("BMSHOT_PRINTCAM")) {  // diagnostic: the fitted camera and the scene bounds
+      const bm::Vec3 e = orbit.eye();
+      const auto& b = renderer->scene().bounds;
+      std::printf("eye %.1f,%.1f,%.1f target %.1f,%.1f,%.1f bounds %.1f,%.1f,%.1f .. %.1f,%.1f,%.1f\n", e.x, e.y, e.z, orbit.target.x, orbit.target.y, orbit.target.z,
+                  b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z);
+    }
     // At a frame of the build with no camera given, the director's camera.
     auto cameraAt = [&](int f) {
       bmr::Camera c = shot.directorFilms() ? bmtools::toCamera(film::cameraAt(planned->track, f), aspect, renderer->scene().bounds) : orbit.camera(aspect, renderer->scene().bounds);

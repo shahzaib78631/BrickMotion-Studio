@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -39,9 +40,27 @@ struct RtptGlassConfig {
   unsigned overlap = 0;
   bool floorCap = false;  // rtpt_floor_cap.patch: glass-loop queries capped at the floor (BM_RTPT_GLASS_FLOORCAP=1)
   unsigned x2 = 0;
+  // Foundation test 1: behind-glass opaque hits read the cache. 1 = no exact-still warming branch; 2 = also no 8%
+  // refresh, and any cell with data counts as warm (BM_RTPT_GLASS_CACHEONLY=1|2).
+  unsigned cacheOnly = 0;
+  // Step-cap test: glass-loop step budget (BM_RTPT_GLASS_MAXSTEPS=1..63; 0 = the kernel's own 28 still / 24 live).
+  unsigned maxSteps = 0;
+  // Queued-reflection tests: queue slots (BM_RTPT_GLASS_PENDSLOTS=0..3, default 3) and a step budget per queued
+  // reflection (BM_RTPT_GLASS_PENDSTEPS=1..15, 0 = none).
+  unsigned pendSlots = 3, pendSteps = 0;
+  // Live fallback past the queue (first 4 frames: faint reflections dropped or guessed): BM_RTPT_GLASS_LIVEFB=0 picks by
+  // Fresnel instead, as at rest.
+  bool liveFallback = true;
+  // Queued reflections at rest: 1 exact with the exterior cache, 2 as a Fresnel-picked reflection (BM_RTPT_GLASS_PENDEXACT).
+  unsigned pendExact = 0;
+  // Low-throughput cut by roulette (BM_RTPT_GLASS_RR=1; 2 = queued reflections cut relative to their start).
+  unsigned rr = 0;
+  // One queue slot after N still frames (BM_RTPT_GLASS_STILLSLOTS=N, 0 = off). On at 32 since 2026-12-05: moving and the
+  // first 32 still frames unchanged; settled glass FLIP vs PT1024 0.062 -> 0.045 (glass scene), truck at rest -2.7 ms.
+  unsigned stillSlots = 32;
   unsigned mask() const {
     return (pack ? 16u : 0u) | (defer ? 32u : 0u) | (pack && group == 64 ? 64u : 0u) | (stats ? 128u : 0u) | (x2 << 8) |
-           (skip ? 1024u : 0u) | (overlap << 11) | (floorCap ? 8192u : 0u);
+           (skip ? 1024u : 0u) | (overlap << 11) | (floorCap ? 8192u : 0u) | (cacheOnly << 14) | (maxSteps << 16) | ((3u - pendSlots) << 22) | (pendSteps << 24) | (liveFallback ? 0u : (1u << 28)) | (pendExact << 29);  // rr is not in the record (no free bits)
   }
 };
 inline const RtptGlassConfig& rtptGlassConfig() {
@@ -62,6 +81,22 @@ inline const RtptGlassConfig& rtptGlassConfig() {
     c.overlap = (o && (o[0] == '1' || o[0] == '2') && !o[1]) ? unsigned(o[0] - '0') : 0u;
     const char* x = std::getenv("BM_RTPT_GLASS_X2");
     c.x2 = (x && (x[0] == '1' || x[0] == '2') && !x[1]) ? unsigned(x[0] - '0') : 0u;
+    const char* co = std::getenv("BM_RTPT_GLASS_CACHEONLY");
+    c.cacheOnly = (co && (co[0] == '1' || co[0] == '2') && !co[1]) ? unsigned(co[0] - '0') : 0u;
+    const char* ms = std::getenv("BM_RTPT_GLASS_MAXSTEPS");
+    c.maxSteps = ms ? std::min(63u, unsigned(std::max(0, std::atoi(ms)))) : 0u;
+    const char* ps = std::getenv("BM_RTPT_GLASS_PENDSLOTS");
+    c.pendSlots = ps ? std::min(3u, unsigned(std::max(0, std::atoi(ps)))) : 3u;
+    const char* pst = std::getenv("BM_RTPT_GLASS_PENDSTEPS");
+    c.pendSteps = pst ? std::min(15u, unsigned(std::max(0, std::atoi(pst)))) : 0u;
+    const char* lf = std::getenv("BM_RTPT_GLASS_LIVEFB");
+    c.liveFallback = !(lf && lf[0] == '0');
+    const char* pe = std::getenv("BM_RTPT_GLASS_PENDEXACT");
+    c.pendExact = (pe && (pe[0] == '1' || pe[0] == '2') && !pe[1]) ? unsigned(pe[0] - '0') : 0u;
+    const char* rr = std::getenv("BM_RTPT_GLASS_RR");
+    c.rr = (rr && (rr[0] == '1' || rr[0] == '2') && !rr[1]) ? unsigned(rr[0] - '0') : 0u;
+    const char* ss = std::getenv("BM_RTPT_GLASS_STILLSLOTS");
+    c.stillSlots = ss ? std::min(4096u, unsigned(std::max(0, std::atoi(ss)))) : 32u;
     return c;
   }();
   return cfg;
@@ -77,6 +112,17 @@ inline std::string rtptCoreShaderPrefix() {
          "#define BM_RTPT_GLASS_STATS " + (rtptGlassConfig().stats ? "1\n" : "0\n") +
          "#define BM_RTPT_GLASS_X2 " + std::to_string(rtptGlassConfig().x2) + "\n" +
          "#define BM_RTPT_GLASS_FLOORCAP " + (rtptGlassConfig().floorCap ? "1\n" : "0\n") +
+         "#define BM_RTPT_GLASS_CACHEONLY " + std::to_string(rtptGlassConfig().cacheOnly) + "\n" +
+         "#define BM_RTPT_GLASS_MAXSTEPS " + std::to_string(rtptGlassConfig().maxSteps) + "\n" +
+         "#define BM_RTPT_GLASS_PENDSLOTS " + std::to_string(rtptGlassConfig().pendSlots) + "\n" +
+         "#define BM_RTPT_GLASS_PENDSTEPS " + std::to_string(rtptGlassConfig().pendSteps) + "\n" +
+         "#define BM_RTPT_GLASS_STILLSLOTS " + std::to_string(rtptGlassConfig().stillSlots) + "\n" +
+         "#define BM_RTPT_GLASS_RR " + std::to_string(rtptGlassConfig().rr) + "\n" +
+         "#define BM_RTPT_GLASS_PENDEXACT " + std::to_string(rtptGlassConfig().pendExact) + "\n" +
+         "#define BM_RTPT_GLASS_LIVEFB " + (rtptGlassConfig().liveFallback ? "1\n" : "0\n") +
+         "#define BM_RTPT_SPEC_HITKEEP " + std::to_string(std::getenv("BM_RTPT_SPEC_HITKEEP") ? std::atoi(std::getenv("BM_RTPT_SPEC_HITKEEP")) : 100) + "\n" +  // test: % of spec hits that trace their gloss
+         "#define BM_RTPT_SPEC_HITGLOSS " + std::to_string(std::getenv("BM_RTPT_SPEC_HITGLOSS") ? std::atoi(std::getenv("BM_RTPT_SPEC_HITGLOSS")) : -1) + "\n" +  // test: gloss at the spec hit below roughness r/100
+         "#define BM_RTPT_RSPEC " + std::to_string(std::getenv("BM_RTPT_RSPEC") ? std::atoi(std::getenv("BM_RTPT_RSPEC")) : 0) + "\n" +  // test: rough gloss estimate variant (0 traced)
          "#define BM_RTPT_GLASS_FULLGRID " + (rtptGlassConfig().overlap == 2 && !rtptGlassConfig().pack ? "1\n" : "0\n");
 }
 } // namespace bmr

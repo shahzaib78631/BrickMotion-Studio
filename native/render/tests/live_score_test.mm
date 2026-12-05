@@ -165,7 +165,16 @@ TEST_CASE("Live viewport modes against the path-trace reference", "[.][gpu][live
     const std::string split = (splitEnv ? std::string("_split") + splitEnv : std::string()) + (std::getenv("BM_RTPT_NOCACHE") ? "_nocache" : "") +
                               (std::getenv("BM_LIVE_FULLDETAIL") ? "_full" : "") + (std::getenv("BM_RTPT_NOBOX") ? "_nobox" : "") + (std::getenv("BM_RTPT_BIGEPS") ? "_bigeps" : "") +
                               (std::getenv("BM_LIVE_1080") ? "_1080" : "") + (std::getenv("BM_LIVE_LOGOS") ? "_logos" : "") +
-                              (std::getenv("BM_RTPT_GIFULL") ? "_gifull" : "");
+                              (std::getenv("BM_RTPT_GIFULL") ? "_gifull" : "") +
+                            (std::getenv("BM_RTPT_GLASS_CACHEONLY") ? std::string("_co") + std::getenv("BM_RTPT_GLASS_CACHEONLY") : std::string()) +
+                            (std::getenv("BM_RTPT_GLASS_MAXSTEPS") ? std::string("_ms") + std::getenv("BM_RTPT_GLASS_MAXSTEPS") : std::string()) +
+                            (std::getenv("BM_RTPT_GLASS_PENDSLOTS") ? std::string("_pq") + std::getenv("BM_RTPT_GLASS_PENDSLOTS") : std::string()) +
+                            (std::getenv("BM_RTPT_GLASS_PENDSTEPS") ? std::string("_pst") + std::getenv("BM_RTPT_GLASS_PENDSTEPS") : std::string()) +
+                            (std::getenv("BM_RTPT_GLASS_PENDEXACT") ? std::string("_pe") + std::getenv("BM_RTPT_GLASS_PENDEXACT") : std::string()) +
+                            (std::getenv("BM_RTPT_GLASS_RR") ? std::string("_rr") + std::getenv("BM_RTPT_GLASS_RR") : std::string()) +
+                            (std::getenv("BM_RTPT_GLASS_STILLSLOTS") ? std::string("_ss") + std::getenv("BM_RTPT_GLASS_STILLSLOTS") : std::string()) +
+                            (std::getenv("BM_LIVE_MOTION") ? std::string("_mv") : std::string()) +
+                            (std::getenv("BM_LIVE_RUNTAG") ? std::string("_") + std::getenv("BM_LIVE_RUNTAG") : std::string());
     if (splitEnv) setenv("BM_PT_SPLIT", splitEnv, 1), setenv("BM_RTPT_SPLIT", splitEnv, 1);
     const std::string tag = (calibLike ? "az" + (parts.size() > 1 ? parts[1] : std::string("0")) : seated ? "seated" : (name == "truck" && parts.size() > 1) ? parts[1] : "main") +
                             (noLights ? std::string("_nolights") : std::string()) + split;
@@ -173,6 +182,15 @@ TEST_CASE("Live viewport modes against the path-trace reference", "[.][gpu][live
                                   : OrbitCamera::fitted(renderer->scene().bounds, 0.6, aspect, 0.55, 0.48);
     if (name == "truck") orbit.distance *= (parts.size() > 1 && parts[1] == "close") ? 0.12 : 0.3;
     if (name == "truck" && parts.size() > 1 && parts[1] == "side") orbit.distance *= 0.1, orbit.elevation = 0.12;  // low, studs side-on  // the app's close view of the black plates
+    if (name == "truck" && parts.size() > 1 && parts[1] == "wheel") {  // the trailer's rear wheels side-on (hub holes)
+      const bm::Vec3 eye{-1500, -350, 378}, target{-320, -120, 378};
+      const bm::Vec3 d = eye - target;
+      orbit.target = target;
+      orbit.distance = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+      orbit.elevation = std::asin(-d.y / orbit.distance);
+      orbit.azimuth = std::atan2(-d.x, -d.z);
+      orbit.fovY = 40.0 / 57.29578;
+    }
     if (name == "truck" && parts.size() > 1 && parts[1] == "cockpit") {  // the helicopter's windshield over its black hood
       const bm::Vec3 eye{-10, -300, 350}, target{-290, -245, 470};
       const bm::Vec3 d = eye - target;
@@ -203,6 +221,202 @@ TEST_CASE("Live viewport modes against the path-trace reference", "[.][gpu][live
       plain.edges = plain.shadows = plain.ambientOcclusion = plain.floor = false;
       renderer->draw(cam, plain);
       writePng(renderer->readback(), dir / "mask.png");
+    }
+
+    if (const char* olEnv = std::getenv("BM_LIVE_OL")) {
+      // RTPT-OL check: settle 64 frames, orbit BM_LIVE_OL degrees a frame with the orbit GI lock off / on, saving the frame
+      // at each BM_LIVE_OL_FRAMES checkpoint, then the converged reference, its noise floor and the mask there.
+      const double deg = std::atof(olEnv);
+      const bool follow = std::getenv("BM_LIVE_OL_FOLLOW") != nullptr;
+      const char* fl = std::getenv("BM_LIVE_OL_FRAMES");
+      std::vector<int> checks;
+      for (const std::string& f : splitList(fl ? fl : "8,32,96", ',')) checks.push_back(std::atoi(f.c_str()));
+      FrameOptions plainO;
+      plainO.mapTrianglesPerFrame = 0;
+      FrameOptions o = plainO;
+      o.realtimePathTrace = true, o.pathMaxSamples = 256, o.lightsFollowCamera = follow;
+      const std::string root = std::string("ol_") + olEnv + (follow ? "_follow" : "");
+      // Variants: off, off2 (timing noise), on. BM_LIVE_OL_HOLD: hold the last pose that many frames and save store_ol_<v>_hold.
+      const char* varEnv = std::getenv("BM_LIVE_OL_VARIANTS");
+      const int hold = std::getenv("BM_LIVE_OL_HOLD") ? std::atoi(std::getenv("BM_LIVE_OL_HOLD")) : 0;
+      for (const std::string& var : splitList(varEnv ? varEnv : "off,off2,on", ',')) {
+        const char* v = var.c_str();
+        if (var.rfind("off", 0) == 0) unsetenv("BM_RTPT_ORBITLOCK"); else setenv("BM_RTPT_ORBITLOCK", "1", 1);
+        renderer->draw(cam, plainO);
+        for (int i = 0; i < 64; i++) renderer->draw(cam, o);
+        OrbitCamera t = orbit;
+        std::vector<double> ms;
+        int done = 0;
+        for (int check : checks) {
+          for (; done < check; done++) {
+            t.azimuth += deg * M_PI / 180.0;
+            const FrameStats s = renderer->draw(t.camera(aspect, renderer->scene().bounds), o);
+            ms.push_back(s.gpuMs > 0 ? s.gpuMs : renderer->lastGpuMs());
+          }
+          const fs::path sub = dir / (root + "_t" + std::to_string(check));
+          fs::create_directories(sub);
+          writePng(renderer->readback(), sub / ("store_ol_" + var + ".png"));
+        }
+        if (hold > 0) {
+          const Camera hc = t.camera(aspect, renderer->scene().bounds);
+          for (int i = 0; i < hold; i++) renderer->draw(hc, o);
+          writePng(renderer->readback(), dir / (root + "_t" + std::to_string(checks.back())) / ("store_ol_" + var + "_hold.png"));
+        }
+        std::vector<double> sorted = ms;
+        std::sort(sorted.begin(), sorted.end());
+        double mean = 0;
+        for (double m : ms) mean += m;
+        std::printf("[ol] %s %s %s: orbit %zu frames, GPU ms mean %.2f p50 %.2f (frames 9+: ", name.c_str(), root.c_str(), v, ms.size(), mean / ms.size(), sorted[sorted.size() / 2]);
+        double late = 0;
+        for (size_t i = 8; i < ms.size(); i++) late += ms[i];
+        std::printf("%.2f)\n", late / std::max<size_t>(1, ms.size() - 8));
+        std::fflush(stdout);
+      }
+      unsetenv("BM_RTPT_ORBITLOCK");
+      OrbitCamera t = orbit;
+      int done = 0;
+      PathOptions po;
+      po.width = w, po.height = h, po.lights = !noLights, po.lightsFollowCamera = follow;
+      for (int check : checks) {
+        for (; done < check; done++) t.azimuth += deg * M_PI / 180.0;
+        const Camera c = t.camera(aspect, renderer->scene().bounds);
+        const fs::path sub = dir / (root + "_t" + std::to_string(check));
+        po.samples = 1024, po.seed = 0xA11CE;
+        REQUIRE(savePath(tracer->render(*pathScene, c, po), sub / "pt1024"));
+        po.seed = 0xB0B;
+        REQUIRE(savePath(tracer->render(*pathScene, c, po), sub / "store_pt1024b"));
+        po.samples = 64, po.seed = 0x5EED64;
+        REQUIRE(savePath(tracer->render(*pathScene, c, po), sub / "pt64"));
+        renderer->draw(c, plainO);
+        FrameOptions plain;
+        plain.edges = plain.shadows = plain.ambientOcclusion = plain.floor = false;
+        renderer->draw(c, plain);
+        writePng(renderer->readback(), sub / "mask.png");
+        std::printf("[ol] %s refs t%d done\n", name.c_str(), check);
+        std::fflush(stdout);
+      }
+      continue;
+    }
+    if (const char* exp = std::getenv("BM_LIVE_STORE_EXP")) {
+      // Foundation test 3b (live store): production cells (BM_LIVE_STORE_BASE LDU near, about BM_LIVE_STORE_PX pixels at
+      // 1200 rows far). q1: least samples a record that keeps quality (BM_LIVE_STORE_CAPS); q2: cold start of the live
+      // update (BM_LIVE_STORE_CAP, BM_LIVE_STORE_STRIDE, BM_LIVE_STORE_FRAMES checkpoints); q3: lag while the camera and
+      // its lights turn BM_LIVE_STORE_DEG degrees a frame, scored against a converged reference at the same pose.
+      const std::string e = exp, base = std::getenv("BM_LIVE_STORE_BASE") ? std::getenv("BM_LIVE_STORE_BASE") : "1",
+                        px = std::getenv("BM_LIVE_STORE_PX") ? std::getenv("BM_LIVE_STORE_PX") : "2";
+      auto storeEnv = [&](const std::string& mode, const std::string& cap) {
+        setenv("BM_PT_STORE", (mode + ":" + base + ":" + cap + ":" + px).c_str(), 1);
+      };
+      auto secs = [](auto t0) { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
+      PathOptions po;
+      po.width = w, po.height = h, po.lights = !noLights;
+      if (e == "q1") {
+        unsetenv("BM_PT_STORE");
+        po.samples = 1024, po.seed = 0xB0B;
+        if (!fs::exists(dir / "store_pt1024b.png")) REQUIRE(savePath(tracer->render(*pathScene, cam, po), dir / "store_pt1024b"));
+        const char* caps = std::getenv("BM_LIVE_STORE_CAPS");
+        for (const std::string& cap : splitList(caps ? caps : "0,8,16,32,64,128,256", ',')) {
+          storeEnv("build", cap);
+          po.samples = std::getenv("BM_LIVE_STORE_SPP") ? std::atoi(std::getenv("BM_LIVE_STORE_SPP")) : 2048, po.seed = 0xC0FFEE;
+          tracer->render(*pathScene, cam, po);
+          storeEnv("read", cap);
+          po.samples = 1024, po.seed = 0xB0B;
+          REQUIRE(savePath(tracer->render(*pathScene, cam, po), dir / ("store_q1_cap" + cap)));
+          std::printf("[store] q1 %s cap %s done\n", name.c_str(), cap.c_str());
+          std::fflush(stdout);
+        }
+      } else if (e == "q2" || e == "q3") {
+        const std::string cap = std::getenv("BM_LIVE_STORE_CAP") ? std::getenv("BM_LIVE_STORE_CAP") : "32";
+        const char* stride = std::getenv("BM_LIVE_STORE_STRIDE");
+        const double deg = std::getenv("BM_LIVE_STORE_DEG") ? std::atof(std::getenv("BM_LIVE_STORE_DEG")) : 0.0;
+        const int warm = std::getenv("BM_LIVE_STORE_WARM") ? std::atoi(std::getenv("BM_LIVE_STORE_WARM")) : 0;
+        const char* frameList = std::getenv("BM_LIVE_STORE_FRAMES");
+        std::vector<int> checks;
+        for (const std::string& f : splitList(frameList ? frameList : "15,30,60,120,240,480", ',')) checks.push_back(std::atoi(f.c_str()));
+        po.lightsFollowCamera = (e == "q3");
+        setenv("BM_PT_STORE", "clear", 1);
+        tracer->render(*pathScene, cam, po);
+        setenv("BM_PT_STORE_QUIET", "1", 1);
+        OrbitCamera turning = orbit;
+        double buildMs = 0;
+        int frame = 0;
+        auto update = [&](const Camera& c) {
+          storeEnv("update", cap);
+          if (stride) setenv("BM_PT_STORE_STRIDE", stride, 1);
+          po.samples = 1, po.seed = 0x5EED00ull + static_cast<uint64_t>(frame);
+          tracer->render(*pathScene, c, po);
+          unsetenv("BM_PT_STORE_STRIDE");
+          buildMs += pathTracerLastGpuMs();
+          frame++;
+        };
+        // q3: the store first settles at the start pose (lights following), then the camera turns.
+        for (int i = 0; i < warm; i++) update(turning.camera(aspect, renderer->scene().bounds));
+        if (warm) std::printf("[store] %s warm %d frames, %.1f GPU ms each\n", e.c_str(), warm, buildMs / warm);
+        const double warmMs = buildMs;
+        int done = 0;
+        for (int check : checks) {
+          for (; done < check; done++) {
+            turning.azimuth += deg * M_PI / 180.0;
+            update(turning.camera(aspect, renderer->scene().bounds));
+          }
+          const Camera c = turning.camera(aspect, renderer->scene().bounds);
+          const fs::path sub = (e == "q2") ? dir : dir / ("q3_" + std::string(std::getenv("BM_LIVE_STORE_DEG") ? std::getenv("BM_LIVE_STORE_DEG") : "0") + "_t" + std::to_string(check));
+          fs::create_directories(sub);
+          unsetenv("BM_PT_STORE_QUIET");
+          storeEnv("read", cap);
+          po.samples = 1024, po.seed = 0xB0B;
+          auto t0 = std::chrono::steady_clock::now();
+          REQUIRE(savePath(tracer->render(*pathScene, c, po), sub / (e == "q2" ? "store_q2_f" + std::to_string(check) : std::string("store_read"))));
+          setenv("BM_PT_STORE_QUIET", "1", 1);
+          std::printf("[store] %s frame %d: update %.2f GPU ms a frame (%.0f ms in all), read %.1f s\n", e.c_str(), check,
+                      (buildMs - warmMs) / std::max(1, done), buildMs, secs(t0));
+          if (e == "q3") {  // the converged reference and its noise floor at this pose, and the brick mask
+            unsetenv("BM_PT_STORE");
+            po.samples = 1024, po.seed = 0xA11CE;
+            REQUIRE(savePath(tracer->render(*pathScene, c, po), sub / "pt1024"));
+            po.seed = 0xB0B;
+            REQUIRE(savePath(tracer->render(*pathScene, c, po), sub / "store_pt1024b"));
+            po.samples = 64, po.seed = 0x5EED64;
+            REQUIRE(savePath(tracer->render(*pathScene, c, po), sub / "pt64"));
+            FrameOptions plain;
+            plain.edges = plain.shadows = plain.ambientOcclusion = plain.floor = false;
+            renderer->draw(c, plain);
+            writePng(renderer->readback(), sub / "mask.png");
+          }
+          std::fflush(stdout);
+        }
+        unsetenv("BM_PT_STORE_QUIET");
+      }
+      unsetenv("BM_PT_STORE");
+      continue;
+    }
+    if (const char* cells = std::getenv("BM_LIVE_STORE")) {
+      // Foundation test 3: an ideal light store. Built from BM_LIVE_STORE_SPP paths a pixel, read by a 1024-sample
+      // render (lamps exact, the path ends at its first matt vertex); store_pt1024b is the noise floor.
+      PathOptions po;
+      po.width = w, po.height = h, po.lights = !noLights;
+      const int buildSpp = std::getenv("BM_LIVE_STORE_SPP") ? std::atoi(std::getenv("BM_LIVE_STORE_SPP")) : 2048;
+      unsetenv("BM_PT_STORE");
+      po.samples = 1024, po.seed = 0xB0B;
+      auto t0 = std::chrono::steady_clock::now();
+      if (!fs::exists(dir / "store_pt1024b.png")) REQUIRE(savePath(tracer->render(*pathScene, cam, po), dir / "store_pt1024b"));
+      std::printf("[store] pt1024b %.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+      for (const std::string& c : splitList(cells, ',')) {
+        setenv("BM_PT_STORE", ("build:" + c).c_str(), 1);
+        po.samples = buildSpp, po.seed = 0xC0FFEE;
+        t0 = std::chrono::steady_clock::now();
+        tracer->render(*pathScene, cam, po);
+        std::printf("[store] build %s %.1f s\n", c.c_str(), std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        for (const char* mode : {"read", "readsky"}) {
+          setenv("BM_PT_STORE", (std::string(mode) + ":" + c).c_str(), 1);
+          po.samples = 1024, po.seed = 0xB0B;
+          t0 = std::chrono::steady_clock::now();
+          REQUIRE(savePath(tracer->render(*pathScene, cam, po), dir / ("store_" + std::string(mode) + "_" + c)));
+          std::printf("[store] %s %s %.1f s\n", mode, c.c_str(), std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        }
+      }
+      unsetenv("BM_PT_STORE");
+      continue;
     }
 
     std::FILE* meta = std::fopen((dir / "meta.json").c_str(), "w");
