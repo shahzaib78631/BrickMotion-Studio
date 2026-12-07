@@ -1,6 +1,7 @@
 // Groups joined before they go in: the Side builds lane, the per-group choice, and its default.
 use std::time::{Duration, Instant};
 
+use bm::motion::{MotionFields, SideBuildSettings};
 use bm::timeline::{JoinMode, LaneSubmodel};
 use brickmotion::{BrickMotionApp, Workspace};
 use egui_kittest::Harness;
@@ -340,4 +341,246 @@ fn pictures() {
     h.get_all_by_label(&label).next().unwrap().click_secondary();
     h.run_steps(8);
     h.render().unwrap().save(out.join("menu.png")).unwrap();
+}
+
+fn settle(h: &mut Harness<'static, BrickMotionApp>, g: &LaneSubmodel, s: SideBuildSettings) {
+    h.state()
+        .session()
+        .set_side_build(&g.pieces, g.from_file, s);
+    planned(h);
+    h.run_steps(2);
+}
+
+#[test]
+fn a_planner_group_is_built_where_it_is_placed_and_moves_in_at_its_own_pace() {
+    let mut h = harness(HELI);
+    let g = groups(&h)
+        .into_iter()
+        .find(|g| !g.from_file && g.depth == 0 && g.joined == JoinMode::Side && g.attach.is_some())
+        .expect("a planner group joined at the side");
+    let depth = h.state().session().undo_depth();
+    let spot_now = |h: &mut Harness<'static, BrickMotionApp>| {
+        h.state_mut()
+            .doc
+            .viewport()
+            .unwrap()
+            .side_build_spot(&g.pieces)
+    };
+    let (x0, z0) = spot_now(&mut h).expect("built on a floor of its own");
+    let half = |v: f64| (v * 2.0).round() / 2.0; // spots are saved to the half stud
+    let move_in = |h: &Harness<'static, BrickMotionApp>| {
+        let now = group(h, &g.pieces).expect("still on the lane");
+        now.end - now.attach.unwrap()
+    };
+    let before = move_in(&h);
+
+    // A spot: it is built there, whole.
+    let placed = SideBuildSettings {
+        spot: Some((half(x0) - 30.0, half(z0) + 12.0, 90.0)),
+        ..SideBuildSettings::default()
+    };
+    settle(&mut h, &g, placed);
+    assert_eq!(h.state().session().side_build(&g.pieces, false), placed);
+    let (x, z) = spot_now(&mut h).expect("still built beside the model");
+    assert!(
+        (x - (half(x0) - 30.0)).abs() < 0.6 && (z - (half(z0) + 12.0)).abs() < 0.6,
+        "{x} {z}"
+    );
+    assert_eq!(h.state().session().undo_depth(), depth + 1, "one undo step");
+
+    // Its own pace: twice as long into the model, its parts' own flights as they were.
+    let slow = SideBuildSettings {
+        motion: MotionFields {
+            time: 2.0,
+            ..MotionFields::default()
+        },
+        ..placed
+    };
+    settle(&mut h, &g, slow);
+    let after = move_in(&h);
+    assert!(after > before * 1.6, "{before} -> {after}");
+    assert_eq!(h.state().session().undo_depth(), depth + 2);
+
+    // Automatic again keeps the settings; undo puts back what was.
+    choose(&mut h, &g, JoinMode::Model);
+    choose(&mut h, &g, JoinMode::Automatic);
+    assert_eq!(h.state().session().side_build(&g.pieces, false), slow);
+    for _ in 0..4 {
+        h.state().session().undo();
+    }
+    planned(&mut h);
+    assert_eq!(
+        h.state().session().side_build(&g.pieces, false),
+        SideBuildSettings::default()
+    );
+    let (x, z) = spot_now(&mut h).unwrap();
+    assert!((x - x0).abs() < 0.6 && (z - z0).abs() < 0.6);
+}
+
+#[test]
+fn a_group_joined_at_the_model_keeps_its_distance_and_its_settings_are_saved() {
+    let mut h = harness(HELI);
+    let g = groups(&h)
+        .into_iter()
+        .find(|g| !g.from_file && g.depth == 0)
+        .unwrap();
+    choose(&mut h, &g, JoinMode::Model);
+    let near = group(&h, &g.pieces).unwrap();
+    let far = SideBuildSettings {
+        front: 12.0,
+        motion: MotionFields {
+            ease: 3,
+            ..MotionFields::default()
+        },
+        ..SideBuildSettings::default()
+    };
+    settle(&mut h, &g, far);
+    let now = group(&h, &g.pieces).unwrap();
+    assert!(
+        now.joined == JoinMode::Model || now.reason.contains("no clear room"),
+        "{now:?}"
+    );
+    assert!(
+        near.joined != JoinMode::Model || now.joined == JoinMode::Model,
+        "a set distance is a nearest one, not a reason to give up: {near:?} {now:?}"
+    );
+
+    let path = std::env::temp_dir().join(format!(
+        "bm-side-build-settings-{}.brickmotion",
+        std::process::id()
+    ));
+    h.state_mut().save_as_path(path.clone());
+    h.run_steps(2);
+    drop(h);
+    let h = harness(path.to_str().unwrap());
+    assert_eq!(h.state().session().side_build(&g.pieces, false), far);
+}
+
+#[test]
+fn the_bar_menu_opens_the_side_build_panel() {
+    let mut h = harness(HELI);
+    let g = groups(&h)
+        .into_iter()
+        .find(|g| !g.from_file && g.depth == 0)
+        .unwrap();
+    brickmotion::chrome::side_build_panel::open(h.state_mut(), &g);
+    h.run_steps(3);
+    assert!(brickmotion::chrome::side_build_panel::is_open(h.state()));
+    h.get_by_label("Join");
+    if std::env::var("SIDE_BUILDS_OUT").is_ok() {
+        let out = std::path::PathBuf::from(std::env::var("SIDE_BUILDS_OUT").unwrap());
+        h.set_size(egui::vec2(1440.0, 1400.0));
+        let placed = SideBuildSettings {
+            spot: Some((40.0, 0.0, 90.0)),
+            motion: MotionFields {
+                time: 1.5,
+                ..MotionFields::default()
+            },
+            ..SideBuildSettings::default()
+        };
+        settle(&mut h, &g, placed);
+        h.run_steps(3);
+        h.render()
+            .unwrap()
+            .save(out.join("side_build_panel.png"))
+            .unwrap();
+        choose(&mut h, &g, JoinMode::Model);
+        h.run_steps(3);
+        h.render()
+            .unwrap()
+            .save(out.join("side_build_panel_model.png"))
+            .unwrap();
+    }
+}
+
+fn nearest(route: &[bm::Vec3], at: bm::Vec3) -> f64 {
+    route
+        .iter()
+        .map(|p| ((p.x - at.x).powi(2) + (p.y - at.y).powi(2) + (p.z - at.z).powi(2)).sqrt())
+        .fold(f64::INFINITY, f64::min)
+}
+
+#[test]
+fn a_side_builds_way_home_is_drawn_through_its_points() {
+    use brickmotion::group_path;
+    let mut h = harness(HELI);
+    let g = groups(&h)
+        .into_iter()
+        .find(|g| !g.from_file && g.depth == 0 && g.joined == JoinMode::Side && g.attach.is_some())
+        .expect("a planner group joined at the side");
+    brickmotion::chrome::side_build_panel::open(h.state_mut(), &g);
+    h.state_mut().side_build.way.on = true;
+    h.run_steps(3);
+    let depth = h.state().session().undo_depth();
+
+    // The planner's way: from where it is built to its seat, not drawn.
+    let planner = group_path::way(h.state_mut(), &g.pieces, false).expect("it flies home");
+    assert!(!planner.drawn);
+    assert!(planner.line.len() >= 2);
+
+    // A point well above the planner's way: it now flies through it.
+    let mid = planner.line[planner.line.len() / 2];
+    let up = bm::Vec3::new(mid.x + 40.0, mid.y - 160.0, mid.z);
+    assert!(
+        nearest(&planner.line, up) > 60.0,
+        "the point is off the old way"
+    );
+    group_path::commit(h.state_mut(), &g.pieces, false, planner.seat, &[up]);
+    planned(&mut h);
+    h.run_steps(2);
+    assert_eq!(h.state().session().undo_depth(), depth + 1, "one undo step");
+    let drawn = group_path::way(h.state_mut(), &g.pieces, false).unwrap();
+    assert!(drawn.drawn && drawn.mids.len() == 1);
+    assert!(
+        nearest(&drawn.line, up) < 8.0,
+        "flies through the point: {}",
+        nearest(&drawn.line, up)
+    );
+    assert!(
+        nearest(&[drawn.start], planner.start) < 1.0,
+        "built where it was"
+    );
+    assert!(
+        nearest(&[drawn.seat], planner.seat) < 1.0,
+        "seated where it was"
+    );
+    let still = group(&h, &g.pieces).expect("still on the lane");
+    assert_eq!(still.joined, JoinMode::Side);
+
+    // Saved with the project.
+    let path = std::env::temp_dir().join(format!(
+        "bm-side-build-way-{}.brickmotion",
+        std::process::id()
+    ));
+    h.state_mut().save_as_path(path.clone());
+    h.run_steps(2);
+    let kept = h.state().session().side_build_path(&g.pieces, false);
+    assert_eq!(kept.len(), 1);
+
+    if let Ok(out) = std::env::var("SIDE_BUILDS_OUT") {
+        let out = std::path::PathBuf::from(out);
+        h.set_size(egui::vec2(1440.0, 1100.0));
+        h.run_steps(4);
+        h.render()
+            .unwrap()
+            .save(out.join("side_build_way.png"))
+            .unwrap();
+    }
+
+    // Undo: the planner's way again.
+    h.state().session().undo();
+    planned(&mut h);
+    assert!(
+        h.state()
+            .session()
+            .side_build_path(&g.pieces, false)
+            .is_empty()
+    );
+    let back = group_path::way(h.state_mut(), &g.pieces, false).unwrap();
+    assert!(nearest(&back.line, up) > 60.0);
+
+    drop(h);
+    let h = harness(path.to_str().unwrap());
+    let reread = h.state().session().side_build_path(&g.pieces, false);
+    assert_eq!(reread, kept);
 }

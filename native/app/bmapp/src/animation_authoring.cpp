@@ -136,6 +136,12 @@ AnimationAuthoring animationAuthoring(const Session& session) {
   std::map<Scope, const bm::doc::Step*> scopeStep;
   std::map<Scope, std::unordered_map<bm::doc::ItemId, std::vector<uint32_t>>> scopeItems;
   std::map<std::pair<bool, std::string>, bm::plan::JoinChoice> joins;
+  struct SideDraft {
+    SideBuildSettings settings;
+    bool use = false;
+    std::vector<uint32_t> pieces;
+  };
+  std::map<std::pair<bool, std::string>, SideDraft> sides;
   const auto joinOf = [](const Json& assembly) -> std::optional<bm::plan::Join> {
     const auto it = assembly.find("join");
     if (it == assembly.end() || !it->is_string()) return std::nullopt;
@@ -162,19 +168,22 @@ AnimationAuthoring animationAuthoring(const Session& session) {
       applyMotion(motion, object(step, "motion"));
       const auto& assembly = object(item.extra, "assembly");
       applyMotion(motion, object(assembly, "motion"));
-      if (const auto join = joinOf(assembly)) {
-        std::string key;
-        if (item.submodel) {
-          for (const bm::doc::ItemId use : path) key += std::to_string(use) + "/";
-          key += std::to_string(id);
-        } else if (const auto group = assembly.find("joinGroup"); group != assembly.end() && group->is_string()) {
-          key = group->get<std::string>();
-        }
-        if (!key.empty()) {
-          auto& choice = joins[{item.submodel, key}];
-          choice.join = *join, choice.use = item.submodel;
-          choice.pieces.push_back(static_cast<uint32_t>(i));
-        }
+      std::string groupKey;  // the group this item's choices are for: its use, or its joinGroup
+      if (item.submodel) {
+        for (const bm::doc::ItemId use : path) groupKey += std::to_string(use) + "/";
+        groupKey += std::to_string(id);
+      } else if (const auto group = assembly.find("joinGroup"); group != assembly.end() && group->is_string()) {
+        groupKey = group->get<std::string>();
+      }
+      if (const auto join = joinOf(assembly); join && !groupKey.empty()) {
+        auto& choice = joins[{item.submodel, groupKey}];
+        choice.join = *join, choice.use = item.submodel;
+        choice.pieces.push_back(static_cast<uint32_t>(i));
+      }
+      if (const SideBuildSettings side = readSideBuild(object(assembly, "sideBuild")); side != SideBuildSettings{} && !groupKey.empty()) {
+        auto& draft = sides[{item.submodel, groupKey}];
+        draft.settings = side, draft.use = item.submodel;
+        draft.pieces.push_back(static_cast<uint32_t>(i));
       }
       if (item.submodel) {
         if (const auto sp = buildSpotOf(item)) {
@@ -226,6 +235,19 @@ AnimationAuthoring animationAuthoring(const Session& session) {
   for (auto& [key, choice] : joins)
     if (choice.pieces.size() > 1) out.style.joins.push_back(std::move(choice));
   out.constraints.joins = out.style.joins;
+  for (auto& [key, draft] : sides) {
+    if (draft.pieces.size() < 2) continue;
+    std::sort(draft.pieces.begin(), draft.pieces.end());
+    bm::plan::SideBuild b;
+    b.pieces = draft.pieces, b.use = draft.use;
+    b.hasSpot = draft.settings.hasSpot && !draft.use;  // a use keeps its own build spot
+    b.spot = {draft.settings.spot.x, draft.settings.spot.z, draft.settings.spot.angle};
+    b.front = draft.settings.front >= 0 ? draft.settings.front * 20 : -1;
+    for (const bmapp::Vec3& p : draft.settings.path) b.path.push_back({p.x, p.y, p.z});
+    out.style.sideBuilds.push_back(std::move(b));
+    const MotionFields& m = draft.settings.motion;
+    if (m.time >= 0 || m.landing >= 0 || m.hover >= 0 || m.ease >= 0) out.groupMotion.push_back({draft.pieces, m});
+  }
   // Steps containing submodel uses omit those uses from `groups` above; capture their item-level
   // pinning (both whole-step `pinOrder` and individual `assembly.root`) as ordered buckets.
   auto itemPinned = [](const bm::doc::Item& item) {
@@ -496,7 +518,20 @@ void retimeAnimation(const bm::Model& model, const bm::plan::Plan& plan, bm::pla
     appearances.push_back(flight.appearFrame);
     const auto& unit = bm::plan::piecesOf(flight, plan);
     const size_t piece = unit.empty() ? authored.motion.size() : unit.front();
-    const auto motion = piece < authored.motion.size() ? authored.motion[piece] : AnimationAuthoring::Motion{};
+    auto motion = piece < authored.motion.size() ? authored.motion[piece] : AnimationAuthoring::Motion{};
+    if (unit.size() > 1 && !authored.groupMotion.empty()) {  // a side build's own move into the model
+      std::vector<uint32_t> set(unit.begin(), unit.end());
+      std::sort(set.begin(), set.end());
+      for (const auto& [pieces, own] : authored.groupMotion)
+        if (pieces == set) {
+          if (own.time >= 0) motion.time = std::clamp(own.time, 0.25, 4.0);
+          if (own.landing >= 0) motion.landing = std::clamp(own.landing, 0.1, 0.7);
+          if (own.hover >= 0) motion.hover = std::clamp(own.hover, 0.0, 0.4);
+          static constexpr const char* eases[] = {"smooth", "gentle", "soft", "linear"};
+          if (own.ease >= 0 && own.ease < 4) bm::plan::parse(eases[own.ease], motion.ease);
+          break;
+        }
+    }
     const auto frames = flight.frames > 0 ? std::max(1, static_cast<int>(std::lround(flight.frames * motion.time))) : 0;
     int wait = std::max(0, sourceStart - previousSourceEnd);
     // The pause chosen for the step is the whole of it.

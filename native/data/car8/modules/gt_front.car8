@@ -1,0 +1,94 @@
+# Front-Engine V8 Grand Tourer / Muscle Coupe — Front Assembly
+# Standardized seam contract: exports `platform` (z = -180..-60, row z = -70 free at y = 0) so ANY
+# Speed Champions cabin snaps cleanly behind it with zero gaps!
+# - Bold two-tier upright SNOT front fascia (y = -40..0): upper recessed GT radiator grille &
+#   gleaming trans-clear + amber headlights over lower intake & round fog lamps + chin splitter
+# - Muscular sculpted V8 hood (z = -170..-90) with power dome / optional dual center racing stripes
+# - Smooth muscular front fenders shrouding 100% of mudguard ears + aero side mirrors
+group front_assembly
+
+# 1. Under-nose structural platform (4x6 plate on base's front studs, top y = 0, z = -180..-60)
+platform = mate base -30 8 -110 3032 -10 8 -30 r1 trim
+
+# 2. Lower front chin splitter hanging beneath platform's front row (y = 8..16, z = -200..-160)
+splitter    = mate platform @-30 8 -170 3034 -30 0 10 r0 trim
+splitterMid = mate splitter @-30 8 -190 2431 -30 8 0 r0 trim
+mirror {
+  noseCorner  = mate splitter @50 8 -170 3022 -10 8 -10 r0 primary
+  splitterTip = mate splitter @50 8 -190 5091 -10 8 0 r0 trim
+}
+
+# 3. Lower SNOT bumper tier (99780 brackets at z = -170, base y = -8..0, wall y = -20..0 at z = -184)
+lowBrkL = mate platform @-30 0 -170 99780 -10 8 0 r0 trim
+lowBrkR = mate platform @10  0 -170 99780 -10 8 0 r0 trim
+lowGrL  = mate lowBrkL -10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+lowGrR  = mate lowBrkR -10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+mirror {
+  lowSideBrk = mate noseCorner @50 0 -170 99780 -10 8 0 r0 primary
+  fogLamp    = mate lowSideBrk 10  -2 -14 98138 0 4 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+  lowCheekIn = mate lowSideBrk -10 -2 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] primary
+  cheekFill1 = mate noseCorner @50 0  -150 3023 -10 8 0 r0 primary
+  cheekFill2 = mate cheekFill1 @50 -8 -150 3023 -10 8 0 r0 primary
+}
+
+# 4. Structural nose core rising cleanly to y = -32 (z = -170..-90, keeping z = -70 free for cabin!)
+noseCore1 = mate platform  @-30 0   -150 3031 -30 8 -30 r0 structure
+noseBeam1 = mate lowBrkL   @-30 -8  -170 3460 -30 8 0 r0 primary
+noseCore2 = mate noseCore1 @-30 -8  -150 3031 -30 8 -30 r0 structure
+# Lock front mudguard inner ears (x = +-50, y = -16, z = -130) into nose core!
+earSpan1  = mate noseCore2 @-30 -16 -130 3666 -30 8 0 r0 structure
+earSpan2  = mate earSpan1  -50 0 0 3666 -50 8 0 r0 structure
+# Front upper bumper structure at z = -170..-150 rising from y = -16 to y = -32 (8-wide!)
+noseWall1 = mate noseBeam1 @-30 -16 -170 3034 -30 8 -10 r0 primary
+noseWall2 = mate noseWall1 -30 0 -10 3034 -30 8 -10 r0 primary
+# Fill center hood support z = -110..-90 from y = -16 to y = -32
+hoodCore1 = mate noseCore2 @-30 -16 -110 3020 -30 8 -10 r0 structure
+hoodCore2 = mate hoodCore1 -30 0 -10 3020 -30 8 -10 r0 structure
+
+# 5. Upper Upright GT SNOT Grille & Headlights (99781 brackets at z = -170, base y = -40..-32, wall y = -40..-20!)
+upBrkL = mate noseWall2 @-30 -32 -170 99781 -10 8 0 r0 trim
+upBrkR = mate noseWall2 @10  -32 -170 99781 -10 8 0 r0 trim
+upGrL  = mate upBrkL -10 10 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+upGrR  = mate upBrkR -10 10 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+mirror {
+  headBrk   = mate noseWall2 @50 -32 -170 99781 -10 8 0 r0 primary
+  headMain  = mate headBrk -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+  headTurn  = mate headBrk 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+  fenderSub = mate noseWall2 @50 -32 -150 3023 -10 8 0 r0 primary
+  earBCap   = mate guardFR @50 -16 -70 3070b 0 8 0 r0 primary
+}
+
+# 6. Sweeping muscular GT front fenders (100% solid, zero air slots, flush beltline!)
+mirror {
+  fenderCapF  = mate headBrk @50 -40 -170 3068b -10 8 -10 r0 primary
+  fenderFront = mate guardFR @70 -40 -110 15068 10 -8 10 r0 primary
+  fenderBack  = mate guardFR @50 -40 -90  3069b -10 8 0 r0 primary
+}
+
+# 7. Muscular V8 Power-Dome Hood (z = -170..-90, 100% gap-free with optional dual racing stripes or plug-in hood mods!)
+hoodDeckF = mate noseWall2 @-30 -32 -150 3710 -30 8 0 r0 primary
+hoodDeckM = mate earSpan2  @-30 -32 -130 3020 -30 8 -10 r0 primary
+alias hood_mount = hoodDeckM
+hoodDeckB = mate hoodCore2 @-30 -32 -90  3710 -30 8 0 r0 primary
+if !stripe {
+  hoodTipL  = mate upBrkL @-30 -40 -170 3068b -10 8 -10 r0 primary
+  hoodTipR  = mate upBrkR @10  -40 -170 3068b -10 8 -10 r0 primary
+  hoodSideL = mate hoodDeckM @-30 -40 -130 63864 20 8 0 r1 primary
+  hoodSideR = mate hoodDeckM @30  -40 -130 63864 20 8 0 r1 primary
+  if hood_stock {
+    hoodDome = mate hoodDeckM @-10 -40 -130 3068b -10 8 -10 r0 primary
+  }
+  hoodVent  = mate hoodDeckB @-10 -40 -90  2412b -10 8 0 r0 trim
+}
+if stripe {
+  hoodTipL   = mate upBrkL @-30 -40 -170 3069b 10 8 0 r1 primary
+  hoodTipML  = mate upBrkL @-10 -40 -170 3069b 10 8 0 r1 secondary
+  hoodTipMR  = mate upBrkR @10  -40 -170 3069b 10 8 0 r1 secondary
+  hoodTipR   = mate upBrkR @30  -40 -170 3069b 10 8 0 r1 primary
+  hoodSideL  = mate hoodDeckM @-30 -40 -130 63864 20 8 0 r1 primary
+  hoodSideR  = mate hoodDeckM @30  -40 -130 63864 20 8 0 r1 primary
+  if hood_stock {
+    hoodStrF = mate hoodDeckM @-10 -40 -130 3068b -10 8 -10 r0 secondary
+  }
+  hoodStrB   = mate hoodDeckB @-10 -40 -90  3069b -10 8 0 r0 secondary
+}

@@ -24,6 +24,8 @@ pub enum JoinAction {
         end: f64,
     },
     Open(Vec<String>),
+    /// Opens the Side Build panel on this group.
+    Settings(LaneSubmodel),
 }
 
 /// The choices for one group, the one that stands checked.
@@ -100,6 +102,7 @@ pub fn apply(app: &mut BrickMotionApp, action: JoinAction) {
             }
         }
         JoinAction::Open(path) => app.focus_submodel(&path),
+        JoinAction::Settings(group) => super::side_build_panel::open(app, &group),
     }
 }
 
@@ -348,6 +351,18 @@ pub fn lane(
                     }
                 }
                 menu::separator(ui, &t);
+                if group.adjustable
+                    && menu::item(
+                        ui,
+                        &t,
+                        Some(Icon::Sliders),
+                        "Side Build Settings…",
+                        None,
+                        true,
+                    )
+                {
+                    action = Some(JoinAction::Settings(group.clone()));
+                }
                 if menu::item(ui, &t, Some(Icon::Target), "Select Parts", None, true) {
                     action = Some(JoinAction::Select {
                         pieces: pieces(),
@@ -364,6 +379,8 @@ pub fn lane(
         }
         if resp.double_clicked() && !group.path.is_empty() {
             action = Some(JoinAction::Open(group.path.clone()));
+        } else if resp.double_clicked() && scheduled && group.adjustable {
+            action = Some(JoinAction::Settings(group.clone()));
         } else if resp.clicked() {
             action = Some(JoinAction::Select {
                 pieces: pieces(),

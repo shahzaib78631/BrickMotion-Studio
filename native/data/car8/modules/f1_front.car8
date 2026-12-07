@@ -1,0 +1,26 @@
+# Modern Open-Wheel Formula 1 Race Car — Front Wing, Needle Nose Cone & Exposed Pushrod Suspension
+# Built on `formula_f1` open-wheel 240-LDU spine (`keelF` Z[-160..0] Y[8..16], `axleF` z = -120 Y[0..8]).
+# Front exposed 92402 slicks occupy X[+-61..+-97], Y[-53.5..+25.5], Z[-159.5..-80.5]; front wing
+# projects cleanly ahead at z = -190..-170 across all 8 studs wide!
+group front_assembly
+
+# 1. Under-nose forward floor tie + massive 8-wide low ground-effect F1 front wing (z = -190..-170, y_bottom = +16!)
+noseKeelExt = mate keelF @-10 8 -150 3021 -20 8 -10 r1 trim
+frontWingB  = mate noseKeelExt @-10 8 -170 3034 -10 0 10 r0 trim
+# Multi-element sculpted F1 front wing flaps & tall curved aero endplates (X[-80..+80], z = -190..-170)
+mirror {
+  wingFlapIn = mate frontWingB @30 8 -190 3069b -10 8 0 r0 accent
+  wingFlapM  = mate frontWingB @30 8 -170 3069b -10 8 0 r0 secondary
+  wingEnd1   = mate frontWingB @70 8 -190 3023  10 8 0 r1 primary
+  wingEnd2   = mate wingEnd1   @70 0 -190 85984 -10 0 0 r3 primary
+}
+
+# 2. Needle-thin 2-wide sculpted F1 nose cone sweeping cleanly from z = -190 back over axleF to z = -70!
+# Fill z = -90 gap between axleF and base so the nose bridge locks solidly across all 4 studs (-150..-90)!
+noseUnder  = mate keelF       @-10 8   -90  3023 -10 8 0 r0 trim
+noseMid1   = mate noseKeelExt @-10 0   -150 3020 30 8 -10 r1 primary
+# Front nose cone curve sitting atop noseKeelExt (z = -190..-170) & stepping up over axleF (z = -150..-90)
+noseTip    = mate noseKeelExt @-10 0   -190 15068 -10 0 -10 r0 accent
+noseSlope1 = mate noseMid1    @-10 -8  -150 15068 -10 0 -10 r0 primary
+noseStep   = mate noseMid1    @-10 -8  -110 3022 -10 8 -10 r0 secondary
+noseSlope2 = mate noseStep    @-10 -16 -110 15068 -10 0 -10 r0 primary

@@ -1,0 +1,169 @@
+# 16-Wide LEGO Icons Collector Scale (1:13) — Cosworth 2+2 Cabin Module (V2 Collector Polish)
+# Features:
+#  - Seamless 16-wide flush doors spanning full Z[-140..+140] with ZERO fender-gap!
+#  - Razor-sharp 1-plate (8 LDU!) horizontal `accent` pinstripe + subtle flush door handle!
+#  - Full 4-Seat Sculpted Recaro Racing Interior (2 bolted two-tone buckets + rear bench + 12-wide curved dash + 2819 wheel!)
+#  - RAZOR-STRAIGHT HINGED 42-deg ANGLED A-PILLARS (3937/3938 + smooth 6636 tile beams — just like The Big Cossie!)
+#  - Sleek upright B-pillars + OUTWARD-CURVING 15068 smooth collector roof cant rails!
+group cabin_mid
+
+# 1. Flush Full-Length 16-Wide Doors with Razor-Sharp 1-Plate (8 LDU!) Accent Pinstripe (Z[-140..+140], X[+-120..+-160]!)
+mirror {
+  # Inner structural door wall at X=+130 (Z[-120..+120], Y=0..-88), with razor-sharp 1-plate accent pinstripe at Y=-40..-48!
+  doorLow1  = mate sillR     @130 0   -110 3008  70 24 0 r1 primary
+  doorLow2  = mate sillR     @130 0   50   3010  30 24 0 r1 primary
+  doorMid1  = mate doorLow1  @130 -24 -110 3020  30 8  -10 r1 primary
+  doorMid2  = mate doorLow1  @130 -24 -30  3020  30 8  -10 r1 primary
+  doorMid3  = mate doorLow2  @130 -24 50   3020  30 8  -10 r1 primary
+  # Outer rocker lip at X=+150 (extending cleanly to full 16.0 studs width, matching fenders!)
+  rockPl1   = mate doorMid1  @150 -32 -110 3034  70 8  10  r1 primary
+  rockPl2   = mate doorMid3  @150 -32 50   3020  30 8  10  r1 primary
+  # THE RAZOR-SHARP 1-PLATE (8 LDU!) HORIZONTAL ACCENT PINSTRIPE spanning the ENTIRE door at X=+150, Y=-40..-48!!
+  pinPl1    = mate rockPl1   @150 -40 -110 3034  70 8  10  r1 accent
+  pinPl2    = mate rockPl2   @150 -40 50   3020  30 8  10  r1 accent
+  # Upper flush 16-wide door body above the pinstripe (Y=-48..-88, X[+120..+160]!)
+  doorUp1   = mate pinPl1    @130 -48 -110 3001  30 24 -10 r1 primary
+  doorUp2   = mate pinPl1    @130 -48 -30  3001  30 24 -10 r1 primary
+  doorUp3   = mate pinPl2    @130 -48 50   3001  30 24 -10 r1 primary
+  # Subtle 1-plate contrasting flush door handle right on the upper door seam (Z=+10..+30, Y=-72..-80) + smooth beltline!
+  beltF     = mate doorUp1   @130 -72 -110 3795  50 8  -10 r1 primary
+  beltHdlIn = mate doorUp2   @130 -72 10   3023  10 8  0   r1 primary
+  beltHdlOt = mate doorUp2   @150 -72 10   3023  10 8  0   r1 accent
+  beltR     = mate doorUp3   @130 -72 50   3020  30 8  -10 r1 primary
+  # Smooth curved upper door shoulder tiles (Y=-80..-88) flush with front & rear fenders + outer wing mirror mount!
+  mirrStem  = mate beltF     @150 -80 -90  99780 -10 8 0   r3 primary
+  mirrShell = mate mirrStem  -10 -2 -14 85984 -10 0 0 [ 0 -1 0 0 0 -1 1 0 0 ] primary
+  shldOutM  = mate beltF     @150 -80 -50  63864 20 8  0   r1 primary
+  shldOut2  = mate beltHdlOt @150 -80 10   6636  50 8  0   r1 primary
+  # Inner sill tiles along window opening (X=+130, leaving Z=-110 for hinged A-pillar, Z=+10..+30 for B-pillar!)
+  sillWinF  = mate beltF     @130 -80 -90  3069b 10 8  0   r1 primary
+  sillWinF2 = mate beltF     @130 -80 -50  63864 20 8  0   r1 primary
+  sillWinR  = mate beltR     @130 -80 50   2431  30 8  0   r1 primary
+}
+
+# 2. Full 12-Wide Sculpted Collector Dashboard, Center Console, Shifter & Real 2819 Steering Wheel (Z[-120..-80])
+dashBaseL  = mate sillL @-110 0 -110 3010 -30 24 0 r0 interior
+dashBaseM  = mate base  @-30  0 -110 3010 -30 24 0 r0 interior
+dashBaseR  = mate sillR @70   0 -110 3010 -10 24 0 r0 interior
+dashMidL   = mate dashBaseL @-110 -24 -110 3010 -30 24 0 r0 interior
+dashMidM   = mate dashBaseM @-30  -24 -110 3010 -30 24 0 r0 interior
+dashMidR   = mate dashBaseR @50   -24 -110 3010 -30 24 0 r0 interior
+dashPadL   = mate dashMidL  @-110 -48 -110 3020 -30 8 -10 r0 interior
+dashPadM   = mate dashMidM  @-30  -48 -110 3020 -30 8 -10 r0 interior
+dashPadR   = mate dashMidR  @50   -48 -110 3020 -30 8 -10 r0 interior
+# Smooth curved two-tone dashboard top (Red with Silver center strip — exact Big Cossie signature!)
+dashCurvL1 = mate dashPadL  @-110 -56 -110 15068 -10 0 -10 r0 interior
+dashCurvL2 = mate dashPadL  @-70  -56 -110 15068 -10 0 -10 r0 interior
+dashCurvM1 = mate dashPadM  @-30  -56 -110 15068 -10 0 -10 r0 interior
+dashCurvM2 = mate dashPadM  @10   -56 -110 15068 -10 0 -10 r0 secondary
+dashCurvR1 = mate dashPadR  @50   -56 -110 15068 -10 0 -10 r0 interior
+dashCurvR2 = mate dashPadR  @90   -56 -110 15068 -10 0 -10 r0 interior
+
+# Center Transmission Tunnel + Gear Shifter + Handbrake
+tunnel1   = mate base    @-10 0   -70 3001  30 24 -10 r1 trim
+tunnel2   = mate base    @-10 0   10  3002  20 24 -10 r1 trim
+tunnelTop = mate tunnel1 @-10 -24 -70 2431  30 8  0   r1 trim
+shifterK  = mate tunnel1 @10  -24 -50 4589  0  24 0   r0 chrome
+handbrk   = mate tunnel2 @-10 -24 10  3069b 10 8  0   r1 chrome
+
+# Real 2819 Icons Collector Steering Wheel (Under-Dash Column, Driver-Facing, LHD or RHD!)
+asymmetric {
+  if rhd {
+    steerBrk = mate dashPadR @70 -48 -90 99780 10 0 0 r2 trim
+    steerWhl = mate steerBrk 10 -2 -14 2819 0 24 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+    steerCap = mate steerWhl 0 0 0 6141 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] accent
+  }
+  else {
+    steerBrk = mate dashPadL @-70 -48 -90 99780 10 0 0 r2 trim
+    steerWhl = mate steerBrk 10 -2 -14 2819 0 24 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+    steerCap = mate steerWhl 0 0 0 6141 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] accent
+  }
+}
+
+# 3. Twin Sculpted Recaro Racing Bucket Seats (Flush Two-Tone Red & Light-Grey Stripes + Padded Headrests!)
+mirror {
+  fSeatBase = mate sillR     @70  0   -30 3031 -10 8 -10 r0 interior
+  fSeatCush = mate fSeatBase @70  -8  -30 3068b -10 8 -10 r0 secondary
+  fSeatBolL = mate fSeatBase @50  -8  -30 11477 0 0 -10 r0 interior
+  fSeatBolR = mate fSeatBase @110 -8  -30 11477 0 0 -10 r0 interior
+  # Clean proportional two-tone backrest (Red outer bolsters + Silver vertical center panels, flush height Y=-80!)
+  fBack1L   = mate fSeatBase @50  -8  10  3005  0  24 0 r0 interior
+  fBack1M   = mate fSeatBase @70  -8  10  3004 -10 24 0 r0 secondary
+  fBack1R   = mate fSeatBase @110 -8  10  3005  0  24 0 r0 interior
+  fBack2    = mate fBack1M   @70  -32 10  3010 -10 24 0 r0 interior
+  fBack3L   = mate fBack2    @50  -56 10  3005  0  24 0 r0 interior
+  fBack3M   = mate fBack2    @70  -56 10  3004 -10 24 0 r0 secondary
+  fBack3R   = mate fBack2    @110 -56 10  3005  0  24 0 r0 interior
+  fBackTop  = mate fBack3M   @70  -80 10  3710 -10 8  0 r0 interior
+  # Sleek Padded Racing Headrest & Shoulder Slopes (Y=-88..-104)
+  fHeadRest = mate fBackTop  @70  -88 10  85984 -10 0 0 r0 interior
+  fShldL    = mate fBackTop  @50  -88 10  54200 0   0 0 r0 secondary
+  fShldR    = mate fBackTop  @110 -88 10  54200 0   0 0 r0 secondary
+}
+
+# 4. Full Sculpted Rear Bench Seat (X[-100..+100], Z[+60..+140], Matching Two-Tone Red & Grey Racing Stripes!)
+rBenchBase = mate base       @-50 0   70  3030 -50 8 -30 r0 interior
+rBenchCush = mate rBenchBase @-90 -8  70  2431 -30 8 0   r0 secondary
+rBenchCus2 = mate rBenchBase @-10 -8  70  3069b -10 8 0  r0 interior
+rBenchCus3 = mate rBenchBase @30  -8  70  2431 -30 8 0   r0 secondary
+rBack1L    = mate rBenchBase @-90 -8  110 3008 -70 24 0  r0 interior
+rBack1R    = mate rBenchBase @70  -8  110 3004 -10 24 0  r0 interior
+rBack2L    = mate rBack1L    @-90 -32 110 3008 -70 24 0  r0 interior
+rBack2R    = mate rBack1R    @70  -32 110 3004 -10 24 0  r0 interior
+rBack3L    = mate rBack2L    @-90 -56 110 3004 -10 24 0  r0 secondary
+rBack3M    = mate rBack2L    @-50 -56 110 3009 -50 24 0  r0 interior
+rBack3R    = mate rBack2R    @70  -56 110 3004 -10 24 0  r0 secondary
+rBackTop   = mate rBack3L    @-90 -80 110 3460 -70 8  0  r0 interior
+rBackTopR  = mate rBack3R    @70  -80 110 3023 -10 8  0  r0 interior
+mirror {
+  rHeadR   = mate rBackTop   @50  -88 110 15068 -10 0 -10 r2 secondary
+}
+
+# 5. RAZOR-STRAIGHT HINGED 42-DEG ANGLED A-PILLARS + SLEEK B-PILLARS + CURVED COLLECTOR ROOF!
+mirror {
+  # Sleek 1x2 Upright B-Pillar at Z=+10..+30, X=+130 (Y=-80..-160 -> carries roof rigidly!)
+  bPilBase = mate beltHdlIn @130 -80  10 3023 10 8  0 r1 primary
+  bPil1    = mate bPilBase  @130 -88  10 3004 10 24 0 r1 primary
+  bPil2    = mate bPil1     @130 -112 10 3004 10 24 0 r1 primary
+  bPil3    = mate bPil2     @130 -136 10 3004 10 24 0 r1 primary
+
+  # Continuous Longitudinal Roof Cant Rail Beam (Z[-60..+100], X=+130, Y=-160..-168, anchored solidly to B-pillars + rear C-pillars!)
+  roofRail = mate bPil3     @130 -160 10 3460 10 8  0 r1 primary
+
+  # RAZOR-STRAIGHT HINGED 48-DEG ANGLED A-PILLAR (3937/3938 + 5-stud 78329 flush with roof top + 3070b flush-stop -> 0 pivots!)
+  aHingeB  = mate beltF     @130 -80 -110 3937 -10 24 0 r0 primary
+  aHingeT  = mate aHingeB   0 10 0 3938 0 10 0 [ 1 0 0 0 0.669131 -0.743145 0 0.743145 0.669131 ] primary
+  aBeamPl  = mate aHingeT   10 0 0 78329 40 8 0 [ 0 0 1 0.743145 0.669131 0 -0.669131 0.743145 0 ] primary
+  aBeamTl1 = mate aBeamPl   40 0 0 2431  30 8 0 [ 0 0 1 0.743145 0.669131 0 -0.669131 0.743145 0 ] primary
+  aBeamTl2 = mate aBeamPl  -40 0 0 3070b  0 8 0 [ 0 0 1 0.743145 0.669131 0 -0.669131 0.743145 0 ] primary
+  aBeamStp = mate aHingeT  -10 0 0 3024   0 8 0 [ 1 0 0 0 0.669131 -0.743145 0 0.743145 0.669131 ] primary
+}
+
+# Solid 14-Stud-Wide Symmetric 0.0-LDU FLUSH Smooth Tiled Collector Roof Deck (X[-140..+140], Z[-60..+100], top Y=-184!)
+# Outer roofRail stays at Y=-168 while inner roofSide sits at Y=-176, so 15068 cant rails finish at Y=-184 = 0.0 LDU FLUSH!
+group cabin_roof
+mirror {
+  roofSide = mate roofRail @130 -168 -50 3035 70 8 30 r1 primary
+}
+roofTieF = mate roofSide' @-110 -168 -50 3028 -110 0 -50 r0 structure
+roofTieR = mate roofSide' @-90  -168 70  3832 -90  0 -10 r0 structure
+roofMid  = mate roofTieF  @-50  -168 -50 3036  70  8 -50 r1 primary
+
+# 100% FLUSH 0.0-LDU Glossy Collector Roof Panel (X[-140..+140], Z[-60..+100], top Y=-184 -> ZERO step, ZERO exposed studs!)
+mirror {
+  cant1   = mate roofSide @130 -176 -50 87079 30 8 10 r1 primary
+  cant2   = mate roofSide @130 -176 30  87079 30 8 10 r1 primary
+  rSideT1 = mate roofSide @70  -176 -50 87079 30 8 -10 r1 primary
+  rSideT2 = mate roofSide @70  -176 30  87079 30 8 -10 r1 primary
+}
+# Smooth Center Roof Tiles (X[-60..+60], Z[-60..+100], top Y=-184 -> seamless gloss roof!)
+roofC1 = mate roofMid @-50 -176 -50 87079 30 8 -10 r1 primary
+roofC2 = mate roofMid @-10 -176 -50 87079 30 8 -10 r1 primary
+roofC3 = mate roofMid @30  -176 -50 87079 30 8 -10 r1 primary
+roofC4 = mate roofMid @-50 -176 30  87079 30 8 -10 r1 primary
+roofC5 = mate roofMid @-10 -176 30  87079 30 8 -10 r1 primary
+roofC6 = mate roofMid @30  -176 30  87079 30 8 -10 r1 primary
+
+alias roofRear  = roofMid
+alias roofRearR = roofSide
+alias roofRearL = roofSide'

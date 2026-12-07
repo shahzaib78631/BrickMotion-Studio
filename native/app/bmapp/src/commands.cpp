@@ -2318,20 +2318,18 @@ bm::Vec3 insertionDirectionOf(const Session::Impl& s, uint32_t piece) {
   return bm::normalized(t.parent.r * local);
 }
 
-Changed setJoinCommand(Session::Impl& s, const PieceList& pieces, bool fromFile, JoinMode mode) {
+namespace {
+
+/// The items a group's own choices live on: its submodel use (`fromFile`: the deepest one all its
+/// pieces are in), or else every item of its pieces, which share a `joinGroup` key. `key` is the
+/// key they already share, or a free one. Empty with `refusal` set when it cannot be done.
+std::vector<Loc> groupItems(const Session::Impl& s, const PieceList& pieces, bool fromFile, std::string& key, std::string& refusal) {
   std::vector<uint32_t> group;
   for (uint32_t piece : pieces)
     if (piece < s.refs.size()) group.push_back(piece);
-  if (group.empty()) return unchanged(s);
-  static const char* const names[] = {"", "side", "model", "apart"};
-  const std::string name = names[static_cast<size_t>(mode)];
-  Command c;
-  c.kind = Edit::InsertionDirection;  // replans, as a direction does
-  c.name = mode == JoinMode::Automatic ? "Join Automatically" : mode == JoinMode::Side ? "Join at the Side"
-         : mode == JoinMode::Model ? "Join at the Model" : "Build One by One";
   std::vector<Loc> targets;
-  std::string key;
-  if (fromFile) {  // the choice is the use's: the deepest one all its pieces are in
+  if (group.empty()) return targets;
+  if (fromFile) {
     const auto& first = s.refs[group.front()].chain;
     size_t shared = first.size() - 1;
     for (uint32_t piece : group) {
@@ -2340,22 +2338,154 @@ Changed setJoinCommand(Session::Impl& s, const PieceList& pieces, bool fromFile,
       while (k < shared && k + 1 < chain.size() && chain[k] == first[k]) ++k;
       shared = k;
     }
-    if (shared == 0) return refusal(s, "These pieces are not one submodel.");
+    if (shared == 0) {
+      refusal = "These pieces are not one submodel.";
+      return targets;
+    }
     targets.push_back(locate(s.source).at(first[shared - 1]));
-  } else {
-    for (const auto& target : resolve(s, group, true)) targets.push_back(target.loc);
-    std::set<std::string> used;
-    const auto note = [&](const Def& def) {
+    return targets;
+  }
+  for (const auto& target : resolve(s, group, true)) targets.push_back(target.loc);
+  std::set<std::string> mine;
+  for (const Loc& loc : targets) {
+    const Json& a = fieldObject(at(s.source, loc).extra, "assembly");
+    const auto it = a.find("joinGroup");
+    mine.insert(it != a.end() && it->is_string() ? it->get<std::string>() : std::string());
+  }
+  if (mine.size() == 1 && !mine.begin()->empty()) {
+    // Already one group: unless another item outside it carries the same key.
+    const std::string have = *mine.begin();
+    size_t count = 0;
+    const auto tally = [&](const Def& def) {
       for (const auto& step : def.steps)
         for (const auto& item : step.items)
-          if (const auto& a = fieldObject(item.extra, "assembly"); a.contains("joinGroup") && a["joinGroup"].is_string())
-            used.insert(a["joinGroup"].get<std::string>());
+          if (const auto& a = fieldObject(item.extra, "assembly"); a.contains("joinGroup") && a["joinGroup"] == have) ++count;
     };
-    note(s.source.root);
-    for (const auto& [n, def] : s.source.submodels) note(def);
-    for (size_t k = 1; key.empty(); ++k)
-      if (!used.contains("g" + std::to_string(k))) key = "g" + std::to_string(k);
+    tally(s.source.root);
+    for (const auto& [n, def] : s.source.submodels) tally(def);
+    if (count == targets.size()) {
+      key = have;
+      return targets;
+    }
   }
+  std::set<std::string> used;
+  const auto note = [&](const Def& def) {
+    for (const auto& step : def.steps)
+      for (const auto& item : step.items)
+        if (const auto& a = fieldObject(item.extra, "assembly"); a.contains("joinGroup") && a["joinGroup"].is_string())
+          used.insert(a["joinGroup"].get<std::string>());
+  };
+  note(s.source.root);
+  for (const auto& [n, def] : s.source.submodels) note(def);
+  for (size_t k = 1; key.empty(); ++k)
+    if (!used.contains("g" + std::to_string(k))) key = "g" + std::to_string(k);
+  return targets;
+}
+
+/// Whether an item's assembly still needs its `joinGroup`: a choice or settings ride on it.
+bool keepsGroup(const Json& assembly) { return assembly.contains("join") || assembly.contains("sideBuild"); }
+
+}  // namespace
+
+SideBuildSettings readSideBuild(const Json& object) {
+  SideBuildSettings out;
+  if (!object.is_object()) return out;
+  if (const auto it = object.find("spot"); it != object.end() && it->is_array() && it->size() == 3 &&
+      std::all_of(it->begin(), it->end(), [](const Json& v) { return v.is_number() && std::isfinite(v.get<double>()); })) {
+    out.hasSpot = true;
+    out.spot = {(*it)[0].get<double>(), (*it)[1].get<double>(), (*it)[2].get<double>()};
+  }
+  if (const auto it = object.find("front"); it != object.end() && it->is_number() && std::isfinite(it->get<double>()) && it->get<double>() >= 0)
+    out.front = std::min(it->get<double>(), 100.0);
+  if (const auto it = object.find("motion"); it != object.end() && it->is_object()) out.motion = readMotion(*it);
+  if (const auto it = object.find("path"); it != object.end() && it->is_array())
+    for (const Json& p : *it) {
+      if (!p.is_array() || p.size() != 3 ||
+          !std::all_of(p.begin(), p.end(), [](const Json& v) { return v.is_number() && std::isfinite(v.get<double>()); })) {
+        out.path.clear();  // a damaged way is no way: the planner's again
+        break;
+      }
+      out.path.push_back({p[0].get<double>(), p[1].get<double>(), p[2].get<double>()});
+    }
+  return out;
+}
+
+Json writeSideBuild(const SideBuildSettings& settings) {
+  Json out = Json::object();
+  const auto round = [](double v, double step) { return std::round(v / step) * step; };
+  if (settings.hasSpot && std::isfinite(settings.spot.x) && std::isfinite(settings.spot.z) && std::isfinite(settings.spot.angle)) {
+    double angle = std::fmod(settings.spot.angle, 360.0);
+    if (angle < 0) angle += 360;
+    out["spot"] = Json::array({round(std::clamp(settings.spot.x, -1e4, 1e4), 0.5), round(std::clamp(settings.spot.z, -1e4, 1e4), 0.5), round(angle, 1)});
+  }
+  if (std::isfinite(settings.front) && settings.front >= 0) out["front"] = round(std::min(settings.front, 100.0), 0.5);
+  if (Json motion = writeMotion(Json::object(), settings.motion); !motion.empty()) out["motion"] = std::move(motion);
+  if (!settings.path.empty() && settings.path.size() <= 64) {
+    Json path = Json::array();
+    for (const bmapp::Vec3& p : settings.path) {
+      if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) return out;
+      path.push_back(Json::array({round(std::clamp(p.x, -1e5, 1e5), 0.1), round(std::clamp(p.y, -1e5, 1e5), 0.1),
+                                  round(std::clamp(p.z, -1e5, 1e5), 0.1)}));
+    }
+    out["path"] = std::move(path);
+  }
+  return out;
+}
+
+SideBuildSettings sideBuildOf(const Session::Impl& s, const PieceList& pieces, bool fromFile) {
+  std::string key, refusal;
+  const auto targets = groupItems(s, pieces, fromFile, key, refusal);
+  if (targets.empty()) return {};
+  const Json& assembly = fieldObject(at(s.source, targets.front()).extra, "assembly");
+  // A planner group's settings are its own only while all its items share one key.
+  if (!fromFile) {
+    const auto it = assembly.find("joinGroup");
+    if (it == assembly.end() || !it->is_string() || it->get<std::string>() != key) return {};
+  }
+  return readSideBuild(fieldObject(assembly, "sideBuild"));
+}
+
+Changed setSideBuildCommand(Session::Impl& s, const PieceList& pieces, bool fromFile, const SideBuildSettings& settings) {
+  std::string key, refused;
+  const auto targets = groupItems(s, pieces, fromFile, key, refused);
+  if (targets.empty()) return refused.empty() ? unchanged(s) : refusal(s, refused);
+  const SideBuildSettings was = sideBuildOf(s, pieces, fromFile);
+  const Json written = writeSideBuild(settings);
+  if (written == writeSideBuild(was)) return unchanged(s);
+  SideBuildSettings timingOnly = was;
+  timingOnly.motion = settings.motion;
+  Command c;
+  // A spot or a distance moves where it is joined: that replans. Its timing only retimes.
+  const bool replan = writeSideBuild(timingOnly) != written;
+  c.kind = replan ? Edit::AssemblySpot : Edit::Motion;
+  c.replanAssemblySpot = replan;
+  c.name = "Edit Side Build";
+  for (const Loc& loc : targets) {
+    const Item& before = at(s.source, loc);
+    Item item = before;
+    Json assembly = fieldObject(item.extra, "assembly");
+    if (written.empty()) assembly.erase("sideBuild");
+    else assembly["sideBuild"] = written;
+    if (!fromFile) {
+      if (keepsGroup(assembly)) assembly["joinGroup"] = key;
+      else assembly.erase("joinGroup");
+    }
+    setFieldObject(item.extra, "assembly", assembly);
+    if (item.extra != before.extra) c.items.push_back(edit(loc.def, loc.step, loc.index, before, std::move(item)));
+  }
+  return c.items.empty() ? unchanged(s) : push(s, std::move(c));
+}
+
+Changed setJoinCommand(Session::Impl& s, const PieceList& pieces, bool fromFile, JoinMode mode) {
+  static const char* const names[] = {"", "side", "model", "apart"};
+  const std::string name = names[static_cast<size_t>(mode)];
+  std::string key, refused;
+  const auto targets = groupItems(s, pieces, fromFile, key, refused);
+  if (targets.empty()) return refused.empty() ? unchanged(s) : refusal(s, refused);
+  Command c;
+  c.kind = Edit::InsertionDirection;  // replans, as a direction does
+  c.name = mode == JoinMode::Automatic ? "Join Automatically" : mode == JoinMode::Side ? "Join at the Side"
+         : mode == JoinMode::Model ? "Join at the Model" : "Build One by One";
   // Choosing again what already stands changes nothing.
   const bool same = std::all_of(targets.begin(), targets.end(), [&](const Loc& loc) {
     const Json& a = fieldObject(at(s.source, loc).extra, "assembly");
@@ -2367,10 +2497,11 @@ Changed setJoinCommand(Session::Impl& s, const PieceList& pieces, bool fromFile,
     const Item& before = at(s.source, loc);
     Item item = before;
     Json assembly = fieldObject(item.extra, "assembly");
-    assembly.erase("join"), assembly.erase("joinGroup");
-    if (!name.empty()) {
-      assembly["join"] = name;
-      if (!fromFile) assembly["joinGroup"] = key;
+    assembly.erase("join");
+    if (!name.empty()) assembly["join"] = name;
+    if (!fromFile) {
+      if (keepsGroup(assembly)) assembly["joinGroup"] = key;
+      else assembly.erase("joinGroup");
     }
     setFieldObject(item.extra, "assembly", assembly);
     if (item.extra != before.extra) c.items.push_back(edit(loc.def, loc.step, loc.index, before, std::move(item)));

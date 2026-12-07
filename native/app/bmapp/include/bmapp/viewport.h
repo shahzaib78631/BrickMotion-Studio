@@ -240,6 +240,12 @@ class Viewport {
   PieceList buildOrder() const;
   /// Assembly planes enriched with automatic submodel floor spots from the current plan.
   AssemblyPlanesState assemblyPlanes() const;
+  /// Where the group of exactly `pieces` is built beside the model in the current plan (studs, its
+  /// middle; angle 0), or nothing when it is not built on a floor of its own.
+  std::optional<AssemblySpot> sideBuildSpot(const std::vector<uint32_t>& pieces) const;
+  /// The way that group flies home in the current plan: where its middle is, frame by frame, from
+  /// where it is built to its seat (LDU, model frame). Empty when it is not built beside the model.
+  std::vector<Vec3> sideBuildRoute(const std::vector<uint32_t>& pieces) const;
   /// Intersects the pointer (points, top left) with the horizontal plane at `levelY` (LDU, +Y down).
   bool floorPoint(double x, double y, double levelY, Vec3* out) const;
   bool canTurnWaitingPart(uint32_t piece) const;

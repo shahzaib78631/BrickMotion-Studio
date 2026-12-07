@@ -63,6 +63,68 @@ BmChange bm_session_set_motion_fields(BmSession* s, int32_t scope, size_t step, 
   return change(s, [&] { return s->s->setMotionFields(scopeOf(scope), step, list(pieces, n), toFields(fields)); });
 }
 
+BmSideBuild bm_session_side_build(const BmSession* s, const uint32_t* pieces, size_t n, bool from_file) {
+  const BmSideBuild unset{false, 0, 0, 0, -1, kUnset};
+  if (!s) return unset;
+  return guard<BmSideBuild>(unset, [&] {
+    const bmapp::SideBuildSettings b = s->s->sideBuild(list(pieces, n), from_file);
+    return BmSideBuild{b.hasSpot, b.spot.x, b.spot.z, b.spot.angle, b.front, fromFields(b.motion)};
+  });
+}
+
+size_t bm_session_side_build_path(const BmSession* s, const uint32_t* pieces, size_t n, bool from_file, BmVec3* out,
+                                  size_t cap) {
+  if (!s) return 0;
+  return guard<size_t>(0, [&] {
+    const auto path = s->s->sideBuild(list(pieces, n), from_file).path;
+    for (size_t k = 0; k < path.size() && k < cap && out; ++k) out[k] = from_vec3(path[k]);
+    return path.size();
+  });
+}
+
+BmChange bm_session_set_side_build_path(BmSession* s, const uint32_t* pieces, size_t n, bool from_file,
+                                        const BmVec3* path, size_t count) {
+  return change(s, [&] {
+    const auto group = list(pieces, n);
+    bmapp::SideBuildSettings b = s->s->sideBuild(group, from_file);
+    b.path.clear();
+    for (size_t k = 0; k < count && path; ++k) b.path.push_back(to_vec3(path[k]));
+    return s->s->setSideBuild(group, from_file, b);
+  });
+}
+
+size_t bm_viewport_side_build_route(const BmViewport* v, const uint32_t* pieces, size_t n, BmVec3* out, size_t cap) {
+  if (!v) return 0;
+  return guard<size_t>(0, [&] {
+    const auto route = v->v->sideBuildRoute(list(pieces, n));
+    for (size_t k = 0; k < route.size() && k < cap && out; ++k) out[k] = from_vec3(route[k]);
+    return route.size();
+  });
+}
+
+BmChange bm_session_set_side_build(BmSession* s, const uint32_t* pieces, size_t n, bool from_file, BmSideBuild settings) {
+  return change(s, [&] {
+    bmapp::SideBuildSettings b;
+    b.path = s->s->sideBuild(list(pieces, n), from_file).path;  // the way is set on its own
+    b.hasSpot = settings.has_spot;
+    b.spot = {settings.x, settings.z, settings.angle};
+    b.front = settings.front;
+    b.motion = toFields(settings.motion);
+    return s->s->setSideBuild(list(pieces, n), from_file, b);
+  });
+}
+
+bool bm_viewport_side_build_spot(const BmViewport* v, const uint32_t* pieces, size_t n, double* x, double* z) {
+  if (!v) return false;
+  return guard<bool>(false, [&] {
+    const auto spot = v->v->sideBuildSpot(list(pieces, n));
+    if (!spot) return false;
+    if (x) *x = spot->x;
+    if (z) *z = spot->z;
+    return true;
+  });
+}
+
 BmMotionFields bm_effective_motion(const BmSession* s, int32_t scope, size_t step, BmMotionFields fields) {
   return guard<BmMotionFields>(BmMotionFields{1, 0.25, 0, 0}, [&] {
     return fromFields(bmapp::effectiveMotion(s ? s->s : nullptr, scopeOf(scope), step, toFields(fields)));

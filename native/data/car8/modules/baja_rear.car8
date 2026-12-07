@@ -1,0 +1,41 @@
+# Non-Rigid Concept #20: Extreme Dakar / Ultra-4 Open-Wheel Desert Trophy Buggy — Mid-Rear Engine Cage, Twin Radiator Fans & Dust Strobes!
+# Built on `parametric` (`base` Z[-100..+100], `deckR` Z[+100..+180]). Strictly 4-stud tapered rear leaving rear tyres exposed!
+group rear_assembly
+
+# 1. Narrow 4-wide rear mid-engine buggy cage bridging `base` & `deckR` (z = +50..+170, X[-40..+40])
+engFloor1 = mate base  @-30 0 50  3031 -30 8 -30 r0 trim
+engFloor2 = mate deckR @-30 0 130 3020 -30 8 -10 r0 trim
+
+# 2. Exposed Mid-Rear Desert V8 Block, Twin Cooling Radiators & Upturned Chrome Exhaust Stacks (z = +50..+150)!
+engCore1  = mate engFloor1 @-30 -8  50  3001 -30 24 -10 r0 engine
+engCore2  = mate engFloor1 @-30 -8  90  3001 -30 24 -10 r0 primary
+engDeck1  = mate engCore1  @-30 -32 50  3031 -30 8  -30 r0 trim
+# Twin tilted desert cooling radiator fan grilles + chrome manifold headers!
+radFanL   = mate engDeck1  @-30 -40 50  2412b -10 8 0 r0 chrome
+radFanR   = mate engDeck1  @10  -40 50  2412b -10 8 0 r0 chrome
+radVentL  = mate engDeck1  @-30 -40 70  2412b -10 8 0 r0 trim
+radVentR  = mate engDeck1  @10  -40 70  2412b -10 8 0 r0 trim
+# Raised desert engine airbox scoop + twin chrome exhaust outlets at z = +90..+110!
+airBox    = mate engDeck1  @-10 -40 90  3003 -10 24 -10 r0 secondary
+airCap    = mate airBox    @-10 -64 90  3068b -10 8 -10 r0 accent
+mirror {
+  exhStack = mate engDeck1 @30 -40 90  3004  10 24 0 r1 chrome
+  exhTip   = mate exhStack @30 -64 90  3069b 10 8  0 r1 trim
+  rShock   = mate deckR    @50 0   110 3004  10 24 0 r1 trim
+  rShockCp = mate rShock   @50 -24 110 3069b 10 8  0 r1 accent
+}
+
+# 3. Angled Rear Trophy-Buggy Tail Skid, Spare-Deck Cage & High-Visibility Dust Strobe Lightbar (z = +130..+170)!
+tailCore  = mate engFloor2 @-30 -8  130 3001  -30 24 -10 r0 primary
+tailBrkL  = mate tailCore  @-30 -32 150 99781 10  8  0  r2 trim
+tailBrkR  = mate tailCore  @10  -32 150 99781 10  8  0  r2 trim
+# High-visibility red/amber Baja desert dust-chase taillights!
+asymmetric {
+  strobeL = mate tailBrkL 10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+  strobeR = mate tailBrkR 10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] amber
+}
+tailDeckF = mate tailCore  @-30 -32 130 2431  -30 8 0 r0 secondary
+tailCap   = mate tailBrkL  @-30 -40 150 2431  -30 8 0 r0 accent
+# Lower matte-black rear desert skid bumper at z = +170!
+skidBump  = mate deckR     @-30 0   170 3710  -30 8 0 r0 trim
+skidPad   = mate skidBump  @-30 -8  170 2431  -30 8 0 r0 chrome

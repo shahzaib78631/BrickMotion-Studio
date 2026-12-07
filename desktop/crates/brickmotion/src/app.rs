@@ -195,6 +195,8 @@ pub struct BrickMotionApp {
     pub flights: crate::flights::Flights,
     /// The Build Motion panel.
     pub motion: chrome::motion_panel::MotionPanel,
+    /// The Side Build panel: one Side builds lane group's own settings.
+    pub side_build: chrome::side_build_panel::SideBuildPanel,
     pub look: chrome::look_panel::LookPanel,
     /// Exports run one at a time by helper processes.
     pub queue: crate::render_queue::RenderQueue,
@@ -350,6 +352,7 @@ impl BrickMotionApp {
             flights: Default::default(),
             joints: Default::default(),
             motion: Default::default(),
+            side_build: Default::default(),
             look: Default::default(),
             queue,
             queue_panel: Default::default(),
@@ -2035,6 +2038,7 @@ impl eframe::App for BrickMotionApp {
             chrome::fits_panel::sync(self, ui.ctx());
             self.poll_fit_together();
             crate::flight_path::keyboard(self, ui.ctx());
+            crate::group_path::keyboard(self, ui.ctx());
             chrome::keys_track::delete_key(self, ui.ctx());
             chrome::timeline::delete_key(self, ui.ctx());
         }

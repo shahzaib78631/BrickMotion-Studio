@@ -346,6 +346,47 @@ impl Viewport {
         })
     }
 
+    /// Where the group of exactly `pieces` is built beside the model now: (x, z) studs, its middle.
+    pub fn side_build_spot(&self, pieces: &[u32]) -> Option<(f64, f64)> {
+        let (mut x, mut z) = (0.0, 0.0);
+        unsafe {
+            sys::bm_viewport_side_build_spot(
+                self.raw,
+                pieces.as_ptr(),
+                pieces.len(),
+                &mut x,
+                &mut z,
+            )
+        }
+        .then_some((x, z))
+    }
+
+    /// The way the group of exactly `pieces` flies home now: its middle, frame by frame, from where
+    /// it is built to its seat (LDU). Empty when it is not built beside the model.
+    pub fn side_build_route(&self, pieces: &[u32]) -> Vec<Vec3> {
+        let n = unsafe {
+            sys::bm_viewport_side_build_route(
+                self.raw,
+                pieces.as_ptr(),
+                pieces.len(),
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        let mut out = vec![Vec3::ZERO.to_raw(); n];
+        let got = unsafe {
+            sys::bm_viewport_side_build_route(
+                self.raw,
+                pieces.as_ptr(),
+                pieces.len(),
+                out.as_mut_ptr(),
+                n,
+            )
+        };
+        out.truncate(got.min(n));
+        out.into_iter().map(Vec3::from_raw).collect()
+    }
+
     pub fn floor_point(&self, x: f64, y: f64, level_y: f64) -> Option<Vec3> {
         let mut out = sys::BmVec3 {
             x: 0.0,

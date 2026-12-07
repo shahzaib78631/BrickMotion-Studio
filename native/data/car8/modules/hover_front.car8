@@ -1,0 +1,52 @@
+# Non-Rigid Concept #19: Cyberpunk Anti-Gravity Hover-Spinner — Armored Dual-Pontoon Nose & Plasma Headlight Visor!
+# Built on `parametric` (`wheelStyle = hover`, `wheelbaseStuds = 10`: `base` Z[-100..+100], `deckF` Z[-180..-100], top y = 0).
+# ZERO wheels — floats over 4 glowing anti-gravity repulsor pods! Exports `hood_mount`.
+group front_assembly
+
+# 1. Wide 8-stud armored front hover deck over `deckF` (z = -170..-90, top y = -8)
+fFloor1 = mate deckF @-50 0 -170 3032 -50 8 -30 r0 trim
+fFloor2 = mate base  @-50 0 -90  3666 -50 8  0  r0 trim
+
+# 2. Menacing Cyberpunk Recessed Glowing Visor Nose (z = -170, y = -8..-32) + Lower Blade Splitter!
+noseCore1 = mate fFloor1 @-30 -8  -170 3010  -30 24 0 r0 trim
+noseBrkL  = mate noseCore1 @-30 -32 -170 99781 -10 8 0 r0 trim
+noseBrkR  = mate noseCore1 @10  -32 -170 99781 -10 8 0 r0 trim
+# Full-width glowing cyan/blue cyberpunk laser visor bar!
+visorL    = mate noseBrkL -10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+visorR    = mate noseBrkR -10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+# Clean sculpted stepped nose hood (z = -170..-90, X[-40..+40], 100% solid zero under-steps!)
+hoodCore  = mate fFloor1 @-30 -8  -150 3001 -30 24 -10 r0 structure
+hoodBack  = mate fFloor1 @-30 -8  -110 3001 -30 24 -10 r0 structure
+hoodDeck  = mate hoodCore @-30 -32 -150 3031 -30 8 -30 r0 primary
+alias hood_mount = hoodDeck
+hoodLead  = mate noseBrkL @-30 -40 -170 2431 -30 8 0 r0 secondary
+hoodGrill = mate hoodDeck @-10 -40 -150 2412b -10 8 0 r0 trim
+hoodSideL = mate hoodDeck @-30 -40 -150 3070b 0 8 0 r0 primary
+hoodSideR = mate hoodDeck @30  -40 -150 3070b 0 8 0 r0 primary
+if hood_stock {
+  hoodTopL = mate hoodDeck @-30 -40 -130 3069b 10 8 0 r1 primary
+  hoodTopM = mate hoodDeck @-10 -40 -130 3068b -10 8 -10 r0 secondary
+  hoodTopR = mate hoodDeck @30  -40 -130 3069b 10 8 0 r1 primary
+}
+if !hood_stock {
+  hoodTopL = mate hoodDeck @-30 -40 -130 3069b 10 8 0 r1 primary
+  hoodTopR = mate hoodDeck @30  -40 -130 3069b 10 8 0 r1 primary
+}
+hoodCowlT = mate hoodDeck @-30 -40 -90 2431 -30 8 0 r0 trim
+
+# 3. Iconic Blade Runner Twin Armored Front Hover-Pod Pontoon Nacelles (X[+-40..+-80], Z[-180..-80])!
+mirror {
+  # Inner pontoon wall rising flush over the front glowing repulsor beam (z = -170..-90, clear of cowl at -70!)
+  podWall1  = mate fFloor1  @50 -8  -170 3010 30 24 0 r1 primary
+  podWall2  = mate fFloor2  @50 -8  -90  3005 0  24 0 r0 primary
+  podCap1   = mate podWall1 @50 -32 -170 3020 30 8 -10 r1 primary
+  # Outer hover-pod armored cowling hanging cleanly down over the hover pod wingtip (x = +-70, Y[-32..0]!)
+  podSkirt  = mate podCap1  @70 -32 -170 3010 30 0 0 r1 secondary
+  podRear   = mate podWall2 @50 -32 -90  3023 -10 8 0 r0 primary
+  podRearSk = mate podRear  @70 -32 -90  3005 0 0 0 r0 secondary
+  # Sleek glowing cyan side marker accent + flush chamfered pontoon nose!
+  podGlow   = mate podCap1  @70 -40 -170 3069b 10 8 0 r1 headlens
+  podTop1   = mate podCap1  @50 -40 -170 2431  30 8 0 r1 primary
+  podTop2   = mate podCap1  @70 -40 -130 3069b 10 8 0 r1 primary
+  podTop3   = mate podRear  @50 -40 -90  3069b -10 8 0 r0 primary
+}

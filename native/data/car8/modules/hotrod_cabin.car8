@@ -1,0 +1,66 @@
+# 1932 Pro-Street Classic V8 Hot Rod — Chopped 6-Wide Coupe Body, Chrome Lake Pipes & Bench Interior
+# Built on `hotrod_drag` spine (`base` 4x8 X[-40..+40], Z[-80..+80], Y[0..8]).
+# Floor widens cleanly to 6 studs (X[-60..+60]) strictly inside Z[-80..+60] — 100% clear of BOTH front wheels & fat rear slicks!
+group cabin_mid
+
+# 1. Wide 6-stud 1932 Deuce Coupe floor deck spanning Z[-80..+60] (clears fat rear drag slicks at Z[+60.5]!)
+cabFloorF = mate base @-30 0 -70 3032 -30 8 -30 r0 trim
+cabFloorM = mate base @-30 0 10  3795 -30 8 -10 r0 trim
+cabFloorB = mate base @-30 0 50  3666 -30 8 0   r0 trim
+
+# 2. Classic 1932 Deuce Coupe Cowl & Firewall (z = -70, X[-60..+60], rising cleanly from y = -8 to beltline y = -40!)
+cowlWall  = mate cabFloorF @-30 -8  -70 3010 -30 24 0 r0 primary
+cowlSideL = mate cabFloorF @-50 -8  -70 3005 0 24 0 r0 primary
+cowlSideR = mate cabFloorF @50  -8  -70 3005 0 24 0 r0 primary
+cowlTop   = mate cowlWall  @-30 -32 -70 3666 -30 8 0 r0 primary
+# Classic recessed dashboard beam at z = -50 inside the cowl!
+dashBar   = mate cabFloorF @-30 -8  -50 3710 -30 8 0 r0 trim
+dashDial  = mate dashBar   @-10 -16 -50 2412b -10 8 0 r0 chrome
+
+# 3. Classic Hot Rod Interior: Dual Leather Bucket Seats + Driver-Facing Steering Wheel!
+seatL = mate cabFloorF @-30 -8 -10 4079 -10 8 -10 r0 interior
+seatR = mate cabFloorF @10  -8 -10 4079 -10 8 -10 r0 interior
+asymmetric {
+  if rhd {
+    steer = mate cabFloorF @10  -8 -30 3829c01 -10 8 0 r0 trim
+  }
+  if lhd {
+    steer = mate cabFloorF @-30 -8 -30 3829c01 -10 8 0 r0 trim
+  }
+}
+
+# 4. 6-Wide Deuce Coupe Doors, Glowing Chrome Side Lake-Pipe Exhausts & Rear Cab Bulkhead (y = -8 -> -40)
+mirror {
+  # Gleaming aluminum/silver side lake-pipe exhaust header running right along the lower hot-rod rocker!
+  lakePipe1 = mate cabFloorF @50 -8 -50 3023 10 8 0 r1 engine
+  lakePipe2 = mate cabFloorF @50 -8 -10 3023 10 8 0 r1 engine
+  # Sculpted hot-rod coupe doors & beltline (x = +-50, z = -50..+50, rising cleanly to beltline y = -40!)
+  doorMid   = mate lakePipe1 @50 -16 -50 3009 50 24 0 r1 primary
+  doorBack1 = mate cabFloorM @50 -8  30  3023 10 8 0 r1 primary
+  doorCap   = mate doorMid   @50 -40 -10 3069b 10 8 0 r1 primary
+  # Chopped B-pillar post rising cleanly behind the open hot-rod side window (z = +30..+50, y = -40 -> -88!)
+  bPil1     = mate doorMid   @50 -40 30  3004 10 24 0 r1 primary
+  bPil2     = mate bPil1     @50 -64 30  3004 10 24 0 r1 primary
+}
+# Rear chopped cab wall at z = +50 (X[-40..+40], y = -8 -> -88) with classic mail-slot rear glass window!
+cabRear1  = mate cabFloorB @-30 -8  50 3010 -30 24 0 r0 primary
+cabRear2  = mate cabRear1  @-30 -32 50 3710 -30 8 0 r0 primary
+cabRear3L = mate cabRear2  @-30 -40 50 3065 -10 24 0 r0 glass
+cabRear3R = mate cabRear2  @10  -40 50 3065 -10 24 0 r0 glass
+cabRear4  = mate cabRear3L @-30 -64 50 3010 -30 24 0 r0 primary
+
+# 5. CHOPPED UPRIGHT 1932 HOT-ROD WINDSCREEN (92583, y = -40 -> -88) & SMOOTH FLAT CHOPPED ROOF!
+windscreen = mate cowlTop @-10 -40 -70 92583 -10 48 -40 r0 glass
+# Full 6x5 chopped hot-rod coupe roof spanning X[-60..+60], Z[-40..+60] at y = -88..-96!
+roofPlate = mate cabRear4 @-30 -88 50 3032 -30 8 30 r0 secondary
+roofFront = mate windscreen @-50 -88 -30 3666 -50 8 0 r0 secondary
+alias roof_mount = roofPlate
+# Smooth gloss roof skin + universal roof_mount socket on roofPlate local row z = -10 (world z = +10)!
+roofLead  = mate roofFront @-50 -96 -30 6636 -50 8 0 r0 secondary
+roofRowF  = mate roofPlate @-50 -96 -10 6636 -50 8 0 r0 secondary
+if roof_none {
+  roofRowM = mate roofPlate @-50 -96 10 6636 -50 8 0 r0 secondary
+}
+roofRowB1 = mate roofPlate @-50 -96 30 3068b -10 8 -10 r0 secondary
+roofRowB2 = mate roofPlate @-10 -96 30 3068b -10 8 -10 r0 secondary
+roofRowB3 = mate roofPlate @30  -96 30 3068b -10 8 -10 r0 secondary

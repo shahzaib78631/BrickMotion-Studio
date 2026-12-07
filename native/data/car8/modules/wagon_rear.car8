@@ -1,0 +1,134 @@
+# Widebody Performance Estate / Touring Wagon / Police Interceptor — Full-Length Extended Roof & Estate Tailgate
+# Standardized 3-zone seam contract: consumes `wall3` (z = +50, y = -40) and rear base/mudguards.
+# - Full-length extended flat estate/SUV roof extending all the way back to z = +150 at y = -88 (flush with wagon_cabin!)
+# - Dark tinted wraparound rear estate side windows & steep vertical station-wagon tailgate glass
+# - Wide European LED taillight bar + crisp white center plate + twin chrome sport exhausts!
+group rear_assembly
+
+platformR = mate base -30 8 110 3032 10 8 -30 r1 trim
+
+riserF1 = mate platformR @-30 0 70 3710 -30 8 0 r0 structure
+riserF2 = mate riserF1 -30 0 0 3710 -30 8 0 r0 structure
+riserF3 = mate riserF2 -30 0 0 3666 -30 8 0 r0 structure
+riserF4 = mate riserF3 -50 0 0 3666 -50 8 0 r0 structure
+riserF5 = mate riserF4 -30 0 0 3710 -30 8 0 r0 structure
+
+riserM1 = mate platformR @-30 0 90 3001 -30 24 -10 r0 structure
+riserM2 = mate riserM1 -30 0 -10 3020 -30 8 -10 r0 structure
+riserM3 = mate riserM2 -30 0 -10 3020 -30 8 -10 r0 structure
+
+riserB1  = mate platformR @-30 0 130 3020 -30 8 -10 r0 structure
+riserB2  = mate riserB1 -30 0 -10 3020 -30 8 -10 r0 structure
+riserB3F = mate riserB2 @-30 -16 130 3666 -30 8 0 r0 structure
+riserB3B = mate riserB2 @-30 -16 150 3710 -30 8 0 r0 structure
+riserB4F = mate riserB3F -50 0 0 3666 -50 8 0 r0 structure
+riserB4B = mate riserB3B -30 0 0 3710 -30 8 0 r0 structure
+riserB5  = mate riserB4F @-30 -32 130 3020 -30 8 -10 r0 structure
+
+# 3. Clean Sport Touring Lower Diffuser + Twin Oval Chrome Exhausts + Solid Closed Rear Flanks!
+diffuserPan = mate platformR @-30 8 170 3034 -30 0 10 r0 trim
+diffBrkL    = mate platformR @-30 0 170 99780 10 8 0 r2 trim
+diffBrkR    = mate platformR @10  0 170 99780 10 8 0 r2 trim
+diffMidL    = mate diffBrkL -10 -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+diffMidR    = mate diffBrkR 10  -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+exhaustL    = mate diffBrkL 10  -2 -14 85861  0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+exhaustR    = mate diffBrkR -10 -2 -14 85861  0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+
+mirror {
+  flankBase = mate diffuserPan @50 8 170 3022 -10 8 10 r0 primary
+  diffOut   = mate flankBase @50 0 170 99780 10 8 0 r2 trim
+  bumperLow = mate diffOut 10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] primary
+  flankF0   = mate flankBase @50 0 150 3023 -10 8 0 r0 primary
+  flankWall = mate flankF0 @50 -8 150 3003 -10 24 -10 r0 primary
+  flankTop  = mate flankWall -10 0 10 3022 -10 8 10 r0 primary
+}
+
+tailCore1 = mate diffBrkL @-30 -8 170 3010 -30 24 0 r0 primary
+tailCore2 = mate tailCore1 -30 0 0 3710 -30 8 0 r0 primary
+
+# 5. Modern Wide European Estate LED Taillights + White License Plate!
+tailBrkL = mate tailCore2 @-30 -40 170 99781 10 8 0 r2 primary
+tailBrkR = mate tailCore2 @10  -40 170 99781 10 8 0 r2 primary
+plateL   = mate tailBrkL -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] 15
+plateR   = mate tailBrkR 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] 15
+lampInL  = mate tailBrkL 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+lampInR  = mate tailBrkR -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+mirror {
+  tailLampBrk = mate flankTop @50 -40 170 99781 10 8 0 r2 primary
+  lampBar     = mate tailLampBrk 10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+}
+
+# 6. FULL-LENGTH EXTENDED ESTATE / STATION-WAGON GREENHOUSE & VERTICAL TAILGATE (z = +50..+150, top y = -88!)
+# Base estate deck spanning wall3 (z = +50) through riserB5 (z = +150)!
+estateBaseF = mate riserF5 @-30 -40 70  3032 -30 8 -10 r0 trim
+estateBaseB = mate riserB5 @-30 -40 130 3795 -30 8 -10 r0 trim
+# Dark tinted rear cargo side windows (x = +-50, z = +50..+110, y = -48 -> -80) + body-coloured D-pillars (z = +130..+150)!
+mirror {
+  cargoWin1F  = mate estateBaseF @50 -48 50  3065 10 24 0 r1 glass
+  cargoWin1B  = mate estateBaseF @50 -48 90  3065 10 24 0 r1 glass
+  cargoWinTop = mate cargoWin1F  @50 -72 50  3710 30 8 0 r1 primary
+  # Smooth outer rear fender haunches flush with beltline!
+  haunchOutF  = mate guardRR     @70 -40 90  3070b 0 8 0 r0 primary
+  haunchOutB  = mate guardRR     @70 -40 110 11477 0 -8 10 r2 primary
+  haunchBIn   = mate riserB4F    @50 -32 130 3024 0 8 0 r0 primary
+  quarterOut  = mate flankTop    @70 -40 150 3070b 0 8 0 r0 primary
+}
+# Solid rear D-pillar & tinted translucent vertical estate tailgate window rising at z = +130..+150 (y = -48 -> -80)!
+tailWin1 = mate estateBaseB @-30 -48 130 3001 -30 24 -10 r0 glass
+mirror {
+  dPilBrick = mate estateBaseB @50 -48 130 3004 10 24 0 r1 primary
+  dPilStep  = mate dPilBrick   @50 -72 130 3023 10 8 0 r1 primary
+}
+tailWinStep = mate tailWin1 @-30 -72 130 3020 -30 8 -10 r0 trim
+
+# Full-length extended flat touring roof spanning ALL THE WAY from z = +50 to z = +150 at y = -88..-80!
+# (100% flush with wagon_cabin's y = -88 roof!)
+wagonRoofF = mate cargoWinTop' @-50 -80 50  3032 -50 8 -30 r0 primary
+wagonRoofB = mate dPilStep'    @-50 -80 130 3795 -50 8 -10 r0 primary
+# Smooth touring roof tiles with sleek dark roof luggage rails along x = +-50!
+mirror {
+  roofRail = mate wagonRoofF @50 -88 50 6636 50 8 0 r1 trim
+}
+wRoofT1 = mate wagonRoofF @-30 -88 50  2431 -30 8 0 r0 primary
+wRoofT2 = mate wagonRoofF @-30 -88 70  2431 -30 8 0 r0 primary
+wRoofT3 = mate wagonRoofF @-30 -88 90  2431 -30 8 0 r0 primary
+wRoofT4 = mate wagonRoofF @-30 -88 110 2431 -30 8 0 r0 primary
+wRoofT5 = mate wagonRoofB @-30 -88 130 2431 -30 8 0 r0 primary
+# Subtle integrated European touring roof-edge tailgate spoiler lip at z = +150!
+wRoofLip = mate wagonRoofB @-30 -88 150 2431 -30 8 0 r0 trim
+
+# 7. Selectable Tail Bumper / Wing Options on z = +170!
+if wing_none {
+  tailDeckC = mate tailBrkL @-30 -48 170 2431 -30 8 0 r0 primary
+  mirror {
+    cleanTail = mate tailLampBrk @50 -48 170 3069b -10 8 0 r0 primary
+  }
+}
+if wing_ducktail {
+  duckL = mate tailBrkL @-30 -48 170 85984 -10 0 0 r0 primary
+  duckR = mate tailBrkR @10  -48 170 85984 -10 0 0 r0 primary
+  mirror {
+    duckOut = mate tailLampBrk @50 -48 170 85984 -10 0 0 r0 primary
+  }
+}
+if wing_gt {
+  mirror {
+    tailOutCap = mate tailLampBrk @50 -48 170 3069b -10 8 0 r0 primary
+    pylon      = mate tailBrkR @30 -48 170 3005 0 24 0 r0 trim
+  }
+  tailCenter = mate tailBrkL @-10 -48 170 3069b -10 8 0 r0 primary
+  wingCore   = mate pylon' 0 0 0 3460 -30 8 0 r0 trim
+  wingTop    = mate wingCore -50 0 0 6636 -50 8 0 r0 primary
+  mirror {
+    endplate = mate wingCore @70 -80 170 54200 0 0 0 r1 trim
+  }
+}
+if wing_rally {
+  tailDeckC = mate tailBrkL @-30 -48 170 2431 -30 8 0 r0 primary
+  mirror {
+    rPylon = mate tailLampBrk @70 -48 170 3005 0 24 0 r0 primary
+    rCapIn = mate tailLampBrk @50 -48 170 3070b 0 8 0 r0 primary
+  }
+  rWingBase = mate rPylon' 0 0 0 3460 -70 8 0 r0 primary
+  rWingTop  = mate rWingBase -70 0 0 4162 -70 8 0 r0 secondary
+}

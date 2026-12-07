@@ -38,6 +38,20 @@ struct AssemblySpot {
   double angle = 0;  ///< degrees about vertical axis
 };
 
+/// The author's own settings for one side build: a group joined before it goes in. `pieces`
+/// (ascending) and `use` name it as a JoinChoice does; it applies to the group of exactly them.
+struct SideBuild {
+  std::vector<uint32_t> pieces;
+  bool use = false;
+  bool hasSpot = false;  ///< built on `spot` (studs + degrees, the main model's unmoved frame) when at the side
+  AssemblySpot spot;
+  double front = -1;     ///< LDU: joined at least this far in front of its way in when at the model; < 0: as near as is clear
+  /// The author's way from where it is built to its seat, when built beside the model: its middle's
+  /// offsets from where it stands seated (LDU, the model's frame), first to last, without the two
+  /// ends. Empty: the planner's.
+  std::vector<Vec3> path;
+};
+
 struct Style {
   Planner planner = Planner::Native;
   double fps = 30;
@@ -86,6 +100,8 @@ struct Style {
   /// Per-submodel-use build spots (keyed by instance-key prefix or SubItem id), in the main model's
   /// unmoved frame (studs + degrees).
   std::unordered_map<std::string, AssemblySpot> buildSpots;
+  /// Per-group settings the author made on the Side builds lane.
+  std::vector<SideBuild> sideBuilds;
 };
 
 /// One unit's flight. Every pose is a motion from the unit's seat, as in Move::path.

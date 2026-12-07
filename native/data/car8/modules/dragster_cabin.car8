@@ -1,0 +1,41 @@
+# Crazy Concept #3: Extreme 320-LDU NHRA Top-Fuel Nitro Dragster — Towering 11,000-HP Nitro Hemi V8 & Rear Roll-Cage Cockpit!
+# Built on `dragster_rail` spine (`base` 4x8 X[-40..+40], Z[-80..+80], Y[0..8]).
+group cabin_mid
+
+# 1. MASSIVE EXPOSED 11,000-HP NITRO HEMI V8 ENGINE BLOCK, TOWERING CHROME SUPERCHARGER & 8-STACK ZOOMIE HEADERS (z = -70..-30)!
+hemiBlock1 = mate base       @-10 0   -70 3003 -10 24 -10 r0 engine
+hemiBlock2 = mate hemiBlock1 @-10 -24 -70 3003 -10 24 -10 r0 engine
+hemiBelt   = mate hemiBlock2 @-10 -48 -70 3023 -10 8 0 r0 trim
+hemiBack   = mate hemiBlock2 @-10 -48 -50 3023 -10 8 0 r0 engine
+# Towering forward-facing chrome bug-catcher injector scoop with bright RED nitro butterfly valves!
+hemiScoop  = mate hemiBelt   @-10 -56 -70 99780 -10 8 0 r0 chrome
+nitroValL  = mate hemiScoop -10 -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] 4
+nitroValR  = mate hemiScoop 10  -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] 4
+hemiLidF   = mate hemiScoop  @-10 -64 -70 3069b -10 8 0 r0 chrome
+hemiLidB   = mate hemiBack   @-10 -56 -50 85984 10 0 0 r2 chrome
+
+# Exposed chrome zoomie exhaust headers & aluminum cylinder banks along x = +-30 (z = -70..-30)!
+mirror {
+  bankBase = mate base     @30 0   -70 3023 10 8 0 r1 trim
+  bankHead = mate bankBase @30 -8  -70 3004 10 24 0 r1 engine
+  zoomie   = mate bankHead @30 -32 -70 2412b 10 8 0 r1 chrome
+}
+
+# 2. Rear-Set Top-Fuel Driver Survival Cockpit, Blast Visor, Narrow Drag Bodywork & Towering Safety Roll-Cage (z = -30..+70)!
+cockWallF  = mate base      @-10 0   -30 3004 -10 24 0 r0 primary
+cockVisor  = mate cockWallF @-10 -24 -30 85984 -10 0 0 r0 headlens
+steer      = mate base      @-10 0   -10 3829c01 -10 8 0 r0 trim
+seat       = mate base      @-10 0   10  4079 -10 8 -10 r0 interior
+
+# Sleek narrow 4-wide dragster cockpit cowling walls flanking the driver (x = +-30, z = -30..+70)!
+mirror {
+  sideWall = mate base     @30 0   -30 3009 50 24 0 r1 primary
+  sideTopF = mate sideWall @30 -24 -30 63864 20 8 0 r1 secondary
+  sideTopB = mate sideWall @30 -24 30  63864 20 8 0 r1 primary
+}
+
+# Tall reinforced driver roll-hoop / nitro safety bulkhead directly behind the seat (z = +70, y = 0 -> -72)!
+cage1   = mate base    @-10 0   70 3004  -10 24 0 r0 primary
+cage2   = mate cage1   @-10 -24 70 3004  -10 24 0 r0 primary
+cageTop = mate cage2   @-10 -48 70 3023  -10 8  0 r0 secondary
+cageFin = mate cageTop @-10 -56 70 85984 -10 0  0 r0 accent

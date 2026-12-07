@@ -1,0 +1,82 @@
+# 1980s Retro Wedge Supercar (Countach / Testarossa Spirit) — Razor Chisel Front Assembly
+# Standardized 3-zone seam contract: exports `platform` (z = -180..-60, row z = -70 free at y = 0)
+# and `hood_mount` (2x4 plate at z = -130..-110) for universal hood induction add-ons!
+# - Ultra-low sharp chisel wedge nose with deeply recessed 80s rectangular amber + clear driving lamps
+# - Sleek flush pop-down wedge headlight covers tapering straight into aggressive angular front fenders
+group front_assembly
+
+platform = mate base -30 8 -110 3032 -10 8 -30 r1 trim
+
+# 2. Knife-edge body-coloured 80s wedge chin air-dam (y = 8..16, z = -200..-160)
+splitter    = mate platform @-30 8 -170 3034 -30 0 10 r0 primary
+splitterMid = mate splitter @-30 8 -190 2431 -30 8 0 r0 trim
+mirror {
+  noseCorner  = mate splitter @50 8 -170 3022 -10 8 -10 r0 primary
+  splitterTip = mate splitter @50 8 -190 5091 -10 8 0 r0 primary
+}
+
+# 3. Recessed 80s horizontal driving-lamp SNOT nose band (black vent mouth + glowing amber/clear lamps!)
+grilleBrkL = mate platform @-30 0 -170 99780 -10 8 0 r0 trim
+grilleBrkR = mate platform @10  0 -170 99780 -10 8 0 r0 trim
+grilleL    = mate grilleBrkL -10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+grilleR    = mate grilleBrkR -10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+mirror {
+  bumperBrk = mate noseCorner @50 0 -170 99780 -10 8 0 r0 primary
+  # Iconic 80s Countach lower recessed white/clear fog + outer amber indicator strip!
+  fogClear   = mate bumperBrk -10 -2 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+  turnAmb    = mate bumperBrk 10  -2 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+  cheekFill  = mate noseCorner @50 0  -150 3023 -10 8 0 r0 primary
+  cheekFill2 = mate cheekFill  @50 -8 -150 3023 -10 8 0 r0 primary
+}
+
+# 4. Ultra-low wedge structural core (z = -170..-90, leaves z = -70 FREE for ANY cabin!)
+noseCore = mate platform @-30 0 -150 3031 -30 8 -30 r0 structure
+noseBeam = mate grilleBrkL @-30 -8 -170 3460 -30 8 0 r0 primary
+hoodBed  = mate noseCore @-30 -8 -150 3031 -30 8 -30 r0 structure
+earSpan  = mate hoodBed  @-30 -16 -130 3666 -30 8 0 r0 primary
+hoodStep = mate hoodBed  @-30 -16 -110 3710 -30 8 0 r0 primary
+
+# Standardized 2x2 `hood_mount` pad centered at z = -130..-110 (y = -32 top, local -10 0 -10)!
+hoodDeckM = mate earSpan @-10 -24 -130 3022 -10 8 -10 r0 primary
+alias hood_mount = hoodDeckM
+
+mirror {
+  earF2     = mate earSpan @50 -24 -130 3024 0 8 0 r0 structure
+  earBCap   = mate guardFR @50 -16 -70  3070b 0 8 0 r0 primary
+  lampFloor = mate noseBeam @50 -16 -170 3022 -10 8 -10 r0 primary
+}
+
+# 5. Sharp Angular 80s Wedge Fenders + Flush Retracted Pop-Up Covers (100% gap-free!)
+mirror {
+  fenderFront = mate guardFR   @70 -40 -110 15068 10 -8 10 r0 primary
+  fenderBack  = mate guardFR   @50 -40 -90  3069b -10 8 0 r0 primary
+  lampBack    = mate lampFloor @50 -24 -150 3023 -10 8 0 r0 primary
+  retractDoor = mate lampFloor @50 -24 -170 15068 -10 0 -10 r0 primary
+}
+
+# 6. Razor-Clean Raked 80s Wedge Bonnet!
+hoodFillF = mate hoodBed @-30 -16 -150 3710 -30 8 0 r0 primary
+if !stripe {
+  hoodNoseL = mate noseBeam @-30 -16 -170 15068 -10 0 -10 r0 primary
+  hoodNoseR = mate noseBeam @10  -16 -170 15068 -10 0 -10 r0 primary
+  hoodSideL = mate earSpan  @-30 -24 -130 63864 20 8 0 r1 primary
+  hoodSideR = mate earSpan  @30  -24 -130 63864 20 8 0 r1 primary
+  if hood_stock {
+    hoodMid = mate hoodDeckM @-10 -32 -130 3068b -10 8 -10 r0 primary
+  }
+  hoodBack  = mate hoodBed  @-30 -16 -90  3710 -30 8 0 r0 primary
+  hoodVent  = mate hoodBack @-10 -24 -90  2412b -10 8 0 r0 trim
+}
+if stripe {
+  hoodNoseL  = mate noseBeam @-30 -16 -170 11477 0 0 -10 r0 primary
+  hoodNoseML = mate noseBeam @-10 -16 -170 11477 0 0 -10 r0 secondary
+  hoodNoseMR = mate noseBeam @10  -16 -170 11477 0 0 -10 r0 secondary
+  hoodNoseR  = mate noseBeam @30  -16 -170 11477 0 0 -10 r0 primary
+  hoodSideL  = mate earSpan  @-30 -24 -130 63864 20 8 0 r1 primary
+  hoodSideR  = mate earSpan  @30  -24 -130 63864 20 8 0 r1 primary
+  if hood_stock {
+    hoodStr  = mate hoodDeckM @-10 -32 -130 3068b -10 8 -10 r0 secondary
+  }
+  hoodBack   = mate hoodBed  @-30 -16 -90  3710 -30 8 0 r0 primary
+  hoodBackM  = mate hoodBack @-10 -24 -90  3069b -10 8 0 r0 secondary
+}

@@ -68,3 +68,10 @@ add_executable(bmview MACOSX_BUNDLE tools/bmview/main.mm tools/bmview/AppDelegat
 set_target_properties(bmview PROPERTIES MACOSX_BUNDLE_BUNDLE_NAME bmview MACOSX_BUNDLE_GUI_IDENTIFIER com.brickmotion.bmview)
 target_compile_options(bmview PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 target_link_libraries(bmview PRIVATE bmrender bmtools_common bmmovie bm_warnings "-framework AppKit" "-framework UniformTypeIdentifiers" "-framework QuartzCore" "-framework Metal")
+
+# bmcar: interactive native Metal 3D car builder & garage showroom.
+add_executable(bmcar MACOSX_BUNDLE tools/bmcar/main.mm tools/bmcar/GarageDelegate.mm tools/bmcar/GarageViewport.mm tools/bmcar/GaragePanel.mm)
+set_target_properties(bmcar PROPERTIES MACOSX_BUNDLE_BUNDLE_NAME bmcar MACOSX_BUNDLE_GUI_IDENTIFIER com.brickmotion.bmcar)
+target_compile_options(bmcar PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+target_compile_definitions(bmcar PRIVATE BM_REPO_ROOT="${CMAKE_SOURCE_DIR}/..")
+target_link_libraries(bmcar PRIVATE bmrender bmtools_common bm_warnings "-framework AppKit" "-framework UniformTypeIdentifiers" "-framework QuartzCore" "-framework Metal")

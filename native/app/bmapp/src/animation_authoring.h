@@ -2,6 +2,7 @@
 
 #include "bm/plan/constraints.h"
 #include "bm/plan/timeline.h"
+#include "bmapp/types.h"
 
 namespace bmapp {
 
@@ -23,6 +24,8 @@ struct AnimationAuthoring {
   std::vector<std::pair<uint32_t, double>> waitingTurns;
   /// Waiting spots dragged across the floor (assembly.floorShift), by piece, LDU.
   std::vector<std::pair<uint32_t, bm::Vec3>> waitingShifts;
+  /// Side builds' own timing for their move into the model, by their pieces (ascending).
+  std::vector<std::pair<std::vector<uint32_t>, MotionFields>> groupMotion;
   /// The whole staging area turned about the model, degrees (stagingTurns).
   double stagingTurn = 0;
 };

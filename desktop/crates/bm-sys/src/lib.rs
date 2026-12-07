@@ -712,6 +712,16 @@ pub struct BmMotionFields {
     pub ease: i32,
 }
 #[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct BmSideBuild {
+    pub has_spot: bool,
+    pub x: f64,
+    pub z: f64,
+    pub angle: f64,
+    pub front: f64,
+    pub motion: BmMotionFields,
+}
+#[repr(C)]
 pub struct BmFlightBakeResult {
     pub flights: i32,
     pub keys: i32,
@@ -1693,6 +1703,49 @@ unsafe extern "C" {
         n: usize,
         fields: BmMotionFields,
     ) -> BmChange;
+    pub fn bm_session_side_build_path(
+        s: *const BmSession,
+        pieces: *const u32,
+        n: usize,
+        from_file: bool,
+        out: *mut BmVec3,
+        cap: usize,
+    ) -> usize;
+    pub fn bm_session_set_side_build_path(
+        s: *mut BmSession,
+        pieces: *const u32,
+        n: usize,
+        from_file: bool,
+        path: *const BmVec3,
+        count: usize,
+    ) -> BmChange;
+    pub fn bm_viewport_side_build_route(
+        v: *const BmViewport,
+        pieces: *const u32,
+        n: usize,
+        out: *mut BmVec3,
+        cap: usize,
+    ) -> usize;
+    pub fn bm_viewport_side_build_spot(
+        v: *const BmViewport,
+        pieces: *const u32,
+        n: usize,
+        x: *mut f64,
+        z: *mut f64,
+    ) -> bool;
+    pub fn bm_session_side_build(
+        s: *const BmSession,
+        pieces: *const u32,
+        n: usize,
+        from_file: bool,
+    ) -> BmSideBuild;
+    pub fn bm_session_set_side_build(
+        s: *mut BmSession,
+        pieces: *const u32,
+        n: usize,
+        from_file: bool,
+        settings: BmSideBuild,
+    ) -> BmChange;
     pub fn bm_effective_motion(
         s: *const BmSession,
         scope: i32,
@@ -2331,6 +2384,12 @@ pub const DECLARED: &[&str] = &[
     "bm_aim_camera_key",
     "bm_auto_direct",
     "bm_session_motion_fields",
+    "bm_session_side_build",
+    "bm_viewport_side_build_spot",
+    "bm_session_side_build_path",
+    "bm_session_set_side_build_path",
+    "bm_viewport_side_build_route",
+    "bm_session_set_side_build",
     "bm_session_set_motion_fields",
     "bm_effective_motion",
     "bm_flight_phases",

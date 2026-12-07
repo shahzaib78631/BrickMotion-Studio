@@ -1,0 +1,15 @@
+# Universal Plug-In Add-On: Overland Expedition Roof Cargo Crossbar & Recovery Gear!
+# Automatically attaches onto ANY 6-wide roof (`roof_mount`) OR sleek supercar/JDM canopy (`roof_mount_narrow`).
+group addon_roof
+if has roof_mount {
+  rackBar   = mate roof_mount -50 0 -10 3666  -50 8 0 r0 trim
+  rackLeft  = mate rackBar    -50 0 0   2412b -10 8 0 r0 accent
+  rackMid   = mate rackBar    -10 0 0   3069b -10 8 0 r0 trim
+  rackRight = mate rackBar    30  0 0   2412b -10 8 0 r0 accent
+}
+if !has roof_mount && has roof_mount_narrow {
+  rackBar   = mate roof_mount_narrow -10 0 0 3666  -10 8 0 r0 trim
+  rackLeft  = mate rackBar           -50 0 0 2412b -10 8 0 r0 accent
+  rackMid   = mate rackBar           -10 0 0 3069b -10 8 0 r0 trim
+  rackRight = mate rackBar           30  0 0 2412b -10 8 0 r0 accent
+}

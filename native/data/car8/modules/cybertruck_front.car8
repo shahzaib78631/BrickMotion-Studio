@@ -1,0 +1,63 @@
+# Crazy Concept #2: Angular Stainless-Steel Origami Cybertruck — Full-Width Razor LED Lightbar & Steep Wedge Frunk!
+# Built on `offroad_4x4` (or `offroad_6x6`!) lifted ladder chassis (`deckF` z = -170..-110, `base` z = -90..+90).
+# Exports universal `hood_mount` socket!
+group front_assembly
+
+# 1. Heavy Angular Matte-Black Cyber Front Skid Bumper (z = -190..-170, 20+ LDU clear ahead of chunky tyres!)
+bumperBar  = mate deckF @-50 0 -170 3034 -50 8 10 r0 trim
+bumpBrkL   = mate bumperBar @-30 -8 -190 99780 -10 8 0 r0 trim
+bumpBrkR   = mate bumperBar @10  -8 -190 99780 -10 8 0 r0 trim
+bumpFaceL  = mate bumpBrkL -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+bumpFaceR  = mate bumpBrkR -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+mirror {
+  bumpBrkO  = mate bumperBar @50 -8 -190 99780 -10 8 0 r0 trim
+  bumpFaceO = mate bumpBrkO -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+}
+bumperTop  = mate bumpBrkL @-30 -16 -190 4162 -30 8 0 r0 trim
+
+# 2. Solid 6-wide stainless exoskeleton front core (X[-60..+60], Z[-180..-80], rising y = 0 -> -32)
+noseR1 = mate bumperBar @-50 -8 -170 3009 -50 24 0 r0 primary
+coreF1 = mate deckF  @-50 0 -150 3032 -50 8 -30 r0 structure
+coreF2 = mate coreF1 @-50 -8 -150 2456 -50 24 -10 r0 structure
+coreF4 = mate coreF1 @-50 -8 -110 2456 -50 24 -10 r0 structure
+
+# 3. Full-width 8-stud stainless exoskeleton front deck at y = -40..-32 (26.5 LDU CLEAR above chunky tyres!)
+frontDeckF = mate noseR1 @-50 -32 -170 3034 -50 8 -10 r0 primary
+frontDeckM = mate coreF2 @-50 -32 -130 3795 -50 8 -10 r0 primary
+frontDeckB = mate coreF4 @-50 -32 -90  3666 -50 8 0 r0 primary
+
+# 4. ICONIC FULL-WIDTH 8-STUD RAZOR-THIN GLOWING TRANS-CLEAR CYBERTRUCK LED LIGHTBAR (z = -170, X[-80..+80])!
+ledBrkL = mate frontDeckF @-30 -40 -170 99781 -10 8 0 r0 trim
+ledBrkR = mate frontDeckF @10  -40 -170 99781 -10 8 0 r0 trim
+ledBarL = mate ledBrkL -10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+ledBarR = mate ledBrkR -10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+mirror {
+  ledBrkO = mate frontDeckF @50 -40 -170 99781 -10 8 0 r0 trim
+  ledBarO = mate ledBrkO -10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+}
+
+# 5. ANGULAR TRAPEZOIDAL CYBERTRUCK MATTE-BLACK WHEEL ARCH FLARES & ORIGAMI STAINLESS FRONTS!
+hoodSubF  = mate frontDeckF @-30 -40 -150 3710 -30 8 0 r0 primary
+hoodDeckM = mate frontDeckM @-30 -40 -130 3020 -30 8 -10 r0 primary
+alias hood_mount = hoodDeckM
+hoodSubB  = mate frontDeckB @-30 -40 -90  3710 -30 8 0 r0 primary
+mirror {
+  fendPlate  = mate frontDeckF @50 -40 -150 3020 30 8 -10 r1 primary
+  flareLip   = mate fendPlate  @70 -40 -130 3623 20 0 0 r1 trim
+  # Razor-flat angular cybertruck front fender wedge!
+  fendFront  = mate ledBrkO    @50 -48 -170 85984 -10 0 0 r0 primary
+  fendMidOut = mate fendPlate  @70 -48 -150 2431  30 8 0 r1 primary
+  fendMidIn  = mate fendPlate  @50 -48 -150 63864 20 8 0 r1 primary
+  fendBackIn = mate fendPlate  @50 -48 -90  3070b 0 8 0 r0 primary
+}
+
+# 6. ULTRA-CLEAN FLAT STAINLESS ORIGAMI CYBERTRUCK WEDGE HOOD (zero grille, pure geometric plane!)
+hoodEdgeL = mate ledBrkL   @-30 -48 -170 85984 -10 0 0 r0 primary
+hoodEdgeR = mate ledBrkR   @10  -48 -170 85984 -10 0 0 r0 primary
+hoodSideL = mate hoodSubF  @-30 -48 -150 2431  30 8 0 r1 primary
+hoodSideR = mate hoodSubF  @30  -48 -150 2431  30 8 0 r1 primary
+hoodMidF  = mate hoodSubF  @-10 -48 -150 3069b -10 8 0 r0 primary
+if hood_stock {
+  hoodCtr = mate hoodDeckM @-10 -48 -130 3068b -10 8 -10 r0 primary
+}
+hoodBack  = mate hoodSubB  @-10 -48 -90  3069b -10 8 0 r0 primary

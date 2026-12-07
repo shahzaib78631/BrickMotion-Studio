@@ -1,0 +1,22 @@
+# Cabin module: 65633 canopy windscreen on a cowl riser, roof plate, side sills.
+group cabin_mid
+# cowl riser on the platform's back row (z -70), top y -32
+cowl = mate platform @-30 0 -70 3010 -30 24 0 r0 structure
+cowl2 = mate cowl -30 0 0 3710 -30 8 0 r0 structure
+# windscreen: its two front anti-studs on the cowl
+screen = mate cowl2 @-10 -32 -70 65633 -10 32 -100 r0 glass
+# firewall: the cabin's rear bulkhead on the base's cross member (z 50), top y -40; the rear deck rests on it
+wall = mate base @-50 0 50 3009 -50 24 0 r0 structure
+wall2 = mate wall -50 0 0 3666 -50 8 0 r0 structure
+wall3 = mate wall2 -50 0 0 3666 -50 8 0 r0 structure
+mirror {
+  # two seats on the cockpit floor, backs to the firewall
+  seat = mate base 20 16 -10 4079 -10 8 -10 r0 interior
+  # side sill: a 2x6 plate on the base's sideways studs (x 64), studs out, tiled smooth
+  sill = mate base 64 10 -50 3795 -50 8 -10 [ 0 -1 0 0 0 -1 1 0 0 ] primary
+  sillTileLo = mate sill @72 10 -50 6636 -50 8 0 [ 0 -1 0 0 0 -1 1 0 0 ] trim
+  # door: a 2x6 tile hanging from the sill's upper row, its second row standing up to y -40
+  door = mate sill @72 -10 -50 69729 -50 8 -10 [ 0 -1 0 0 0 -1 1 0 0 ] primary
+}
+# roof: a black 1x2 tile over the canopy's two studs
+roof = mate screen @-10 -64 30 3069b -10 8 0 r0 secondary

@@ -1,0 +1,33 @@
+# Modern Open-Wheel Formula 1 Race Car — Coke-Bottle Engine Cover, FIA Rain Light & Towering DRS Rear Wing
+# Built on `formula_f1` spine (`keelR` Z[0..+160] Y[8..16], `axleR` z = +120 Y[0..8], exposed 92402 rear slicks).
+group rear_assembly
+
+# 1. Narrow coke-bottle engine cover bridging cleanly over axleR between the exposed rear slicks (X[-20..+20], Z[+80..+180])!
+engUnderF = mate keelR     @-10 8   90  3023 -10 8 0 r0 primary
+diffExt   = mate keelR     @-10 8   150 3022 -10 8 -10 r0 trim
+engCore1  = mate engUnderF @-10 0   90  3020 30 8 -10 r1 primary
+engCore2  = mate engCore1  @-10 -8  90  3001 30 24 -10 r1 primary
+engTop1   = mate engCore2  @-10 -32 90  3003 -10 24 -10 r0 primary
+engTop2   = mate engCore2  @-10 -32 130 3022 -10 8 -10 r0 secondary
+# Tapered central F1 engine cover & shark-fin aero spine sloping smoothly down toward rear wing!
+sharkF    = mate engTop1   @-10 -56 90  85984 10 0 0 r2 primary
+sharkM    = mate engTop1   @-10 -56 110 85984 10 0 0 r2 secondary
+sharkR    = mate engTop2   @10 -40 150 15068 -10 0 -10 r2 primary
+
+# 2. Rear Crash Structure, Venturi Diffuser, Central Chrome Exhaust & Glowing Red FIA Rain Light (z = +170)!
+diffDeck  = mate diffExt  @-10 0   170 3023 -10 8 0 r0 trim
+fiaBrk    = mate diffDeck @-10 -8  170 99780 10 8 0 r2 trim
+fiaLight  = mate fiaBrk 10  -2 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+# Rear wing central mounting swan-neck tower rising cleanly from fiaBrk (X[-20..+20], z = +170, y = -16 -> -64!)
+wingPost1 = mate fiaBrk    @-10 -16 170 3004 -10 24 0 r0 trim
+wingPost2 = mate wingPost1 @-10 -40 170 3004 -10 24 0 r0 trim
+
+# 4. TOWERING 8-WIDE DUAL-ELEMENT F1 DRS REAR WING WITH SCULPTED ENDPLATES (y = -64 -> -88, X[-80..+80])!
+drsMain  = mate wingPost2 @-10 -64 170 3034 -10 8 10 r0 trim
+drsFlapF = mate drsMain   @-50 -72 150 6636 -50 8 0 r0 secondary
+drsFlapR = mate drsMain   @-50 -72 170 6636 -50 8 0 r0 accent
+mirror {
+  # Tall vertical sculpted F1 rear wing endplates framing BOTH tips of the DRS wing!
+  endPlateB = mate drsMain   @70 -72 150 3023  10 8 0 r1 primary
+  endPlateT = mate endPlateB @70 -80 150 3069b 10 8 0 r1 primary
+}

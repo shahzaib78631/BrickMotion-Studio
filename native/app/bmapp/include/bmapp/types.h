@@ -12,6 +12,7 @@ struct Vec2 {
 };
 struct Vec3 {
   double x = 0, y = 0, z = 0;
+  bool operator==(const Vec3&) const = default;
 };
 /// Row-major 3x3.
 struct Mat3 {
@@ -54,6 +55,7 @@ struct StagingSettings {
 /// Floor position in studs (x, z) and facing in degrees about vertical (+Y down).
 struct AssemblySpot {
   double x = 0, z = 0, angle = 0;
+  bool operator==(const AssemblySpot&) const = default;
 };
 
 /// One assembly plane: the main model (`item == 0`), then every submodel use in build order.
@@ -238,6 +240,22 @@ struct HeroSettings {
 struct MotionFields {
   double time = -1, landing = -1, hover = -1;  ///< Negative fields use the enclosing value.
   int ease = -1;                             ///< -1 inherited, then smooth, gentle, soft, linear.
+  bool operator==(const MotionFields&) const = default;
+};
+
+/// A side build's own settings (`assembly.sideBuild` on the group's items, or on its submodel
+/// use): where it is built beside the model, how far in front of its way in it is joined at the
+/// model, and the timing of its move into the model. Everything unset is the planner's choice.
+struct SideBuildSettings {
+  bool hasSpot = false;
+  AssemblySpot spot;      ///< studs + degrees; a submodel use keeps its own build spot instead
+  double front = -1;      ///< studs; < 0: as near as is clear
+  MotionFields motion;    ///< its move into the model; unset fields come from its first part
+  /// The way it flies home when built beside the model: its middle's offsets from where it stands
+  /// seated (LDU, the open model's frame), first to last, without where it is built or its seat.
+  /// Empty: the planner's way.
+  std::vector<Vec3> path;
+  bool operator==(const SideBuildSettings&) const = default;
 };
 
 enum class KeyInterpolation { Smooth, Linear, Hold };

@@ -1,0 +1,106 @@
+# Crazy Concept #1: Stealth Armoured Jet-Turbine Cyber Interceptor — Giant Glowing Jet Afterburner & Twin Bat-Tail Fins!
+# 100% Speed Champions 3-zone seam compliant (`wall3` z = +50 y = -40 -> full jet-turbine tail!).
+group rear_assembly
+
+# 1. Rear structural sub-floor & deep armored Venturi rear diffuser!
+rearFloor = mate base -30 8 110 3032 10 8 -30 r1 trim
+diffTray  = mate rearFloor @-30 8 170 3034 -30 0 -10 r0 trim
+diffPad   = mate diffTray  @-30 8 190 2431 -30 8 0 r0 trim
+mirror {
+  rearCorner = mate diffTray @50 8 170 3022 -10 8 10 r0 primary
+  diffTip    = mate diffTray @50 8 190 5091 -10 8 0 r0 trim
+}
+
+# 2. Lower Armored Diffuser & Twin Auxiliary Thruster Exhausts (z = +170)!
+diffBrkL = mate rearFloor @-30 0 170 99780 10 8 0 r2 trim
+diffBrkR = mate rearFloor @10  0 170 99780 10 8 0 r2 trim
+auxJetL  = mate diffBrkL -10 -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+auxJetR  = mate diffBrkR 10  -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+diffMidL = mate diffBrkL 10  -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+diffMidR = mate diffBrkR -10 -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+mirror {
+  rearSideBrk = mate rearCorner @50 0 170 99780 10 8 0 r2 primary
+  diffVent    = mate rearSideBrk 10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+  rearCheek1  = mate rearCorner @50 0 150 3023 -10 8 0 r0 primary
+}
+
+# 3. Structural rear turbine bay core rising to y = -40!
+rearCore  = mate rearFloor @-30 0  90  3031 -30 8 -30 r0 structure
+rearBeam1 = mate diffBrkL  @-30 -8 170 3460 -30 8 0 r0 primary
+rearCore2 = mate rearCore  @-30 -8 90  3031 -30 8 -30 r0 structure
+earSpanR  = mate rearCore2 @-30 -16 130 3666 -30 8 0 r0 primary
+mirror {
+  earRCap  = mate guardRR @50 -16 70 3070b 0 8 0 r0 primary
+  flankR1  = mate rearBeam1 @50 -16 170 3022 -10 8 10 r0 primary
+  flankR2  = mate flankR1 -10 0 -10 3022 -10 8 -10 r0 primary
+  flankTop = mate flankR2 -10 0 -10 3022 -10 8 -10 r0 primary
+}
+rearCore3 = mate rearCore2 @-30 -16 150 3710 -30 8 0 r0 structure
+rearWall1 = mate rearBeam1 @-30 -16 170 3710 -30 8 0 r0 trim
+rearCore4 = mate earSpanR  @-30 -24 130 3020 -30 8 -10 r0 structure
+rearWall2 = mate rearWall1 @-30 -24 170 3710 -30 8 0 r0 trim
+rearWall3 = mate rearWall2 @-30 -32 170 3710 -30 8 0 r0 trim
+rearCore5 = mate rearCore4 @-30 -32 130 3020 -30 8 -10 r0 primary
+deckBridge = mate wall3    @-30 -40 50  3031 -30 8 -30 r0 primary
+
+# 4. MASSIVE GLOWING JET-TURBINE AFTERBURNER EXHAUST NOZZLE + RAZOR RED INTERCEPTOR TAILLIGHTS (z = +170)!
+jetBrkL = mate rearWall3 @-30 -40 170 99781 10 8 0 r2 trim
+jetBrkR = mate rearWall3 @10  -40 170 99781 10 8 0 r2 trim
+# Roaring central jet-turbine afterburner glow rings across the center 4 studs!
+burnerLL = mate jetBrkL 10  10 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+burnerCL = mate jetBrkL -10 10 -14 4073 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+burnerCR = mate jetBrkR 10  10 -14 4073 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+burnerRR = mate jetBrkR -10 10 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+mirror {
+  tailSideBrk = mate flankTop @50 -40 170 99781 10 8 0 r2 primary
+  tailSlit    = mate tailSideBrk 10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+}
+
+# 5. ARMORED EXPOSED JET-TURBINE ENGINE CORE & SOARING TWIN STEALTH BAT-WING TAIL FINS!
+mirror {
+  # Sweeping stealth rear wheel cowls & flush canopy-to-arch bridge!
+  deckRailB   = mate wall3      @50 -40 50  63864 20 8 0 r1 primary
+  haunchFront = mate guardRR    @70 -40 90  3070b 0 8 0 r0 primary
+  haunchBack  = mate guardRR    @70 -40 110 15068 -10 -8 10 r2 primary
+  quarterCap  = mate flankTop   @70 -40 150 3070b 0 8 0 r0 primary
+  # Side engine-bay armor louver grates flanking the massive central jet turbine!
+  engGrateF   = mate deckBridge @30 -48 70  2412b 10 8 0 r1 secondary
+  engGrateB   = mate rearCore5  @30 -40 130 2412b 10 8 0 r1 secondary
+}
+# Massive exposed metallic jet-turbine cylindrical core running down the center spine (X[-20..+20], z = +50..+170)!
+jetCoreF = mate deckBridge @-10 -48 50  3001 30 24 -10 r1 engine
+jetCoreB = mate rearCore5  @-10 -40 130 3022 -10 8 -10 r0 engine
+jetShroud = mate jetCoreB  @-10 -48 130 3003 -10 24 -10 r0 secondary
+jetCapF  = mate jetCoreF   @-10 -72 50  2412b -10 8 0 r0 chrome
+jetCapM  = mate jetCoreF   @-10 -72 70  3068b -10 8 -10 r0 primary
+jetCapR  = mate jetCoreF   @-10 -72 110 2412b -10 8 0 r0 chrome
+jetNozT  = mate jetShroud  @10  -72 150 15068 -10 0 -10 r2 trim
+tailDeckL = mate jetBrkL   @-30 -48 170 3069b -10 8 0 r0 primary
+tailDeckR = mate jetBrkR   @10  -48 170 3069b -10 8 0 r0 primary
+
+# 6. ICONIC SOARING TWIN STEALTH BAT-WING VERTICAL TAIL FINS (`wing_gt` / `wing_rally` / `wing_ducktail` / `wing_none`)!
+if wing_gt {
+  # Towering razor bat-tail twin stealth fins rising dramatically at x = +-50..+-70, z = +170 (zero pivots!)
+  mirror {
+    batFin1 = mate tailSideBrk @50 -48 170 3004 -10 24 0 r0 primary
+    batFin2 = mate batFin1     @50 -72 170 85984 -10 0 0 r0 primary
+  }
+}
+if wing_ducktail {
+  mirror {
+    duckFin = mate tailSideBrk @50 -48 170 85984 -10 0 0 r0 primary
+  }
+}
+if wing_rally {
+  rPyL  = mate tailSideBrk' @-70 -48 170 3004 -10 24 0 r0 primary
+  rPyR  = mate tailSideBrk  @50  -48 170 3004 -10 24 0 r0 primary
+  rBar  = mate rPyL         @-70 -72 170 3460 -70 8 0 r0 primary
+  rTopM = mate rBar         @-30 -80 170 2431 -30 8 0 r0 secondary
+  rEndL = mate rBar         @-70 -80 170 3069b -10 8 0 r0 accent
+  rEndR = mate rBar         @50  -80 170 3069b -10 8 0 r0 accent
+}
+if wing_none {
+  mirror {
+    cleanTail = mate tailSideBrk @50 -48 170 3069b -10 8 0 r0 primary
+  }
+}

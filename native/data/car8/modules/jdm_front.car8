@@ -1,0 +1,98 @@
+# JDM 90s Pop-Up Headlight Street Coupe — Front Assembly
+# Standardized 3-zone seam contract: exports `platform` (z = -180..-60, row z = -70 free at y = 0).
+# - Iconic raised pop-up headlight pods (11211 black inner housing, gleaming trans-clear 3069b lenses,
+#   sloped 85984 flip-up eyelid covers blending flush into the proud curved front fenders!)
+# - Wide aggressive JDM aero chin bumper with exposed silver front-mount intercooler (2412b in chrome)
+#   and amber JDM corner turn-signal lamps
+# - Sleek low JDM hood tucked cleanly between the pop-up pods (supports optional dual racing stripes)
+group front_assembly
+
+# 1. Under-nose structural platform (4x6 plate on base front studs, top y = 0, z = -180..-60)
+platform = mate base -30 8 -110 3032 -10 8 -30 r1 trim
+
+# 2. Low JDM street-aero front lip bumper (y = 8..16, z = -200..-160)
+splitter    = mate platform @-30 8 -170 3034 -30 0 10 r0 primary
+splitterMid = mate splitter @-30 8 -190 2431 -30 8 0 r0 primary
+mirror {
+  noseCorner  = mate splitter @50 8 -170 3022 -10 8 -10 r0 primary
+  splitterTip = mate splitter @50 8 -190 5091 -10 8 0 r0 primary
+}
+
+# 3. Front-mount intercooler & JDM amber corner signal SNOT bumper fascia (99780 brackets, wall y = -20..0)
+icBrkL = mate platform @-30 0 -170 99780 -10 8 0 r0 trim
+icBrkR = mate platform @10  0 -170 99780 -10 8 0 r0 trim
+# Gleaming exposed metallic front-mount intercooler core across center 4 studs!
+icCoreL = mate icBrkL -10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] chrome
+icCoreR = mate icBrkR -10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] chrome
+mirror {
+  bumperBrk  = mate noseCorner @50 0 -170 99780 -10 8 0 r0 primary
+  # Inner amber JDM turn signal lamp + outer body-coloured aero cheek!
+  amberTurn  = mate bumperBrk -10 -2 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+  bumperChk  = mate bumperBrk 10  -2 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] primary
+  cheekFill  = mate noseCorner @50 0 -150 3023 -10 8 0 r0 primary
+}
+
+# 4. Structural nose core rising to y = -24 (z = -170..-90; z = -70 left FREE for ANY cabin!)
+noseCore = mate platform @-30 0 -150 3031 -30 8 -30 r0 structure
+noseBeam = mate icBrkL   @-30 -8 -170 3460 -30 8 0 r0 primary
+hoodBed  = mate noseCore @-30 -8 -150 3031 -30 8 -30 r0 structure
+
+# Cross-beam locking front mudguard inner ears (x = +-50, y = -16, z = -130) into nose core!
+earSpan = mate hoodBed @-30 -16 -130 3666 -30 8 0 r0 primary
+mirror {
+  earF2      = mate earSpan @50 -24 -130 3024 0 8 0 r0 structure
+  earBCap    = mate guardFR @50 -16 -70  3070b 0 8 0 r0 primary
+  # Smooth front bumper top ledge in front of pop-up lamps (z = -170, y = -24..-16 -> 4 LDU clear below lens!)
+  bumperTop  = mate noseBeam @50 -16 -170 3069b -10 8 0 r0 primary
+  # Solid riser behind bumper at z = -150 (top y = -24) carrying the pop-up headlight pod!
+  podBase    = mate cheekFill @50 -8 -150 3023 -10 8 0 r0 primary
+  podRiser   = mate podBase -10 0 0 3023 -10 8 0 r0 primary
+}
+
+# 5. ICONIC POP-UP HEADLIGHTS + Sweeping Front Fenders + Fender Mirrors!
+mirror {
+  # Black inner pop-up lamp housing (11211 at z = -150, y = -48..-24, side studs facing -Z!)
+  popupBox   = mate podRiser @50 -24 -150 11211 -10 24 0 r0 trim
+  # Gleaming rectangular trans-clear JDM headlamp lens (3069b sideways at z = -168..-160, y = -48..-28)
+  popupLens  = mate popupBox -10 10 -10 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+  # Iconic flat body-coloured flip-up headlight cover lid (3069b: 1 plate proud of -48 fender, classic S13/RX-7 look!)
+  popupLid   = mate popupBox @50 -48 -150 3069b -10 8 0 r0 primary
+
+  # Smooth curved front fender arch behind pop-up pod (razor-flush with beltline!)
+  fenderFront = mate guardFR @70 -40 -110 15068 10 -8 10 r0 primary
+  fenderBack  = mate guardFR @50 -40 -90  3069b -10 8 0 r0 primary
+}
+
+# 6. Sleek low sloped JDM street hood tucked cleanly between the pop-up headlight pods (100% gap-free!)
+hoodFillF = mate hoodBed @-30 -16 -150 3710 -30 8 0 r0 primary
+hoodStep  = mate hoodBed @-30 -16 -110 3710 -30 8 0 r0 primary
+if !hood_stock {
+  hoodMount = mate earSpan @-10 -24 -130 3022 -10 8 -10 r0 primary
+  alias hood_mount = hoodMount
+}
+if !stripe {
+  hoodNoseL = mate noseBeam @-30 -16 -170 15068 -10 0 -10 r0 primary
+  hoodNoseR = mate noseBeam @10  -16 -170 15068 -10 0 -10 r0 primary
+  hoodSideL = mate earSpan  @-30 -24 -130 63864 20 8 0 r1 primary
+  hoodSideR = mate earSpan  @30  -24 -130 63864 20 8 0 r1 primary
+  if hood_stock {
+    hoodMid = mate earSpan  @-10 -24 -130 3068b -10 8 -10 r0 primary
+  }
+  hoodVent  = mate hoodBed  @-10 -16 -90  3023 -10 8 0 r0 structure
+  hoodVentT = mate hoodVent @-10 -24 -90  2412b -10 8 0 r0 trim
+  hoodBackL = mate hoodBed  @-30 -16 -90  3024 0 8 0 r0 structure
+  hoodBackR = mate hoodBed  @30  -16 -90  3024 0 8 0 r0 structure
+}
+if stripe {
+  hoodNoseL  = mate noseBeam @-30 -16 -170 11477 0 0 -10 r0 primary
+  hoodNoseML = mate noseBeam @-10 -16 -170 11477 0 0 -10 r0 secondary
+  hoodNoseMR = mate noseBeam @10  -16 -170 11477 0 0 -10 r0 secondary
+  hoodNoseR  = mate noseBeam @30  -16 -170 11477 0 0 -10 r0 primary
+  hoodSideL  = mate earSpan  @-30 -24 -130 63864 20 8 0 r1 primary
+  hoodSideR  = mate earSpan  @30  -24 -130 63864 20 8 0 r1 primary
+  if hood_stock {
+    hoodStrF = mate earSpan  @-10 -24 -130 3068b -10 8 -10 r0 secondary
+  }
+  hoodBack   = mate hoodBed  @-30 -16 -90  3710 -30 8 0 r0 primary
+  hoodBackM  = mate hoodBack @-10 -24 -90  3069b -10 8 0 r0 secondary
+}

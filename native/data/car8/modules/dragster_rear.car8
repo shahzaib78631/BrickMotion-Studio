@@ -1,0 +1,29 @@
+# Crazy Concept #3: Extreme 320-LDU NHRA Top-Fuel Nitro Dragster — Drag Chute Pack, Wheelie Bar & Towering Nitro Rear Wing!
+# Built on `dragster_rail` spine (`axleR` z = +100 with exposed fat 58090 drag slicks, `deckR` z = +130).
+group rear_assembly
+
+# 1. Compact aerodynamic tail fairing between the massive exposed fat rear drag slicks (X[-20..+20], z = +90..+130)!
+tailSub   = mate axleR   @-10 0   90  3022 -10 8 -10 r0 primary
+tailCore1 = mate tailSub @-10 -8  90  3003 -10 24 -10 r0 primary
+tailSlp   = mate tailCore1 @10 -32 110 15068 -10 0 -10 r2 secondary
+
+# 2. Rear Drag Parachute Pack & Glowing Red Rear Beacon on `deckR` (z = +130)!
+chuteBase = mate deckR     @-10 0   130 3004 -10 24 0 r0 trim
+chuteBrk  = mate chuteBase @-10 -24 130 99781 10 8 0 r2 trim
+chutePack = mate chuteBrk 10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] accent
+
+# 3. Extended Rear Anti-Wheelie Drag Stinger Bar (locked with 4 studs under `rail`, extending to z = +170!)
+wheelieSting = mate rail         @-10 16 110 3020  30 0 -10 r1 trim
+wheelieBar   = mate wheelieSting @-10 16 170 3710 -10 8  0  r0 chrome
+
+# 4. TOWERING HIGH-DOWNFORCE DUAL-ELEMENT NHRA TOP-FUEL NITRO REAR WING (soaring high at y = -80..-96, X[-80..+80]!)
+tower1   = mate chuteBrk @-10 -32 130 3004 -10 24 0 r0 trim
+tower2   = mate tower1   @-10 -56 130 3004 -10 24 0 r0 trim
+wingMain = mate tower2   @-10 -80 130 3034 -10 8 -10 r0 trim
+wingFlpF = mate wingMain @-50 -88 130 6636 -50 8 0 r0 primary
+wingFlpR = mate wingMain @-50 -88 150 6636 -50 8 0 r0 secondary
+mirror {
+  # Tall vertical sculpted Top-Fuel rear wing spill endplates framing BOTH sides of the giant wing!
+  spillBase = mate wingMain  @70 -88 130 3023  10 8 0 r1 accent
+  spillTop  = mate spillBase @70 -96 130 3069b 10 8 0 r1 primary
+}

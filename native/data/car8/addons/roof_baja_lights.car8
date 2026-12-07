@@ -1,0 +1,22 @@
+# Universal Plug-In Roof Add-On: Dakar Quad-Pod Desert Baja Rally Lightbar!
+# Automatically adapts to BOTH full 6-wide roofs (`roof_mount`) and sleek narrow canopies (`roof_mount_narrow`)!
+group addon_roof
+
+if has roof_mount {
+  bajaRail  = mate roof_mount -50 0 -10 3666 -50 8 0 r0 trim
+  bajaPodL  = mate bajaRail   -50 0 0   99780 -10 8 0 r0 trim
+  bajaPodM  = mate bajaRail   -10 0 0   99780 -10 8 0 r0 trim
+  bajaPodR  = mate bajaRail   30  0 0   99780 -10 8 0 r0 trim
+  bajaLampL = mate bajaPodL  -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+  bajaLampM = mate bajaPodM  -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+  bajaLampR = mate bajaPodR  -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+  bajaTop   = mate bajaPodL  -10 0 0    6636  -50 8 0 r0 trim
+}
+if !has roof_mount && has roof_mount_narrow {
+  bajaNRail = mate roof_mount_narrow -30 0 -10 3710 -30 8 0 r0 trim
+  bajaNPodL = mate bajaNRail -30 0 0   99780 -10 8 0 r0 trim
+  bajaNPodR = mate bajaNRail 10  0 0   99780 -10 8 0 r0 trim
+  bajaNLmpL = mate bajaNPodL -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+  bajaNLmpR = mate bajaNPodR -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+  bajaNTop  = mate bajaNPodL -10 0 0    2431  -30 8 0 r0 trim
+}

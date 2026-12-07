@@ -1,0 +1,92 @@
+# Lifted 4x4 Overland Pickup Truck — Recessed Cargo Bed, Chase Rollbar + Quad Spotlights, Flared Arches & Tailgate
+# Built on `offroad_4x4` spine (`base` z = +50..+90, `deckR` z = +110..+170, top y = 0).
+# Rear 58090 chunky tyres occupy X[+-60..+-98], Y[-5.5..+73.5], Z[+60.5..+139.5]; flared rear pickup
+# wheel arches bridge high above the tyres at y <= -32 for huge authentic lifted 4x4 clearance!
+group rear_assembly
+
+# 1. Recessed Pickup Cargo Bed Floor (spray-in dark bedliner + bright orange MAXTRAX recovery boards!)
+bedFloor1  = mate base  @-50 0 50  3032 -50 8 -30 r0 trim
+bedFloor2  = mate deckR @-50 0 130 3795 -50 8 -10 r0 trim
+bedLiner1  = mate bedFloor1 @-30 -8 50  3068b -10 8 -10 r0 trim
+bedLiner2  = mate bedFloor1 @10  -8 50  3068b -10 8 -10 r0 trim
+bedLiner3  = mate bedFloor1 @-30 -8 90  3068b -10 8 -10 r0 trim
+bedLiner4  = mate bedFloor1 @10  -8 90  3068b -10 8 -10 r0 trim
+# Bright orange MAXTRAX overland traction recovery boards + dark bed floor center at z = +130..+150!
+bedLiner5  = mate bedFloor2 @-10 -8 130 3068b -10 8 -10 r0 trim
+traxL      = mate bedFloor2 @-30 -8 130 2412b 10 8 0 r1 accent
+traxR      = mate bedFloor2 @30  -8 130 2412b 10 8 0 r1 accent
+
+# 2. High-Walled 8-Wide Pickup Bed Sides + Flared Matte-Black Rear Wheel Arches (bottom y = -32, 26.5 LDU CLEAR!)
+mirror {
+  # Inner pickup bed walls (x = +-50, z = +50..+150, rising solidly y = -8 -> -40 inside X[-60..+60]!)
+  bedWall1   = mate bedFloor1 @50 -8 50  3009 50 24 0 r1 primary
+  bedWall2   = mate bedWall1  @50 -32 50 3666 50 8 0 r1 primary
+  # Outer flared pickup bed upper side body (2x6 plate at y = -48..-40 extending out to x = +-70 over rear tyre!)
+  rearFend   = mate bedWall2  @50 -40 50 3795 50 8 -10 r1 primary
+  # Matte-black off-road rear wheel-arch flare strip hanging cleanly under rearFend (y = -40..-32, 26.5 LDU clear!)
+  rearFlare  = mate rearFend  @70 -40 50 3666 50 0 0 r1 trim
+  # Smooth flat pickup bed-rail top caps (z = +90..+150, leaving z = +50..+70 for the iconic Chase Rollbar!)
+  bedRailCap = mate rearFend  @70 -48 90 2431 30 8 0 r1 primary
+  bedInCap   = mate rearFend  @50 -48 90 2431 30 8 0 r1 primary
+  bedFrontOt = mate rearFend  @70 -48 50 3069b 10 8 0 r1 primary
+}
+
+# 3. ICONIC OVERLAND CHASE ROLLBAR + QUAD AUXILIARY OFF-ROAD SPOTLIGHTS (z = +50..+70, y = -104..-116!)
+mirror {
+  rollPil1 = mate rearFend @50 -48 50 3004 10 24 0 r1 trim
+  rollPil2 = mate rollPil1 @50 -72 50 3004 10 24 0 r1 trim
+}
+rollBarTop  = mate rollPil2' @-50 -96 50 3795 -50 8 -10 r0 trim
+rollBarCapF = mate rollBarTop @-50 -104 50 6636 -50 8 0 r0 trim
+# Quad forward-facing high-mount off-road rally spotlights on a 1x4 riser above rollBarCapF (z = +70, y = -112 -> -124!)
+spotRiser = mate rollBarTop @-30 -104 70 3710 -30 8 0 r0 trim
+spotBrkL  = mate spotRiser  @-30 -112 70 99780 -10 8 0 r0 trim
+spotBrkR  = mate spotRiser  @10  -112 70 99780 -10 8 0 r0 trim
+spot1     = mate spotBrkL -10 -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+spot2     = mate spotBrkL 10  -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+spot3     = mate spotBrkR -10 -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+spot4     = mate spotBrkR 10  -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+spotCapL  = mate spotBrkL @-30 -120 70 3069b -10 8 0 r0 trim
+spotCapR  = mate spotBrkR @10  -120 70 3069b -10 8 0 r0 trim
+mirror {
+  rollEndCap = mate rollBarTop @50 -104 70 3070b 0 8 0 r0 trim
+}
+
+# 4. HEAVY-DUTY PROJECTING STEEL REAR STEP BUMPER, TOW HITCH, VERTICAL TAILLIGHTS & SNOT TAILGATE!
+rearBump  = mate deckR @-50 0 170 3034 -50 8 -10 r0 trim
+# Projecting steel step-bumper SNOT face at z = +190 (y = -20..-8): tow hitch + twin chrome off-road exhausts!
+stepBrkL  = mate rearBump @-30 -8 190 99780 10 8 0 r2 trim
+stepBrkR  = mate rearBump @10  -8 190 99780 10 8 0 r2 trim
+hitchL    = mate stepBrkL -10 -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+hitchR    = mate stepBrkR 10  -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+exhaustL  = mate stepBrkL 10  -2 -14 85861  0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+exhaustR  = mate stepBrkR -10 -2 -14 85861  0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+mirror {
+  stepBrkO  = mate rearBump @50 -8 190 99780 10 8 0 r2 trim
+  stepSide  = mate stepBrkO 10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+}
+# Smooth 1x8 matte-black non-slip rear step-bumper top tread (y = -24..-16, 4 LDU clear below -28 tailgate!)
+stepPad   = mate stepBrkL @-30 -16 190 4162 -30 8 0 r0 trim
+
+# Solid upright 8-wide pickup tailgate at z = +170 (y = -8 -> -48, flush with bed side walls!)
+gateCore1 = mate rearBump  @-30 -8  170 3010 -30 24 0 r0 primary
+gateTop   = mate gateCore1 @-30 -32 170 3710 -30 8 0 r0 primary
+# Upper SNOT tailgate detail: crisp white rear license plate + dark tailgate handle + top black bed cap!
+gateBrkL  = mate gateTop @-30 -40 170 99781 10 8 0 r2 primary
+gateBrkR  = mate gateTop @10  -40 170 99781 10 8 0 r2 primary
+plateL    = mate gateBrkL -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] 15
+plateR    = mate gateBrkR 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] 15
+gateTrimL = mate gateBrkL 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] primary
+gateTrimR = mate gateBrkR -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] primary
+gateCap   = mate gateBrkL @-30 -48 170 2431 -30 8 0 r0 trim
+
+mirror {
+  # Solid rear quarter corner pillars at x = +-50..+-70, z = +170 (rising from rearBump y = -8 to -40)
+  rearCorn1 = mate rearBump  @50 -8  170 3004 -10 24 0 r0 primary
+  rearCorn2 = mate rearCorn1 @50 -32 170 3023 -10 8 0 r0 primary
+  # Glowing red + amber pickup corner taillights!
+  tailBrk   = mate rearCorn2 @50 -40 170 99781 10 8 0 r2 primary
+  tailRed   = mate tailBrk -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+  tailAmb   = mate tailBrk 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] amber
+  tailCap   = mate tailBrk @50 -48 170 3069b -10 8 0 r0 primary
+}

@@ -812,6 +812,30 @@ BMFFI_API BmMotionFields bm_session_motion_fields(const BmSession* s, int32_t sc
                                                   size_t n);
 BMFFI_API BmChange bm_session_set_motion_fields(BmSession* s, int32_t scope, size_t step, const uint32_t* pieces,
                                                 size_t n, BmMotionFields fields);
+/// A side build's own settings (a Side builds lane group). `has_spot`: built at x, z studs, turned
+/// `angle` degrees (planner groups; a submodel use keeps its assembly plane); `front` studs in front
+/// of its way in when joined at the model (< 0: as near as is clear); `motion` its move in.
+typedef struct {
+  bool has_spot;
+  double x, z, angle, front;
+  BmMotionFields motion;
+} BmSideBuild;
+BMFFI_API BmSideBuild bm_session_side_build(const BmSession* s, const uint32_t* pieces, size_t n, bool from_file);
+BMFFI_API BmChange bm_session_set_side_build(BmSession* s, const uint32_t* pieces, size_t n, bool from_file,
+                                             BmSideBuild settings);
+/// A side build's drawn way home (its middle's offsets from where it stands seated, LDU, without the
+/// two ends): the count, writing at most `cap` into `out`. 0: the planner's way.
+BMFFI_API size_t bm_session_side_build_path(const BmSession* s, const uint32_t* pieces, size_t n, bool from_file,
+                                            BmVec3* out, size_t cap);
+/// Sets that way (count 0: back to the planner's). One undo step; replans.
+BMFFI_API BmChange bm_session_set_side_build_path(BmSession* s, const uint32_t* pieces, size_t n, bool from_file,
+                                                  const BmVec3* path, size_t count);
+/// The way that group flies home now: its middle, frame by frame, from where it is built to its
+/// seat (LDU, model frame). The count, writing at most `cap` into `out`.
+BMFFI_API size_t bm_viewport_side_build_route(const BmViewport* v, const uint32_t* pieces, size_t n, BmVec3* out,
+                                              size_t cap);
+/// Where that group is built beside the model now (studs, its middle); false when it is not.
+BMFFI_API bool bm_viewport_side_build_spot(const BmViewport* v, const uint32_t* pieces, size_t n, double* x, double* z);
 BMFFI_API BmMotionFields bm_effective_motion(const BmSession* s, int32_t scope, size_t step, BmMotionFields fields);
 BMFFI_API void bm_flight_phases(BmMotionFields effective, double* travel, double* hover, double* landing);
 

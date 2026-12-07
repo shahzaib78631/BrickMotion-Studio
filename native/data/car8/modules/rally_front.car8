@@ -1,0 +1,103 @@
+# Group B Turbo Rally Homologation Hatch — Front Assembly
+# Standardized 3-zone seam contract: exports `platform` (z = -180..-60, row z = -70 free at y = 0).
+# - Iconic 6-lamp Group B night-stage rally nose: 4 central protruding round driving spotlights (4073)
+#   flanked by squared-off outer headlamps & amber corner markers
+# - Heavy-duty black rally skid-chin + intercooler mouth + bold rally racing stripes
+# - Muscular flat Group B turbo hood with twin black heat-extractor louvers & box front fenders
+group front_assembly
+
+# 1. Under-nose structural platform (4x6 plate on base front studs, top y = 0, z = -180..-60)
+platform = mate base -30 8 -110 3032 -10 8 -30 r1 trim
+
+# 2. Rugged black rally bash-plate chin splitter (y = 8..16, z = -200..-160)
+splitter    = mate platform @-30 8 -170 3034 -30 0 10 r0 trim
+splitterMid = mate splitter @-30 8 -190 2431 -30 8 0 r0 trim
+mirror {
+  noseCorner  = mate splitter @50 8 -170 3022 -10 8 -10 r0 primary
+  splitterTip = mate splitter @50 8 -190 5091 -10 8 0 r0 trim
+}
+
+# 3. Lower rally bumper SNOT tier (99780 brackets at z = -170, wall y = -20..0 at z = -184)
+lowBrkL = mate platform @-30 0 -170 99780 -10 8 0 r0 trim
+lowBrkR = mate platform @10  0 -170 99780 -10 8 0 r0 trim
+lowGrL  = mate lowBrkL -10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+lowGrR  = mate lowBrkR -10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+mirror {
+  lowSideBrk = mate noseCorner @50 0 -170 99780 -10 8 0 r0 primary
+  # Outer accent rally bumper flash + inner round bumper fog lamp!
+  fogLamp    = mate lowSideBrk -10 -2 -14 98138 0 4 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+  rallyFlash = mate lowSideBrk 10  -2 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] accent
+  cheekFill1 = mate noseCorner @50 0  -150 3023 -10 8 0 r0 primary
+  cheekFill2 = mate cheekFill1 @50 -8 -150 3023 -10 8 0 r0 primary
+}
+
+# 4. Structural nose core rising cleanly to y = -32 (z = -170..-90; z = -70 left FREE for ANY cabin!)
+noseCore1 = mate platform  @-30 0   -150 3031 -30 8 -30 r0 structure
+noseBeam1 = mate lowBrkL   @-30 -8  -170 3460 -30 8 0 r0 primary
+noseCore2 = mate noseCore1 @-30 -8  -150 3031 -30 8 -30 r0 structure
+# Lock front mudguard inner ears (x = +-50, y = -16, z = -130) into nose core!
+earSpan1  = mate noseCore2 @-30 -16 -130 3666 -30 8 0 r0 structure
+earSpan2  = mate earSpan1  -50 0 0 3666 -50 8 0 r0 structure
+# Front upright bumper wall z = -170..-150 rising from y = -16 to y = -32 (8-wide!)
+noseWall1 = mate noseBeam1 @-30 -16 -170 3034 -30 8 -10 r0 primary
+noseWall2 = mate noseWall1 -30 0 -10 3034 -30 8 -10 r0 primary
+# Center hood support z = -110..-90 rising to y = -32
+hoodCore1 = mate noseCore2 @-30 -16 -110 3020 -30 8 -10 r0 structure
+hoodCore2 = mate hoodCore1 -30 0 -10 3020 -30 8 -10 r0 structure
+
+# 5. ICONIC 6-LAMP GROUP B NIGHT-STAGE RALLY NOSE (99781 brackets at y = -40..-20, z = -184!)
+upBrkL = mate noseWall2 @-30 -32 -170 99781 -10 8 0 r0 trim
+upBrkR = mate noseWall2 @10  -32 -170 99781 -10 8 0 r0 trim
+# Quad protruding round rally spotlights across the black grille!
+podLL  = mate upBrkL -10 10 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+podLM  = mate upBrkL 10  10 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+podRM  = mate upBrkR -10 10 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+podRR  = mate upBrkR 10  10 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+mirror {
+  headBrk   = mate noseWall2 @50 -32 -170 99781 -10 8 0 r0 trim
+  headMain  = mate headBrk -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+  headTurn  = mate headBrk 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+  fenderSub = mate noseWall2 @50 -32 -150 3023 -10 8 0 r0 primary
+  earBCap   = mate guardFR @50 -16 -70 3070b 0 8 0 r0 primary
+}
+
+# 6. Razor-flush Group B box rally front fenders (100% solid, zero air slots, zero blocky bumps above beltline!)
+mirror {
+  fenderCapF  = mate headBrk @50 -40 -170 3068b -10 8 -10 r0 primary
+  fenderFront = mate guardFR @70 -40 -110 15068 10 -8 10 r0 primary
+  fenderBack  = mate guardFR @50 -40 -90  3069b -10 8 0 r0 primary
+}
+
+# 7. Flat Group B Turbo Hood with Twin Black Extractor Louvers & Bold Rally Livery Stripes (100% gap-free!)
+hoodDeckF = mate noseWall2 @-30 -32 -150 3710 -30 8 0 r0 primary
+hoodDeckM = mate earSpan2  @-30 -32 -130 3020 -30 8 -10 r0 primary
+alias hood_mount = hoodDeckM
+hoodDeckB = mate hoodCore2 @-30 -32 -90  3710 -30 8 0 r0 primary
+# Flush leading hood nose tiles (zero overhang gap over hoodDeckF!)
+if !two_tone {
+  if !stripe {
+    hoodTipL = mate upBrkL @-30 -40 -170 3068b -10 8 -10 r0 primary
+    hoodTipR = mate upBrkR @10  -40 -170 3068b -10 8 -10 r0 primary
+  }
+}
+if two_tone {
+  hoodTipL  = mate upBrkL @-30 -40 -170 3069b 10 8 0 r1 accent
+  hoodTipML = mate upBrkL @-10 -40 -170 3069b 10 8 0 r1 secondary
+  hoodTipMR = mate upBrkR @10  -40 -170 3069b 10 8 0 r1 secondary
+  hoodTipR  = mate upBrkR @30  -40 -170 3069b 10 8 0 r1 accent
+}
+if stripe {
+  hoodTipL  = mate upBrkL @-30 -40 -170 3069b 10 8 0 r1 primary
+  hoodTipML = mate upBrkL @-10 -40 -170 3069b 10 8 0 r1 accent
+  hoodTipMR = mate upBrkR @10  -40 -170 3069b 10 8 0 r1 accent
+  hoodTipR  = mate upBrkR @30  -40 -170 3069b 10 8 0 r1 primary
+}
+# Twin turbo hood extractor louvers flanking a smooth center hood panel (or universal plug-in hood mod!)
+hoodVentL = mate hoodDeckM @-30 -40 -130 2412b 10 8 0 r1 trim
+hoodVentR = mate hoodDeckM @30  -40 -130 2412b 10 8 0 r1 trim
+if hood_stock {
+  hoodMid = mate hoodDeckM @-10 -40 -130 3068b -10 8 -10 r0 primary
+}
+hoodCowlL = mate hoodDeckB @-30 -40 -90  3070b 0 8 0 r0 primary
+hoodCowlM = mate hoodDeckB @-10 -40 -90  3069b -10 8 0 r0 secondary
+hoodCowlR = mate hoodDeckB @30  -40 -90  3070b 0 8 0 r0 primary

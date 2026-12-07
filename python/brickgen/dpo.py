@@ -81,6 +81,46 @@ DEFAULT_PROMPTS = [
 ]
 
 
+def compute_verifiable_reward(
+    *,
+    certified: bool,
+    stands: bool,
+    groups: int,
+    mean_sdf_ldu: float = 0.0,
+    exposed_studs: float = 0.0,
+    part_entropy: float = 0.0,
+    curved_ratio: float = 0.0,
+    collinear_run: int = 1,
+    clip_score: float = 0.0,
+    vision_weight: float = 15.0,
+) -> float:
+    """Exact verifiable RL/GRPO reward combining libbmcore physics, CarSdf shape fidelity,
+    part diversity/sculpture aesthetics, and optional Metal `bmshot` CLIP Vision score:
+
+        R = 100*certified + 10*stands - 5*groups - mean_sdf_ldu - exposed_studs
+            + 2*part_entropy + 2*curved_ratio - collinear_run (+ vision_weight*clip_score)
+    """
+    return float(
+        100.0 * float(bool(certified))
+        + 10.0 * float(bool(stands))
+        - 5.0 * float(max(0, groups))
+        - float(mean_sdf_ldu)
+        - float(exposed_studs)
+        + 2.0 * float(part_entropy)
+        + 2.0 * float(curved_ratio)
+        - float(max(0, collinear_run))
+        + float(vision_weight) * float(clip_score)
+    )
+
+
+def grpo_group_advantages(rewards: np.ndarray | list[float], eps: float = 1e-6) -> np.ndarray:
+    """Compute GRPO group-relative normalized advantages `A_i = (R_i - mean(R)) / (std(R) + eps)`."""
+    r = np.asarray(rewards, dtype=np.float64)
+    if len(r) <= 1:
+        return np.zeros_like(r)
+    return (r - r.mean()) / (r.std() + eps)
+
+
 def _compute_symmetry_ratio(bboxes_yup: np.ndarray, colors: list[int]) -> float:
     if len(bboxes_yup) < 2:
         return 1.0
@@ -194,7 +234,9 @@ def collect_dpo_pairs(
                     ivecs = gen.clip.encode_images(imgs)
                     cs = float((ivecs @ tvec).mean())
                     gm.clip_score = cs
-            # Compute exact verifiable reward
+            # Compute exact verifiable reward (libbmcore + SDF shape error + diversity + CLIP vision)
+            from .generate import score_model_against_car_sdf
+
             bbs = np.stack(
                 [
                     ldraw_bbox_to_yup(world_bbox_from_local(gen.part_bboxes[gen.part_to_tok[s] - PART_OFFSET], m))
@@ -204,16 +246,32 @@ def collect_dpo_pairs(
             )
             sym_r = _compute_symmetry_ratio(bbs, gm.colors)
             c = gm.check
-            bp_term = 1.2 * float(gm.blueprint_iou) if gm.blueprint_iou is not None else 0.0
+            sdf_err, exp_studs, ent, curv, col_run = 0.0, 0.0, 0.0, 0.0, 1
+            if any(w in pr.lower() for w in ("car", "truck", "racer", "formula", "vehicle", "coupe", "supercar")):
+                diag = score_model_against_car_sdf(gen.native, gm, "speed_champ_8w_supercar", max_sdf_err=8.0)
+                if diag.get("ok"):
+                    sdf_err = float(diag.get("mean_sdf_err_ldu", 0.0))
+                    exp_studs = float(diag.get("exposed_stud_pct", 0.0)) * 0.1
+                    ent = float(diag.get("part_entropy", 0.0))
+                    curv = float(diag.get("curved_ratio", 0.0))
+                    col_run = int(diag.get("max_collinear_run", 1))
+            bp_term = 5.0 * float(gm.blueprint_iou) if gm.blueprint_iou is not None else 0.0
             rew = (
-                1.5 * float(c.overlaps == 0)
-                + 1.5 * float(c.groups == 1)
-                + 1.5 * float(c.stands)
-                + 1.0 * sym_r
-                + 3.0 * cs
+                compute_verifiable_reward(
+                    certified=c.certified,
+                    stands=c.stands,
+                    groups=c.groups,
+                    mean_sdf_ldu=sdf_err,
+                    exposed_studs=exp_studs,
+                    part_entropy=ent,
+                    curved_ratio=curv,
+                    collinear_run=col_run,
+                    clip_score=cs,
+                    vision_weight=15.0,
+                )
+                + 4.0 * sym_r
                 + bp_term
-                - 0.08 * max(0.0, gm.aspect_ratio - 3.5)
-                - 0.06 * float(gm.rollbacks)
+                - 0.25 * float(gm.rollbacks)
             )
             scored.append((rew, gm))
 

@@ -94,7 +94,7 @@ fn header_and_rust_decls_agree() {
         "\n    pub fn ",
         ';',
     );
-    assert_eq!(header.len(), 456);
+    assert_eq!(header.len(), 462);
     for (name, n) in &header {
         assert!(bm_sys::DECLARED.contains(&name.as_str()), "missing {name}");
         let r = rust

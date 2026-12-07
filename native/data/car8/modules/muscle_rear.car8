@@ -1,0 +1,126 @@
+# 1970s Classic American Muscle Fastback — Tunnel Fastback Rear, Full-Width Red Tail & Chrome Bumper
+# Standardized 3-zone seam contract: consumes `wall3` (z = +50, y = -40) and rear base/mudguards.
+# - Iconic 1969 Charger-style recessed tunnel rear window flanked by soaring sculpted flying C-pillars
+# - Full-width 8-stud recessed classic red muscle taillight bar + gleaming chrome lower rear bumper + quad tips
+group rear_assembly
+
+platformR = mate base -30 8 110 3032 10 8 -30 r1 trim
+
+riserF1 = mate platformR @-30 0 70 3710 -30 8 0 r0 structure
+riserF2 = mate riserF1 -30 0 0 3710 -30 8 0 r0 structure
+riserF3 = mate riserF2 -30 0 0 3666 -30 8 0 r0 structure
+riserF4 = mate riserF3 -50 0 0 3666 -50 8 0 r0 structure
+riserF5 = mate riserF4 -30 0 0 3710 -30 8 0 r0 structure
+
+riserM1 = mate platformR @-30 0 90 3001 -30 24 -10 r0 structure
+riserM2 = mate riserM1 -30 0 -10 3020 -30 8 -10 r0 structure
+riserM3 = mate riserM2 -30 0 -10 3020 -30 8 -10 r0 structure
+
+riserB1  = mate platformR @-30 0 130 3020 -30 8 -10 r0 structure
+riserB2  = mate riserB1 -30 0 -10 3020 -30 8 -10 r0 structure
+riserB3F = mate riserB2 @-30 -16 130 3666 -30 8 0 r0 structure
+riserB3B = mate riserB2 @-30 -16 150 3710 -30 8 0 r0 structure
+riserB4F = mate riserB3F -50 0 0 3666 -50 8 0 r0 structure
+riserB4B = mate riserB3B -30 0 0 3710 -30 8 0 r0 structure
+riserB5  = mate riserB4F @-30 -32 130 3020 -30 8 -10 r0 structure
+
+# 3. Gleaming 1970 Chrome Rear Bumper + Wide-Spaced Dual Chrome Muscle Exhausts + Solid Closed Flanks!
+diffuserPan = mate platformR @-30 8 170 3034 -30 0 10 r0 trim
+diffBrkL    = mate platformR @-30 0 170 99780 10 8 0 r2 trim
+diffBrkR    = mate platformR @10  0 170 99780 10 8 0 r2 trim
+# Gleaming full-width chrome bumper blade across center 4 studs!
+chromeBumL  = mate diffBrkL 10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+chromeBumR  = mate diffBrkR 10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+
+mirror {
+  flankBase = mate diffuserPan @50 8 170 3022 -10 8 10 r0 primary
+  diffFin   = mate flankBase @50 0 170 99780 10 8 0 r2 trim
+  exhaustIn = mate diffFin 10  -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+  exhaustOt = mate diffFin -10 -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+  flankF0   = mate flankBase @50 0 150 3023 -10 8 0 r0 primary
+  flankWall = mate flankF0 @50 -8 150 3003 -10 24 -10 r0 primary
+  flankTop  = mate flankWall -10 0 10 3022 -10 8 10 r0 primary
+}
+
+tailCore1 = mate diffBrkL @-30 -8 170 3010 -30 24 0 r0 primary
+tailCore2 = mate tailCore1 -30 0 0 3710 -30 8 0 r0 trim
+
+# 5. ICONIC 1970 FULL-WIDTH GLOWING RED MUSCLE TAILLIGHT PANEL + CENTER WHITE PLATE!
+tailBrkL = mate tailCore2 @-30 -40 170 99781 10 8 0 r2 trim
+tailBrkR = mate tailCore2 @10  -40 170 99781 10 8 0 r2 trim
+plateL   = mate tailBrkL -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] 15
+plateR   = mate tailBrkR 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] 15
+lampInL  = mate tailBrkL 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+lampInR  = mate tailBrkR -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+mirror {
+  tailLampBrk = mate flankTop @50 -40 170 99781 10 8 0 r2 trim
+  lampBar     = mate tailLampBrk 10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+}
+
+# 6. Iconic Flying-Buttress Tunnel Fastback Rear Window & Muscular Coke-Bottle Haunches!
+fastBase = mate riserF5 @-30 -40 70 3032 -30 8 -10 r0 trim
+mirror {
+  # Tall flying muscle sail panels (z = +50..+110) framing the deeply recessed rear tunnel glass!
+  sailFront  = mate fastBase @50 -48 50 3040b 0 24 0 r2 primary
+  sailMid    = mate fastBase @50 -48 90 3069b 10 8 0 r1 primary
+  # Inner C-pillar framing dark tinted recessed glass!
+  winTrim    = mate fastBase @30 -48 50 2431 30 8 0 r1 primary
+  haunchOutF = mate guardRR  @70 -40 90 3070b 0 8 0 r0 primary
+  haunchOutB = mate guardRR  @70 -40 110 11477 0 -8 10 r2 primary
+  haunchBIn  = mate riserB4F @50 -32 130 3024 0 8 0 r0 primary
+  haunchBTop = mate haunchBIn 0 0 0 3070b 0 8 0 r0 primary
+  quarterDeck = mate flankTop @50 -40 150 3069b -10 8 0 r0 primary
+}
+# Iconic recessed tunnel fastback roof header locking BOTH flying buttresses together (0 pivots on ALL 9 cabins!)
+sailHeader = mate sailFront' @-50 -72 50 6636 -50 8 0 r0 primary
+# Deeply recessed smooth dark glass tunnel rear window!
+winGlass1 = mate fastBase @-10 -48 50 3068b -10 8 -10 r0 trim
+winGlass2 = mate fastBase @-10 -48 90 3068b -10 8 -10 r0 trim
+
+# Long flat muscle rear decklid (z = +130..+150, y = -48 top)
+trunkDeck = mate riserB5 @-30 -40 130 3020 -30 8 -10 r0 primary
+if !stripe {
+  trunkTile1 = mate trunkDeck @-30 -48 130 2431 -30 8 0 r0 primary
+  trunkTile2 = mate trunkDeck @-30 -48 150 2431 -30 8 0 r0 primary
+}
+if stripe {
+  trunkTileL = mate trunkDeck @-30 -48 130 3069b 10 8 0 r1 primary
+  trunkTileM = mate trunkDeck @-10 -48 130 3068b -10 8 -10 r0 secondary
+  trunkTileR = mate trunkDeck @30  -48 130 3069b 10 8 0 r1 primary
+}
+
+# 7. Selectable Muscle Rear Spoiler (classic full-width black/body ducktail default!)
+if wing_ducktail {
+  duckL = mate tailBrkL @-30 -48 170 85984 -10 0 0 r0 secondary
+  duckR = mate tailBrkR @10  -48 170 85984 -10 0 0 r0 secondary
+  mirror {
+    duckOut = mate tailLampBrk @50 -48 170 85984 -10 0 0 r0 secondary
+  }
+}
+if wing_gt {
+  mirror {
+    tailOutCap = mate tailLampBrk @50 -48 170 3069b -10 8 0 r0 primary
+    pylon      = mate tailBrkR @30 -48 170 3005 0 24 0 r0 trim
+  }
+  tailCenter = mate tailBrkL @-10 -48 170 3069b -10 8 0 r0 primary
+  wingCore   = mate pylon' 0 0 0 3460 -30 8 0 r0 trim
+  wingTop    = mate wingCore -50 0 0 6636 -50 8 0 r0 secondary
+  mirror {
+    endplate = mate wingCore @70 -80 170 54200 0 0 0 r1 primary
+  }
+}
+if wing_rally {
+  tailDeckC = mate tailBrkL @-30 -48 170 2431 -30 8 0 r0 primary
+  mirror {
+    rPylon = mate tailLampBrk @70 -48 170 3005 0 24 0 r0 primary
+    rCapIn = mate tailLampBrk @50 -48 170 3070b 0 8 0 r0 primary
+  }
+  rWingBase = mate rPylon' 0 0 0 3460 -70 8 0 r0 primary
+  rWingTop  = mate rWingBase -70 0 0 4162 -70 8 0 r0 secondary
+}
+if wing_none {
+  tailDeckC = mate tailBrkL @-30 -48 170 2431 -30 8 0 r0 primary
+  mirror {
+    cleanTail = mate tailLampBrk @50 -48 170 3069b -10 8 0 r0 primary
+  }
+}

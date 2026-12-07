@@ -1,0 +1,51 @@
+# Modern Open-Wheel Formula 1 Race Car — Monocoque Survival Cell, Sculpted Undercut Sidepods & Overhead Airbox
+# Built on `formula_f1` spine (`base` 4x8 X[-40..+40], Z[-80..+80], Y[0..8]).
+# Wide 8-stud Venturi carbon floor & sculpted sidepods sit 100% clear between front & rear 92402 slicks (Z[-80..+80])!
+group cabin_mid
+
+# 1. Full 8x8 carbon-black ground-effect Venturi floor spanning X[-80..+80], Z[-80..+80], Y[-8..0]!
+ventFloor1 = mate base @-30 0 -70 3034 -30 8 -10 r0 trim
+ventFloor2 = mate base @-30 0 -30 3034 -30 8 -10 r0 trim
+ventFloor3 = mate base @-30 0 10  3034 -30 8 -10 r0 trim
+ventFloor4 = mate base @-30 0 50  3034 -30 8 -10 r0 trim
+
+# 2. Centered single-seater F1 cockpit interior, nose bulkhead & translucent aero visor (X[-20..+20])!
+noseBulk1 = mate ventFloor1 @-10 -8  -70 3004 -10 24 0 r0 primary
+noseBulkT = mate noseBulk1  @-10 -32 -70 3069b -10 8 0 r0 accent
+cowlBase  = mate ventFloor1 @-10 -8  -50 3004 -10 24 0 r0 trim
+visor     = mate cowlBase   @-10 -32 -50 85984 -10 0 0 r0 headlens
+steer     = mate ventFloor2 @-10 -8  -30 3829c01 -10 8 0 r0 trim
+seat      = mate ventFloor2 @-10 -8  -10 4079 -10 8 -10 r0 interior
+
+# 3. Sculpted undercut two-tone F1 radiator sidepods + matte-black bargeboard floor edges (X[+-20..+-80], Z[-80..+80])!
+mirror {
+  # Exposed outer carbon Venturi floor edge strip along x = +-70 (z = -70..+70)
+  floorBarge = mate ventFloor1 @50 -8 -70 3069b -10 8 0 r0 trim
+  floorEdgeF = mate ventFloor1 @70 -8 -50 3069b 10 8 0 r1 trim
+  floorEdgeB = mate ventFloor3 @70 -8 10  2431  30 8 0 r1 trim
+
+  # Inner cockpit monocoque shoulder walls flanking driver (x = +-30, z = -70..+70, y = -8 -> -40)
+  cockWallF  = mate ventFloor1 @30 -8  -70 3004  10 24 0 r1 primary
+  cockWallM  = mate ventFloor2 @30 -8  -30 3009  50 24 0 r1 primary
+  cockTopF   = mate cockWallF  @30 -32 -70 3069b 10 8 0 r1 accent
+  cockTopM   = mate cockWallM  @30 -32 -30 6636  50 8 0 r1 secondary
+
+  # Outer sculpted F1 radiator sidepod (x = +-50, z = -50..+70): dark recessed radiator mouth + smooth curved shoulder!
+  podBrow    = mate ventFloor1 @50 -8  -50 3005  0 24 0 r0 trim
+  podLead    = mate podBrow    @50 -32 -50 54200 0 0  0 r0 primary
+  podWall1   = mate ventFloor2 @50 -8  -30 3009  50 24 0 r1 primary
+  podTop     = mate podWall1   @50 -32 -30 2431  30 8 0 r1 primary
+  podSlopeR  = mate podWall1   @50 -32 50  11477 0 0 -10 r2 primary
+}
+
+# 4. ICONIC TOWERING OVERHEAD F1 ROLL-HOOP ENGINE AIRBOX + YELLOW FIA T-CAM (z = +50..+70, y = -8 -> -80!)
+rollBase1 = mate ventFloor4 @-10 -8  50 3003 -10 24 -10 r0 primary
+rollBase2 = mate rollBase1  @-10 -32 50 3003 -10 24 -10 r0 primary
+# Forward-facing dark carbon overhead F1 engine airbox intake mouth!
+airboxBrk = mate rollBase2 @-10 -56 50 99780 -10 8 0 r0 secondary
+airboxIn  = mate airboxBrk -10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+airboxB   = mate rollBase2 @-10 -56 70 3023 -10 8 0 r0 primary
+# Sleek yellow FIA onboard T-cam bar mounted atop the F1 roll hoop!
+tCamBase  = mate airboxBrk @-10 -64 50 3023 -10 8 0 r0 primary
+tCamBar   = mate tCamBase  @-10 -72 50 3069b -10 8 0 r0 accent
+airboxCap = mate airboxB   @-10 -64 70 85984 10 0 0 r2 secondary

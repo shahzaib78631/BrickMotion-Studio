@@ -1,0 +1,22 @@
+# Crazy Concept #3: Extreme 320-LDU NHRA Top-Fuel Nitro Dragster — Needle Nose Rail & Front Downforce Canard Wing!
+# Built on `dragster_rail` extreme 16-stud-wheelbase chassis (`railFront` 2x8 Z[-240..-80], `axleFront` z = -220).
+# Exposed skinny front drag runners sit outside X[+-60] at z = -220; front wing extends cleanly ahead at z = -250!
+group front_assembly
+
+# 1. Needle-thin aerodynamic dragster front wing & tip cone ahead of the skinny front drag runners (z = -250..-230)!
+noseExt   = mate railFront @-10 0  -230 3022 -10 8 10 r0 primary
+frontWing = mate noseExt   @-10 -8 -250 3795 -10 8 10 r0 secondary
+wingCapM  = mate frontWing @-10 -16 -250 15068 -10 0 -10 r0 accent
+mirror {
+  wingFlap = mate frontWing @30 -16 -250 3069b -10 8 0 r0 primary
+}
+
+# 2. Razor-long tapered 2-wide Top-Fuel dragster fuselage sweeping back 7 full studs from z = -230 to z = -90!
+fuse1 = mate railFront @-10 0  -210 3020 30 8 -10 r1 primary
+fuse2 = mate railFront @-10 0  -130 3021 20 8 -10 r1 primary
+# Smooth stepped race-livery aerodynamic dragster nose skin (primary yellow + secondary red/white speed stripes!)
+noseSlp1 = mate fuse1 @-10 -8  -210 15068 -10 0 -10 r0 primary
+noseMid1 = mate fuse1 @-10 -8  -170 3068b -10 8 -10 r0 secondary
+noseStep = mate fuse2 @-10 -8  -130 3021  20 8 -10 r1 primary
+noseSlp2 = mate noseStep @-10 -16 -130 15068 -10 0 -10 r0 primary
+noseCowl = mate noseStep @-10 -16 -90  3069b -10 8 0 r0 accent

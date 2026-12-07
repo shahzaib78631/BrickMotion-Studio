@@ -199,7 +199,13 @@ std::string studioGrid(int32_t code, float x, float y, float z, int nx, int nz) 
   for (float v : {1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f, x, y, z}) put(v);
   put(static_cast<int16_t>(nz * 2));
   put(static_cast<int16_t>(nx * 2));
-  out.append(static_cast<size_t>(8 + 16 * nx * nz + 8 * (nx + nz) - 4), '\0');
+  // Half-stud nodes as Studio writes them: a cell centre (type 10, flag 4) on every odd row and column.
+  for (int row = 0; row <= 2 * nz; row++)
+    for (int col = 0; col <= 2 * nx; col++) {
+      const bool centre = row % 2 && col % 2;
+      put(static_cast<uint16_t>(centre ? 10 : 0));
+      put(static_cast<uint16_t>(centre ? 4 : 1));
+    }
   return out;
 }
 }  // namespace

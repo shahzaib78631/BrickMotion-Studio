@@ -1,0 +1,73 @@
+# Lifted 4x4 Overland Pickup Truck — Front Bullbar, Upright Grille, Clamshell Hood & Flared Arches
+# Built on the brick-built `offroad_4x4` ladder chassis (`deckF` z = -170..-110, `base` z = -90..+90, top y = 0).
+# Front 58090 chunky tyres occupy X[+-60..+-98], Y[-5.5..+73.5], Z[-139.5..-60.5]; outer fenders
+# bridge high above the tyres at y <= -32 for authentic lifted 4x4 suspension travel & zero keepout hits!
+group front_assembly
+
+# 1. Heavy-duty 8-wide steel off-road winch bumper projecting at z = -190..-170 (20+ LDU ahead of tyres!)
+bumperBar  = mate deckF @-50 0 -170 3034 -50 8 10 r0 trim
+# Full 8-wide SNOT steel bumper face (z = -204, y = -20..-8): chrome winch fairlead + fog lamps + recovery hooks!
+winchBrkL  = mate bumperBar @-30 -8 -190 99780 -10 8 0 r0 trim
+winchBrkR  = mate bumperBar @10  -8 -190 99780 -10 8 0 r0 trim
+winchFairL = mate winchBrkL -10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] chrome
+winchFairR = mate winchBrkR -10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] chrome
+mirror {
+  bumpBrkO = mate bumperBar @50 -8 -190 99780 -10 8 0 r0 trim
+  bumpFog  = mate bumpBrkO  -10 -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+  bumpHook = mate bumpBrkO  10  -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] accent
+}
+# Smooth 1x8 matte-black steel bumper top cap (y = -24..-16 -> 4 LDU clear below upper grille SNOT face!)
+bumperTop  = mate winchBrkL @-30 -16 -190 4162 -30 8 0 r0 trim
+
+# 2. Solid 6-wide front engine bay core (X[-60..+60], Z[-180..-80], rising y = 0 -> -32; 100% symmetric & clear of tyres!)
+noseR1 = mate bumperBar @-50 -8 -170 3009 -50 24 0 r0 primary
+coreF1 = mate deckF  @-50 0 -150 3032 -50 8 -30 r0 structure
+coreF2 = mate coreF1 @-50 -8 -150 2456 -50 24 -10 r0 structure
+coreF4 = mate coreF1 @-50 -8 -110 2456 -50 24 -10 r0 structure
+
+# 3. Full-width 8-stud front deck at y = -40..-32 (extends out to x = +-70 at z = -170..-150, 26.5 LDU above tyres!)
+frontDeckF = mate noseR1 @-50 -32 -170 3034 -50 8 -10 r0 primary
+frontDeckM = mate coreF2 @-50 -32 -130 3795 -50 8 -10 r0 primary
+frontDeckB = mate coreF4 @-50 -32 -90  3666 -50 8 0 r0 primary
+
+# 4. BOLD UPRIGHT 4x4 CHROME SLATTED GRILLE & ROUND HEADLAMPS (z = -170, y = -48..-28 at z = -184!)
+grBrkL = mate frontDeckF @-30 -40 -170 99781 -10 8 0 r0 trim
+grBrkR = mate frontDeckF @10  -40 -170 99781 -10 8 0 r0 trim
+grSlL  = mate grBrkL -10 10 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] chrome
+grSlR  = mate grBrkR -10 10 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] chrome
+mirror {
+  lampBrk  = mate frontDeckF @50 -40 -170 99781 -10 8 0 r0 trim
+  headLamp = mate lampBrk -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+  cornAmb  = mate lampBrk 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+}
+
+# 5. LIFTED 4x4 FLARED MATTE-BLACK FRONT WHEEL ARCHES (bottom y = -32 -> 26.5 LDU CLEAR ABOVE CHUNKY TYRES!)
+hoodSubF  = mate frontDeckF @-30 -40 -150 3710 -30 8 0 r0 primary
+hoodDeckM = mate frontDeckM @-30 -40 -130 3020 -30 8 -10 r0 primary
+alias hood_mount = hoodDeckM
+hoodSubB  = mate frontDeckB @-30 -40 -90  3710 -30 8 0 r0 primary
+mirror {
+  # Wide 2x4 fender shelf bridging over chunky front tyres at y = -48..-40 (x = +-50..+-70, z = -150..-90)!
+  fendPlate  = mate frontDeckF @50 -40 -150 3020 30 8 -10 r1 primary
+  # Matte-black off-road fender flare rim tucked cleanly under fendPlate along x = +-70 (z = -130..-90, y = -40..-32)!
+  flareLip   = mate fendPlate  @70 -40 -130 3623 20 0 0 r1 trim
+  # Smooth flush 4x4 truck fender crown (100% solid, zero hollow under-steps, zero protruding mirror lumps!)
+  fendFront = mate lampBrk   @50 -48 -170 3068b -10 8 -10 r0 primary
+  fendTopM  = mate fendPlate @70 -48 -130 63864 20 8 0 r1 primary
+  fendInM   = mate fendPlate @50 -48 -130 63864 20 8 0 r1 primary
+}
+
+# 6. MUSCULAR RAISED 4x4 CLAMSHELL HOOD WITH ANTI-GLARE EXPEDITION BLACKOUT PANEL (100% gap-free!)
+hoodLeadingL = mate grBrkL @-30 -48 -170 3068b -10 8 -10 r0 primary
+hoodLeadingR = mate grBrkR @10  -48 -170 3068b -10 8 -10 r0 primary
+hoodDeckL    = mate hoodDeckM @-30 -48 -130 63864 20 8 0 r1 primary
+hoodDeckR    = mate hoodDeckM @30  -48 -130 63864 20 8 0 r1 primary
+if hood_stock {
+  if !two_tone {
+    hoodCtrF = mate hoodDeckM @-10 -48 -130 3068b -10 8 -10 r0 primary
+  }
+  if two_tone {
+    hoodCtrF = mate hoodDeckM @-10 -48 -130 3068b -10 8 -10 r0 trim
+  }
+}
+hoodCtrB = mate hoodSubB @-10 -48 -90 2412b -10 8 0 r0 trim

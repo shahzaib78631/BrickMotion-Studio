@@ -120,6 +120,45 @@ class BrickGenNative:
         lib.bg_load_model_json.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_int]
         lib.bg_load_model_json.restype = ctypes.c_char_p
 
+        lib.bg_car_sdf_set.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        lib.bg_car_sdf_set.restype = ctypes.c_char_p
+        lib.bg_car_sdf_render_sheet.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
+        lib.bg_car_sdf_render_sheet.restype = ctypes.c_int
+        lib.bg_car_sdf_eval_batch.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.POINTER(ctypes.c_int32),
+        ]
+        lib.bg_car_sdf_eval_batch.restype = ctypes.c_int
+        lib.bg_car_sdf_sample_surface.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_double,
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.POINTER(ctypes.c_int32),
+            ctypes.c_int,
+        ]
+        lib.bg_car_sdf_sample_surface.restype = ctypes.c_int
+        lib.bg_world_diagnose_sdf_json.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_char_p,
+            ctypes.c_char_p,
+            ctypes.c_double,
+            ctypes.c_int,
+        ]
+        lib.bg_world_diagnose_sdf_json.restype = ctypes.c_char_p
+        lib.bg_world_free_connectors_json.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_int32),
+            ctypes.c_int,
+        ]
+        lib.bg_world_free_connectors_json.restype = ctypes.c_char_p
+
         self._lib = lib
         ldraw = str(ROOT / "public/ldraw").encode()
         shadow = str(ROOT / "vendor/LDCadShadowLibrary").encode()
@@ -264,3 +303,108 @@ class BrickGenNative:
             margin=float(chk.margin),
             mass=float(chk.mass),
         )
+
+    # ---- Forge v3 Analytic CarSdf, Isosurface Sampler, Diagnostics & Free Connectors ----
+
+    def set_car_sdf(self, params: dict | str = "speed_champ_8w_supercar") -> dict:
+        """Configure the active C++20 parametric CarSdf from a preset name, custom dict, or DNA dict."""
+        payload = {"preset": params} if isinstance(params, str) else dict(params)
+        raw = self._lib.bg_car_sdf_set(self._ctx, json.dumps(payload).encode("utf-8"))
+        if not raw:
+            return {"ok": False, "error": "null response"}
+        return json.loads(raw.decode("utf-8"))
+
+    def render_car_sdf_sheet(self, out_png: str | Path, title: str = "") -> Path:
+        """Render the 8-panel Stage-0 CarSdf ruler-grid / normal-map / zone-ID blueprint sheet."""
+        p = Path(out_png)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        ok = self._lib.bg_car_sdf_render_sheet(self._ctx, str(p).encode("utf-8"), title.encode("utf-8"))
+        if not ok:
+            raise RuntimeError(f"bg_car_sdf_render_sheet failed for {p}")
+        return p
+
+    def eval_car_sdf_batch(self, pts_ldraw: np.ndarray, with_normals: bool = True) -> dict[str, np.ndarray]:
+        """Evaluate analytic CarSdf f(p), outward normal n(p), and semantic zone(p) on an (N, 3) LDraw point array."""
+        pts = np.ascontiguousarray(np.asarray(pts_ldraw, dtype=np.float64).reshape(-1, 3))
+        n = len(pts)
+        dists = np.empty(n, dtype=np.float64)
+        zones = np.empty(n, dtype=np.int32)
+        norms = np.empty((n, 3), dtype=np.float64) if with_normals else None
+        self._lib.bg_car_sdf_eval_batch(
+            self._ctx,
+            pts.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            n,
+            dists.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            norms.ctypes.data_as(ctypes.POINTER(ctypes.c_double)) if norms is not None else ctypes.POINTER(ctypes.c_double)(),
+            zones.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)),
+        )
+        out: dict[str, np.ndarray] = {"dist": dists, "zone": zones}
+        if norms is not None:
+            out["normal"] = norms
+        return out
+
+    def sample_car_sdf_surface(
+        self,
+        grid_step_ldu: float = 4.0,
+        half_x_only: bool = True,
+        max_out: int = 32768,
+    ) -> dict[str, np.ndarray]:
+        """Sample Newton-projected oriented surfels {pos, normal, curvature, zone} on the CarSdf zero isosurface."""
+        pos = np.empty((max_out, 3), dtype=np.float64)
+        norm = np.empty((max_out, 3), dtype=np.float64)
+        curv = np.empty(max_out, dtype=np.float64)
+        zone = np.empty(max_out, dtype=np.int32)
+        n = int(
+            self._lib.bg_car_sdf_sample_surface(
+                self._ctx,
+                float(grid_step_ldu),
+                1 if half_x_only else 0,
+                pos.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+                norm.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+                curv.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+                zone.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)),
+                int(max_out),
+            )
+        )
+        return {
+            "pos": pos[:n],
+            "normal": norm[:n],
+            "curvature": curv[:n],
+            "zone": zone[:n],
+        }
+
+    def diagnose_sdf(
+        self,
+        out_png: str | Path | None = None,
+        title: str = "",
+        max_err_gate: float = 5.0,
+        flip_z: bool = False,
+    ) -> dict:
+        """Evaluate live GenWorld against active CarSdf (mean/p95 error, IoU, seam gaps, entropy, slab%) + optional PNG."""
+        out_s = str(out_png) if out_png is not None else ""
+        if out_png is not None:
+            Path(out_png).parent.mkdir(parents=True, exist_ok=True)
+        raw = self._lib.bg_world_diagnose_sdf_json(
+            self._ctx,
+            out_s.encode("utf-8"),
+            title.encode("utf-8"),
+            float(max_err_gate),
+            1 if flip_z else 0,
+        )
+        if not raw:
+            return {"ok": False, "error": "null response"}
+        return json.loads(raw.decode("utf-8"))
+
+    def free_connectors(self, piece_ids: list[int] | None = None) -> dict:
+        """Query free stud connectors and connected component group IDs for SNOT skeleton routing."""
+        if piece_ids:
+            arr = np.ascontiguousarray(np.asarray(piece_ids, dtype=np.int32))
+            ptr = arr.ctypes.data_as(ctypes.POINTER(ctypes.c_int32))
+            n = len(arr)
+        else:
+            ptr = ctypes.POINTER(ctypes.c_int32)()
+            n = 0
+        raw = self._lib.bg_world_free_connectors_json(self._ctx, ptr, n)
+        if not raw:
+            return {"ok": False, "connectors": []}
+        return json.loads(raw.decode("utf-8"))

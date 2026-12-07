@@ -1,277 +1,849 @@
 part_id,title,category,bucket,status,instances,models
-3023b,Plate 1 x 2,,covered,covered,171,11
-3710,Plate 1 x 4,,covered,covered,163,11
-15068,Slope Brick Curved 2 x 2 x 0.667,,covered,covered,112,4
-3020,Plate 2 x 4,,covered,covered,107,11
-54200,Slope Brick 31 1 x 1 x 0.667,,covered,covered,104,4
-3004,Brick 1 x 2,,covered,covered,101,11
-2412b,Tile 1 x 2 Grille with Groove,,covered,covered,86,8
-3021,Plate 2 x 3,,covered,covered,85,9
-3024,Plate 1 x 1,,covered,covered,82,11
-3005,Brick 1 x 1,,covered,covered,72,7
-4070,Brick 1 x 1 with Headlight,,covered,covered,64,10
-3623,Plate 1 x 3,,covered,covered,62,7
-3666,Plate 1 x 6,,covered,covered,62,6
-3022,Plate 2 x 2,,covered,covered,59,8
-6636,Tile 1 x 6,,covered,covered,56,4
-2431,Tile 1 x 4 with Groove,,covered,covered,55,8
-3034,Plate 2 x 8,,covered,covered,54,6
-48336,Plate 1 x 2 with Handle Type 2,,covered,covered,52,4
-2450,Plate 3 x 3 without Corner,,covered,covered,48,4
-2420,Plate 2 x 2 Corner,,covered,covered,46,5
+3023b,Plate 1 x 2,Plate,covered,covered,2390,146
+22885,Brick 1 x 2 x 1.667 with Studs on 1 Side,,covered,covered,1868,128
+3024,Plate 1 x 1,Plate,covered,covered,1275,126
+3020,Plate 2 x 4,Plate,covered,covered,752,140
+3710,Plate 1 x 4,,covered,covered,750,129
+2420,Plate 2 x 2 Corner,,covered,covered,665,105
+3069b,Tile 1 x 2 with Groove,,covered,covered,660,128
+3022,Plate 2 x 2,Plate,covered,covered,638,132
+3005,Brick 1 x 1,Brick,covered,covered,609,113
+3623,Plate 1 x 3,,covered,covered,607,81
+3004,Brick 1 x 2,Brick,covered,covered,578,113
+756,~Hose Flexible Segment Center Section,,geometry-only gap,geometry-only gap,576,3
+11477,Slope Brick Curved 2 x 1,,covered,covered,559,78
+3003,Brick 2 x 2,Brick,covered,covered,547,152
+2431,Tile 1 x 4 with Groove,,covered,covered,528,183
+54200,Slope Brick 31 1 x 1 x 0.667,,covered,covered,504,83
+3021,Plate 2 x 3,Plate,covered,covered,476,88
+87079,Tile 2 x 4,,covered,covered,473,141
+25269,Tile 1 x 1 Corner Round,,covered,covered,472,70
+15068,Slope Brick Curved 2 x 2 x 0.667,,covered,covered,462,77
+3070b,Tile 1 x 1 with Groove,,covered,covered,459,88
+6141,Plate 1 x 1 Round,,covered,covered,446,66
+2780,Technic Pin with Friction and Slots,,covered,covered,438,17
+3010,Brick 1 x 4,Brick,covered,covered,389,103
+4070,Brick 1 x 1 with Headlight,,covered,covered,354,52
+4032a,Plate 2 x 2 Round with Axlehole,,covered,covered,353,127
+3666,Plate 1 x 6,,covered,covered,330,48
+3941,Brick 2 x 2 Round without Reinforcement,,covered,covered,316,104
+3031,Plate 4 x 4,Plate,covered,covered,302,117
+92593,Plate 1 x 4 with Two Studs,,covered,covered,277,146
+3001,Brick 2 x 4,Brick,covered,covered,246,34
+11476,Plate 1 x 2 with Clip Horizontal on Side (Thick C-Clip),,covered,covered,239,115
+15573,"Plate 1 x 2 with Groove with 1 Centre Stud, without Understud",,covered,covered,233,64
+71944k02,~Technic Ribbed Hose Mid Segment,,geometry-only gap,geometry-only gap,220,1
+85984,Slope Brick 31 1 x 2 x 0.667,,covered,covered,213,79
+3958,Plate 6 x 6,,covered,covered,197,144
+87087,Brick 1 x 1 with Stud on 1 Side,,covered,covered,196,53
+4477,Plate 1 x 10,,covered,covered,189,46
+6558,Technic Pin Long with Friction and Slot,,covered,covered,176,6
+2412b,Tile 1 x 2 Grille with Groove,,covered,covered,172,29
+98138pz0,Tile 1 x 1 Round with Two White Squares Pattern,,covered,covered,168,63
+32028,Plate 1 x 2 with Door Rail,,covered,covered,157,53
+32952,Brick 1 x 1 x 1.667 with Studs on 1 Side,,covered,covered,156,44
+99206,Plate 2 x 2 x 0.667 with Two Studs On Side and Two Raised with Closed Understud,,covered,covered,148,51
+3665a,Slope Brick 45 2 x 1 Inverted without Inner Stopper Ring,,covered,covered,147,24
+3700,Technic Brick 1 x 2 with Hole,,covered,covered,146,28
+3660a,~Slope Brick 45 2 x 2 Inverted without Inner Stopper Ring (Obsolete),Obsolete,covered,covered,143,18
+4081a,Plate 1 x 1 with Clip Light Type 1,,covered,covered,143,5
+6091,Brick 2 x 1 x 1.333 with Curved Top,,covered,covered,143,49
+3622,Brick 1 x 3,,covered,covered,142,38
+63864,Tile 1 x 3,,covered,covered,138,33
+3002,Brick 2 x 3,Brick,covered,covered,136,32
+3068b,Tile 2 x 2 with Groove,,covered,covered,136,51
+11211,Brick 1 x 2 with Two Studs on One Side,,covered,covered,134,65
+98138,Tile 1 x 1 Round with Groove,,covered,covered,134,32
+3460,Plate 1 x 8,,covered,covered,132,12
+2429,Hinge Plate 1 x 4 Base,,covered,covered,127,12
+2430,Hinge Plate 1 x 4 Top,,covered,covered,127,12
+6577,Technic Bush 1/2 Type 2,,covered,covered,124,2
+4287a,Slope Brick 33 3 x 1 Inverted with Notch and Thick Front,,covered,covered,118,11
+3037,Slope Brick 45 2 x 4,,covered,covered,116,3
+3062b,Brick 1 x 1 Round with Hollow Stud,,covered,covered,116,28
+26604,Brick 1 x 1 with Studs on Two Adjacent Sides,,covered,covered,115,25
+3040b,Slope Brick 45 2 x 1,,covered,covered,111,25
+93273,Slope Brick Curved 4 x 1 Double,,covered,covered,107,41
+99780,Bracket 1 x 2 - 1 x 2 Up,,covered,covered,102,52
+3795,Plate 2 x 6,,covered,covered,101,26
+98138pz1,Tile 1 x 1 Round with Two White Squares Within Black Round Pattern,,covered,covered,100,42
+4274,Technic Pin 1/2,,inheritance gap,inheritance gap,99,18
+50950,Slope Brick Curved 3 x 1,,covered,covered,98,32
+24866,Plate 1 x 1 with 5 Petals,,covered,covered,95,23
+3009,Brick 1 x 6,Brick,covered,covered,95,12
+3713,Technic Bush with Two Flanges,,covered,covered,92,6
+3032,Plate 4 x 6,Plate,covered,covered,86,52
+3702,Technic Brick 1 x 8 with Holes,,covered,covered,86,5
+3034,Plate 2 x 8,,covered,covered,85,14
+14719,Tile 2 x 2 Corner,,covered,covered,84,32
+3701,Technic Brick 1 x 4 with Holes,,covered,covered,84,8
+49668,Plate 1 x 1 with Tooth In-line,,covered,covered,84,21
+11212,Plate 3 x 3,,covered,covered,83,21
+88930,Slope Brick Curved 2 x 4 with Underside Studs,,covered,covered,82,28
+30565,Plate 4 x 4 with Corner Round,,covered,covered,77,35
+85861,Plate 1 x 1 Round with Open Stud,,covered,covered,76,19
+6541,Technic Brick 1 x 1 with Hole,,covered,covered,74,11
+29119,Slope Brick Curved 2 x 1 with Cutout Right,,covered,covered,72,26
+29120,Slope Brick Curved 2 x 1 with Cutout Left,,covered,covered,72,23
+26603,Tile 2 x 3,,covered,covered,69,27
+1,Container Bookcase 2 x 4 x 4,,covered,covered,67,49
+4519,Technic Axle 3,,covered,covered,66,9
+3706,Technic Axle 6,,covered,covered,65,9
+24246,Tile 1 x 1 with Rounded End,,covered,covered,64,22
+2450,Plate 3 x 3 without Corner,,covered,covered,64,11
+6636,Tile 1 x 6,,covered,covered,64,9
+36840,Bracket 1 x 1 - 1 x 1 Up,,covered,covered,62,22
+4143,Technic Gear 14 Tooth Bevel,,covered,covered,62,7
+15712,Tile 1 x 1 with Clip (Thick C-Clip),,covered,covered,60,37
+3705,Technic Axle 4,,covered,covered,60,8
+3045,Slope Brick 45 2 x 2 Double Convex,,covered,covered,58,3
+2695,Wheel Rim 12.7 x 30 Stepped,,covered,covered,57,3
+2696,Tyre 12.7/ 51 x 30,,covered,covered,57,3
+4162,Tile 1 x 8,,covered,covered,57,9
+3794b,Plate 1 x 2 with Groove with 1 Centre Stud,,covered,covered,56,7
+87580,Plate 2 x 2 with Groove with 1 Centre Stud,,covered,covered,56,31
+61252,Plate 1 x 1 with Clip Horizontal (Thick C-Clip),,covered,covered,54,19
+3749,Technic Axle Pin,,covered,covered,53,10
+26601,Plate 2 x 2 without Corner,,covered,covered,50,22
+41740,Plate 1 x 4 with Two Studs and Groove,,covered,covered,50,28
+27925,Tile 2 x 2 Corner Round,,covered,covered,48,10
+4275b,Hinge Plate 1 x 2 with 3 Fingers and Hollow Studs,,covered,covered,48,8
+4286,Slope Brick 33 3 x 1,,covered,covered,48,13
+37695,Plant Stem with 3 Leaves with Bar and Pin Holes,,covered,covered,47,3
+3039,Slope Brick 45 2 x 2,,covered,covered,46,7
+33909,Plate 2 x 2 with 2 Studs on One Edge,,covered,covered,46,16
+4265a,Technic Bush 1/2 Type 1,,covered,covered,46,5
+2357,Brick 2 x 2 Corner,,covered,covered,45,17
+3832,Plate 2 x 10,,covered,covered,45,8
+48336,Plate 1 x 2 with Handle Type 2,,covered,covered,45,9
+92946,Slope Plate 45.73 2 x 1,,covered,covered,45,14
 2877,Brick 1 x 2 with Grille,,covered,covered,44,1
-3010,Brick 1 x 4,,covered,covered,44,8
-11477,Slope Brick Curved 2 x 1,,covered,covered,40,4
-2780,Technic Pin with Friction and Slots,,covered,covered,40,4
-3069b,Tile 1 x 2 with Groove,,covered,covered,40,8
-4162,Tile 1 x 8,,covered,covered,40,5
-4477,Plate 1 x 10,,covered,covered,40,5
-3002,Brick 2 x 3,,covered,covered,37,5
-3070b,Tile 1 x 1 with Groove,,covered,covered,36,4
-3460,Plate 1 x 8,,covered,covered,34,5
-63868,Plate 1 x 2 with Clip Horizontal on End (Thick C-Clip),,covered,covered,32,4
-3660a,~Slope Brick 45 2 x 2 Inverted without Inner Stopper Ring (Obsolete),Obsolete,covered,covered,30,1
-6141,Plate 1 x 1 Round,,covered,covered,30,6
-3009,Brick 1 x 6,,covered,covered,29,5
-3003,Brick 2 x 2,,covered,covered,28,9
-3820,Minifig Hand,,covered,covered,28,4
-99207,Bracket 1 x 2 - 2 x 2 Up,,covered,covered,28,4
-3795,Plate 2 x 6,,covered,covered,27,5
-3068b,Tile 2 x 2 with Groove,,covered,covered,25,10
-60481a,Slope Brick 65 2 x 1 x 2 with Symmetric Stud Holder,,covered,covered,24,4
-3298,Slope Brick 33 3 x 2,,covered,covered,22,5
-11211,Brick 1 x 2 with Two Studs on One Side,,covered,covered,20,4
+32062,Technic Axle 2 Notched,,covered,covered,44,5
+34103,Plate 1 x 3 with 2 Studs Offset,,covered,covered,44,15
+3703,Technic Brick 1 x 16 with Holes,,covered,covered,44,5
+63868,Plate 1 x 2 with Clip Horizontal on End (Thick C-Clip),,covered,covered,44,15
+3711,Technic Chain Link,,covered,covered,42,2
+3895,Technic Brick 1 x 12 with Holes,,covered,covered,42,5
+4276b,Hinge Plate 1 x 2 with 2 Fingers and Hollow Studs,,covered,covered,42,7
+60478,Plate 1 x 2 with Handle on End,,covered,covered,42,22
+2711,Technic Rotor 2 Blade with 2 Studs,,covered,covered,41,7
+44728,Bracket 1 x 2 - 2 x 2 Down,,covered,covered,39,22
+3040a,Slope Brick 45 2 x 1 without Centre Stud,,covered,covered,38,6
+99207,Bracket 1 x 2 - 2 x 2 Up,,covered,covered,37,11
+3036,Plate 6 x 8,,covered,covered,36,19
+35480,Plate 1 x 2 with Round Ends and 2 Open Studs,,covered,covered,36,15
+6538a,Technic Axle Joiner,,covered,covered,36,2
+99781,Bracket 1 x 2 - 1 x 2 Down,,covered,covered,36,17
+30414,Brick 1 x 4 with Studs on Side,,covered,covered,35,22
+6553,Technic Connector (Axle) with Axle 1.5,,covered,covered,35,3
+2730,Technic Brick 1 x 10 with Holes,,covered,covered,34,2
+4592,Hinge Control Stick Base,,covered,covered,34,8
+4593,Hinge Control Stick,,covered,covered,34,8
+3298,Slope Brick 33 3 x 2,,covered,covered,33,9
+3708,Technic Axle 12,,covered,covered,33,8
+3673,Technic Pin,,covered,covered,32,10
+3747a,Slope Brick 33 3 x 2 Inverted without Ribs between Studs,,covered,covered,32,10
+4175,~Plate 1 x 2 with Ladder (Obsolete),Obsolete,covered,covered,32,7
+43723a,Wing 2 x 3 Left without Chamfer,,covered,covered,32,14
+4282,Plate 2 x 16,,covered,covered,31,8
+59900,Cone 1 x 1 with Stop,,covered,covered,31,21
+3007,Brick 2 x 8,Brick,covered,covered,30,4
+32607,Plate 1 x 1 Round with 3 Leaves,Plant,covered,covered,30,13
+60897,Plate 1 x 1 with Clip Vertical (Thick C-Clip),,covered,covered,30,19
+3709b,Technic Plate 2 x 4 with Holes,,covered,covered,29,7
+43093,Technic Axle Pin with Friction,,covered,covered,29,4
+2456,Brick 2 x 6,,covered,covered,28,5
+2825,Technic Beam 4 x 0.5 Liftarm with Boss,,covered,covered,28,3
+3704,Technic Axle 2,,covered,covered,28,5
+3738,Technic Plate 2 x 8 with Holes,,covered,covered,28,2
+4019,Technic Gear 16 Tooth,,covered,covered,28,2
+3033,Plate 6 x 10,,covered,covered,27,7
+30357,Plate 3 x 3 with 2 x 2 Corner Round,,covered,covered,26,9
+3820,Minifig Hand,,covered,covered,26,3
+41769a,Wing 2 x 4 Right without Chamfer,,covered,covered,26,9
+43722a,Wing 2 x 3 Right without Chamfer,,covered,covered,26,10
+60481a,Slope Brick 65 2 x 1 x 2 with Symmetric Stud Holder,,covered,covered,26,7
+6632,Technic Beam 3 x 0.5 Liftarm,,covered,covered,26,4
+87079pz0,"Tile 2 x 4 with Brickheadz Series Number ""1"" Pattern",,covered,covered,25,25
+96910,Tile 1 x 2 Chamfered with 2 Top Indentations,,covered,covered,25,7
+2850a,Technic Engine Cylinder Head with Side Slots,,inheritance gap,inheritance gap,24,3
+2851,Technic Engine Piston Round,,covered,covered,24,3
+2852,Technic Engine Connecting Rod,,covered,covered,24,3
+3937,Hinge 1 x 2 Base,,covered,covered,24,15
+4183,Glass for Train Door,,covered,covered,24,6
+62462,Technic Pin Joiner Round with Slot,,covered,covered,24,1
+752,Hose Flexible End 1 x 1 x 0.667 without Tabs,,covered,covered,24,3
+755,~Hose Flexible Segment End Section,,covered,covered,24,3
+3956,Bracket 2 x 2 - 2 x 2 Up,,covered,covered,23,8
+86996,Plate 1 x 1 x 0.667,,covered,covered,23,3
+87079pz5,"Tile 2 x 4 with Lego Logo and White ""#LEGOSDCC"" Pattern",,covered,covered,23,12
+15207,"Panel 1 x 4 x 1 with Rounded Corners, Thin Wall",,covered,covered,22,1
+24299,Wing 2 x 2 Left,,covered,covered,22,16
+3030,Plate 4 x 10,Plate,covered,covered,22,6
+3035,Plate 4 x 8,,covered,covered,22,9
+32073,Technic Axle 5,,covered,covered,22,1
+3647,Technic Gear 8 Tooth,,covered,covered,22,7
+3743,Technic Gear Rack 1 x 4,,covered,covered,22,7
+4599a,Tap 1 x 1 with Hole in Spout,,covered,covered,22,5
+6536,Technic Cross Block 1 x 2 (Axle/Pin),,covered,covered,22,6
+32054,Technic Pin Long with Stop Bush,,covered,covered,21,1
+15070,Plate 1 x 1 with Tooth Perpendicular,,covered,covered,20,8
+24201,Slope Brick Curved 2 x 1 x 0.667 Inverted,Slope,covered,covered,20,11
+2462,Brick 3 x 3 Facet,,covered,covered,20,5
 2875,Slope Brick 45 2 x 6 x 0.667,,covered,covered,20,1
-3001,Brick 2 x 4,,covered,covered,18,6
-6014a,Wheel Rim 12 x 11 with Round Hole,,covered,covered,18,3
-6015,Tyre 12/ 40 x 11 Wide,,covered,covered,18,3
-15573,"Plate 1 x 2 with Groove with 1 Centre Stud, without Understud",,covered,covered,16,4
-18677,Plate 1 x 2 with Offset Peghole on Underside,,covered,covered,16,4
-32018,Technic Brick 1 x 14 with Holes,,covered,covered,16,4
-32124,Technic Rotor 2 Blade with 4 Studs,,covered,covered,16,4
-43722a,Wing 2 x 3 Right without Chamfer,,covered,covered,16,4
-43723a,Wing 2 x 3 Left without Chamfer,,covered,covered,16,4
+32123a,Technic Bush 1/2 Smooth with Axle Hole Reduced,,covered,covered,20,4
+3894,Technic Brick 1 x 6 with Holes,,covered,covered,20,5
+3942b,Cone 2 x 2 x 2 with Hollow Stud and Axlehole Teeth,,covered,covered,20,5
+4035,Train Window 1 x 2 x 3,,covered,covered,20,6
+4036,Glass for Train Window 1 x 2 x 3,,unknown,unknown,20,6
+49307,Brick 1 x 1 x 0.667 with Curved Top,,covered,covered,20,6
+60483,Technic Beam 2 Liftarm,,covered,covered,20,1
+61678,Slope Brick Curved 4 x 1,,covered,covered,20,8
+7302,Slope Brick Curved 3 x 1 x 0.667,Slope,covered,covered,20,2
+92280,Plate 1 x 2 with Single Clip on Top,,covered,covered,20,7
+32013,Technic Angle Connector #1,,covered,covered,19,1
+32524,Technic Beam 7,,covered,covered,19,3
+64567a,Minifig Lightsaber Hilt with Slight Sloping Fingers with Bottom Ring,Minifig Accessory,inheritance gap,inheritance gap,19,15
+15571,Slope Brick 45 1 x 2 Triple with Bottom Stud Holder,,covered,covered,18,7
+3008,Brick 1 x 8,Brick,covered,covered,18,7
+3063b,Brick 2 x 2 Corner Round with Stud Notch,,covered,covered,18,3
+32278,Technic Beam 15,,covered,covered,18,1
+3386,Plate 1 x 1 x 0.667 Half Round with Open Side Stud,,covered,covered,18,2
+4081b,Plate 1 x 1 with Clip Light Type 2,,covered,covered,18,10
+42003,Technic Cross Block 1 x 3 (Axle/Pin/Pin),,covered,covered,18,1
+4531,Hinge Tile 1 x 2 with 2 Fingers,,covered,covered,18,6
+20482,Tile 1 x 1 Round with Pin and Pin Hole,,covered,covered,17,5
+3957a,Antenna 4H with Rounded Top,,covered,covered,17,5
+6628,Technic Pin Towball with Friction,,covered,covered,17,3
+10187,Minifig Bladed Claw Spread,Minifig Accessory,covered,covered,16,6
+2423,Plant Leaves 4 x 3,,covered,covered,16,6
+26047,Plate 1 x 1 Round with Horizontal Handle on Side,,covered,covered,16,8
+2738,Technic Suspension Arm 2 x 6.5 Type 1,,covered,covered,16,2
+2905,Technic Beam 5 x 3 x 0.5 Liftarm Triangle,,covered,covered,16,2
+2909,Technic Shock Absorber 9L Cylinder,,covered,covered,16,2
+2910,Technic Shock Absorber 9L Piston Rod,,covered,covered,16,2
+3005pz3,Brick 1 x 1 with 4 Metallic Silver Stripes Pattern,,covered,covered,16,4
+30367b,Cylinder 2 x 2 with Dome Top with Axle Hole and Blocked Stud,,covered,covered,16,10
+30374,Bar 4L Lightsaber Blade,,covered,covered,16,12
+3038,Slope Brick 45 2 x 3,,covered,covered,16,1
+3048b,Slope Brick 45 1 x 2 Triple,,covered,covered,16,2
+32140,Technic Beam 2 x 4 Liftarm Bent 90,,covered,covered,16,1
+32294,Technic Suspension Arm 1 x 9 x 2.5,,covered,covered,16,1
+32316,Technic Beam 5,,covered,covered,16,4
+32474,Technic Ball Joint with Axlehole Blind,,covered,covered,16,10
+32606,Plant Flower with 7 Alternate Petals with Bar and Pin Hole,,covered,covered,16,4
+33183,Minifig Food Carrot Top,Minifig Accessory,covered,covered,16,8
+3626c,Minifig Head with Hollow Stud,,covered,covered,16,12
 4460b,Slope Brick 75 2 x 1 x 3 with Hollow Stud,,covered,covered,16,4
-60477,Slope Brick 18 4 x 1,,covered,covered,16,4
+4733,Brick 1 x 1 with Studs on Four Sides,,covered,covered,16,12
+4740,Dish 2 x 2 Inverted,,covered,covered,16,7
+6143,Brick 2 x 2 Round Reinforced,,covered,covered,16,8
 74747,Train Track 9V Curved,,redirect/alias,covered,16,1
-87079,Tile 2 x 4,,covered,covered,16,4
-92280,Plate 1 x 2 with Single Clip on Top,,covered,covered,16,4
-99206,Plate 2 x 2 x 0.667 with Two Studs On Side and Two Raised with Closed Understud,,covered,covered,16,4
-3032,Plate 4 x 6,,covered,covered,15,8
+87079pz4,Tile 2 x 4 with Brickheadz Seasonal Calendar Pattern,,covered,covered,16,8
+87994,Bar 3L,,covered,covered,16,7
+2419,Plate 3 x 6 without Corners,,covered,covered,15,10
+32523,Technic Beam 3,,covered,covered,15,1
 4033,Train Window 1 x 4 x 3,,covered,covered,15,1
-3815,~Minifig Hips (Obsolete),Obsolete,covered,covered,14,4
-3816,~Minifig Leg Right (Obsolete),Obsolete,covered,covered,14,4
-3817,~Minifig Leg Left (Obsolete),Obsolete,covered,covered,14,4
-3818,Minifig Arm Right,,covered,covered,14,4
-3819,Minifig Arm Left,,covered,covered,14,4
+4864b,Panel 1 x 2 x 2 with Hollow Studs,,covered,covered,15,3
+6134,Hinge 2 x 2 Top,,covered,covered,15,9
+6179,Plate 4 x 4 with 4 Studs on One Edge,,covered,covered,15,1
+87083,Technic Axle 4 with Stop,,covered,covered,15,1
+15208,Plate 1 x 2 with 3 Teeth In-line,,covered,covered,14,8
+18677,Plate 1 x 2 with Offset Peghole on Underside,,covered,covered,14,5
+24307,Wing 2 x 2 Right,,covered,covered,14,12
+2431pz5,Tile 1 x 4 with Gold Dotted Lines and Dark Purple and Reddish Brown Swaths Pattern,,covered,covered,14,2
+2465,Brick 1 x 16,,covered,covered,14,3
+3039pc4,Slope Brick 45 2 x 2 with 3 Gauges and 3 Knobs Pattern,,covered,covered,14,6
+32018,Technic Brick 1 x 14 with Holes,,covered,covered,14,4
+3676,Slope Brick 45 2 x 2 Inverted Double Convex,,covered,covered,14,7
 4034,Glass for Train Window 1 x 4 x 3,,unknown,unknown,14,1
-3937,Hinge 1 x 2 Base,,covered,covered,13,7
-3069bps6,Tile 1 x 2 with SW Jedi Starfighter Controls Pattern,,covered,covered,12,4
-32062,Technic Axle 2 Notched,,covered,covered,12,4
+47457,Slope Brick Curved 2 x 2 x 2/3 Triple with Two Top Studs,,covered,covered,14,4
+60849,Minifig Hose Nozzle with Side String Hole Simplified,Minifig Accessory,covered,covered,14,14
+63965,~Bar 6L with Thick Stop (Obsolete),Obsolete,covered,covered,14,10
+87079pz3,"Tile 2 x 4 with Brickheadz Series Number ""2"" Pattern",,covered,covered,14,14
+2445,Plate 2 x 12,,covered,covered,13,7
+3176,Plate 3 x 2 with Hole,Plate,covered,covered,13,9
+32124,Technic Rotor 2 Blade with 4 Studs,,covered,covered,13,4
+3815,~Minifig Hips (Obsolete),Obsolete,covered,covered,13,3
+3816,~Minifig Leg Right (Obsolete),Obsolete,covered,covered,13,3
+3817,~Minifig Leg Left (Obsolete),Obsolete,covered,covered,13,3
+3818,Minifig Arm Right,,covered,covered,13,3
+3819,Minifig Arm Left,,covered,covered,13,3
+41770a,Wing 2 x 4 Left without Chamfer,,covered,covered,13,7
+59443,Technic Axle Joiner Inline Smooth,,covered,covered,13,1
+24947,Dome 2 x 2 Inverted Ovoid with Studs,Sphere,covered,covered,12,6
+2736,Technic Axle Towball,,covered,covered,12,3
+30134,Staircase 7 x 4 x 6 Open,,covered,covered,12,1
+3069bpz5,"Tile 1 x 2 with Dark Brown Rectangle and Angled Lines and Dark Purple, Gold and Red Dots Pattern",,covered,covered,12,2
+32184,Technic Cross Block 1 x 3 (Axle/Pin/Axle),,covered,covered,12,3
+32449,Technic Beam 4 x 0.5 Liftarm,,covered,covered,12,4
+3297,Slope Brick 33 3 x 4,,covered,covered,12,5
+35464,Slope Brick 45 1 x 1 Double,,covered,covered,12,2
+35787,Tile 2 x 2 Triangular,,covered,covered,12,4
+3651,Technic Connector (Pin/Bush) with 2 Studs,,inheritance gap,inheritance gap,12,5
+3938,Hinge 1 x 2 Top,,covered,covered,12,7
+39739,Tile 1 x 1 Heart Shape,,covered,covered,12,4
+40490,Technic Beam 9,,covered,covered,12,1
 4079,Minifig Seat 2 x 2,Minifig Accessory,covered,covered,12,3
-4085c,Plate 1 x 1 with Clip Vertical (Thick U-Clip),,covered,covered,12,3
-42060,Wedge 12 x 3 x 1 Double Rounded Right,,covered,covered,12,4
-42061,Wedge 12 x 3 x 1 Double Rounded Left,,covered,covered,12,4
-47457,Slope Brick Curved 2 x 2 x 2/3 Triple with Two Top Studs,,covered,covered,12,4
-54383,Wing 3 x 6 Right,,covered,covered,12,4
+4085a,Plate 1 x 1 with Clip Vertical (Thin C-Clip),,covered,covered,12,3
+4275a,Hinge Plate 1 x 2 with 3 Fingers and Solid Studs,,covered,covered,12,3
+51739,Wing 2 x 4,,covered,covered,12,7
 54384,Wing 3 x 6 Left,,covered,covered,12,4
-6536,Technic Cross Block 1 x 2 (Axle/Pin),,covered,covered,12,4
-3039,Slope Brick 45 2 x 2,,covered,covered,11,2
-3040b,Slope Brick 45 2 x 1,,covered,covered,11,4
+6014a,Wheel Rim 12 x 11 with Round Hole,,covered,covered,12,2
+6015,Tyre 12/ 40 x 11 Wide,,covered,covered,12,2
+60477,Slope Brick 18 4 x 1,,covered,covered,12,3
+6231,Panel 1 x 1 x 1 Corner with Rounded Corners,,covered,covered,12,5
+63869,Technic Cross Block 3 x 2 (Axle/Triple Pin),,covered,covered,12,1
+71944k01,~Technic Ribbed Hose End Segment,,geometry-only gap,geometry-only gap,12,1
+32064a,Technic Brick 1 x 2 with Axlehole with Open Sides and Stud Blocker,,covered,covered,11,8
 3626bp01,Minifig Head with Standard Grin Pattern (Blocked Hollow Stud),,covered,covered,11,1
+4263,Technic Plate 1 x 4 with Holes,,covered,covered,11,5
+4349,Minifig Loudhailer,Minifig Accessory,covered,covered,11,5
+43857,Technic Beam 2,,covered,covered,11,1
+18674,Plate 2 x 2 Round with 1 Centre Stud,,covered,covered,10,8
+25375-f1,Tassel Hanging from Top,Minifig Accessory,covered,covered,10,4
+2654a,Dish 2 x 2 with Rim,,covered,covered,10,6
 2878,Train Wheel Bogie Single Axle without Wheelset,,covered,covered,10,1
-3035,Plate 4 x 8,,covered,covered,10,5
+30136,Brick 1 x 2 Log,,covered,covered,10,1
+3040p33,Slope Brick 45 2 x 1 with 9 + 3 White Buttons Pattern,,covered,covered,10,5
+3069a,Tile 1 x 2 without Groove,,covered,covered,10,4
+33172,Minifig Food Carrot,Minifig Accessory,covered,covered,10,6
+3648a,Technic Gear 24 Tooth with 3 Axleholes,,covered,covered,10,2
+36841,Bracket 1 x 1 - 1 x 1 Down,,covered,covered,10,6
+3707,Technic Axle 8,,covered,covered,10,6
+3794a,Plate 1 x 2 without Groove with 1 Centre Stud,,covered,covered,10,3
+3933,Wing 4 x 8 Left,,covered,covered,10,2
+3934,Wing 4 x 8 Right,,covered,covered,10,2
+4150,Tile 2 x 2 Round with Cross Underside Stud,,covered,covered,10,4
+4504,Hinge Plate 1 x 6 with 2 and 3 Fingers On Ends,,covered,covered,10,3
+47458,Slope Brick Curved 1 x 2 x 2/3 with Fin without Studs,,covered,covered,10,2
+4864a,Panel 1 x 2 x 2 with Solid Studs,Panel,covered,covered,10,5
+4865b,Panel 1 x 2 x 1 with Rounded Corners,,covered,covered,10,3
+54383,Wing 3 x 6 Right,,covered,covered,10,4
+67329,Brick 1 x 2 x 1.667 with 8 Studs on 3 Sides,,covered,covered,10,5
+70681,Arch 3 x 1 x 1 Inverted with 1 x 1 Cutout,Arch,covered,covered,10,1
 70720c01,~Axle Steel 5 x 112 LDU with Conical Ends with Two Train Wheels with Open Centres,Wheel,redirect/alias,geometry-only gap,10,1
-6157,Plate 2 x 2 with 2 Wheel Pins Extended without Wishbones,,covered,covered,9,3
-10247,Plate 2 x 2 with Hole and Complete Underside Rib,,covered,covered,8,4
-11215,Bracket 5 x 2 x 1.333 with Understud in Centre,,covered,covered,8,4
-13971,"Wheel Rim 8 x 18 with Deep Centre Groove, Deep Spokes and Peghole",,covered,covered,8,4
-14417,Plate 1 x 2 with Ball Joint-8 on Side,,covered,covered,8,4
-14718,Panel 1 x 4 x 2 with Hollow Studs,Panel,covered,covered,8,4
-14769p06,Tile 2 x 2 Round with Round Underside Stud with Black and Dark Bluish Grey Grid Pattern,,covered,covered,8,4
-15712,Tile 1 x 1 with Clip (Thick C-Clip),,covered,covered,8,4
-2429,Hinge Plate 1 x 4 Base,,covered,covered,8,4
-2430,Hinge Plate 1 x 4 Top,,covered,covered,8,4
-2639,Plate 4 x 4 Corner,,covered,covered,8,4
-30157a,Plate 2 x 4 with Rounded Pins,,covered,covered,8,4
-30236,Brick 1 x 2 with Handle,,covered,covered,8,4
-30355,Wing 6 x 12 Left,,covered,covered,8,4
-30356,Wing 6 x 12 Right,,covered,covered,8,4
-30357,Plate 3 x 3 with 2 x 2 Corner Round,,covered,covered,8,4
-30414,Brick 1 x 4 with Studs on Side,,covered,covered,8,4
-3062b,Brick 1 x 1 Round with Hollow Stud,,covered,covered,8,4
-32015,Technic Angle Connector #5 (112.5 degree),,covered,covered,8,4
-32123a,Technic Bush 1/2 Smooth with Axle Hole Reduced,,covered,covered,8,4
-32316,Technic Beam 5,,covered,covered,8,4
-32449,Technic Beam 4 x 0.5 Liftarm,,covered,covered,8,4
-3297,Slope Brick 33 3 x 4,,covered,covered,8,4
+87079pz9,"Tile 2 x 4 with Brickheadz ""#LEGOSDCC"" ""2017"" Pattern",,covered,covered,10,5
+88704,Minifig Whip Bent Flexible,Minifig Accessory,covered,covered,10,8
+2854,Technic Engine Crankshaft Centre,,covered,covered,9,3
+3069bps6,Tile 1 x 2 with SW Jedi Starfighter Controls Pattern,,covered,covered,9,3
+32526,Technic Beam 3 x 5 Bent 90,,covered,covered,9,1
+3737,Technic Axle 10,,covered,covered,9,3
+42060,Wedge 12 x 3 x 1 Double Rounded Right,,covered,covered,9,3
+42061,Wedge 12 x 3 x 1 Double Rounded Left,,covered,covered,9,3
+44294,Technic Axle 7,,covered,covered,9,1
+4442,Technic Plate 1 x 8 with Holes,,covered,covered,9,3
+6589,Technic Gear 12 Tooth Bevel,,covered,covered,9,1
+69729,Tile 2 x 6,,covered,covered,9,1
+87079pzd,"Tile 2 x 4 with Brickheadz ""Exclusive"" Series Pattern",,covered,covered,9,9
+13548pz1,Slope Brick 45 2 x 2 Double Convex with 45 Corner with 3 White Dots and 2 White Half-Dots Pattern,,covered,covered,8,2
+13965,Arch 1 x 3 x 3 Pointed,,covered,covered,8,4
+15397,Plate 3 x 3 Cross,,covered,covered,8,4
+15470,Plate 1 x 1 Round with Swirled Top,,covered,covered,8,2
+2444,Plate 2 x 2 with Hole and Split Underside Ribs,,covered,covered,8,2
+25893,~Plate 1 x 1 Round with Horizontal Handle Below (Obsolete),Obsolete,covered,covered,8,8
+2739a,Technic Steering Link 6L Type 1,,covered,covered,8,2
+2743,Technic Brick 1 x 4 x 1.667 Wing Front,Technic,covered,covered,8,2
+2907,Technic Ball with Grooves,,covered,covered,8,2
+2997,Tyre 34/ 38 x 56 ZR,,covered,covered,8,2
+2998,Wheel Rim 32 x 56 with Peghole and 6 Spokes with Pegholes,,covered,covered,8,2
+2999,Technic Large Wheel Hub,,covered,covered,8,2
+3010pya,Brick 1 x 4 with 16 Metallic Silver Stripes Pattern,,covered,covered,8,4
+30413,"Panel 1 x 4 x 1 with Rounded Corners, Thick Wall",,covered,covered,8,2
+3046,Slope Brick 45 2 x 2 Double Concave,,covered,covered,8,2
+32034,Technic Angle Connector #2 (180 degree),,covered,covered,8,1
+32270,Technic Gear 12 Tooth Double Bevel,,covered,covered,8,1
+32291,Technic Cross Block 2 x 2 (Axle/Twin Pin),,covered,covered,8,1
+32556a,Technic Pin Long without Friction with Single Slot,,covered,covered,8,1
+33243,Brick 1 x 3 x 2 Curved Top,,covered,covered,8,2
+33303,Fence 1 x 4 x 2 Picket,,covered,covered,8,4
+3482,Wheel Rim 8 x 17.5 with Axlehole,,covered,covered,8,5
 3641,Tyre 6/ 50 x 8 Offset Tread,,covered,covered,8,2
-3673,Technic Pin,,covered,covered,8,4
-3700,Technic Brick 1 x 2 with Hole,,covered,covered,8,4
-3701,Technic Brick 1 x 4 with Holes,,covered,covered,8,4
-3749,Technic Axle Pin,,covered,covered,8,4
+3712,Technic Universal Joint 4L End with Bush End,,covered,covered,8,2
+3712c01,Technic Universal Joint 4L with Bush Ends with Centre Type 2 (Complete),,covered,covered,8,2
+37352,Brick 1 x 2 with Curved Top,,covered,covered,8,4
+4085c,Plate 1 x 1 with Clip Vertical (Thick U-Clip),,covered,covered,8,2
 41677,Technic Beam 2 x 0.5 Liftarm,,covered,covered,8,4
-41769a,Wing 2 x 4 Right without Chamfer,,covered,covered,8,4
-41770a,Wing 2 x 4 Left without Chamfer,,covered,covered,8,4
-4183,Glass for Train Door,,covered,covered,8,1
-42023,Slope Brick Curved 6 x 1 Inverted,,covered,covered,8,4
-4286,Slope Brick 33 3 x 1,,covered,covered,8,4
-4287a,Slope Brick 33 3 x 1 Inverted with Notch and Thick Front,,covered,covered,8,4
-43093,Technic Axle Pin with Friction,,covered,covered,8,4
-43708,Slope Brick 18 4 x 4 Corner,,covered,covered,8,4
-44728,Bracket 1 x 2 - 2 x 2 Down,,covered,covered,8,4
-4510,Plate 1 x 8 with Door Rail,,covered,covered,8,4
-4519,Technic Axle 3,,covered,covered,8,4
+4181,Train Door 1 x 4 x 5 Left,,covered,covered,8,5
+4182,Train Door 1 x 4 x 5 Right,,covered,covered,8,5
+4273b,Technic Connector Toggle Joint Toothed,,covered,covered,8,5
+45677,Wedge 4 x 4 x 0.667 Curved,,covered,covered,8,2
 4624,Wheel Rim 6.4 x 8,,covered,covered,8,2
-47397,Wing 3 x 12 Left,,covered,covered,8,4
-47398,Wing 3 x 12 Right,,covered,covered,8,4
-49668,Plate 1 x 1 with Tooth In-line,,covered,covered,8,4
-51739,Wing 2 x 4,,covered,covered,8,4
-60470a,Plate 1 x 2 with 2 Clips Horizontal (Thick U-Clips),,covered,covered,8,4
-6106,Plate 6 x 6 without Corner,,covered,covered,8,4
-61254,Tyre 7/ 45 x 17 Offset Tread with Middle Band,,covered,covered,8,4
-6134,Hinge 2 x 2 Top,,covered,covered,8,4
-6541,Technic Brick 1 x 1 with Hole,,covered,covered,8,4
-6558,Technic Pin Long with Friction and Slot,,covered,covered,8,4
-6632,Technic Beam 3 x 0.5 Liftarm,,covered,covered,8,4
+48092,Brick 4 x 4 Corner Round,,covered,covered,8,2
+60470b,Plate 1 x 2 with 2 Clips Horizontal (Thick C-Clips),,covered,covered,8,6
+60484,Technic Beam 3 x 3 T-shaped,,covered,covered,8,1
+6256,Minifig Dinner Plate,Minifig Accessory,covered,covered,8,4
+64644,Minifig Telescope,Minifig Accessory,covered,covered,8,6
+6540b,Technic Steering Arm Large with Peghole,,covered,covered,8,2
+6542a,Technic Gear 16 Tooth with Clutch,,covered,covered,8,2
+85080,Brick 2 x 2 Corner Round with Stud Notch and Reinforced Underside,Brick,covered,covered,8,2
 85970,Slope Brick Curved 1 x 8 with Plate 1 x 2,,covered,covered,8,4
-85984,Slope Brick 31 1 x 2 x 0.667,,inheritance gap,inheritance gap,8,4
-87087,Brick 1 x 1 with Stud on 1 Side,,covered,covered,8,4
-92279,Windscreen 4 x 6 x 2 Round with Handle,,covered,covered,8,4
-92593,Plate 1 x 4 with Two Studs,,covered,covered,8,4
-98138,Tile 1 x 1 Round with Groove,,covered,covered,8,4
-99780,Bracket 1 x 2 - 1 x 2 Up,,covered,covered,8,4
-99781,Bracket 1 x 2 - 1 x 2 Down,,covered,covered,8,4
-2456,Brick 2 x 6,,covered,covered,7,4
-3788,Car Mudguard 2 x 4,,covered,covered,7,5
-4315,Hinge Plate 1 x 4 with Car Roof Holder,,covered,covered,7,5
-112,Car Air Horn,,covered,covered,6,3
+93604,Slope Brick Curved 3 x 4 x 0.667 Rounded,,covered,covered,8,2
+32293,Technic Steering Link 9L,,covered,covered,7,1
+32525,Technic Beam 11,,covered,covered,7,1
+32828,Plate 1 x 1 Round with Bar,,covered,covered,7,3
+3659,Arch 1 x 4,,covered,covered,7,7
+41239,Technic Beam 13,,covered,covered,7,1
+41678,Technic Cross Block 2 x 2 Split (Axle/Twin Pin),,covered,covered,7,1
+87082,Technic Pin Long with Pin Hole Type 1,,covered,covered,7,1
+10247,Plate 2 x 2 with Hole and Complete Underside Rib,,covered,covered,6,3
+11215,Bracket 5 x 2 x 1.333 with Understud in Centre,,covered,covered,6,3
+11458,Plate 1 x 2 with Offset Peghole,,covered,covered,6,4
+13971,"Wheel Rim 8 x 18 with Deep Centre Groove, Deep Spokes and Peghole",,covered,covered,6,3
+14417,Plate 1 x 2 with Ball Joint-8 on Side,,covered,covered,6,3
+14718,Panel 1 x 4 x 2 with Hollow Studs,Panel,covered,covered,6,3
+14769,Tile 2 x 2 Round with Round Underside Stud,,covered,covered,6,4
+14769p06,Tile 2 x 2 Round with Round Underside Stud with Black and Dark Bluish Grey Grid Pattern,,covered,covered,6,3
+19119,Plant Flower Stem with Bar and 6 Stems,,covered,covered,6,4
+23969,Panel 1 x 2 x 1 Double Corner with Rounded Corners,,covered,covered,6,4
 2412a,Tile 1 x 2 Grille without Groove,,covered,covered,6,1
-2436a,Bracket 1 x 2 - 1 x 4 with Square Corners,,covered,covered,6,3
-2465,Brick 1 x 16,,covered,covered,6,3
-3794a,Plate 1 x 2 without Groove with 1 Centre Stud,,covered,covered,6,1
-3960,Dish 4 x 4 Inverted,,covered,covered,6,5
+2639,Plate 4 x 4 Corner,,covered,covered,6,3
+2853a,Technic Engine Crankshaft with Slot,,covered,covered,6,3
+28802,Bracket 1 x 2 - 1 x 4 with Rounded Bottom Corners,,covered,covered,6,6
+3010pzz,Brick 1 x 4 with Metallic Gold Scales Pattern,,covered,covered,6,3
+30157a,Plate 2 x 4 with Rounded Pins,,covered,covered,6,3
+30162,Minifig Binoculars with Round Eyepiece,Minifig Accessory,covered,covered,6,4
+30165,Brick 2 x 2 with Curved Top and 2 Studs on Top,,covered,covered,6,4
+30236,Brick 1 x 2 with Handle,,covered,covered,6,3
+30355,Wing 6 x 12 Left,,covered,covered,6,3
+30356,Wing 6 x 12 Right,,covered,covered,6,3
+3065,Brick 1 x 2 without Centre Stud,,covered,covered,6,3
+3066,Brick 1 x 4 without Centre Studs,,covered,covered,6,3
+32009,Technic Beam 3 x 3.8 x 7 Liftarm Bent 45 Double,,covered,covered,6,1
+32015,Technic Angle Connector #5 (112.5 degree),,covered,covered,6,3
+33299a,Technic Beam 3 x 0.5 Liftarm with Boss and Pin with Closed Central Axle Hole,,covered,covered,6,1
+3678b,Slope Brick 65 2 x 2 x 2 with Centre Tube,,covered,covered,6,1
+3788,Car Mudguard 2 x 4,,covered,covered,6,4
+3959,Minifig Torch,Minifig Accessory,covered,covered,6,3
 4022,Train Buffer Beam,,covered,covered,6,1
-4081b,Plate 1 x 1 with Clip Light Type 2,,covered,covered,6,3
-71075a,Brick 1 x 1 x 1.667 Round,,covered,covered,6,3
-71137,Exhaust Pipe,,unknown,unknown,6,3
-71184,Bar 4.5L Straight,,covered,covered,6,3
+41767,Wedge 4 x 2 Right,,covered,covered,6,1
+4185a,Technic Wedge Belt Wheel - Not Reinforced,,covered,covered,6,3
+42023,Slope Brick Curved 6 x 1 Inverted,,covered,covered,6,3
+4261,Technic Steering Arm,,covered,covered,6,3
+4262,Technic Plate 1 x 6 with Holes,,covered,covered,6,2
+4315,Hinge Plate 1 x 4 with Car Roof Holder,,covered,covered,6,4
+43708,Slope Brick 18 4 x 4 Corner,,covered,covered,6,3
+4460a,Slope Brick 75 2 x 1 x 3 with Open Stud,,covered,covered,6,3
+4510,Plate 1 x 8 with Door Rail,,covered,covered,6,3
+4623,Plate 1 x 2 with Vertical Bar on Long Side and Long Arm,,covered,covered,6,3
+47397,Wing 3 x 12 Left,,covered,covered,6,3
+47398,Wing 3 x 12 Right,,covered,covered,6,3
+48729b,Bar 1.5L with Clip with Truncated Sides and Hole in Shaft,,covered,covered,6,5
+60470a,Plate 1 x 2 with 2 Clips Horizontal (Thick U-Clips),,covered,covered,6,3
+60474,Plate 4 x 4 Round with Hole and Snapstud,,covered,covered,6,4
+6106,Plate 6 x 6 without Corner,,covered,covered,6,3
+61254a,Tyre 7/ 45 x 17 Offset Tread with Middle Band,Tyre,covered,covered,6,3
+6157,Plate 2 x 2 with 2 Wheel Pins Extended without Wishbones,,covered,covered,6,2
+6191,Brick 1 x 4 x 1.333 with Curved Top with Lowered Middle Reinforcer,Brick,covered,covered,6,6
+6233,Cone 3 x 3 x 2,,covered,covered,6,6
+63864pz0,Tile 1 x 3 with Dark Red Square and 4 Stripes Pattern,,covered,covered,6,4
+6573,Technic Differential with Gear 16 Tooth and 24 Tooth,,covered,covered,6,2
+92279,Windscreen 4 x 6 x 2 Round with Handle,,covered,covered,6,3
+98138p07,Tile 1 x 1 Round with Eye Pattern,,covered,covered,6,1
+98138p80,Tile 1 x 1 Round with Pink Doughnut Pattern,,covered,covered,6,2
+u9269,~Electric Brick 2 x 2 x 0.667 Underside Metal Clamp,,unknown,unknown,6,1
+2826,Windscreen 5 x 8 x 3,,covered,covered,5,5
 2920,Train Coupling Type 2,,covered,covered,5,1
-3031,Plate 4 x 4,,covered,covered,5,5
-3829c01,Car Steering Stand and Wheel (Complete),,redirect/alias,covered,5,5
+3006,Brick 2 x 10,Brick,covered,covered,5,4
+3684a,Slope Brick 75 2 x 2 x 3 with Hollow Studs,,covered,covered,5,5
 3899,Minifig Cup,Minifig Accessory,covered,covered,5,1
-3938,Hinge 1 x 2 Top,,covered,covered,5,3
+3960,Dish 4 x 4 Inverted,,covered,covered,5,4
 4092a,Train Bogie Plate with Long Pin,,covered,covered,5,1
-2419,Plate 3 x 6 without Corners,,covered,covered,4,4
+60479,Plate 1 x 12,,covered,covered,5,1
+64392,Technic Panel Fairing Smooth #17 (Wide Long),,covered,covered,5,1
+64682,Technic Panel Fairing Smooth #18 (Wide Long),,covered,covered,5,1
+6539,Technic Transmission Driving Ring,,covered,covered,5,3
+6587,Technic Axle 3 with Stud,,covered,covered,5,3
+87618,Bar 4.5L with Handle,,covered,covered,5,3
+112,Car Air Horn,,covered,covered,4,2
+11301,Slope Brick Curved 2 x 8 x 2 Inverted Double,,covered,covered,4,2
+11477pz0,Slope Brick Curved 2 x 1 with 9 Blue Lines Pattern,,covered,covered,4,2
+11477pz1,Slope Brick Curved 2 x 1 with 7 Reddish Brown Arrowheads Pattern,,covered,covered,4,2
+15279,Plant Grass Stem,,covered,covered,4,2
+168315e,Sticker 1.7 x 3.2 Technic Supercar Mirror,,no connectors expected,no connectors expected,4,2
+17010,Minifig Weapon Blaster with Two Barrels,Minifig Accessory,covered,covered,4,2
+18646,Plate 3 x 6 Round Half with 1 x 2 Cutout,,covered,covered,4,3
+18649,Plate 1 x 2 with Handles on Opposite Ends,,covered,covered,4,2
+18980,Plate 2 x 6 with Two Rounded Corners,,covered,covered,4,2
+22385,Tile 3 x 2 with Angled End,,covered,covered,4,2
+22977,~Spring for Technic Shock Absorber 6.5L Extra Stiff,Technic,geometry-only gap,geometry-only gap,4,1
+2341pz1,Slope Brick 45 3 x 1 Inverted Double without Inner Stopper Rings with 5 White Dots Pattern,,covered,covered,4,2
+2343,Minifig Goblet,Minifig Accessory,covered,covered,4,2
+2431pzl,Tile 1 x 4 with The Flash Logo Pattern,,covered,covered,4,4
+2431pzo,Tile 1 x 4 with Medium Blue Stitches and Dark Red Mouth Pattern,,covered,covered,4,4
+2431pzp,Tile 1 x 4 with Skeleton Teeth Pattern,,covered,covered,4,4
+2431pzq,Tile 1 x 4 with Shaded Black Skeleton Eyes Pattern,,covered,covered,4,4
+2436a,Bracket 1 x 2 - 1 x 4 with Square Corners,,covered,covered,4,2
+2436b,Bracket 1 x 2 - 1 x 4 with Rounded Corners,,covered,covered,4,4
+24946,Animal Egg 1.2 x 1.2 x 1.333 with Hole on Top,,covered,covered,4,2
+2719,Technic Plate 1 x 10 with Holes,,covered,covered,4,2
+2744,Technic Brick 1 x 6 x 1.667 Wing Back,,covered,covered,4,2
+2921,Brick 1 x 1 with Handle,,covered,covered,4,2
 2923,Hinge Bar 2.5 with 2 and 3 Fingers on Ends,,covered,covered,4,1
 2959,~Magnet Cylindrical Casing (Obsolete),Obsolete,covered,covered,4,1
-30000,Brick 2 x 2 with Pins and Axlehole,,covered,covered,4,4
-3039pcd,Slope Brick 45 2 x 2 with Silver Control Panel and Screen Pattern,,covered,covered,4,4
-32064a,Technic Brick 1 x 2 with Axlehole with Open Sides and Stud Blocker,,covered,covered,4,4
-3706,Technic Axle 6,,covered,covered,4,4
-3747a,Slope Brick 33 3 x 2 Inverted without Ribs between Studs,,covered,covered,4,4
-3794b,Plate 1 x 2 with Groove with 1 Centre Stud,,covered,covered,4,1
+30043,Plate 1 x 4 with Arm,,covered,covered,4,2
+3004pt7,"Brick 1 x 2 with Pixelated ""TNT"" Pattern",,covered,covered,4,2
+3004pz3,Brick 1 x 2 with Bright Light Orange and Dark Red V-Neck Collar and Tie and White Undershirt Pattern,,covered,covered,4,4
+3004pz6,Brick 1 x 2 with Medium Azure Trapezoids Pattern,,covered,covered,4,2
+3004pz9,Brick 1 x 2 with Reddish Brown Muscles and Black Outlines Pattern,,covered,covered,4,4
+3005pz1,Brick 1 x 1 with Pocket Pattern,,covered,covered,4,2
+3010py1,Brick 1 x 4 with Dark Green Reptile Scale Pattern,,covered,covered,4,2
+3010py4,Brick 1 x 4 with Metallic Silver Crossed Stripes Pattern,,covered,covered,4,2
+3010py7,Brick 1 x 4 with 7 White Dots Pattern,,covered,covered,4,2
+3010py9,Brick 1 x 4 with Bat Head and Metallic Silver Striped Jacket Pattern,,covered,covered,4,4
+3010pyb,"Brick 1 x 4 with Light Aqua Neck, Brown Spirals and Green Dots Pattern",,covered,covered,4,4
+3010pzl,Brick 1 x 4 with 12 Black Pointed Lines Pattern,,covered,covered,4,2
+3010pzm,Brick 1 x 4 with Two Medium Azure Triangles Pattern,,covered,covered,4,2
+3010pzw,"Brick 1 x 4 with 2 Dark Blue Squares, 4 Blue Squares and 4 Medium Blue Squares Pattern",,covered,covered,4,2
+3010pzy,Brick 1 x 4 with Light Bluish Grey Robe Lapels and Tan Neck Pattern,,covered,covered,4,2
+3041p01,Slope Brick 45 2 x 4 Double with Headlamp Pattern,,covered,covered,4,2
+3043,Slope Brick 45 2 x 2 Double,,covered,covered,4,2
+3049d,Slope Brick 45 1 x 2 Double / Inverted with Bottom Stud Holder,,covered,covered,4,2
+3068bpz1,Tile 2 x 2 with Black Zigzag Pattern,,covered,covered,4,2
+3068bpz5,Tile 2 x 2 with 4 Black Squares Pattern,,covered,covered,4,2
+3069bp01,Tile 1 x 2 with Letter Pattern,,covered,covered,4,2
+3069bpz4,Tile 1 x 2 with 2 White Squares on Black Background and Gold Rectangle Pattern,,covered,covered,4,2
+3070bp00,Tile 1 x 1 with Top White Square Pattern,,covered,covered,4,2
+3070bpz0,Tile 1 x 1 with Two White Squares Pattern,,covered,covered,4,2
+32000,Technic Brick 1 x 2 with Holes,,covered,covered,4,1
+32016,Technic Angle Connector #3 (157.5 degree),,covered,covered,4,1
+32039,Technic Connector (Axle/Bush) Type 1,,covered,covered,4,1
+32056,Technic Beam 3 x 3 x 0.5 Liftarm Bent 90,,covered,covered,4,1
+32125,Technic Rotor 3 Blade with 6 Studs,,covered,covered,4,2
+32269,Technic Gear 20 Tooth Double Bevel,,covered,covered,4,1
+32494,Technic Wheel Spindle Axle Driver,,inheritance gap,inheritance gap,4,1
+3326b,Technic Universal Joint Centre Type 2,,covered,covered,4,2
+35787pz1,Tile 2 x 2 Triangular with Dark Bluish Grey Curve Pattern,,covered,covered,4,2
+3626b,Minifig Head with Blocked Hollow Stud,,covered,covered,4,2
+3650c,Technic Gear 24 Tooth Crown Type 3,,covered,covered,4,2
+37762,Cylinder 1 x 1.333 with 0.5L Bar and Bar Hole,,covered,covered,4,3
 3823,Windscreen 2 x 4 x 2,,covered,covered,4,2
-3958,Plate 6 x 6,,covered,covered,4,4
-4035,Train Window 1 x 2 x 3,,covered,covered,4,1
-4036,Glass for Train Window 1 x 2 x 3,,unknown,unknown,4,1
+3829c01,Car Steering Stand and Wheel (Complete),,redirect/alias,covered,4,4
 4181p04,Train Door 1 x 4 x 5 Left with Red/White/Blue Stripe Pattern,,covered,covered,4,1
 4182p04,Train Door 1 x 4 x 5 Right with Red/White/Blue Stripe Pattern,,covered,covered,4,1
-42610,Wheel Rim 8 x 11.2 with Centre Groove,,covered,covered,4,4
-4485,~Minifig Cap with Long Flat Peak (Obsolete),Obsolete,covered,covered,4,4
+4254,~Technic Shock Absorber 6.5L Piston Rod,,covered,covered,4,1
+4255,~Technic Shock Absorber 6.5L Cylinder,,covered,covered,4,1
+44771,Tyre 35/ 46 x 56 ZR,,covered,covered,4,1
+44772,Wheel Rim 34 x 56 with 6 Spokes and 3 Pegholes,,covered,covered,4,1
 4600,Plate 2 x 2 with 2 Wheel Pins,,covered,covered,4,2
-4856,Wedge 6 x 4 Inverted,,covered,covered,4,4
-48729a,Bar 1.5L with Clip without Hole in Shaft,,covered,covered,4,4
-48933,Wedge 4 x 4 Triple with Stud Notches,,covered,covered,4,4
-51011,Tyre 6.4/ 75 x 8 Shallow Offset Tread,,covered,covered,4,4
-52107,Brick 1 x 2 with Studs on Sides,,covered,covered,4,4
-56908,Wheel Rim 26 x 43 with 6 Spokes and 6 Pegholes,,covered,covered,4,4
-59426,Technic Axle 5.5 with Stop Type 2,,covered,covered,4,4
-6153a,Wedge 6 x 4 without Stud Notches,,covered,covered,4,4
+4730,Brick 2 x 2 with Pin,,covered,covered,4,2
+47755,Wedge 4 x 3 Curved with 2 x 2 Cutout,,covered,covered,4,2
+53451,Minifig Helmet Viking Horn,Minifig Accessory,covered,covered,4,2
+5841,Brick 2 x 1 x 1 with Curved Top,,covered,covered,4,2
+60592,Window 1 x 2 x 2 without Sill,,covered,covered,4,2
+6135,~Plant Tree Palm Trunk with Technic Axlehole (Obsolete),Obsolete,covered,covered,4,2
+62520,Technic Universal Joint 3L End,,covered,covered,4,1
+63864pz1,Tile 1 x 3 with 3 White Triangles with Black Outlines Pattern,,covered,covered,4,2
+64647,Minifig Plume/Flame Triple,Minifig Headwear,covered,covered,4,2
+64782,Technic Panel 5 x 11,,covered,covered,4,1
 70023,~Magnet Cylindrical (Obsolete),Obsolete,geometry-only gap,geometry-only gap,4,1
+71075a,Brick 1 x 1 x 1.667 Round,,covered,covered,4,2
+71137,Exhaust Pipe,,unknown,unknown,4,2
+71184,Bar 4.5L Straight,,covered,covered,4,2
 74746,Train Track 9V Straight,,covered,covered,4,1
+77850,Plate 1 x 3 with Round Ends and 3 Open Studs,,covered,covered,4,2
+78256,Plate 1 x 2 with Clip Vertical on End,,covered,covered,4,2
 821420d,Sticker 1.1 x 1.9 with Small Blue Train Logo,,no connectors expected,no connectors expected,4,1
-92099,Plate 4 x 6 Trap Door with Bars,Hinge,covered,covered,4,4
-93273,Slope Brick Curved 4 x 1 Double,,covered,covered,4,4
-003432f,"Sticker 2.4 x 3.0 with Lego Logo with Closed ""O""",,no connectors expected,no connectors expected,3,3
-2437,Windscreen 3 x 4 x 1.333,,covered,covered,3,3
-3036,Plate 6 x 8,,covered,covered,3,1
-3188,Door 1 x 3 x 2 Right,,covered,covered,3,3
-3189,Door 1 x 3 x 2 Left,,covered,covered,3,3
-3626bp04,Minifig Head with Standard Grin and Sunglasses Pattern,,covered,covered,3,3
+86876,Brick 1 x 2 with Centred Stud on Long Side,,covered,covered,4,2
+87079pzb,"Tile 2 x 4 with Lego Logo, White Star Wars Logo and Metallic Silver ""NEW YORK COMIC CON 2017"" Pattern",,covered,covered,4,2
+87079pzf,Tile 2 x 4 with Medium Blue Stitches on Left Side Pattern,,covered,covered,4,4
+87552,Panel 1 x 2 x 2 Reinforced,Panel,covered,covered,4,4
+88072,Plate 1 x 2 with Vertical Bar on Long Side and Short Arm,,covered,covered,4,2
+88292,Arch 1 x 3 x 2 Ogee,,covered,covered,4,2
+88293,Brick 3 x 3 x 2 Round Corner with Dome Top,,covered,covered,4,2
+90370,Minifig Microphone,Minifig Accessory,covered,covered,4,2
+92909,Technic Steering Wheel Hub for Portal Axle,,covered,covered,4,1
+93274,Bracket 1 x 2 - 2 x 4,,covered,covered,4,4
+98989,Technic Cross Block 2 x 4 (Axle/Pin/Pin/Twin Pin),,covered,covered,4,1
+2440,Hinge 6 x 3 Radar,Hinge,covered,covered,3,3
+2458,Brick 1 x 2 with Pin,,covered,covered,3,3
+2694,Windscreen 3 x 10 x 3,,covered,covered,3,3
+30000,Brick 2 x 2 with Pins and Axlehole,,covered,covered,3,3
+3039pcd,Slope Brick 45 2 x 2 with Silver Control Panel and Screen Pattern,,covered,covered,3,3
+3069bpzh,Tile 1 x 2 with Black Aquaman Logo Pattern,,covered,covered,3,3
+32138,Technic Pin 3L Double with Axlehole,,covered,covered,3,1
+3403,Turntable 4 x 4 Base,,covered,covered,3,3
+3404,Turntable 4 x 4 Top,,covered,covered,3,3
 3901,Minifig Hair Male,Minifig Headwear,covered,covered,3,1
 4093c,Train Base 6 x 28 with 8 Holes,,covered,covered,3,1
-4215b,Panel 1 x 4 x 3 with Hollow Studs,,covered,covered,3,3
-4474,Windscreen 6 x 4 x 2 Canopy,,covered,covered,3,3
+42610,Wheel Rim 8 x 11.2 with Centre Groove,,covered,covered,3,3
+4485,~Minifig Cap with Long Flat Peak (Obsolete),Obsolete,covered,covered,3,3
 4530,Minifig Hair Shoulder Length,Minifig Headwear,covered,covered,3,1
-4592,Hinge Control Stick Base,,covered,covered,3,1
-4593,Hinge Control Stick,,covered,covered,3,1
-4858,Wedge 4 x 4,,covered,covered,3,3
-973p1u,Minifig Torso with Zipper Jacket and 3 Pockets Pattern,,covered,covered,3,3
+4856,Wedge 6 x 4 Inverted,,covered,covered,3,3
+48729a,Bar 1.5L with Clip without Hole in Shaft,,covered,covered,3,3
+48933,Wedge 4 x 4 Triple with Stud Notches,,covered,covered,3,3
+51011,Tyre 6.4/ 75 x 8 Shallow Offset Tread,,covered,covered,3,3
+52107,Brick 1 x 2 with Studs on Sides,,covered,covered,3,3
+56908,Wheel Rim 26 x 43 with 6 Spokes and 6 Pegholes,,covered,covered,3,3
+59426,Technic Axle 5.5 with Stop Type 2,,covered,covered,3,3
+6153a,Wedge 6 x 4 without Stud Notches,,covered,covered,3,3
+64391,Technic Panel Fairing Smooth #4 (Medium),,covered,covered,3,1
+64683,Technic Panel Fairing Smooth #3 (Medium),,covered,covered,3,1
+6542b,Technic Gear 16 Tooth with Clutch Smooth,,covered,covered,3,1
+87408,Technic Connector Toggle Joint Double with Axle and Pin Holes,,covered,covered,3,1
+92099,Plate 4 x 6 Trap Door with Bars,Hinge,covered,covered,3,3
+92290,Minifig Weapon Trident,Minifig Accessory,covered,covered,3,3
+92690,Bar 1L with Top Stud and Two Side Studs,,covered,covered,3,1
+92693c01,Technic Linear Actuator 4 x 1 x 1 Body Assembly,,redirect/alias,covered,3,1
+92695,Technic Linear Actuator 4 x 1 x 1 Axle Actuator,,covered,covered,3,1
+92696,Technic Linear Actuator 4 x 1 x 1 Piston,,covered,covered,3,1
+003432f,"Sticker 2.4 x 3.0 with Lego Logo with Closed ""O""",,no connectors expected,no connectors expected,2,2
+11203,Tile 2 x 2 Inverted,,covered,covered,2,2
+1126p01,Tile 1 x 2 with Rounded Ends with Dark Bluish Grey Nostrils Pattern,Tile,covered,covered,2,2
+11946,Technic Panel Fairing Smooth #21 (Thin Short),,covered,covered,2,1
+11947,Technic Panel Fairing Smooth #22 (Thin Short),,covered,covered,2,1
+11949,Technic Steering Wheel Bearing w/ 2 Pegholes & 2 Ball Joint Arms,,covered,covered,2,1
+11950,Technic Steering Wheel Bearing with 2 Pegholes,,covered,covered,2,1
+12885,Minifig Paint Roller Brush Handle,Minifig Accessory,covered,covered,2,2
+13547,Slope Brick Curved 4 x 1 Inverted,,covered,covered,2,1
+13608,Minifig Gun Laser Pistol with Rounded Heat Diffusers,Minifig Accessory,covered,covered,2,2
+14769pz0,Tile 2 x 2 Round with Two White Squares Pattern,,covered,covered,2,1
+15068pz0,Slope Brick Curved 2 x 2 x 0.667 with SW Storm Trooper Breathing Mask Pattern,,covered,covered,2,2
+15395,Dome 2 x 2 Inverted with Stud and Tube,Sphere,covered,covered,2,2
+15429,Animal Cat Tail,,covered,covered,2,2
 164565a,Sticker 1.2 x 2.9 with 3 Stripes Red/White/Blue and Sloped End Left,,no connectors expected,no connectors expected,2,1
 164565b,Sticker 1.2 x 2.9 with 3 Stripes Red/White/Blue and Sloped End Right,,no connectors expected,no connectors expected,2,1
 164565c,Sticker 1.1 x 1.9 with Blue Bed Icon,,no connectors expected,no connectors expected,2,1
 164565d,Sticker 1.1 x 1.9 with Blue Fork and Knife,,no connectors expected,no connectors expected,2,1
+168315a,Sticker 1.9 x 7.9 Technic Supercar 4x4x4 Logo,,no connectors expected,no connectors expected,2,2
+168315b,Sticker 1.8 x 0.8 Technic Supercar Gearbox 1&2 White,,no connectors expected,no connectors expected,2,2
+168315c,Sticker 1.8 x 0.8 Technic Supercar Gearbox 3&4 White,,no connectors expected,no connectors expected,2,2
+168315g,Sticker 1.1 x 3.9 Technic Supercar Instrument Panel 1,,no connectors expected,no connectors expected,2,2
+168315i,"Sticker 1.8 x 1.8 with Yellow ""LT"" Logo on Black Background",,no connectors expected,no connectors expected,2,2
+18651,Technic Axle Pin Long with Friction with 2L Axle,,covered,covered,2,2
+18671,Bracket 3 x 2 x 1.333,,covered,covered,2,2
+18787,Minifig Sword Blocky,Minifig Accessory,covered,covered,2,2
 2039,Support 2 x 2 x 7 Lamppost with 6 Base Flutes,,covered,covered,2,1
+20695p01,Minifig Headdress Pumpkin Carved with Green Stalk Pattern,Minifig Headwear,covered,covered,2,2
+21445,Plate 1 x 2 with 1 Wheel Pin,,covered,covered,2,1
+21459,Minifig Sword Katana Type 3 (Square Guard with Smooth Endcap),Minifig Accessory,covered,covered,2,2
+21699,Bar 4L Lightsaber Blade with Cross Bar 2L,,covered,covered,2,2
+24093,Minifig Book Cover,Minifig Accessory,covered,covered,2,2
+2421,Propeller 3 Blade 4 Diameter,,covered,covered,2,1
+2431pz4,Tile 1 x 4 with 11 Light Bluish Grey Rectangles Pattern,,covered,covered,2,2
+2431pz9,Tile 1 x 4 with Medium Nougat Lightning Shape Pattern,,covered,covered,2,2
+2431pzd,Tile 1 x 4 with 10 Medium Nougat Squares Pattern,,covered,covered,2,2
+2431pze,Tile 1 x 4 with Black Beard and Moustache Rectangular Pattern,,covered,covered,2,2
+2431pzg,Tile 1 x 4 with Reddish Brown Square and Nougat Zig-Zag Pattern,,covered,covered,2,2
+2431pzi,Tile 1 x 4 with 7 Medium Lilac Pointed Lines Pattern,,covered,covered,2,2
+2431pzj,Tile 1 x 4 with Dark Bluish Grey Triangle and 3 Orange Stripes with Black Outlines Pattern,,covered,covered,2,2
+2431pzk,Tile 1 x 4 with Vertical Red Stripe and Metallic Silver Thin Lines Pattern,,covered,covered,2,2
+2431pzm,"Tile 1 x 4 with Black Lines and Dark Azure, Metallic Gold and White Polygon Pattern",,covered,covered,2,2
+2431pzn,Tile 1 x 4 with Black Eyelashes Pattern,,covered,covered,2,2
+24324,Minifig Book Base with Two Studs,Minifig Accessory,covered,covered,2,2
+2437,Windscreen 3 x 4 x 1.333,,covered,covered,2,2
+2460,Tile 2 x 2 with Pin,,covered,covered,2,2
+24855,Plant Flower Stem with Bar and Hole,,covered,covered,2,2
 2486,Bar 1 x 8 x 2,,covered,covered,2,1
+2489,Barrel 2 x 2 x 1.667,Container,covered,covered,2,2
+25111,Minifig Sword Dao with Curved Blade and Hilt,Minifig Accessory,covered,covered,2,2
+25375-f2,Tassel Hanging from Side,Minifig Accessory,covered,covered,2,2
+26603p0g,"Tile 2 x 3 with Red ""BEWARE OGRE"" and Shrek Face on Wooden Sign Pattern",Tile,covered,covered,2,2
+26603pz0,Tile 2 x 3 with Nougat Diamond Pattern,,covered,covered,2,2
+26603pz1,Tile 2 x 3 with Metallic Silver Angled Lines Pattern,,covered,covered,2,2
+2712,Technic Rotor 3 Blade,,covered,covered,2,2
+27150,Minifig Umbrella Folded,Minifig Accessory,covered,covered,2,2
+27261,Plate 1 x 2 with 3 Rocky Claws,,covered,covered,2,2
+2741,Technic Steering Wheel Large,,covered,covered,2,2
+28192,Slope Brick 45 2 x 1 with Cutout and without Stud,,covered,covered,2,2
 2871a,Electric Train Motor 9V Decorative Side,,covered,covered,2,1
 2876,Slope Brick 33/45 6 x 6 with 4 x 4 Cutout,,covered,covered,2,1
+29111,Animal Spider with Elongated Abdomen,,covered,covered,2,2
 2916,Wedge 4 x 6 x 2.333,,covered,covered,2,1
 2917,Train Front Sloping Top,,covered,covered,2,1
 2918,Glass for Train Front Sloping Top,,unknown,unknown,2,1
 2919,Electric Train Light Prism 1 x 4,,unknown,unknown,2,1
 2922a,Train Pantograph Shoe with Three Finger Hinge,Hinge,covered,covered,2,1
-3008,Brick 1 x 8,,covered,covered,2,1
-3030,Plate 4 x 10,,covered,covered,2,1
-3033,Plate 6 x 10,,covered,covered,2,1
-3040a,Slope Brick 45 2 x 1 without Centre Stud,,covered,covered,2,1
+30031,Minifig Handlebars,Minifig Accessory,covered,covered,2,2
+3004pz7,Brick 1 x 2 with Boombox Pattern,,covered,covered,2,2
+3004pz8,Brick 1 x 2 with 2 Dark Tan Triangles and Black Angled Lines Pattern,,covered,covered,2,2
+3004pza,"Brick 1 x 2 with 2 Magenta Quarter Ovals, Medium Azure Center and Metallic Gold Line Pattern",,covered,covered,2,2
+3004pzb,Brick 1 x 2 with Dark Brown Belt and Metallic Silver Buckle Pattern,,covered,covered,2,2
+3005pz0,Brick 1 x 1 with Gryffindor House Lion Crest Emblem Pattern,,covered,covered,2,2
+3005pz2,Brick 1 x 1 with Metallic Silver Boxes and 2 Red Dots on Black Background Pattern,,covered,covered,2,2
+30103,Animal Bat,,covered,covered,2,2
+3010py0,Brick 1 x 4 with Metallic Gold V-Neck Collar and Curved Dark Purple Line Pattern,,covered,covered,2,2
+3010py2,Brick 1 x 4 with Magenta Chevron Pattern,,covered,covered,2,2
+3010py3,Brick 1 x 4 with Black Outlined Yellow U-form Pattern,,covered,covered,2,2
+3010py5,"Brick 1 x 4 with Metallic Silver Crossed Stripes, Black Pockets and Blue Pen Pattern",,covered,covered,2,2
+3010py6,"Brick 1 x 4 with Metallic Silver Crossed Stripes, Black and Blue Wing and White Triangle Pattern",,covered,covered,2,2
+3010py8,Brick 1 x 4 with Jacket and 2 Pockets Pattern,,covered,covered,2,2
+3010pzn,Brick 1 x 4 with Tan Shapes And Metallic Gold Eagle Pattern,,covered,covered,2,2
+3010pzo,Brick 1 x 4 with Black Radioactivity Warning Sign Pattern,,covered,covered,2,2
+3010pzp,Brick 1 x 4 with Hazmat Suit with Chest Pocket and Dark Green Lapel Pattern,,covered,covered,2,2
+3010pzr,Brick 1 x 4 with Dark Azure Bow Tie Pattern,,covered,covered,2,2
+3010pzs,Brick 1 x 4 with Light Aqua Top and Dark Azure Vertical Brick Pattern,,covered,covered,2,2
+3010pzt,Brick 1 x 4 with 2 White Ovals and Black Outline Pattern,,covered,covered,2,2
+3010pzu,Brick 1 x 4 with 3 Magenta Flowers and 2 Medium Blue Flowers with Bright Green Stems Pattern,,covered,covered,2,2
+3010pzv,Brick 1 x 4 with Incredibles Logo Pattern,,covered,covered,2,2
+3010pzx,Brick 1 x 4 with Dark Bluish Grey Collar and Metallic Silver Grid Pattern,,covered,covered,2,2
+3028,Plate 6 x 12,Plate,covered,covered,2,2
+30350b,Tile 2 x 3 with Clips Horizontal (Thick C-Clips),,covered,covered,2,2
+30367c,Cylinder 2 x 2 with Dome Top with Axle Hole and Hollow Stud,,covered,covered,2,2
+3039pz1,Slope Brick 45 2 x 2 with 3 White Dots and 2 White Half-Dots Pattern,,covered,covered,2,2
+3049c,Slope Brick 45 1 x 2 Double / Inverted without Centre Stud,,covered,covered,2,2
+3068bpz2,Tile 2 x 2 with 2 Black Irregular Hexagons Pattern,,covered,covered,2,2
+3068bpz3,Tile 2 x 2 with Medium Nougat Rectangle and Reddish Brown U-Form Pattern,,covered,covered,2,2
+3068bpz4,Tile 2 x 2 with Black Polygon Pattern,,covered,covered,2,2
+3068bpz6,Tile 2 x 2 with Metallic Silver Chin Guard and Dark Bluish Grey Ribbed Mouth Covering Pattern,,covered,covered,2,2
 3069bp52,Tile 1 x 2 with Telemetry Computer Pattern,,covered,covered,2,1
 3069bp68,Tile 1 x 2 with Red & Yellow Controls Pattern,,covered,covered,2,1
+3069bph2,"Tile 1 x 2 with ""Wingardium Leviosa"", Wand, Feather and Text Pattern",,covered,covered,2,2
+3069bpzc,Tile 1 x 2 with Red and Grey Video Recorder Pattern,,covered,covered,2,2
+3069bpzd,Tile 1 x 2 with Black Rectangle Outline and Line Pattern,,covered,covered,2,2
+3069bpze,Tile 1 x 2 with Black Wonder Woman Logo Pattern,,covered,covered,2,2
+3069bpzi,Tile 1 x 2 with Metallic Silver and Dark Bluish Grey Lines Pattern,,covered,covered,2,2
+3069bpzj,Tile 1 x 2 with 6 Coloured Ovals with Black Outlines Pattern,,covered,covered,2,2
+3070bpz1,Tile 1 x 1 with Metallic Silver Circuitry Pattern,,covered,covered,2,2
 3134,Brick 1 x 2 with Cable Cutout,,covered,covered,2,1
+3188,Door 1 x 3 x 2 Right,,covered,covered,2,2
+3189,Door 1 x 3 x 2 Left,,covered,covered,2,2
+3191,Door 1 x 3 x 3 Left with Vertical Handle with Grip,,covered,covered,2,2
 3194p03,Door 1 x 5 x 4 Right w. rd/wh/bl Stripe & bl Tr. Logo Pattern,,covered,covered,2,1
 3195p03,Door 1 x 5 x 4 Left w. rd/wh/bl Stripe & bl Tr. Logo Pattern,,covered,covered,2,1
+32065,Technic Beam 7 x 0.5,,covered,covered,2,1
+32209,Technic Axle 5.5 with Stop Type 1,,covered,covered,2,1
+32250,Technic Beam 3 x 5 x 0.5 Liftarm Bent 90 Quarter Ellipse,,covered,covered,2,1
+32333,Technic Brick 5 x 3 x 1 with 8 Pegholes and 2 Studs,Technic,covered,covered,2,1
+3245cpz3,"Brick 1 x 2 x 2 without Understud with Check Shirt, Blue Jacket and Dark Red Undershirt Pattern",,covered,covered,2,2
+3245cpz4,Brick 1 x 2 x 2 without Understud with 4 Curved Black Lines Pattern,,covered,covered,2,2
+3245cpz5,Brick 1 x 2 x 2 with Frog Clasp Closures Pattern,,covered,covered,2,2
+3245cpz6,"Brick 1 x 2 x 2 with Black Outlined Open Jacket with Dark Brown Lapels, White Badge and Metallic Gold Buttons Pattern",,covered,covered,2,2
+3245cpz7,Brick 1 x 2 x 2 with Dark Bluish Grey Outlined Vest and Belt and White Undershirt Pattern,,covered,covered,2,2
+3245cpz8,Brick 1 x 2 x 2 with Tan Triangle and Dark Bluish Grey Triangle Outline Pattern,,covered,covered,2,2
+3245cpz9,Brick 1 x 2 x 2 with Medium Nougat Fur and Dark Brown Belt Pattern,,covered,covered,2,2
+3245cpza,Brick 1 x 2 x 2 with Medium Nougat Fur and Dark Brown Ammunition Belt Pattern,,covered,covered,2,2
+3245cpzb,"Brick 1 x 2 x 2 with Shirt, Reddish Brown Belt and Metallic Gold Buckle Pattern",,covered,covered,2,2
+3245cpzc,"Brick 1 x 2 x 2 with Red Bow Tie, White Shirt and Yellow Trim Pattern",,covered,covered,2,2
+3245cpzd,Brick 1 x 2 x 2 with Jedi Robe and Reddish Brown Undershirt Pattern,,covered,covered,2,2
+32530,Technic Tile 1 x 2 with Two Holes,,covered,covered,2,1
+32557,Technic Cross Block 2 x 3 (Pin/Pin/Twin Pin),,covered,covered,2,1
+32602,Minifig Hair Wavy Windblown to One Side,Minifig Headwear,covered,covered,2,2
+32803,Slope Brick Curved 2 x 2 x 0.667 Inverted,Slope,covered,covered,2,2
+33291,Plate 1 x 1 Round with Tabs,,covered,covered,2,1
 3455,Arch 1 x 6,,covered,covered,2,1
-3622,Brick 1 x 3,,covered,covered,2,1
+3483,Tyre 7/ 50 x 17 Offset Tread,Tyre,covered,covered,2,2
+35365,Bar 2.4 x 5.4 Round,,covered,covered,2,2
+3623pz1,Plate 1 x 3 with Black Irregular Hexagon Pattern,,covered,covered,2,2
 3624,Minifig Police Hat,Minifig Headwear,covered,covered,2,1
-3665a,Slope Brick 45 2 x 1 Inverted without Inner Stopper Ring,,covered,covered,2,1
+3626bp04,Minifig Head with Standard Grin and Sunglasses Pattern,,covered,covered,2,2
+3685,Slope Brick 75 2 x 2 x 3 Double Convex,,covered,covered,2,1
+37775,Minifig Candle Flame,Minifig Accessory,covered,covered,2,2
+37776,Minifig Lantern,Minifig Accessory,covered,covered,2,2
 3821,Door 1 x 3 x 1 Right,,covered,covered,2,2
 3822,Door 1 x 3 x 1 Left,,covered,covered,2,2
+3940b,Support 2 x 2 x 2 Round with Open Hole and Stud Holders,,covered,covered,2,2
+3942c,Cone 2 x 2 x 2 with Hollow Stud Open,,covered,covered,2,2
+3957b,Antenna 4H with Flat Top,,covered,covered,2,2
+3961,Dish 8 x 8 Inverted with Solid Studs,,covered,covered,2,2
+39613,Plate 3 x 3 Heart Shape,,covered,covered,2,2
 4213,Hinge Car Roof 4 x 4,,covered,covered,2,2
 4214,Hinge Car Roof Holder 1 x 4 x 2,,covered,covered,2,2
-4275b,Hinge Plate 1 x 2 with 3 Fingers and Hollow Studs,,covered,covered,2,1
-4504,Hinge Plate 1 x 6 with 2 and 3 Fingers On Ends,,covered,covered,2,1
-4531,Hinge Tile 1 x 2 with 2 Fingers,,covered,covered,2,1
+4215b,Panel 1 x 4 x 3 with Hollow Studs,,covered,covered,2,2
+4304,Plate 2 x 2 x 0.667 with Two Studs On Side and Two Raised with Partial Closed Understud,,covered,covered,2,2
+4332,Minifig Broom,Minifig Accessory,covered,covered,2,2
+4341,Minifig Cauldron,Minifig Accessory,covered,covered,2,2
+4345b,Container Box 2 x 2 x 2 with Hollow Studs,,covered,covered,2,2
+4346,Container Box 2 x 2 x 2 Door with Slot,,covered,covered,2,2
+44375b,Dish 6 x 6 Inverted with Solid Studs,,covered,covered,2,2
+4474,Windscreen 6 x 4 x 2 Canopy,,covered,covered,2,2
+4589,Cone 1 x 1,,covered,covered,2,2
+4592c01,~Hinge Control Stick and Base (Complete) (Obsolete),Obsolete,redirect/alias,covered,2,2
+4595,Brick 1 x 2 x 0.667 with Studs on Sides,,covered,covered,2,2
 4719c01,Minifig Bicycle (Complete),Vehicle,redirect/alias,covered,2,1
+47905,Brick 1 x 1 with Studs on Two Opposite Sides,,covered,covered,2,2
+4858,Wedge 4 x 4,,covered,covered,2,2
 4865a,Panel 1 x 2 x 1 with Square Corners,,covered,covered,2,1
+51270,Plant Pumpkin,,covered,covered,2,2
 5306,~Electric Brick 2 x 2 x 0.667 with Wire End (Obsolete),Obsolete,redirect/alias,covered,2,1
-6143,Brick 2 x 2 Round Reinforced,,covered,covered,2,1
+57899,Minifig Gun Long Blaster,Minifig Accessory,covered,covered,2,2
+60475b,Brick 1 x 1 with Clip Vertical (Thick C-Clip) and Hollow Stud,,covered,covered,2,2
+60601,Glass for Window 1 x 2 x 2 without Sill,,covered,covered,2,2
+6111,Brick 1 x 10,,covered,covered,2,1
+6112,Brick 1 x 12,,covered,covered,2,1
+61409,~Slope Brick 18 2 x 1 x 0.667 Grille (Obsolete),Obsolete,covered,covered,2,1
+62519,Technic Universal Joint 3L Centre,,covered,covered,2,1
+63864p0d,Tile 1 x 3 with Red Gingerbread Mouth Pattern,Tile,covered,covered,2,2
+64179,Technic Beam 7 x 5 with Open Center 5 x 3,,covered,covered,2,1
+64393,Technic Panel Fairing Smooth #6 (Long),,covered,covered,2,1
+64681,Technic Panel Fairing Smooth #5 (Long),,covered,covered,2,1
+64799,Plate 4 x 4 with Open Centre 2 x 2,,covered,covered,2,2
+6543,Technic Plate 4 x 6 with 4 Position Gear Shift Gate,,covered,covered,2,2
+6549,Technic 4 Speed Shift Lever,Technic,covered,covered,2,2
+65509,Plate 2 x 4 with Groove with 2 Studs,,covered,covered,2,1
+68013,Cylinder Half 1 x 2 with Cutout,,covered,covered,2,2
 74880,Electric Light & Sound Brick 1 x 2 with Single Side Light,,redirect/alias,covered,2,1
+75902,Minifig Shield Round Bowed,Minifig Accessory,covered,covered,2,2
+75937,Plate 2 x 2 with Rod Frame Octagonal Reinforced,,covered,covered,2,2
+78257,Plate 1 x 1 with Handles on Opposite Ends,,covered,covered,2,2
+85984pz1,Slope Brick 31 1 x 2 x 0.667 with Medium Azure Stripe Pattern,,covered,covered,2,2
+87079pzc,Tile 2 x 4 with Black Zigzag Pattern,,covered,covered,2,2
+87079pze,Tile 2 x 4 with Metallic Gold Wonder Woman Logo and Black Star Pattern,,covered,covered,2,2
+87989,Minifig Syringe,Minifig Accessory,covered,covered,2,2
+88930pz3,Slope Brick Curved 2 x 4 with Dark Red Trapezoid with Black Outline and 2 Black Angled Lines Pattern,,covered,covered,2,2
+92691,Bone 5L,Minifig Accessory,covered,covered,2,2
+92906,Technic Steering Constant Velocity 4.8mm Joint Female,,covered,covered,2,1
+93059,Minifig Hat Conical Asian,Minifig Headwear,covered,covered,2,2
+93092,Figure Friends Basket,Minifig Accessory,covered,covered,2,2
+93094p01,Figure Friends Lipstick with Light Bluish Grey Handle (Complete),Figure Accessory,redirect/alias,covered,2,2
+93160,Bone 2L,Minifig Accessory,covered,covered,2,2
+93273pz2,Slope Brick Curved 4 x 1 Double with Black Line Pattern,,covered,covered,2,2
+93273pz3,Slope Brick Curved 4 x 1 Double with Metallic Gold Asian Symbol Pattern,,covered,covered,2,2
+93552p03,Minifig Paint Brush with Half Orange Tip Pattern,Minifig Accessory,covered,covered,2,2
+93606,Slope Brick Curved 4 x 2,,covered,covered,2,2
+94925,Technic Gear 16 Tooth Reinforced,,covered,covered,2,1
+95343,Bucket 1 x 1 x 1 Conical,Container,covered,covered,2,2
+95673,Minifig Sword Roman Gladius with Thin Crossguard,Minifig Accessory,covered,covered,2,2
 973p1d,Minifig Torso with Blue Horizontal Stripes Pattern,,covered,covered,2,1
+973p1u,Minifig Torso with Zipper Jacket and 3 Pockets Pattern,,covered,covered,2,2
 973p84,Minifig Torso with Four Button Suit and Train Logo Pattern,,covered,covered,2,1
+98100,Cone 2 x 2 Truncated,,covered,covered,2,2
+11253,Minifig Roller Skate,Minifig Footwear,covered,covered,1,1
+1126,Tile 1 x 2 with Rounded Ends,,covered,covered,1,1
+15332,Fence Spindled 1 x 4 x 2 with 4 Studs,,covered,covered,1,1
+15535,Tile 2 x 2 Round with Hole,,covered,covered,1,1
 164557a,Sticker 2.9 x 3.5 with Train Schedule,,no connectors expected,no connectors expected,1,1
 168225a,Sticker 1 x 2 Letter,,no connectors expected,no connectors expected,1,1
+22388,Slope Brick 50 1 x 1 x 0.667 Quadruple,,covered,covered,1,1
 2342,Tile 1 x 2 with Console,,covered,covered,1,1
-2357,Brick 2 x 2 Corner,,covered,covered,1,1
 2362a,Panel 1 x 2 x 3 with Solid Studs,Panel,covered,covered,1,1
-2445,Plate 2 x 12,,covered,covered,1,1
+2453b,Brick 1 x 1 x 5 with Solid Stud,,covered,covered,1,1
 2495,Minifig Hand Truck,Minifig Accessory,covered,covered,1,1
 2496,Wheel Trolley,,covered,covered,1,1
 2524,Minifig Backpack Non-Opening,Minifig Neckwear,covered,covered,1,1
-2894c01,Electric Train Motor 9V (Complete),,redirect/alias,inheritance gap,1,1
 2959c01,~Magnet Cylindrical in Casing (Complete) (Obsolete),Obsolete,redirect/alias,covered,1,1
-3039pc4,Slope Brick 45 2 x 2 with 3 Gauges and 3 Knobs Pattern,,covered,covered,1,1
+3010pzb,Brick 1 x 4 with Black Batman Logo in Black Outlined Yellow Oval Pattern,,covered,covered,1,1
 3068bp17,Tile 2 x 2 with Centered Black Disc (28 LDU Diameter) Pattern,,covered,covered,1,1
+3068bp31,"Tile 2 x 2 with Map, Handwriting, River, and Red X Pattern",,covered,covered,1,1
 3069bp25,Tile 1 x 2 with Computer Pattern,,covered,covered,1,1
 3186,Gate 1 x 4 x 2,Fence,covered,covered,1,1
 3187,Gate 1 x 4 x 2 Base,Fence,covered,covered,1,1
+32014,Technic Angle Connector #6 (90 degree),,covered,covered,1,1
+32198a,Technic Gear 20 Tooth Bevel with Two Axlehole Slots,Technic,covered,covered,1,1
 3278,~Tap 1 x 2 Spout,,covered,covered,1,1
 3496,~Tap 1 x 2 Base,,covered,covered,1,1
 3625,Minifig Hair Female with Pigtails,Minifig Headwear,covered,covered,1,1
 3629,Minifig Hat Cowboy,Minifig Headwear,covered,covered,1,1
 3855b,Glass for Window 1 x 4 x 3 without Handle,,covered,covered,1,1
-3956,Bracket 2 x 2 - 2 x 2 Up,,covered,covered,1,1
-4588,Brick 1 x 1 Round with Fins,,inheritance gap,inheritance gap,1,1
+4588,Brick 1 x 1 Round with Fins,,covered,covered,1,1
 4746,Tail 4 x 2 x 2 with Rocket,,covered,covered,1,1
+48989,Technic Cross Block 1 x 3 (Pin/Pin/Pin) with 4 Pins,,covered,covered,1,1
+60485,Technic Axle 9,,covered,covered,1,1
+62531,Technic Panel Smooth 11 x 2 x 3,,covered,covered,1,1
+62821,Technic Differential with One Gear 28 Tooth Bevel,,covered,covered,1,1
+64178,Technic Beam 11 x 5 with Open Center 5 x 3,Technic,covered,covered,1,1
+64394,Technic Panel Fairing Smooth #13 (Wide Medium),,covered,covered,1,1
+64680,Technic Panel Fairing Smooth #14 (Wide Medium),,covered,covered,1,1
+6538b,Technic Axle Joiner Offset,,covered,covered,1,1
+6641,Technic Transmission Changeover Catch Type 1,,covered,covered,1,1
+70358a,Electric Train Motor 9V (Complete),Electric,inheritance gap,inheritance gap,1,1
+73562,Bracket 3 x 2 x 1.333 with Bottom Stud Holder,,covered,covered,1,1
+77808,Brick 1 x 2 with Rounded Ends and Central Bars,,covered,covered,1,1
+87080,Technic Panel Fairing Smooth #1 (Short),,covered,covered,1,1
+87086,Technic Panel Fairing Smooth #2 (Short),,covered,covered,1,1
+87761,Technic Gear Rack 1 x 7 with Pegholes and Axleholes,,covered,covered,1,1
+90398,Minifig Statuette,Minifig Accessory,covered,covered,1,1
+91988,Plate 2 x 14,,covered,covered,1,1
 973p01,Minifig Torso with Vertical Striped Red/Blue Pattern,,covered,covered,1,1
 973p18,Minifig Torso with Suit and Tie Pattern,,covered,covered,1,1
 973p19,Minifig Torso with Train Logo and Red Diagonal Stripes Pattern,,covered,covered,1,1

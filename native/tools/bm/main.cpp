@@ -23,6 +23,8 @@ const bm::cli::Command kCommands[] = {
     {"physics", "rigid-body & multibody dynamics, breakable LEGO clutch, and structural stress", bm::cli::cmdPhysics},
     {"connectors", "list a part's connectors and where each comes from (diagnostic)", bm::cli::cmdConnectors},
     {"shape", "describe a part's collision shape (diagnostic)", bm::cli::cmdShape},
+    {"car8", "8-wide car engine: check <file> runs the calibrated car gates", bm::cli::cmdCar8},
+    {"forge", "persistent JSON-RPC BrickMotion Forge physics & assembly server (`bm forge serve`)", bm::cli::cmdForge},
     {"audit", "load every model in a corpus manifest and write the scoreboard", bm::cli::cmdAudit},
     {"version", "print the engine version", cmdVersion},
 };

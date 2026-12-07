@@ -165,6 +165,11 @@ Changed setRenderLookCommand(Session::Impl& s, const RenderLook& look);
 BuildSettings buildSettingsOf(const Session::Impl& s);
 Changed setBuildSettingsCommand(Session::Impl& s, const BuildSettings& settings);
 Changed setJoinCommand(Session::Impl& s, const PieceList& pieces, bool fromFile, JoinMode mode);
+SideBuildSettings sideBuildOf(const Session::Impl& s, const PieceList& pieces, bool fromFile);
+Changed setSideBuildCommand(Session::Impl& s, const PieceList& pieces, bool fromFile, const SideBuildSettings& settings);
+/// `assembly.sideBuild` as settings, and back (an empty object when nothing is set).
+SideBuildSettings readSideBuild(const nlohmann::ordered_json& object);
+nlohmann::ordered_json writeSideBuild(const SideBuildSettings& settings);
 Changed setInsertionDirectionCommand(Session::Impl& s, const PieceList& pieces, bm::Vec3 direction);
 bm::Vec3 insertionDirectionOf(const Session::Impl& s, uint32_t piece);
 Changed scaleCommand(Session::Impl& s, const PieceList& pieces, bm::Vec3 factor, bm::Mat3 axes, bm::Vec3 pivot, bool continuing);

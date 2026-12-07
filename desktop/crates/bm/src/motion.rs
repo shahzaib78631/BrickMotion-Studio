@@ -35,6 +35,29 @@ impl Default for MotionFields {
     }
 }
 
+/// A side build's own settings (a Side builds lane group). Unset: no spot, `front` < 0, motion
+/// fields < 0; every unset value is the planner's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SideBuildSettings {
+    /// Built at (x, z) studs turned `angle` degrees: planner groups only (a submodel use keeps its
+    /// assembly plane).
+    pub spot: Option<(f64, f64, f64)>,
+    /// Studs in front of its way in when joined at the model; < 0: as near as is clear.
+    pub front: f64,
+    /// Its move into the model.
+    pub motion: MotionFields,
+}
+
+impl Default for SideBuildSettings {
+    fn default() -> Self {
+        SideBuildSettings {
+            spot: None,
+            front: -1.0,
+            motion: MotionFields::default(),
+        }
+    }
+}
+
 impl MotionFields {
     fn to_raw(self) -> sys::BmMotionFields {
         sys::BmMotionFields {
@@ -109,6 +132,88 @@ impl Session {
                 pieces_ptr(pieces),
                 pieces.len(),
                 fields.to_raw(),
+            )
+        })
+    }
+
+    /// A side build's own settings. `from_file`: it is a submodel use.
+    pub fn side_build(&self, pieces: &[u32], from_file: bool) -> SideBuildSettings {
+        let b = unsafe {
+            sys::bm_session_side_build(self.raw, pieces_ptr(pieces), pieces.len(), from_file)
+        };
+        SideBuildSettings {
+            spot: b.has_spot.then_some((b.x, b.z, b.angle)),
+            front: b.front,
+            motion: MotionFields::from_raw(b.motion),
+        }
+    }
+
+    /// A side build's drawn way home: its middle's offsets from where it stands seated (LDU), without
+    /// where it is built or its seat. Empty: the planner's way.
+    pub fn side_build_path(&self, pieces: &[u32], from_file: bool) -> Vec<Vec3> {
+        let n = unsafe {
+            sys::bm_session_side_build_path(
+                self.raw,
+                pieces_ptr(pieces),
+                pieces.len(),
+                from_file,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        let mut out = vec![Vec3::ZERO.to_raw(); n];
+        let got = unsafe {
+            sys::bm_session_side_build_path(
+                self.raw,
+                pieces_ptr(pieces),
+                pieces.len(),
+                from_file,
+                out.as_mut_ptr(),
+                n,
+            )
+        };
+        out.truncate(got.min(n));
+        out.into_iter().map(Vec3::from_raw).collect()
+    }
+
+    /// Sets that way (empty: the planner's again). One undo step; replans.
+    pub fn set_side_build_path(&self, pieces: &[u32], from_file: bool, path: &[Vec3]) -> Changed {
+        let raw: Vec<sys::BmVec3> = path.iter().map(|v| v.to_raw()).collect();
+        take_change(unsafe {
+            sys::bm_session_set_side_build_path(
+                self.raw,
+                pieces_ptr(pieces),
+                pieces.len(),
+                from_file,
+                raw.as_ptr(),
+                raw.len(),
+            )
+        })
+    }
+
+    /// One undo step. A spot or a distance replans; a timing only retimes.
+    pub fn set_side_build(
+        &self,
+        pieces: &[u32],
+        from_file: bool,
+        settings: SideBuildSettings,
+    ) -> Changed {
+        let (x, z, angle) = settings.spot.unwrap_or_default();
+        let raw = sys::BmSideBuild {
+            has_spot: settings.spot.is_some(),
+            x,
+            z,
+            angle,
+            front: settings.front,
+            motion: settings.motion.to_raw(),
+        };
+        take_change(unsafe {
+            sys::bm_session_set_side_build(
+                self.raw,
+                pieces_ptr(pieces),
+                pieces.len(),
+                from_file,
+                raw,
             )
         })
     }

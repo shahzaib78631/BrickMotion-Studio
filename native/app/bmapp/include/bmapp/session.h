@@ -207,6 +207,10 @@ class Session {
   Changed setBuildSettings(const BuildSettings& settings);
   /// Where this group is joined. `fromFile`: it is a submodel of the file, and the choice is its use's.
   Changed setJoin(const PieceList& pieces, bool fromFile, JoinMode mode);
+  /// This group's own settings (unset when it has none). A change is one undo step; a spot or a
+  /// distance replans, a timing only retimes.
+  SideBuildSettings sideBuild(const PieceList& pieces, bool fromFile) const;
+  Changed setSideBuild(const PieceList& pieces, bool fromFile, const SideBuildSettings& settings);
   SnapMix snapMix() const;
   Changed setSnapMix(const SnapMix& mix);
   Changed turnWaitingPart(uint32_t piece, double degrees);

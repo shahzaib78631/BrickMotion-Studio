@@ -2140,6 +2140,60 @@ AssemblyPlanesState Viewport::assemblyPlanes() const {
   return state;
 }
 
+std::optional<AssemblySpot> Viewport::sideBuildSpot(const std::vector<uint32_t>& pieces) const {
+  const auto& v = *impl_;
+  if (!v.planned || !v.model() || pieces.size() < 2) return std::nullopt;
+  std::vector<uint32_t> want(pieces);
+  std::sort(want.begin(), want.end());
+  const auto& timeline = v.authoredTimeline;
+  const auto rest = v.restBoxes();
+  for (size_t fi = 0; fi < timeline.flights.size(); ++fi) {
+    const auto& flight = timeline.flights[fi];
+    if (flight.atModel) continue;
+    std::vector<uint32_t> unit(bm::plan::piecesOf(flight, v.planned->plan));
+    std::sort(unit.begin(), unit.end());
+    if (unit != want) continue;
+    const bm::Xform atSpot = bm::plan::motionAt(timeline, fi, static_cast<double>(flight.appearFrame));
+    bm::Box box;
+    for (uint32_t p : unit)
+      if (p < rest.size() && !rest[p].empty()) box.merge(rest[p].transformed(atSpot));
+    if (box.empty()) return std::nullopt;
+    return AssemblySpot{(box.min.x + box.max.x) * 0.5 / 20.0, (box.min.z + box.max.z) * 0.5 / 20.0, 0.0};
+  }
+  return std::nullopt;
+}
+
+std::vector<Vec3> Viewport::sideBuildRoute(const std::vector<uint32_t>& pieces) const {
+  const auto& v = *impl_;
+  std::vector<Vec3> out;
+  if (!v.planned || !v.model() || pieces.size() < 2) return out;
+  std::vector<uint32_t> want(pieces);
+  std::sort(want.begin(), want.end());
+  const auto& timeline = v.authoredTimeline;
+  const auto rest = v.restBoxes();
+  for (size_t fi = 0; fi < timeline.flights.size(); ++fi) {
+    const auto& flight = timeline.flights[fi];
+    if (flight.atModel || flight.frames <= 0) continue;
+    std::vector<uint32_t> unit(bm::plan::piecesOf(flight, v.planned->plan));
+    std::sort(unit.begin(), unit.end());
+    if (unit != want) continue;
+    bm::Box seat;
+    for (uint32_t p : unit)
+      if (p < rest.size() && !rest[p].empty()) seat.merge(rest[p]);
+    if (seat.empty()) return out;
+    const bm::Vec3 middle = (seat.min + seat.max) * 0.5;
+    // Finer than its frames, so a drawn line passes through the points it was drawn through.
+    const int samples = std::max(64, flight.frames * 4);
+    for (int k = 0; k <= samples; ++k) {
+      const double frame = flight.startFrame + static_cast<double>(flight.frames) * k / samples;
+      const bm::Vec3 at = bm::plan::motionAt(timeline, fi, frame).apply(middle);
+      out.push_back({at.x, at.y, at.z});
+    }
+    return out;
+  }
+  return out;
+}
+
 bool Viewport::floorPoint(double x, double y, double levelY, Vec3* out) const {
   if (!out) return false;
   const auto hit = impl_->onLevel(x, y, levelY);

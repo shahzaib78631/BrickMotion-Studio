@@ -1,0 +1,44 @@
+# 1932 Pro-Street Classic V8 Hot Rod — Chrome Deuce Radiator Shell, Bug-Eye Headlights & Exposed Supercharged V8!
+# Built on `hotrod_drag` staggered-wheel rake spine (`deckF` 4x4 X[-40..+40], Z[-160..-80], Y[0..8]).
+# Skinny front wheels (18977) sit completely exposed outside X[+-40] at z = -120!
+group front_assembly
+
+# 1. Iconic 1932 Upright Chrome Radiator Shell (z = -150, X[-20..+20], rising y = 0 -> -40)
+radBase   = mate deckF    @-10 0   -150 3004 -10 24 0 r0 primary
+radTop    = mate radBase  @-10 -24 -150 3023 -10 8 0 r0 primary
+# Gleaming vertical chrome slatted 1932 Deuce radiator grille facing straight forward (-Z)!
+radBrk    = mate radTop   @-10 -32 -150 99781 -10 8 0 r0 chrome
+radGrille = mate radBrk   -10 10 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] chrome
+# Curved body-coloured Deuce radiator shell top crown!
+radCrown  = mate radBrk   @-10 -40 -150 15068 -10 0 -10 r0 primary
+
+# 2. Freestanding Chrome Bug-Eye Hot Rod Headlights sticking out cleanly at x = +-30, z = -150!
+mirror {
+  lampPost = mate deckF    @30 0   -150 3005 0 24 0 r0 trim
+  lampBrk  = mate lampPost @30 -24 -150 36840 0 8 0 r0 trim
+  bugEye   = mate lampBrk  0 -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+  lampCap  = mate lampBrk  @30 -32 -150 3070b 0 8 0 r0 chrome
+}
+
+# 3. OPEN EXPOSED PRO-STREET V8 ENGINE BLOCK, CHROME HEADERS & TOWERING SUPERCHARGER BLOWER (z = -130..-90)!
+# Cast-aluminum V8 engine block centered cleanly on deckF (X[-20..+20], Z[-140..-80])!
+v8Block1  = mate deckF    @-10 0   -110 3003 -10 24 -10 r0 engine
+v8Block2  = mate v8Block1 @-10 -24 -110 3003 -10 24 -10 r0 engine
+# Supercharger drive belt plate + chrome rear housing + forward SNOT scoop with twin bright RED butterfly valves!
+v8Belt    = mate v8Block2 @-10 -48 -110 3023 -10 8 0 r0 trim
+v8Rear    = mate v8Block2 @-10 -48 -90  3023 -10 8 0 r0 engine
+v8ScoopB  = mate v8Belt   @-10 -56 -110 99780 -10 8 0 r0 chrome
+v8ValveL  = mate v8ScoopB -10 -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] 4
+v8ValveR  = mate v8ScoopB 10  -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] 4
+v8LidF    = mate v8ScoopB @-10 -64 -110 3069b -10 8 0 r0 chrome
+v8LidB    = mate v8Rear   @-10 -56 -90  85984 10 0 0 r2 chrome
+
+# Twin exposed chrome V8 valve covers & side exhaust headers along x = +-30 (z = -130..-90)!
+mirror {
+  headerBase = mate deckF      @30 0   -130 3623 20 8 0 r1 trim
+  headerCyl  = mate headerBase @30 -8  -130 3622 20 24 0 r1 engine
+  headerPipe = mate headerCyl  @30 -32 -130 2412b 10 8 0 r1 chrome
+  headerRear = mate headerCyl  @30 -32 -90  3070b 0 8 0 r0 chrome
+}
+# Front exposed frame horn cross-tie cap at z = -130!
+frameHorn = mate deckF @-10 0 -130 3069b -10 8 0 r0 trim

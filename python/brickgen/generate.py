@@ -145,6 +145,16 @@ class GeneratedModel:
     blueprint_iou: float | None = None
     blueprint_cov: float | None = None
     blueprint_grid: np.ndarray | None = None
+    mean_sdf_err: float | None = None
+    p95_sdf_err: float | None = None
+    iou_mean: float | None = None
+    seam_gaps: int | None = None
+    exposed_stud_pct: float | None = None
+    part_entropy: float | None = None
+    curved_ratio: float | None = None
+    slab_volume_pct: float | None = None
+    max_collinear_run: int | None = None
+    sdf_rejected: bool = False
 
     def to_ldr(self, title: str = "BrickGen Model") -> str:
         lines = [
@@ -184,6 +194,34 @@ def _sample_from_logits(
         order = order[:keep]
         p = p[:keep] / p[:keep].sum()
     return int(order[rng.choice(len(order), p=p)])
+
+
+def score_model_against_car_sdf(
+    native: BrickGenNative,
+    gm: GeneratedModel,
+    car_sdf: dict | str,
+    max_sdf_err: float = 3.5,
+    flip_z: bool = False,
+) -> dict:
+    """Evaluate a `GeneratedModel` against C++20 `CarSdf` (mean/p95, IoU, seam gaps, entropy, slabs)
+    and apply the hard shape rejection gate (`mean_sdf_err > max_sdf_err`)."""
+    native.reset()
+    for stem, col, mat in zip(gm.stems, gm.colors, gm.matrices):
+        native.add(stem, int(col), mat)
+    native.set_car_sdf(car_sdf)
+    diag = native.diagnose_sdf(max_err_gate=max_sdf_err, flip_z=flip_z)
+    if diag.get("ok"):
+        gm.mean_sdf_err = round(float(diag.get("mean_sdf_err_ldu", 99.0)), 3)
+        gm.p95_sdf_err = round(float(diag.get("p95_sdf_err_ldu", 99.0)), 3)
+        gm.iou_mean = round(float(diag.get("iou_mean", 0.0)), 4)
+        gm.seam_gaps = int(diag.get("seam_gap_count", 0))
+        gm.exposed_stud_pct = round(float(diag.get("exposed_stud_pct", 0.0)), 2)
+        gm.part_entropy = round(float(diag.get("part_entropy", 0.0)), 3)
+        gm.curved_ratio = round(float(diag.get("curved_ratio", 0.0)), 3)
+        gm.slab_volume_pct = round(float(diag.get("slab_volume_pct", 0.0)), 2)
+        gm.max_collinear_run = int(diag.get("max_collinear_run", 1))
+        gm.sdf_rejected = bool(gm.mean_sdf_err > max_sdf_err)
+    return diag
 
 
 def render_with_bmshot(
@@ -1023,9 +1061,11 @@ class BrickGenerator:
         pose_temp: float = 0.70,
         symmetric: str = "auto",
         prune_outliers: bool = True,
+        car_sdf: dict | str | None = None,
+        max_sdf_err: float = 3.5,
         seed: int = 0,
     ) -> GeneratedModel:
-        """Generate N candidates and select the best certified + blueprint-aligned + text/image CLIP-aligned model."""
+        """Generate N candidates and select the best certified + SDF-gated + blueprint-aligned + CLIP-aligned model."""
         candidates: list[GeneratedModel] = []
         _, text_pool = self.clip.encode_texts([prompt])
         text_vec = text_pool[0]
@@ -1055,6 +1095,8 @@ class BrickGenerator:
                 prune_outliers=prune_outliers,
                 seed=seed + k * 997,
             )
+            if car_sdf is not None and gm.check.pieces > 0:
+                score_model_against_car_sdf(self.native, gm, car_sdf, max_sdf_err=max_sdf_err)
             if rerank_clip and self.clip.vision_model is not None and BMSHOT.exists() and gm.check.pieces > 0:
                 imgs = render_with_bmshot(gm.to_ldr(), size=256)
                 if imgs:
@@ -1072,13 +1114,23 @@ class BrickGenerator:
             else:
                 cs = cs_t
             bp_bonus = 0.15 * gm.blueprint_iou if gm.blueprint_iou is not None else 0.0
+            sdf_pass = 1 if (car_sdf is None or not gm.sdf_rejected) else 0
+            sdf_term = 0.0
+            if gm.mean_sdf_err is not None:
+                sdf_term = (
+                    -0.06 * gm.mean_sdf_err
+                    + 0.35 * float(gm.iou_mean or 0.0)
+                    - 0.04 * float(gm.seam_gaps or 0)
+                    + 0.08 * float(gm.curved_ratio or 0.0)
+                )
             # Penalize extreme needle shapes in reranking when not prompted for a tower/bridge
             needle_pen = 0.0 if allow_elongated else max(0.0, gm.aspect_ratio - 4.0) * 0.025
             return (
                 int(c.overlaps == 0),
                 int(c.groups == 1),
                 int(c.stands),
-                cs + bp_bonus - needle_pen,
+                sdf_pass,
+                cs + bp_bonus + sdf_term - needle_pen,
                 c.pieces,
             )
 

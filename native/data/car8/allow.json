@@ -1,0 +1,82 @@
+{
+  "_doc": "Car8 gate exceptions. Top level applies to generated cars too: minifigs, radially symmetric round 1x1 pieces whose turning changes nothing, and genuinely articulated parts (wheels, axles, steering wheels, spoiler hinge clips). 'realSet' applies only to `bm car8 check --real` on official sets.",
+  "ignore": ["3815*", "3816*", "3817*", "3818*", "3819*", "3820*", "973*", "3626*", "4006*", "3624*", "2446*", "2447*"],
+  "spins": [
+    {"part": "6141", "reason": "round 1x1 plate: turning changes nothing"},
+    {"part": "4073", "reason": "round 1x1 plate (old number)"},
+    {"part": "98138", "reason": "round 1x1 tile"},
+    {"part": "85861", "reason": "round 1x1 plate with open stud"},
+    {"part": "20482", "reason": "round 1x1 tile with pin"},
+    {"part": "3062b", "reason": "round 1x1 brick"},
+    {"part": "32828", "reason": "round 1x1 plate with bar"},
+    {"part": "59900", "reason": "round cone 1x1"},
+    {"part": "4589", "reason": "round cone 1x1 (exhaust / spotlight)"},
+    {"part": "4740", "reason": "round dish 2x2 (rally light / hubcap)"},
+    {"part": "15535", "reason": "round tile 2x2 with hole"},
+    {"part": "3957b", "reason": "round 1x4 vertical whip antenna"}
+  ],
+  "articulated": [
+    {"part": "18976*", "reason": "wheel rim"},
+    {"part": "18977", "reason": "tyre"},
+    {"part": "18978*", "reason": "wheel rim"},
+    {"part": "18979*", "reason": "wheel rim"},
+    {"part": "29117*", "reason": "wheel rim"},
+    {"part": "24308*", "reason": "wheel rim"},
+    {"part": "49098", "reason": "wheel rim"},
+    {"part": "93593", "reason": "wheel rim"},
+    {"part": "55982", "reason": "off-road wheel rim"},
+    {"part": "56145", "reason": "Icons 20x30 collector wheel rim"},
+    {"part": "37195", "reason": "Icons 28-spoke wheel cover"},
+    {"part": "44309", "reason": "Icons 43.2x22ZR collector tyre"},
+    {"part": "58090", "reason": "off-road tyre"},
+    {"part": "92402", "reason": "off-road tyre"},
+    {"part": "56891", "reason": "tyre"},
+    {"part": "50945", "reason": "off-road tyre"},
+    {"part": "50951", "reason": "wide tyre"},
+    {"part": "3749", "reason": "axle pin the wheel turns on"},
+    {"part": "4274", "reason": "technic 1/2 pin"},
+    {"part": "6587", "reason": "axle 3L with stud"},
+    {"part": "65249", "reason": "technic axle pin long"},
+    {"part": "32062", "reason": "axle 2L"},
+    {"part": "3705", "reason": "axle 4L"},
+    {"part": "3706", "reason": "axle 6L"},
+    {"part": "4519", "reason": "axle 3L"},
+    {"part": "3713", "reason": "technic bush"},
+    {"part": "4265c", "reason": "technic 1/2 bush"},
+    {"part": "32123a", "reason": "technic 1/2 bush"},
+    {"part": "3937", "reason": "hinge 1x2 base"},
+    {"part": "3938", "reason": "hinge 1x2 top"},
+    {"part": "2429", "reason": "hinge plate 1x4 base"},
+    {"part": "2430", "reason": "hinge plate 1x4 top"},
+    {"part": "60470*", "reason": "clip-bar hinge plate (windscreen / roof / pillar)"},
+    {"part": "61252", "reason": "clip-bar hinge plate 1x1"},
+    {"part": "15712", "reason": "clip-bar hinge tile 1x1 (mirror / pillar / wiper)"},
+    {"part": "60897", "reason": "vertical clip plate 1x1"},
+    {"part": "63868", "reason": "end clip plate 1x2"},
+    {"part": "2540", "reason": "bar handle plate 1x2"},
+    {"part": "48336", "reason": "bar handle plate 1x2 type 2"},
+    {"part": "48729*", "reason": "bar with clip (wiper / mirror stalk)"},
+    {"part": "87994", "reason": "bar 3L (wiper / mirror / rollcage)"},
+    {"part": "30374", "reason": "bar 4L (rollcage / trim)"},
+    {"part": "3829*", "reason": "steering wheel"},
+    {"part": "2819", "reason": "steering wheel"},
+    {"part": "*66727*", "reason": "wheel rim (OMR inline copy)"}
+  ],
+  "realSet": {
+    "spins": [
+      {"part": "25269", "reason": "quarter-round 1x1 tile held by one stud in official sets"}
+    ],
+    "articulated": [
+      {"part": "24201", "reason": "76897 tilting spoiler clip"},
+      {"part": "4593", "reason": "hinge control stick (gear lever)"},
+      {"part": "4592*", "reason": "hinge control stick"}
+    ],
+    "overlapPairs": [
+      {"pair": ["33909", "35787"], "reason": "76897 OMR file: 35787 placed 19 LDU from 33909 where 20 is expected, 0.5 LDU crossing (placement error in the file)"},
+      {"pair": ["10247", "25893"], "reason": "76897 OMR file: unverified; possibly the same misplaced 25893 that also does not join 11090"}
+    ],
+    "unjoined": [
+      {"parts": ["11090", "25893"], "reason": "76897 OMR file: the clip and handle plate join only each other; unverified whether the engine misses clip-on-handle or 25893 is misplaced"}
+    ]
+  }
+}

@@ -1,0 +1,71 @@
+# Crazy Concept #1: Stealth Armoured Jet-Turbine Cyber Interceptor — Split-Prong Nose & Sinister Recessed Optics!
+# 100% Speed Champions 3-zone seam compliant (`platform` z = -70 free at y = 0; exports `hood_mount`).
+group front_assembly
+
+# 1. Under-nose structural platform (4x6 plate on base front studs, top y = 0, z = -180..-60)
+platform = mate base -30 8 -110 3032 -10 8 -30 r1 trim
+
+# 2. Aggressive Armored Twin-Prong Battering Chin Splitter with Exposed Central Turbine Intake (z = -200..-160)!
+splitter    = mate platform @-30 8 -170 3034 -30 0 10 r0 trim
+splitterMid = mate splitter @-30 8 -190 2431 -30 8 0 r0 secondary
+mirror {
+  noseCorner  = mate splitter @50 8 -170 3022 -10 8 -10 r0 primary
+  # Forward-jutting razor armored fang prongs flanking the nose!
+  prongTip    = mate splitter @50 8 -190 5091 -10 8 0 r0 primary
+}
+
+# 3. Recessed Stealth Armored Turbine Mouth & Sinister Glowing Amber/Red Interceptor Eyes (z = -170)!
+turbBrkL = mate platform @-30 0 -170 99780 -10 8 0 r0 trim
+turbBrkR = mate platform @10  0 -170 99780 -10 8 0 r0 trim
+# Recessed matte-black armor turbine grille + twin metallic intake cones!
+turbInL  = mate turbBrkL -10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] chrome
+turbInR  = mate turbBrkR -10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] chrome
+mirror {
+  armBrk   = mate noseCorner @50 0 -170 99780 -10 8 0 r0 primary
+  # Sinister recessed glowing interceptor eye slit framed by matte armor cheek!
+  eyeSlit  = mate armBrk -10 -2 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+  armCheek = mate armBrk 10  -2 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] primary
+  cheekF   = mate noseCorner @50 0  -150 3023 -10 8 0 r0 primary
+  cheekF2  = mate cheekF     @50 -8 -150 3023 -10 8 0 r0 primary
+}
+
+# 4. Armored structural nose core rising to y = -24 (z = -170..-90; z = -70 left FREE for ANY Speed Champions cabin!)
+noseCore = mate platform @-30 0 -150 3031 -30 8 -30 r0 structure
+noseBeam = mate turbBrkL @-30 -8 -170 3460 -30 8 0 r0 primary
+hoodBed  = mate noseCore @-30 -8 -150 3031 -30 8 -30 r0 structure
+earSpan  = mate hoodBed  @-30 -16 -130 3666 -30 8 0 r0 primary
+mirror {
+  earF2     = mate earSpan @50 -24 -130 3024 0 8 0 r0 structure
+  earBCap   = mate guardFR @50 -16 -70  3070b 0 8 0 r0 primary
+  lampFloor = mate noseBeam @50 -16 -170 3022 -10 8 -10 r0 trim
+}
+
+# 5. Razor Faceted Stealth Armored Front Wheel Cowls & Brow Slopes (100% gap-free!)
+mirror {
+  fenderFront  = mate guardFR   @70 -40 -110 15068 10 -8 10 r0 primary
+  fenderBack   = mate guardFR   @50 -40 -90  3069b -10 8 0 r0 primary
+  lampBack     = mate lampFloor @50 -24 -150 3023 -10 8 0 r0 primary
+  armorBrowOut = mate lampFloor @70 -24 -170 11477 0 0 -10 r0 primary
+  armorBrowIn  = mate lampFloor @50 -24 -170 11477 0 0 -10 r0 secondary
+}
+
+# 6. Heavy Armored Central Spine Hood & Universal `hood_mount` Socket!
+hoodFillF = mate hoodBed @-30 -16 -150 3710 -30 8 0 r0 primary
+hoodStep  = mate hoodBed @-30 -16 -110 3710 -30 8 0 r0 trim
+if !hood_stock {
+  hoodMount = mate earSpan @-10 -24 -130 3022 -10 8 -10 r0 primary
+  alias hood_mount = hoodMount
+}
+noseBladeL = mate noseBeam @-30 -16 -170 11477 0 0 -10 r0 primary
+noseTurL   = mate noseBeam @-10 -16 -170 11477 0 0 -10 r0 secondary
+noseTurR   = mate noseBeam @10  -16 -170 11477 0 0 -10 r0 secondary
+noseBladeR = mate noseBeam @30  -16 -170 11477 0 0 -10 r0 primary
+hoodPlateL = mate earSpan  @-30 -24 -130 63864 20 8 0 r1 primary
+hoodPlateR = mate earSpan  @30  -24 -130 63864 20 8 0 r1 primary
+if hood_stock {
+  # Armored turbine cooling louver spine down center hood!
+  turbVent1 = mate earSpan  @-10 -24 -130 2412b -10 8 0 r0 secondary
+  turbVent2 = mate hoodStep @-10 -24 -110 2412b -10 8 0 r0 secondary
+}
+hoodBack  = mate hoodBed  @-30 -16 -90 3710 -30 8 0 r0 primary
+hoodBackM = mate hoodBack @-10 -24 -90 3069b -10 8 0 r0 secondary

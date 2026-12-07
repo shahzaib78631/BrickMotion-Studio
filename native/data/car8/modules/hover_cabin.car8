@@ -1,0 +1,62 @@
+# Non-Rigid Concept #19: Cyberpunk Anti-Gravity Hover-Spinner — Gullwing Sci-Fi Cockpit & Holo-Dash!
+# Built on `parametric` (`wheelStyle = hover`, `base` Z[-100..+100], top y = 0). Exports `roof_mount`.
+group cabin_mid
+
+# 1. Front cockpit armored bulkhead sealing hover_front flush at z = -70 (y = 0 -> -48)
+cowlWall1 = mate base      @-50 0   -70 3009 -50 24 0 r0 structure
+cowlMid   = mate cowlWall1 -50 0 0      3666 -50 8  0 r0 structure
+cowlFlare = mate cowlMid   @-50 -32 -70 3460 -50 8  0 r0 trim
+cowlWall2 = mate cowlFlare @-70 -40 -70 3460 -70 8  0 r0 primary
+
+# 2. Glowing Cyberpunk Cockpit Holo-Dashboard + Driver-Facing Steering Yoke (r0!) + Dual Bucket Seats!
+dashBase = mate base @-30 0 -50 3710 -30 8 0 r0 trim
+asymmetric {
+  if lhd {
+    steer    = mate dashBase @-30 -8 -50 3829c01 -10 8 0 r0 trim
+    holoHud  = mate dashBase @10  -8 -50 3069b   -10 8 0 r0 headlens
+  }
+  if rhd {
+    steer    = mate dashBase @10  -8 -50 3829c01 -10 8 0 r0 trim
+    holoHud  = mate dashBase @-30 -8 -50 3069b   -10 8 0 r0 headlens
+  }
+}
+seatL = mate base @-30 0 -30 4079 -10 8 -10 r0 interior
+seatR = mate base @10  0 -30 4079 -10 8 -10 r0 interior
+
+# 3. Sculpted 8-Wide Armored Gullwing Side Sills & Glowing Side Intake Strakes (z = -50..+10)!
+mirror {
+  sillBase  = mate base      @50 0   -50 3020  30 8 -10 r1 trim
+  sillTrim  = mate sillBase  @70 -8  -50 2412b 10 8  0  r1 chrome
+  sillTrim2 = mate sillBase  @70 -8  -10 2412b 10 8  0  r1 chrome
+  doorBase  = mate sillBase  @50 -8  -50 3710  30 8  0  r1 secondary
+  doorWall  = mate doorBase  @50 -16 -50 3010  30 24 0  r1 primary
+  doorOut   = mate doorWall  @50 -40 -50 3020  30 8 -10 r1 primary
+  doorSkin  = mate doorOut   @70 -40 -50 3010  30 0  0  r1 primary
+  doorBelt  = mate doorOut   @70 -48 -50 6636  30 8  0  r1 secondary
+}
+
+# 4. Armored Rear Reactor Bulkhead & B-Pillar Canopy Frame (z = +30, y = 0 -> -96)
+cabBack1  = mate base      @-50 0   30 3009 -50 24 0 r0 primary
+cabBackM  = mate cabBack1  -50 0 0     3666 -50 8  0 r0 primary
+cabBackFl = mate cabBackM  @-50 -32 30 3460 -50 8  0 r0 trim
+cabBack2  = mate cabBackFl @-70 -40 30 3460 -70 8  0 r0 secondary
+mirror {
+  cabPil1 = mate cabBack2 @30 -48 30 3004 -10 24 0 r0 secondary
+  cabPil2 = mate cabPil1  -10 0 0    3004 -10 24 0 r0 secondary
+}
+coreGlow1 = mate cabBack2 @-10 -48 30 3065 -10 24 0 r0 headlens
+coreGlow2 = mate coreGlow1 -10 0 0    3065 -10 24 0 r0 headlens
+
+# 5. Ice-Blue Tinted Cyberpunk Spinner Canopy (92583) + Sleek Armored Roof Deck (exports `roof_mount`!)
+screen    = mate cowlWall2 @-10 -48 -70 92583 -10 48 -40 r0 glass
+roofPlate = mate screen    @-50 -96 -30 3032  -50 8  -30 r0 secondary
+alias roof_mount = roofPlate
+roofLead  = mate roofPlate @-50 -104 -30 6636 -50 8 0 r0 primary
+if roof_none {
+  roofMidL = mate roofPlate @-50 -104 -10 3069b -10 8 0 r0 secondary
+  roofMidC = mate roofPlate @-10 -104 -10 3069b -10 8 0 r0 accent
+  roofMidR = mate roofPlate @30  -104 -10 3069b -10 8 0 r0 secondary
+}
+roofBackL = mate roofPlate @-50 -104 10 3068b -10 8 -10 r0 primary
+roofBackC = mate roofPlate @-10 -104 10 3068b -10 8 -10 r0 trim
+roofBackR = mate roofPlate @30  -104 10 3068b -10 8 -10 r0 primary

@@ -1,0 +1,92 @@
+# 1970s Classic American Muscle Fastback — Front Assembly
+# Standardized 3-zone seam contract: exports `platform` (z = -180..-60, row z = -70 free at y = 0)
+# and `hood_mount` (2x4 plate at z = -130..-110, y = -40) for universal hood induction add-ons!
+# - Full-width gleaming chrome front bumper wrap (2431 + 5091/5092 in chrome)
+# - Deeply recessed 1970 Charger-style full-width black hideaway-headlight grille + amber corner signals
+# - Flat muscular slab hood supporting towering V8 supercharger blower (`hood_blower`), twin scoops, or cowl bulge
+group front_assembly
+
+# 1. Under-nose structural platform (4x6 plate on base front studs, top y = 0, z = -180..-60)
+platform = mate base -30 8 -110 3032 -10 8 -30 r1 trim
+
+# 2. Gleaming full-width 1970 chrome front bumper chin (y = 8..16, z = -200..-160)
+splitter    = mate platform @-30 8 -170 3034 -30 0 10 r0 trim
+splitterMid = mate splitter @-30 8 -190 2431 -30 8 0 r0 chrome
+mirror {
+  noseCorner  = mate splitter @50 8 -170 3022 -10 8 -10 r0 primary
+  splitterTip = mate splitter @50 8 -190 5091 -10 8 0 r0 chrome
+}
+
+# 3. Lower front valence SNOT tier (chrome bumper bar & recessed lower intake + amber parking lamps!)
+lowBrkL = mate platform @-30 0 -170 99780 -10 8 0 r0 trim
+lowBrkR = mate platform @10  0 -170 99780 -10 8 0 r0 trim
+lowGrL  = mate lowBrkL -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] chrome
+lowGrR  = mate lowBrkR -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] chrome
+mirror {
+  lowSideBrk = mate noseCorner @50 0 -170 99780 -10 8 0 r0 primary
+  parkAmb    = mate lowSideBrk -10 -2 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+  chromeCorn = mate lowSideBrk 10  -2 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] chrome
+  cheekFill1 = mate noseCorner @50 0  -150 3023 -10 8 0 r0 primary
+  cheekFill2 = mate cheekFill1 @50 -8 -150 3023 -10 8 0 r0 primary
+}
+
+# 4. Structural nose core rising cleanly to y = -32 (z = -170..-90; z = -70 left FREE for ANY cabin!)
+noseCore1 = mate platform  @-30 0   -150 3031 -30 8 -30 r0 structure
+noseBeam1 = mate lowBrkL   @-30 -8  -170 3460 -30 8 0 r0 trim
+noseCore2 = mate noseCore1 @-30 -8  -150 3031 -30 8 -30 r0 structure
+earSpan1  = mate noseCore2 @-30 -16 -130 3666 -30 8 0 r0 structure
+earSpan2  = mate earSpan1  -50 0 0 3666 -50 8 0 r0 structure
+noseWall1 = mate noseBeam1 @-30 -16 -170 3034 -30 8 -10 r0 primary
+noseWall2 = mate noseWall1 -30 0 -10 3034 -30 8 -10 r0 primary
+hoodCore1 = mate noseCore2 @-30 -16 -110 3020 -30 8 -10 r0 structure
+hoodCore2 = mate hoodCore1 -30 0 -10 3020 -30 8 -10 r0 structure
+
+# 5. ICONIC 1970 FULL-WIDTH RECESSED BLACK HIDEAWAY-HEADLIGHT GRILLE (8 studs wide at y = -40..-20!)
+upBrkL = mate noseWall2 @-30 -32 -170 99781 -10 8 0 r0 trim
+upBrkR = mate noseWall2 @10  -32 -170 99781 -10 8 0 r0 trim
+upGrL  = mate upBrkL -10 10 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+upGrR  = mate upBrkR -10 10 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+mirror {
+  headBrk   = mate noseWall2 @50 -32 -170 99781 -10 8 0 r0 trim
+  # Recessed black slatted hideaway headlamp doors with gleaming inner crystal beam glint!
+  headMain  = mate headBrk -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+  headDoor  = mate headBrk 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+  fenderSub = mate noseWall2 @50 -32 -150 3023 -10 8 0 r0 primary
+  earBCap   = mate guardFR @50 -16 -70 3070b 0 8 0 r0 primary
+}
+
+# 6. Slab-sided classic muscle front fenders (100% solid, zero air gaps, razor-flush with beltline!)
+mirror {
+  fenderCapF  = mate headBrk @50 -40 -170 3068b -10 8 -10 r0 primary
+  fenderFront = mate guardFR @70 -40 -110 15068 10 -8 10 r0 primary
+  fenderBack  = mate guardFR @50 -40 -90  3069b -10 8 0 r0 primary
+}
+
+# 7. Flat Muscular V8 Slab Hood exporting `hood_mount` for universal V8 Supercharger Blower / Scoops!
+hoodDeckF = mate noseWall2 @-30 -32 -150 3710 -30 8 0 r0 primary
+hoodDeckM = mate earSpan2  @-30 -32 -130 3020 -30 8 -10 r0 primary
+hoodDeckB = mate hoodCore2 @-30 -32 -90  3710 -30 8 0 r0 primary
+alias hood_mount = hoodDeckM
+
+if !stripe {
+  hoodTipL  = mate upBrkL @-30 -40 -170 3068b -10 8 -10 r0 primary
+  hoodTipR  = mate upBrkR @10  -40 -170 3068b -10 8 -10 r0 primary
+  hoodSideL = mate hoodDeckM @-30 -40 -130 63864 20 8 0 r1 primary
+  hoodSideR = mate hoodDeckM @30  -40 -130 63864 20 8 0 r1 primary
+  if hood_stock {
+    hoodDome = mate hoodDeckM @-10 -40 -130 3068b -10 8 -10 r0 primary
+  }
+  hoodCowl  = mate hoodDeckB @-10 -40 -90  3069b -10 8 0 r0 primary
+}
+if stripe {
+  hoodTipL   = mate upBrkL @-30 -40 -170 3069b 10 8 0 r1 primary
+  hoodTipML  = mate upBrkL @-10 -40 -170 3069b 10 8 0 r1 secondary
+  hoodTipMR  = mate upBrkR @10  -40 -170 3069b 10 8 0 r1 secondary
+  hoodTipR   = mate upBrkR @30  -40 -170 3069b 10 8 0 r1 primary
+  hoodSideL  = mate hoodDeckM @-30 -40 -130 63864 20 8 0 r1 primary
+  hoodSideR  = mate hoodDeckM @30  -40 -130 63864 20 8 0 r1 primary
+  if hood_stock {
+    hoodStrF = mate hoodDeckM @-10 -40 -130 3068b -10 8 -10 r0 secondary
+  }
+  hoodCowl   = mate hoodDeckB @-10 -40 -90  3069b -10 8 0 r0 secondary
+}

@@ -1048,6 +1048,10 @@ enum PartMenuAction {
     Delete {
         pieces: Vec<u32>,
     },
+    /// Opens the naming sheet to turn these parts into a submodel used once, in their place.
+    MakeSubmodel {
+        pieces: Vec<u32>,
+    },
     EditFlight {
         piece: u32,
         start: f64,
@@ -1330,6 +1334,23 @@ fn part_context_menu(
             }
         }
 
+        // Parts of this model only: one inside a submodel is already in one.
+        if !single && item_index.is_some() {
+            menu::separator(ui, &t);
+            if menu::item(
+                ui,
+                &t,
+                Some(Icon::Group),
+                "Make Submodel…",
+                Some("⌥⌘G"),
+                true,
+            ) {
+                *out = Some(PartMenuAction::MakeSubmodel {
+                    pieces: ids.clone(),
+                });
+            }
+        }
+
         menu::separator(ui, &t);
         let del_label = if single {
             "Delete Part".to_owned()
@@ -1419,6 +1440,14 @@ fn apply_part_menu(app: &mut BrickMotionApp, action: PartMenuAction) {
         PartMenuAction::Delete { pieces } => {
             let c = app.doc.session().remove(&pieces);
             app.edited(c);
+        }
+        PartMenuAction::MakeSubmodel { pieces } => {
+            let name = app.doc.session().free_submodel_name("Submodel");
+            app.naming = Some(crate::chrome::naming::Naming::new(
+                crate::chrome::naming::NameFor::MakeSubmodel,
+                name,
+                pieces,
+            ));
         }
     }
 }

@@ -1,0 +1,75 @@
+# Crazy Concept #2: Angular Stainless-Steel Origami Cybertruck — Sloping Armored Tonneau Vault & Full-Width Red LED Tailbar!
+# Built on `offroad_4x4` spine behind `cybertruck_front` + `cybertruck_cabin`!
+group rear_assembly
+
+# 1. Vault floor deck on `base` & `deckR` (z = +50..+150, X[-60..+60], top y = -8)
+bedFloor1 = mate base  @-50 0 50  3032 -50 8 -30 r0 trim
+bedFloor2 = mate deckR @-50 0 130 3795 -50 8 -10 r0 trim
+
+# 2. Slab-Sided 8-Wide Stainless Steel Cybertruck Rear Flanks & Trapezoidal Matte-Black Wheel Flares!
+mirror {
+  bedWall1  = mate bedFloor1 @50 -8  50 3009 50 24 0 r1 primary
+  bedWall2  = mate bedWall1  @50 -32 50 3666 50 8 0 r1 primary
+  rearFend  = mate bedWall2  @50 -40 50 3795 50 8 -10 r1 primary
+  rearFlare = mate rearFend  @70 -40 50 3666 50 0 0 r1 trim
+  # Iconic rising stainless exoskeleton triangular sail-pillar sides stepping down smoothly from apex to tail!
+  sailStep1 = mate rearFend  @70 -48 50  3004 10 24 0 r1 primary
+  sailStep2 = mate sailStep1 @70 -72 50  3023 10 8  0 r1 primary
+  sailCap1  = mate sailStep2 @70 -80 70  11477 0 0 -10 r2 primary
+  sailMid   = mate rearFend  @70 -48 90  3023 10 8  0 r1 primary
+  sailCap2  = mate sailMid   @70 -56 110 11477 0 0 -10 r2 primary
+  sailTail  = mate rearFend  @70 -48 130 3069b 10 8 0 r1 primary
+}
+
+# 3. ICONIC STEPPED MATTE-BLACK SLOPING ARMORED TONNEAU VAULT COVER descending smoothly from roof apex to tailgate!
+# Front high vault tier (z = +50..+70, y = -80 -> -88)
+vSupport1 = mate bedFloor1 @-30 -8  50 3010 -30 24 0 r0 structure
+vSupport2 = mate vSupport1 @-30 -32 50 3010 -30 24 0 r0 structure
+vSupport3 = mate vSupport2 @-30 -56 50 3010 -30 24 0 r0 trim
+vaultTop1 = mate vSupport3 @-30 -80 50 3795 -30 8 -10 r0 trim
+vaultCap1 = mate vaultTop1 @-50 -88 50 6636 -50 8 0 r0 trim
+vaultSlp1 = mate vaultTop1 @-50 -88 70 2412b -10 8 0 r0 trim
+vaultSlp2 = mate vaultTop1 @-10 -88 70 2412b -10 8 0 r0 trim
+vaultSlp3 = mate vaultTop1 @30  -88 70 2412b -10 8 0 r0 trim
+# Mid sloping vault tier (z = +90..+110, y = -64 -> -72)
+vMid1     = mate bedFloor1 @-30 -8  90 3010 -30 24 0 r0 structure
+vMid2     = mate vMid1     @-30 -32 90 3010 -30 24 0 r0 trim
+vaultTop2 = mate vMid2     @-30 -56 90 3795 -30 8 -10 r0 trim
+vaultCap2 = mate vaultTop2 @-50 -64 90 6636 -50 8 0 r0 trim
+vaultSlp4 = mate vaultTop2 @-50 -64 110 2412b -10 8 0 r0 trim
+vaultSlp5 = mate vaultTop2 @-10 -64 110 2412b -10 8 0 r0 trim
+vaultSlp6 = mate vaultTop2 @30  -64 110 2412b -10 8 0 r0 trim
+# Lower vault trailing deck meeting tailgate cleanly (z = +130..+150, X[-40..+40], y = -48 -> -56)
+vLow1     = mate bedFloor2 @-30 -8  130 3010 -30 24 0 r0 structure
+vLow2     = mate vLow1     @-30 -32 130 3710 -30 8 0 r0 trim
+vaultTop3 = mate vLow2     @-30 -40 130 3020 -30 8 -10 r0 trim
+vaultCap3 = mate vaultTop3 @-30 -48 130 2431 -30 8 0 r0 trim
+vaultCap4 = mate vaultTop3 @-30 -48 150 2431 -30 8 0 r0 trim
+
+# 4. HEAVY MATTE-BLACK CYBERTRUCK REAR BUMPER & FULL-WIDTH 8-STUD RAZOR-THIN RED LED LIGHTBAR (z = +170..+190)!
+rearBump  = mate deckR @-50 0 170 3034 -50 8 -10 r0 trim
+stepBrkL  = mate rearBump @-30 -8 190 99780 10 8 0 r2 trim
+stepBrkR  = mate rearBump @10  -8 190 99780 10 8 0 r2 trim
+bumpRL    = mate stepBrkL 10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+bumpRR    = mate stepBrkR 10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+mirror {
+  stepBrkO = mate rearBump @50 -8 190 99780 10 8 0 r2 trim
+  stepSide = mate stepBrkO 10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+}
+stepPad = mate stepBrkL @-30 -16 190 4162 -30 8 0 r0 trim
+
+# Pure slab stainless tailgate crowned by an unbroken 8-stud glowing red LED tailbar!
+gateCore1 = mate rearBump  @-30 -8  170 3010 -30 24 0 r0 primary
+gateTop   = mate gateCore1 @-30 -32 170 3710 -30 8 0 r0 primary
+ledRL     = mate gateTop   @-30 -40 170 99781 10 8 0 r2 trim
+ledRR     = mate gateTop   @10  -40 170 99781 10 8 0 r2 trim
+tailBarL  = mate ledRL 10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+tailBarR  = mate ledRR 10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+gateCap   = mate ledRL @-30 -48 170 2431 -30 8 0 r0 primary
+mirror {
+  rearCorn1 = mate rearBump  @50 -8  170 3004 -10 24 0 r0 primary
+  rearCorn2 = mate rearCorn1 @50 -32 170 3023 -10 8 0 r0 primary
+  tailBrk   = mate rearCorn2 @50 -40 170 99781 10 8 0 r2 trim
+  tailBarO  = mate tailBrk 10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+  tailCap   = mate tailBrk @50 -48 170 3069b -10 8 0 r0 primary
+}

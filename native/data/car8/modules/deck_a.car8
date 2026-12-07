@@ -1,0 +1,37 @@
+# Rear module: mid-engine deck over the rear wheels, tail lights, diffuser, wing.
+group rear_assembly
+# platform: 4x6 plate along Z on the base's rear studs, overhanging to z 180 (top y 0): the diffuser
+platformR = mate base -30 8 110 3032 10 8 -30 r1 trim
+# risers on the platform, top y -40
+riserA = mate platformR @-30 0 70 3010 -30 24 0 r0 structure
+riserA2 = mate riserA -30 0 0 3710 -30 8 0 r0 structure
+riserA3 = mate riserA2 -30 0 0 3710 -30 8 0 r0 structure
+riserB = mate platformR @-30 0 90 3001 -30 24 -10 r0 structure
+riserB2 = mate riserB -30 0 -10 3020 -30 8 -10 r0 structure
+riserB3 = mate riserB2 -30 0 -10 3020 -30 8 -10 r0 structure
+# engine deck: 6x8 plate over the firewall, risers and rear mudguard tops (rows z 50..150)
+deck = mate wall3 @-50 -40 50 3036 -50 8 -50 r0 primary
+# tail: 2x8 plate on the platform's overhang, a row of bricks with the tail lights, plate on top
+tailBase = mate platformR @-30 0 170 3034 -30 8 10 r0 primary
+tailMid = mate tailBase @-30 -8 170 3010 -30 24 0 r0 trim
+tailTop = mate tailMid -30 0 0 3460 -30 8 0 r0 primary
+mirror {
+  tailLamp = mate tailBase @50 -8 170 3004 -10 24 0 r0 taillens
+  # rear haunch: curved slope rising from the canopy's shoulder to the deck
+  haunch = mate deck @70 -48 70 15068 -10 0 -10 r2 primary
+  flank = mate deck @50 -48 90 87079 30 8 -10 r1 primary
+  # wing stand
+  stand = mate tailTop @50 -40 170 3005 0 24 0 r0 trim
+  tailCap = mate tailTop @70 -40 170 3070b 0 8 0 r0 primary
+}
+# engine cover: buttress curves behind the canopy, glass and vents
+buttL = mate deck @-10 -48 70 15068 -10 0 -10 r2 primary
+buttR = mate deck @30 -48 70 15068 -10 0 -10 r2 primary
+engine = mate deck @-30 -48 90 87079 -30 8 -10 r0 glass
+ventA = mate deck @-30 -48 130 2412b -10 8 0 r0 trim
+ventB = mate deck @10 -48 130 2412b -10 8 0 r0 trim
+ventC = mate deck @-30 -48 150 2412b -10 8 0 r0 trim
+ventD = mate deck @10 -48 150 2412b -10 8 0 r0 trim
+wing = mate stand' 0 0 0 3460 -50 8 0 r0 primary
+wingTile = mate wing -50 0 0 4162 -50 8 0 r0 secondary
+tailTile = mate tailTop @-30 -40 170 2431 -30 8 0 r0 trim

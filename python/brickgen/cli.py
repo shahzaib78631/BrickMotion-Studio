@@ -18,6 +18,7 @@ def main() -> None:
             "  generate          generate certified LEGO .ldr model from text, --image-ref, or --blueprint-from-mesh\n"
             "  agent-build       autonomous BrickLayer-Agent (Text/Image -> 100+ part human-grade MOC + visual polish)\n"
             "  showcase          build & certify the 3 BrickLayer-Studio human-grade showcase MOCs\n"
+            "  cars              CarBuilder: blueprint-driven certified car MOC (countach_lp400)\n"
             "  eval              generate & certify a 6-prompt Metal-rendered evaluation gallery\n"
             "  colab-bundle      package compact v3.5 corpus + 2-stage + DPO notebook for Google Colab GPU training"
         )
@@ -41,6 +42,8 @@ def main() -> None:
         from .agent_builder import main as fn
     elif cmd == "showcase":
         from .showcase_mocs import main as fn
+    elif cmd == "cars":
+        from .cars.builder import main as fn
     elif cmd == "eval":
         from .eval_gallery import main as fn
     elif cmd == "colab-bundle":

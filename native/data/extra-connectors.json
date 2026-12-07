@@ -469,6 +469,44 @@
         "slide": false,
         "note": "parts/24308b.dat: Speed Champions wheel rim insert stud socket (stud4a at 0 0 0, matching vendor/LDCadShadowLibrary/parts/24308a.dat)."
       }
+    ],
+    "56145": [
+      {
+        "kind": "rod",
+        "at": [
+          0,
+          0,
+          5
+        ],
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "secs": "R 6 4",
+        "caps": "one",
+        "slide": false,
+        "note": "parts/56145.dat: Icons 20x30 deep-dish wheel cover mount post inside +Z pocket for 37195 28-spoke wheel cover."
+      }
+    ],
+    "37195": [
+      {
+        "kind": "bore",
+        "at": [
+          0,
+          0,
+          11
+        ],
+        "axis": [
+          0,
+          0,
+          -1
+        ],
+        "secs": "R 6 4",
+        "caps": "one",
+        "slide": false,
+        "note": "parts/37195.dat: 28-spoke wheel cover rear mounting tube (stud4a.dat at 0 0 11 along -Z) seating onto 56145."
+      }
     ]
   }
 }

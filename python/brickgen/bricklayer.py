@@ -20,6 +20,7 @@ import math
 import re
 import subprocess
 import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -203,6 +204,13 @@ def _load_catalog_and_mirrors() -> tuple[list[dict], dict[str, dict], dict[str, 
 
 
 @dataclass
+class SubAssemblyFrame:
+    name: str
+    matrix: np.ndarray  # 4x4 local-to-world LDraw transform
+    mirror_x: bool = False
+
+
+@dataclass
 class BrickEntry:
     idx: int
     part: str
@@ -211,6 +219,7 @@ class BrickEntry:
     bbox_yup: np.ndarray
     tag: str
     step_name: str
+    subassembly: str = "main"
 
 
 @dataclass
@@ -253,6 +262,7 @@ class BrickBuild:
         self.bricks: list[BrickEntry] = []
         self._tags: dict[str, list[int]] = {}
         self._current_step: str = "base"
+        self._frame_stack: list[SubAssemblyFrame] = []
 
     def close(self) -> None:
         self.native.close()
@@ -312,6 +322,49 @@ class BrickBuild:
         """Start a named sub-assembly / build step (emits `0 STEP` in exported LDraw)."""
         self._current_step = name
 
+    @contextmanager
+    def subassembly(
+        self,
+        name: str,
+        origin: tuple[float, float, float] = (0.0, 0.0, 0.0),
+        rot: tuple[float, float, float] | np.ndarray = (0.0, 0.0, 0.0),
+        mirror_x: bool = False,
+    ):
+        """Local coordinate-frame context manager for hierarchical human-grade subassemblies.
+
+        Solves bricks in the subassembly's own local `(x_studs, y_plates, z_studs)` frame
+        (including arbitrary tumblehome/rake tilt rotations `rot=(yaw, pitch, roll)` or 3x3 matrix),
+        docks into the parent/world frame automatically, mirrors across X=0 when `mirror_x=True`,
+        and tags every brick so `to_mpd()` exports each subassembly as its own LDraw MPD submodel!
+        """
+        T_loc = np.eye(4, dtype=np.float64)
+        if isinstance(rot, np.ndarray) and rot.shape == (3, 3):
+            T_loc[:3, :3] = rot.astype(np.float64)
+        else:
+            yaw, pitch, roll = float(rot[0]), float(rot[1]), float(rot[2])
+            T_loc[:3, :3] = make_rotation(yaw=yaw, pitch=pitch, roll=roll)
+        T_loc[:3, 3] = [float(origin[0]) * 20.0, -float(origin[1]) * 8.0, float(origin[2]) * 20.0]
+
+        if self._frame_stack:
+            parent = self._frame_stack[-1]
+            T_world = parent.matrix @ T_loc
+            eff_mirror = bool(mirror_x or parent.mirror_x)
+        else:
+            T_world = T_loc
+            eff_mirror = bool(mirror_x)
+
+        prev_step = self._current_step
+        self._current_step = name
+        self._frame_stack.append(SubAssemblyFrame(name=name, matrix=T_world, mirror_x=eff_mirror))
+        try:
+            yield self._frame_stack[-1]
+        finally:
+            self._frame_stack.pop()
+            self._current_step = prev_step
+
+    def _active_subassembly_name(self) -> str:
+        return self._frame_stack[-1].name if self._frame_stack else self._current_step
+
     def checkpoint(self) -> int:
         """Return current piece count so `rollback(ckpt)` can undo any failed sub-assembly."""
         return len(self.bricks)
@@ -364,11 +417,32 @@ class BrickBuild:
             bbox_yup=wb_yup,
             tag=tag,
             step_name=self._current_step,
+            subassembly=self._active_subassembly_name(),
         )
         self.bricks.append(ent)
         if tag:
             self._tags.setdefault(tag, []).append(idx)
         return ent
+
+    def place_matrix(
+        self,
+        part: str,
+        color: int | str,
+        matrix: np.ndarray,
+        tag: str = "",
+        check_collision: bool = True,
+        mirror_x: bool = False,
+    ) -> BrickEntry | tuple[BrickEntry, BrickEntry]:
+        """Place a part directly by exact 4x4 LDraw world transform (used by ShellSolver & SnotSkeletonRouter)."""
+        stem = part.strip().lower().removesuffix(".dat")
+        col_id = resolve_color(color)
+        e1 = self._commit(stem, col_id, np.asarray(matrix, dtype=np.float64), tag=tag or self._current_step, check_collision=check_collision)
+        if not mirror_x:
+            return e1
+        stem_m = self.mirror_map.get(stem, stem)
+        mat_m = mirror_matrix_x(e1.matrix, plane_x=0.0)
+        e2 = self._commit(stem_m, col_id, mat_m, tag=tag or self._current_step, check_collision=check_collision)
+        return e1, e2
 
     def place(
         self,
@@ -385,11 +459,12 @@ class BrickBuild:
         center_xz: bool = True,
         tag: str = "",
         check_collision: bool = True,
+        _suppress_frame_mirror: bool = False,
     ) -> BrickEntry:
         """Place one part in intuitive stud (X, Z) / plate (Y_up) coordinates with exact libbmcore collision checking.
 
-        When `ground="bottom"` (default), the part's rotated lowest bottom sits EXACTLY at `y` plates (y*8 LDU).
-        When `center_xz=True` (default), the part's rotated horizontal X/Z center sits EXACTLY at `(x, z)` studs.
+        When inside `with b.subassembly(...)`, `(x, y, z, yaw, pitch, roll)` are evaluated in the
+        subassembly's local frame and composed into world coordinates automatically.
         """
         stem = part.strip().lower().removesuffix(".dat")
         col_id = resolve_color(color)
@@ -401,8 +476,6 @@ class BrickBuild:
         mat = np.eye(4, dtype=np.float64)
         mat[:3, :3] = R
 
-        # Compute rotated local bbox at origin to align bottom/top/center cleanly onto the 10-LDU half-stud grid
-        # (snapping X/Z center offset to 10 LDU prevents 4-LDU side studs on SNOT bricks like 22885/87087 from shifting off-grid!)
         rb_ld = world_bbox_from_local(bb_loc, mat)
         tx = x * 20.0
         tz = z * 20.0
@@ -413,10 +486,8 @@ class BrickBuild:
             tz -= cz_off
 
         if ground == "bottom":
-            # In LDraw Y-down, bottom is max_y = rb_ld[4]; we want bottom_ldraw = -y*8 -> ty = -y*8 - rb_ld[4]
             ty = -y * 8.0 - float(rb_ld[4])
         elif ground == "top":
-            # Top is min_y = rb_ld[1]; we want top_ldraw = -y*8 -> ty = -y*8 - rb_ld[1]
             ty = -y * 8.0 - float(rb_ld[1])
         elif ground == "center":
             ty = -y * 8.0 - 0.5 * float(rb_ld[1] + rb_ld[4])
@@ -426,6 +497,17 @@ class BrickBuild:
             raise ValueError(f"Invalid ground='{ground}'. Use bottom/top/center/origin.")
 
         mat[:3, 3] = [tx, ty, tz]
+        if self._frame_stack:
+            frame = self._frame_stack[-1]
+            mat = frame.matrix @ mat
+            e1 = self._commit(stem, col_id, mat, tag=tag or self._current_step, check_collision=check_collision)
+            if frame.mirror_x and not _suppress_frame_mirror:
+                cx_w = 0.5 * float(e1.bbox_yup[0] + e1.bbox_yup[3])
+                if abs(cx_w) >= 2.0:
+                    stem_m = self.mirror_map.get(e1.part, e1.part)
+                    mat_m = mirror_matrix_x(e1.matrix, plane_x=0.0)
+                    self._commit(stem_m, e1.color, mat_m, tag=tag or self._current_step, check_collision=check_collision)
+            return e1
         return self._commit(stem, col_id, mat, tag=tag or self._current_step, check_collision=check_collision)
 
     def place_sym(
@@ -461,6 +543,7 @@ class BrickBuild:
             center_xz=center_xz,
             tag=tag,
             check_collision=check_collision,
+            _suppress_frame_mirror=True,
         )
         stem_m = self.mirror_map.get(e1.part, e1.part)
         mat_m = mirror_matrix_x(e1.matrix, plane_x=0.0)
@@ -629,6 +712,65 @@ class BrickBuild:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(self.to_ldr())
         return p
+
+    def to_mpd(self) -> str:
+        """Export as a hierarchical LDraw Multi-Part Document (.mpd) where each subassembly is a real submodel."""
+        chk = self.native.check()
+        order: list[str] = []
+        by_sub: dict[str, list[BrickEntry]] = {}
+        for b in self.bricks:
+            key = re.sub(r"[^a-zA-Z0-9_-]+", "_", b.subassembly or b.step_name or "main").strip("_") or "main"
+            if key not in by_sub:
+                order.append(key)
+                by_sub[key] = []
+            by_sub[key].append(b)
+
+        safe_main = re.sub(r"[^a-zA-Z0-9_-]+", "_", self.title).strip("_") or "model"
+        lines = [
+            f"0 FILE {safe_main}.ldr",
+            f"0 {self.title}",
+            f"0 Name: {safe_main}.ldr",
+            "0 Author: BrickLayer-Studio (BrickMotion Studio native libbmcore certified)",
+            f"0 // Verified by libbmcore: pieces={chk.pieces} overlaps={chk.overlaps} groups={chk.groups} stands={chk.stands}",
+        ]
+        for idx, key in enumerate(order):
+            if idx > 0:
+                lines.append("0 STEP")
+            lines.append(f"1 16 0 0 0 1 0 0 0 1 0 0 0 1 {key}.ldr")
+        lines.append("0 NOFILE")
+
+        for key in order:
+            lines.append("")
+            lines.append(f"0 FILE {key}.ldr")
+            lines.append(f"0 Subassembly: {key}")
+            lines.append(f"0 Name: {key}.ldr")
+            for b in by_sub[key]:
+                m = b.matrix
+                nums = " ".join(f"{round(float(v), 4) + 0.0:g}" for v in [*m[:3, 3], *m[:3, :3].flat])
+                lines.append(f"1 {int(b.color)} {nums} {b.part}.dat")
+            lines.append("0 NOFILE")
+        return "\n".join(lines) + "\n"
+
+    def save_mpd(self, path: str | Path) -> Path:
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(self.to_mpd())
+        return p
+
+    def diagnose_sdf(
+        self,
+        out_png: str | Path | None = None,
+        title: str = "",
+        max_err_gate: float = 5.0,
+        flip_z: bool = False,
+    ) -> dict:
+        """Evaluate this live BrickBuild directly against the active C++20 CarSdf target."""
+        return self.native.diagnose_sdf(
+            out_png=out_png,
+            title=title or self.title,
+            max_err_gate=max_err_gate,
+            flip_z=flip_z,
+        )
 
     def render_sheet(
         self,

@@ -37,6 +37,7 @@ pub mod replace;
 pub mod ribbon;
 pub mod rounding;
 pub mod sheet;
+pub mod side_build_panel;
 pub mod side_builds;
 pub mod sound;
 pub mod staging;
@@ -96,6 +97,7 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
                 || app.panels.camera
                 || keys_panel::is_open(app)
                 || motion_panel::is_open(app)
+                || side_build_panel::is_open(app)
                 || joints::is_open(app)
                 || look_panel::is_open(app)
                 || queue_panel::is_open(app)
@@ -120,7 +122,8 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
         };
         let path = crate::flight_path::handle_pointer(ui, app);
         let plane = assembly_planes::handle_pointer(ui, app);
-        app.viewport.block_primary = path || plane || joints::handle_pointer(ui, app);
+        let way = crate::group_path::handle_pointer(ui, app);
+        app.viewport.block_primary = path || way || plane || joints::handle_pointer(ui, app);
         app.viewport.suppress_rotate_gizmo = joints::owns_rotate_gizmo(app);
         app.viewport.suppress_auto_plan = app.joints.dragging() || app.assembly_planes.dragging();
         ui.scope_builder(egui::UiBuilder::new().max_rect(view), |ui| {
@@ -175,6 +178,7 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
         }
         crate::output_frame::paint(ui, app, regions.view);
         crate::flight_path::show(ui, app);
+        crate::group_path::show(ui, app);
         joints::show(ui, app);
         assembly_planes::show_overlay(ui, app);
         // The ribbon floats over the top of the view; the other panels start below it.
@@ -215,6 +219,7 @@ pub fn central(ui: &mut Ui, app: &mut BrickMotionApp) {
             queue_panel::show(ui, app, below, &mut next_top);
             look_panel::show(ui, app, below, &mut next_top);
             motion_panel::show(ui, app, below, &mut next_top);
+            side_build_panel::show(ui, app, below, &mut next_top);
             keys_panel::show(ui, app, below, &mut next_top);
             camera_panel::show(ui, app, below, &mut next_top);
         } else if !regions.docked() || regions.right.is_some() {

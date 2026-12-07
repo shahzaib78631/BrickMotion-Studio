@@ -421,6 +421,15 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
   const collide::World world(model, parts, sharedShapes ? *sharedShapes : localShapes, sharedShapes ? sharedTravel : nullptr);
   // Where a group may be joined just in front of its way in: the nearest pose on that way where
   // it, and each of its pieces coming into it, is clear of what is built by then and of the floor.
+  // The author's settings for the group of exactly these pieces, if any.
+  auto sideBuildOf = [&](const Move& m) -> const SideBuild* {
+    if (style.sideBuilds.empty() || m.unit.pieces.size() < 2) return nullptr;
+    std::vector<uint32_t> set = m.unit.pieces;
+    std::sort(set.begin(), set.end());
+    for (const SideBuild& b : style.sideBuilds)
+      if (b.use == (m.source == UnitSource::Authored) && b.pieces == set) return &b;
+    return nullptr;
+  };
   auto inFront = [&](const Plan& p, uint32_t mi, const std::vector<staging::Region>& bands, const Xform& carry, Xform& out) {
     const Move& m = p.moves[mi];
     if (m.path.size() < 2 || !flown(m.flag)) return false;
@@ -456,6 +465,7 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
     };
     const Box seat = boxOf(m.unit.pieces);
     double walked = 0, next = std::max(m.seatTravel, 4.0) + 40;
+    if (const SideBuild* b = sideBuildOf(m); b && b->front > next) next = b->front;
     for (size_t k = 0; k + 1 < m.path.size(); k++) {
       const Vec3 a = m.path[k].t, b = m.path[k + 1].t;
       const double leg = length(b - a);
@@ -501,6 +511,8 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
         }
       }
     }
+    if (!chosenSpot)
+      if (const SideBuild* b = sideBuildOf(m); b && b->hasSpot) chosenSpot = &b->spot;
     return chosenSpot;
   };
   std::vector<Node> nodes;
@@ -828,20 +840,40 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
     if (tempDirty) rebuildTemp(i);
     const Box unitBox = boxOf(unit);
     const bool flies = shouldFly(m, unitBox);
-    if (flies && m.authoredFlight && m.path.size() >= 2) {
+    // A side build the author drew a way for: from where it is built, through their points, home.
+    std::vector<Xform> drawn;
+    if (flies && nd.own >= 0 && !nd.atModel && nd.f.depth == 0)
+      if (const SideBuild* b = sideBuildOf(m); b && !b->path.empty()) {
+        drawn.push_back(Xform{});
+        for (size_t k = b->path.size(); k-- > 0;) {
+          Xform x;
+          x.t = b->path[k];
+          drawn.push_back(x);
+        }
+        drawn.push_back(nd.floorWorld);
+      }
+    const std::vector<Xform>& authoredPath = drawn.empty() ? m.path : drawn;
+    if (flies && (!drawn.empty() || (m.authoredFlight && m.path.size() >= 2))) {
       // Play the author's edited flight directly from its start pose to its seat without
       // prepending a planner lift/cruise detour or squishing it into the last 20% of the flight.
       const Xform back = nd.carry.inverse();
       f.authored = true;
       f.pivot = (unitBox.min + unitBox.max) * 0.5;
       f.waypoints.clear();
-      f.waypoints.reserve(m.path.size());
-      for (size_t k = m.path.size(); k-- > 0;) f.waypoints.push_back(back * m.path[k]);
+      f.waypoints.reserve(authoredPath.size());
+      for (size_t k = authoredPath.size(); k-- > 0;) f.waypoints.push_back(back * authoredPath[k]);
       f.waypoints.back() = Xform{};
       f.staging = f.waypoints.front();
       const size_t nw = f.waypoints.size();
       f.at.resize(nw);
       for (size_t k = 0; k < nw; ++k) f.at[k] = static_cast<double>(k) / static_cast<double>(nw - 1);
+      if (!drawn.empty()) {  // a drawn way keeps one pace along its length
+        std::vector<double> run(nw, 0);
+        for (size_t k = 1; k < nw; ++k)
+          run[k] = run[k - 1] + length(f.waypoints[k].apply(f.pivot) - f.waypoints[k - 1].apply(f.pivot));
+        if (run.back() > 1e-6)
+          for (size_t k = 0; k < nw; ++k) f.at[k] = run[k] / run.back();
+      }
       f.ease = style.ease;
       f.frames = std::max(1, static_cast<int>(std::ceil(flightSeconds * std::max(0.01, style.time) * fps - 1e-9)));
       const Vec3 startPivot = f.waypoints.front().apply(f.pivot);

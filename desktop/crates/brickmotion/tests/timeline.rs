@@ -1309,3 +1309,97 @@ fn pinned_arrival_order_is_kept_after_replan() {
     plan_ready(&mut h, Duration::from_secs(60));
     assert!(h.state().session().arrival_pins().is_empty());
 }
+
+#[test]
+fn make_submodel_from_the_part_menu() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = animate_harness();
+    let dur = h.state().transport.duration();
+    let step1_start = h.state().transport.lanes.as_ref().unwrap().runs[1].start;
+    h.state_mut().timeline.view.zoom_by(32.0, step1_start, dur);
+    h.state_mut().timeline.view.reveal(step1_start, dur, true);
+    h.run_steps(3);
+
+    let parts_r = h.state().timeline.last_parts_rect.expect("parts rect");
+    let view = h.state().timeline.view;
+    let vis = h.state().timeline.parts_lane.visible_range(&view);
+    let local: std::collections::HashSet<u32> = h
+        .state()
+        .session()
+        .step_items(1)
+        .into_iter()
+        .filter(|it| !it.submodel)
+        .flat_map(|it| it.pieces)
+        .collect();
+    let clips: Vec<_> = h.state().timeline.parts_lane.clips[vis]
+        .iter()
+        .filter(|c| {
+            c.step == 1 && local.contains(&c.piece) && {
+                let cr = c.rect_in(parts_r, view.lead_inset, view.offset);
+                cr.left() >= parts_r.left() + 4.0 && cr.right() <= parts_r.right() - 4.0
+            }
+        })
+        .take(2)
+        .cloned()
+        .collect();
+    assert_eq!(clips.len(), 2, "two visible local step 1 clips");
+    let pieces = [clips[0].piece, clips[1].piece];
+    let names_before: Vec<String> = h
+        .state()
+        .session()
+        .outline()
+        .into_iter()
+        .map(|r| r.def)
+        .collect();
+
+    // One part alone is offered no submodel.
+    let center = clips[0]
+        .rect_in(parts_r, view.lead_inset, view.offset)
+        .center();
+    let right_click = |h: &mut Harness<'static, BrickMotionApp>| {
+        h.event(egui::Event::PointerMoved(center));
+        h.step();
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton {
+                pos: center,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.step();
+        }
+        h.run_steps(2);
+    };
+    h.state()
+        .session()
+        .select(&[pieces[0]], bm::SelectMode::Replace);
+    right_click(&mut h);
+    assert!(h.query_by_label("Make Submodel…").is_none());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+
+    // Two selected parts: the menu names them and turns them into a submodel.
+    h.state().session().select(&pieces, bm::SelectMode::Replace);
+    h.run_steps(1);
+    right_click(&mut h);
+    h.get_by_label("Make Submodel…").click();
+    h.run_steps(2);
+    let naming = h
+        .state()
+        .naming
+        .as_ref()
+        .expect("Make Submodel asks for a name");
+    let mut asked = naming.pieces.clone();
+    asked.sort();
+    let mut want = pieces.to_vec();
+    want.sort();
+    assert_eq!(asked, want, "the sheet holds the selected parts");
+    let name = naming.text.clone();
+    h.state_mut().finish_naming(true);
+    h.run_steps(2);
+    let rows = h.state().session().outline();
+    assert!(!names_before.contains(&name));
+    assert!(rows.iter().any(|r| r.def == name), "a new submodel {name}");
+}

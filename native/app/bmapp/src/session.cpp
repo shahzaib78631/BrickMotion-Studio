@@ -655,6 +655,10 @@ Changed Session::setRenderLook(const RenderLook& look) { BM_EDIT(setRenderLookCo
 ScenePresets Session::scenes() { return scenePresets(); }
 BuildSettings Session::buildSettings() const { return buildSettingsOf(*impl_); }
 Changed Session::setJoin(const PieceList& pieces, bool fromFile, JoinMode mode) { BM_EDIT(setJoinCommand(*impl_, pieces, fromFile, mode)); }
+SideBuildSettings Session::sideBuild(const PieceList& pieces, bool fromFile) const { return sideBuildOf(*impl_, pieces, fromFile); }
+Changed Session::setSideBuild(const PieceList& pieces, bool fromFile, const SideBuildSettings& settings) {
+  BM_EDIT(setSideBuildCommand(*impl_, pieces, fromFile, settings));
+}
 Changed Session::setBuildSettings(const BuildSettings& settings) { BM_EDIT(setBuildSettingsCommand(*impl_, settings)); }
 SnapMix Session::snapMix() const { return snapMixOf(*impl_); }
 Changed Session::setSnapMix(const SnapMix& mix) { BM_EDIT(setSnapMixCommand(*impl_, mix)); }

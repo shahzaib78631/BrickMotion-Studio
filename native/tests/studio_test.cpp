@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <vector>
 #include "bm/connect/mate.h"
 #include "bm/connect/studio.h"
 
@@ -34,7 +35,26 @@ void grid(std::string& out, int32_t code, Vec3 corner, int nx, int nz) {
   for (double v : {corner.x, corner.y, corner.z}) put(out, static_cast<float>(v));
   put(out, static_cast<int16_t>(nz * 2));
   put(out, static_cast<int16_t>(nx * 2));
-  out.append(static_cast<size_t>(8 + 16 * nx * nz + 8 * (nx + nz) - 4), '\0');
+  // Half-stud nodes, as Studio writes them: a cell centre (type 10) at every odd row and column.
+  for (int row = 0; row <= 2 * nz; row++)
+    for (int col = 0; col <= 2 * nx; col++) {
+      const bool centre = row % 2 && col % 2;
+      put(out, static_cast<uint16_t>(centre ? 10 : 0));
+      put(out, static_cast<uint16_t>(centre ? 4 : 1));
+    }
+}
+/// A grid given node by node: `nodes` rows of "type/flag" text, '.' for a left-out node.
+void lattice(std::string& out, int32_t code, Vec3 corner, const std::vector<std::vector<std::pair<int, int>>>& nodes) {
+  put(out, code);
+  for (float v : {1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f}) put(out, v);
+  for (double v : {corner.x, corner.y, corner.z}) put(out, static_cast<float>(v));
+  put(out, static_cast<int16_t>(nodes.size() - 1));
+  put(out, static_cast<int16_t>(nodes[0].size() - 1));
+  for (const auto& row : nodes)
+    for (auto [type, flag] : row) {
+      put(out, static_cast<uint16_t>(type));
+      put(out, static_cast<uint16_t>(flag));
+    }
 }
 void plain(std::string& out, int32_t code, Vec3 axis, Vec3 pos, float length, uint16_t flagsA = 0) {
   head(out, code, axis, pos);
@@ -66,6 +86,32 @@ TEST_CASE("stud and anti-stud grids are written out cell by cell", "[studio]") {
   }
   REQUIRE(std::any_of(c.begin(), c.end(), [](const Connector& x) { return near(x.start, {-30, 0, 10}); }));
   REQUIRE(std::any_of(c.begin(), c.end(), [](const Connector& x) { return near(x.start, {30, 24, -10}); }));
+}
+
+TEST_CASE("a grid leaves out the cells the part leaves out, and its counts may be odd", "[studio]") {
+  // Cut from 65634's underside: 3.5 studs by 3, corner at x -10. Sockets sit on type-10 nodes,
+  // here at even columns because the corner is half a stud off; the arch corner is empty.
+  constexpr std::pair<int, int> E{0xFFFF, 0}, a{0, 1}, b{0, 2}, S{10, 4}, T{20, 4};
+  std::string bytes;
+  lattice(bytes, 0x10002, {-10, 16, 120}, {
+    {E, a, b, a, b, a, E, E},
+    {E, b, S, b, S, b, E, E},
+    {E, T, b, T, b, a, E, E},
+    {E, b, S, b, S, b, E, E},
+    {E, T, b, T, b, a, b, a},
+    {E, b, S, b, S, b, S, b},
+    {E, a, b, a, b, a, b, a},
+  });
+  grid(bytes, 0x170003, {-10, 0, 10}, 1, 1);  // a record after the odd one is still read
+  bool complete = false;
+  const auto c = parseStudioConn(bytes, &complete);
+  REQUIRE(complete);
+  REQUIRE(c.size() == 12);  // 7 sockets, 4 tubes, 1 stud
+  for (Vec3 at : {Vec3{10, 16, 110}, Vec3{30, 16, 110}, Vec3{10, 16, 90}, Vec3{30, 16, 90}, Vec3{10, 16, 70}, Vec3{30, 16, 70}, Vec3{50, 16, 70}})
+    REQUIRE(std::any_of(c.begin(), c.end(), [&](const Connector& x) { return x.gender == Gender::Female && near(x.start, at); }));
+  // A tube takes a stud half a stud off the grid.
+  REQUIRE(std::any_of(c.begin(), c.end(), [](const Connector& x) { return x.gender == Gender::Female && near(x.start, {0, 16, 100}); }));
+  REQUIRE(std::none_of(c.begin(), c.end(), [](const Connector& x) { return near(x.start, {50, 16, 110}) || near(x.start, {50, 16, 90}); }));
 }
 
 TEST_CASE("pin holes, pins, axles and axle holes", "[studio]") {
@@ -144,7 +190,10 @@ TEST_CASE("the real Studio library agrees with known parts", "[studio][data]") {
   const StudioLibrary lib(dir);
   REQUIRE(lib.size() > 9000);
   const auto brick = lib.find("3001.dat");
-  REQUIRE(brick->size() == 16);
+  REQUIRE(brick->size() == 19);  // 8 studs, 8 sockets and the 3 tubes between them
+  const auto plate = lib.find("3023.dat"), slope = lib.find("85984.dat");
+  REQUIRE(plate->size() == 4);  // a plate's centre pin takes no stud
+  REQUIRE(std::any_of(slope->begin(), slope->end(), [](const Connector& x) { return x.gender == Gender::Female && near(x.start, {0, 0, 0}); }));  // a cheese slope sits centred on one stud
   REQUIRE(std::any_of(brick->begin(), brick->end(), [](const Connector& x) { return x.gender == Gender::Male && near(x.start, {-30, 0, 10}); }));
   const auto technic = lib.find("3700");
   REQUIRE(std::any_of(technic->begin(), technic->end(), [](const Connector& x) { return x.gender == Gender::Female && x.length == 20 && std::abs(x.axis.z) > 0.99; }));

@@ -28,6 +28,8 @@
 #include "bm/connect/mate.h"
 #include "bm/connect/shadow.h"
 #include "bm/connect/studio.h"
+#include "bm/gen/forge/car_sdf.h"
+#include "bm/gen/forge/sdf_diagnostics.h"
 #include "bm/io.h"
 #include "bm/kin/gears.h"
 #include "bm/ldraw/library.h"
@@ -239,6 +241,7 @@ struct BgContext {
   bm::collide::ShapeCache shapeCache;
 
   std::vector<PlacedPiece> placed;
+  std::unique_ptr<bm::gen::forge::CarSdf> carSdf;
   std::string lastJson;
 
   BgContext(const std::filesystem::path& ldrawDir,
@@ -804,6 +807,198 @@ const char* bg_load_model_json(void* ptr, const char* file_path, int check_overl
     return ctx->lastJson.c_str();
   } catch (const std::exception& e) {
     nlohmann::json err = {{"ok", false}, {"error", e.what()}, {"file", file_path}};
+    ctx->lastJson = err.dump();
+    return ctx->lastJson.c_str();
+  }
+}
+
+// ── BrickMotion Forge v3: Analytic CarSdf, Isosurface Surfel Sampler, Diagnostics & Free Connectors ──
+
+const char* bg_car_sdf_set(void* ptr, const char* params_json) {
+  auto* ctx = static_cast<BgContext*>(ptr);
+  if (!ctx) return nullptr;
+  try {
+    nlohmann::json j = (params_json && params_json[0]) ? nlohmann::json::parse(params_json) : nlohmann::json::object();
+    auto params = bm::gen::forge::CarSdfParams::fromJson(j);
+    ctx->carSdf = std::make_unique<bm::gen::forge::CarSdf>(params);
+    auto rep = ctx->carSdf->checkProportions();
+    nlohmann::json out = {
+        {"ok", true},
+        {"params", ctx->carSdf->params().toJson()},
+        {"proportions", rep.toJson()},
+    };
+    ctx->lastJson = out.dump();
+    return ctx->lastJson.c_str();
+  } catch (const std::exception& e) {
+    nlohmann::json err = {{"ok", false}, {"error", e.what()}};
+    ctx->lastJson = err.dump();
+    return ctx->lastJson.c_str();
+  }
+}
+
+int bg_car_sdf_render_sheet(void* ptr, const char* out_png, const char* title) {
+  auto* ctx = static_cast<BgContext*>(ptr);
+  if (!ctx || !out_png || !out_png[0]) return 0;
+  if (!ctx->carSdf) ctx->carSdf = std::make_unique<bm::gen::forge::CarSdf>();
+  bm::gen::forge::CarSdfSheetOptions opts;
+  if (title && title[0]) opts.title = title;
+  int elapsed = 0;
+  return bm::gen::forge::renderCarSdfSheet(*ctx->carSdf, std::filesystem::path(out_png), opts, &elapsed) ? 1 : 0;
+}
+
+int bg_car_sdf_eval_batch(void* ptr, const double* pts_xyz, int n_pts,
+                          double* out_dist, double* out_norm_xyz, int32_t* out_zone) {
+  auto* ctx = static_cast<BgContext*>(ptr);
+  if (!ctx || !pts_xyz || n_pts <= 0) return 0;
+  if (!ctx->carSdf) ctx->carSdf = std::make_unique<bm::gen::forge::CarSdf>();
+  const auto& sdf = *ctx->carSdf;
+  for (int i = 0; i < n_pts; ++i) {
+    const Vec3 p{pts_xyz[i * 3 + 0], pts_xyz[i * 3 + 1], pts_xyz[i * 3 + 2]};
+    const auto s = sdf.evalBody(p);
+    if (out_dist) out_dist[i] = s.dist;
+    if (out_zone) out_zone[i] = static_cast<int32_t>(s.zone);
+    if (out_norm_xyz) {
+      const Vec3 n = sdf.normalBody(p, 0.8);
+      out_norm_xyz[i * 3 + 0] = n.x;
+      out_norm_xyz[i * 3 + 1] = n.y;
+      out_norm_xyz[i * 3 + 2] = n.z;
+    }
+  }
+  return n_pts;
+}
+
+int bg_car_sdf_sample_surface(void* ptr, double grid_step_ldu, int half_x_only,
+                              double* out_pos, double* out_norm, double* out_curv,
+                              int32_t* out_zone, int max_out) {
+  auto* ctx = static_cast<BgContext*>(ptr);
+  if (!ctx || max_out <= 0) return 0;
+  if (!ctx->carSdf) ctx->carSdf = std::make_unique<bm::gen::forge::CarSdf>();
+  auto surfels = ctx->carSdf->sampleSurface(grid_step_ldu, half_x_only != 0);
+  const int n = std::min(static_cast<int>(surfels.size()), max_out);
+  for (int i = 0; i < n; ++i) {
+    const auto& sf = surfels[static_cast<size_t>(i)];
+    if (out_pos) {
+      out_pos[i * 3 + 0] = sf.pos.x;
+      out_pos[i * 3 + 1] = sf.pos.y;
+      out_pos[i * 3 + 2] = sf.pos.z;
+    }
+    if (out_norm) {
+      out_norm[i * 3 + 0] = sf.normal.x;
+      out_norm[i * 3 + 1] = sf.normal.y;
+      out_norm[i * 3 + 2] = sf.normal.z;
+    }
+    if (out_curv) out_curv[i] = sf.curvature;
+    if (out_zone) out_zone[i] = static_cast<int32_t>(sf.zone);
+  }
+  return n;
+}
+
+const char* bg_world_diagnose_sdf_json(void* ptr, const char* out_png, const char* title,
+                                       double max_err_gate, int flip_z) {
+  auto* ctx = static_cast<BgContext*>(ptr);
+  if (!ctx) return nullptr;
+  try {
+    if (!ctx->carSdf) ctx->carSdf = std::make_unique<bm::gen::forge::CarSdf>();
+    std::vector<bm::gen::forge::DiagnosticPiece> dpieces;
+    dpieces.reserve(ctx->placed.size());
+    // Compute exact exposed stud % from live world connector occupancy
+    int totalMaleStuds = 0, freeMaleStuds = 0;
+    for (size_t i = 0; i < ctx->placed.size(); ++i) {
+      const auto& pc = ctx->placed[i];
+      Xform pose = pc.pose;
+      if (flip_z) {
+        // Rotate 180 deg around Y to convert +Z=front builds cleanly into CarSdf -Z=front!
+        const Mat3 ry180{{-1, 0, 0, 0, 1, 0, 0, 0, -1}};
+        pose.r = ry180 * pose.r;
+        pose.t = ry180 * pose.t;
+      }
+      dpieces.push_back({pc.part, pc.color, "body", pose});
+      for (size_t ci = 0; ci < pc.conns.size(); ++ci) {
+        if (isMaleStud(pc.conns[ci])) {
+          ++totalMaleStuds;
+          if (ci < pc.occCount.size() && pc.occCount[ci] == 0) ++freeMaleStuds;
+        }
+      }
+    }
+    const double expPct = totalMaleStuds > 0 ? (100.0 * freeMaleStuds / totalMaleStuds) : 0.0;
+    bm::gen::forge::DiagnosticSheetOptions opts;
+    if (title && title[0]) opts.title = title;
+    if (max_err_gate > 0.1) opts.maxMeanErrGate = max_err_gate;
+    std::filesystem::path pngPath = (out_png && out_png[0]) ? std::filesystem::path(out_png) : std::filesystem::path{};
+    auto rep = bm::gen::forge::evaluateAndRenderPiecesDiagnostic(dpieces, ctx->partCache, *ctx->carSdf, pngPath, opts, expPct);
+    nlohmann::json j = rep.toJson();
+    j["ok"] = true;
+    ctx->lastJson = j.dump();
+    return ctx->lastJson.c_str();
+  } catch (const std::exception& e) {
+    nlohmann::json err = {{"ok", false}, {"error", e.what()}};
+    ctx->lastJson = err.dump();
+    return ctx->lastJson.c_str();
+  }
+}
+
+const char* bg_world_free_connectors_json(void* ptr, const int32_t* piece_ids, int n_ids) {
+  auto* ctx = static_cast<BgContext*>(ptr);
+  if (!ctx) return nullptr;
+  try {
+    // Also compute connected component groups so SnotSkeletonRouter knows which pieces are detached!
+    std::vector<int> compGroup(ctx->placed.size(), 0);
+    int mainGroup = 0;
+    if (!ctx->placed.empty()) {
+      bm::Model::Data data{{}, {}, {}, ctx->library, {}};
+      data.pieces.reserve(ctx->placed.size());
+      for (size_t i = 0; i < ctx->placed.size(); ++i) {
+        bm::Piece p;
+        p.id = std::to_string(i);
+        p.part = ctx->placed[i].part;
+        p.color = ctx->placed[i].color;
+        p.world = ctx->placed[i].pose;
+        p.step = static_cast<int>(i);
+        data.pieces.push_back(std::move(p));
+      }
+      bm::Model model(std::move(data));
+      auto graph = bm::connect::buildGraph(model, ctx->db, &ctx->gears, &ctx->partCache);
+      std::unordered_map<int, int> gcnt;
+      int bestCnt = -1;
+      for (size_t i = 0; i < graph.group.size() && i < compGroup.size(); ++i) {
+        compGroup[i] = graph.group[i];
+        int c = ++gcnt[graph.group[i]];
+        if (c > bestCnt) {
+          bestCnt = c;
+          mainGroup = graph.group[i];
+        }
+      }
+    }
+
+    std::unordered_set<int> filter;
+    if (piece_ids && n_ids > 0) {
+      for (int i = 0; i < n_ids; ++i) filter.insert(piece_ids[i]);
+    }
+    nlohmann::json arr = nlohmann::json::array();
+    for (size_t pi = 0; pi < ctx->placed.size(); ++pi) {
+      if (!filter.empty() && !filter.count(static_cast<int>(pi))) continue;
+      const auto& pc = ctx->placed[pi];
+      for (size_t ci = 0; ci < pc.conns.size(); ++ci) {
+        if (ci < pc.occCount.size() && pc.occCount[ci] > 0) continue;
+        const auto& c = pc.conns[ci];
+        const bool studM = isMaleStud(c);
+        const bool studF = isFemaleStudCompatible(c);
+        if (!studM && !studF) continue;
+        arr.push_back({
+            {"piece", static_cast<int>(pi)},
+            {"group", compGroup[pi]},
+            {"in_main", compGroup[pi] == mainGroup},
+            {"male", studM},
+            {"pos", {c.start.x, c.start.y, c.start.z}},
+            {"axis", {c.axis.x, c.axis.y, c.axis.z}},
+        });
+      }
+    }
+    nlohmann::json out = {{"ok", true}, {"main_group", mainGroup}, {"groups", compGroup}, {"connectors", std::move(arr)}};
+    ctx->lastJson = out.dump();
+    return ctx->lastJson.c_str();
+  } catch (const std::exception& e) {
+    nlohmann::json err = {{"ok", false}, {"error", e.what()}};
     ctx->lastJson = err.dump();
     return ctx->lastJson.c_str();
   }

@@ -1,0 +1,819 @@
+{
+  "scope": "Phase 0 audit of app-effective connector coverage over the frozen shipped LDraw library. Not a validation or coverage claim.",
+  "generatedAt": "2026-12-06T03:04:09.212Z",
+  "inputs": {
+    "inventoryHash": "49111bf044e4af4bae907e721703fd4aa3dc5c4b8a5f212841642d2ce2e0d183",
+    "inventoryParts": 35575,
+    "partsCsvSha256": "acf4a196dcbf6dc5e33dfd676eb043d69723735761be26271b20f42c9cd033fe",
+    "gapSummaryParts": 35575,
+    "shadowPackCommit": "9b1131fb1991f8c0bfc072325e4e12f6271aba35",
+    "shadowFilesInPack": 4162,
+    "vendorShadowCommit": "0057764ea8a855b2abc060f8bfeb8df4ffb5ce99",
+    "upstreamHead": "36bdffd75d9fdbb035b48a104073b63f2f7bef12",
+    "upstreamStatus": "upstream differs from checkout"
+  },
+  "rawStatus": {
+    "covered": 25019,
+    "inheritance gap": 213,
+    "geometry-only gap": 2547,
+    "no connectors expected": 4635,
+    "unknown": 3161,
+    "target missing": 0
+  },
+  "reviewStatus": {
+    "covered": {
+      "parts": 22962,
+      "share": "64.5%"
+    },
+    "redirect/alias": {
+      "parts": 2371,
+      "share": "6.7%"
+    },
+    "flexible": {
+      "parts": 65,
+      "share": "0.2%"
+    },
+    "no connectors expected": {
+      "parts": 4460,
+      "share": "12.5%"
+    },
+    "inheritance gap": {
+      "parts": 191,
+      "share": "0.5%"
+    },
+    "geometry-only gap": {
+      "parts": 2395,
+      "share": "6.7%"
+    },
+    "unknown": {
+      "parts": 3131,
+      "share": "8.8%"
+    },
+    "target missing": {
+      "parts": 0,
+      "share": "0.0%"
+    }
+  },
+  "metadata": {
+    "blankCategory": 23490,
+    "blankOrgType": 4451,
+    "fileHeader": 3079
+  },
+  "reviewStatusDetail": {
+    "shortcutFiles": 5283,
+    "pureShortcuts": 4899,
+    "movedOrAlias": 2371
+  },
+  "reviewable": {
+    "parts": 5717,
+    "gaps": 2586,
+    "rawRankableGaps": 2651,
+    "flexibleGeometryOnly": 65,
+    "flexibleInheritance": 6,
+    "unknown": 3131,
+    "clusters": 389,
+    "gapInstances": 225,
+    "byKind": {
+      "primitive": {
+        "clusters": 35,
+        "parts": 157,
+        "instances": 0
+      },
+      "annotation": {
+        "clusters": 18,
+        "parts": 34,
+        "instances": 159
+      },
+      "geometry": {
+        "clusters": 116,
+        "parts": 2301,
+        "instances": 18
+      },
+      "flexible-candidate": {
+        "clusters": 1,
+        "parts": 131,
+        "instances": 0
+      },
+      "unknown": {
+        "clusters": 219,
+        "parts": 3094,
+        "instances": 48
+      }
+    },
+    "top": [
+      {
+        "key": "primitive/clip/clip16.dat",
+        "kind": "primitive",
+        "parts": 24,
+        "aliases": 2,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "11055",
+          "11055d01",
+          "11055d02",
+          "11055d03",
+          "11055d04",
+          "11055d05"
+        ],
+        "action": "Add or repair SNAP annotations on clip16.dat (clip); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/hinge/clh-finger.dat",
+        "kind": "primitive",
+        "parts": 18,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "21709",
+          "21709a",
+          "30298",
+          "30394",
+          "30625",
+          "42602"
+        ],
+        "action": "Add or repair SNAP annotations on clh-finger.dat (hinge); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/axle-hole/axlehol9.dat",
+        "kind": "primitive",
+        "parts": 9,
+        "aliases": 2,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "32199",
+          "32200",
+          "32201",
+          "32202",
+          "32235",
+          "32580"
+        ],
+        "action": "Add or repair SNAP annotations on axlehol9.dat (axle-hole); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/axle-hole/wpinhol2.dat",
+        "kind": "primitive",
+        "parts": 7,
+        "aliases": 3,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "6014b",
+          "6014bc01",
+          "6014bc02",
+          "6014bc03",
+          "bl_6014bc02",
+          "bl_6014bc03"
+        ],
+        "action": "Add or repair SNAP annotations on wpinhol2.dat (axle-hole); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/hinge/dhingepin1.dat",
+        "kind": "primitive",
+        "parts": 7,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "13359",
+          "13359p01",
+          "16686",
+          "19451",
+          "19663",
+          "3574"
+        ],
+        "action": "Add or repair SNAP annotations on dhingepin1.dat (hinge); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/stud/studa.dat",
+        "kind": "primitive",
+        "parts": 7,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "277",
+          "4091",
+          "41850",
+          "4739b",
+          "4745",
+          "65783"
+        ],
+        "action": "Add or repair SNAP annotations on studa.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/hinge/dhingepin2.dat",
+        "kind": "primitive",
+        "parts": 6,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "15449",
+          "16703",
+          "17178",
+          "21996",
+          "65082",
+          "65082p01"
+        ],
+        "action": "Add or repair SNAP annotations on dhingepin2.dat (hinge); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/hinge/dhingesocket.dat",
+        "kind": "primitive",
+        "parts": 6,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "13355",
+          "13358",
+          "15450",
+          "25548",
+          "65084",
+          "65085"
+        ],
+        "action": "Add or repair SNAP annotations on dhingesocket.dat (hinge); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/stud/stud28.dat",
+        "kind": "primitive",
+        "parts": 6,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "15327",
+          "24807",
+          "3118",
+          "41759",
+          "51703",
+          "51708"
+        ],
+        "action": "Add or repair SNAP annotations on stud28.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/axle-hole/axlehol0.dat",
+        "kind": "primitive",
+        "parts": 5,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "5057",
+          "53500",
+          "54359",
+          "7343",
+          "93575"
+        ],
+        "action": "Add or repair SNAP annotations on axlehol0.dat (axle-hole); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/joint/joint8socket3.dat",
+        "kind": "primitive",
+        "parts": 5,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "14418",
+          "14704",
+          "23922",
+          "23922c01",
+          "23922c02"
+        ],
+        "action": "Add or repair SNAP annotations on joint8socket3.dat (joint); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/pin/connectcollar3.dat",
+        "kind": "primitive",
+        "parts": 5,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "24204",
+          "49153",
+          "51274",
+          "5156",
+          "65093"
+        ],
+        "action": "Add or repair SNAP annotations on connectcollar3.dat (pin); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/stud/zstud.dat",
+        "kind": "primitive",
+        "parts": 5,
+        "aliases": 1,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "32211",
+          "32212",
+          "32221",
+          "32228",
+          "76319"
+        ],
+        "action": "Add or repair SNAP annotations on zstud.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/clip/clip9.dat",
+        "kind": "primitive",
+        "parts": 4,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "15210p01",
+          "15210pc0",
+          "15210pc1",
+          "15210pde7"
+        ],
+        "action": "Add or repair SNAP annotations on clip9.dat (clip); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/pin/confricrib1.dat",
+        "kind": "primitive",
+        "parts": 4,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "42924",
+          "61332",
+          "65304",
+          "80477"
+        ],
+        "action": "Add or repair SNAP annotations on confricrib1.dat (pin); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/pin/connectcollar1.dat",
+        "kind": "primitive",
+        "parts": 4,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "100943",
+          "100943p01",
+          "3465a",
+          "3465ac01"
+        ],
+        "action": "Add or repair SNAP annotations on connectcollar1.dat (pin); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/axle-hole/axl3hol3.dat",
+        "kind": "primitive",
+        "parts": 3,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "1744",
+          "30361dpsm",
+          "5686"
+        ],
+        "action": "Add or repair SNAP annotations on axl3hol3.dat (axle-hole); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/axle-hole/axleend2hole.dat",
+        "kind": "primitive",
+        "parts": 3,
+        "aliases": 1,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "2839a",
+          "u9374",
+          "u9374c01"
+        ],
+        "action": "Add or repair SNAP annotations on axleend2hole.dat (axle-hole); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/joint/joint8socket2.dat",
+        "kind": "primitive",
+        "parts": 3,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "30842",
+          "63082",
+          "98263"
+        ],
+        "action": "Add or repair SNAP annotations on joint8socket2.dat (joint); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/peghole/peghole5.dat",
+        "kind": "primitive",
+        "parts": 3,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "19079",
+          "u9325",
+          "u9325c01"
+        ],
+        "action": "Add or repair SNAP annotations on peghole5.dat (peghole); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/stud/mstud3.dat",
+        "kind": "primitive",
+        "parts": 3,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "u7019",
+          "u7020",
+          "u7021"
+        ],
+        "action": "Add or repair SNAP annotations on mstud3.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/axle-hole/axl3hol2.dat",
+        "kind": "primitive",
+        "parts": 2,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "10288",
+          "86208"
+        ],
+        "action": "Add or repair SNAP annotations on axl3hol2.dat (axle-hole); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/bar/handle3.dat",
+        "kind": "primitive",
+        "parts": 2,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "4972",
+          "4972p01"
+        ],
+        "action": "Add or repair SNAP annotations on handle3.dat (bar); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/hinge/clh6c.dat",
+        "kind": "primitive",
+        "parts": 2,
+        "aliases": 1,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "44568",
+          "65133"
+        ],
+        "action": "Add or repair SNAP annotations on clh6c.dat (hinge); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/stud/hipstuda.dat",
+        "kind": "primitive",
+        "parts": 2,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "98376",
+          "98376p01"
+        ],
+        "action": "Add or repair SNAP annotations on hipstuda.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/stud/stud27.dat",
+        "kind": "primitive",
+        "parts": 2,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "4839",
+          "u9491"
+        ],
+        "action": "Add or repair SNAP annotations on stud27.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/stud/stud27a.dat",
+        "kind": "primitive",
+        "parts": 2,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "4375",
+          "4378a"
+        ],
+        "action": "Add or repair SNAP annotations on stud27a.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/clip/clip10.dat",
+        "kind": "primitive",
+        "parts": 1,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "6089"
+        ],
+        "action": "Add or repair SNAP annotations on clip10.dat (clip); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/hinge/clh15.dat",
+        "kind": "primitive",
+        "parts": 1,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "53923"
+        ],
+        "action": "Add or repair SNAP annotations on clh15.dat (hinge); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/peghole/peghole2.dat",
+        "kind": "primitive",
+        "parts": 1,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "42938"
+        ],
+        "action": "Add or repair SNAP annotations on peghole2.dat (peghole); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/pin/connectcollar5.dat",
+        "kind": "primitive",
+        "parts": 1,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "39888"
+        ],
+        "action": "Add or repair SNAP annotations on connectcollar5.dat (pin); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/pin/wpin4.dat",
+        "kind": "primitive",
+        "parts": 1,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "10042"
+        ],
+        "action": "Add or repair SNAP annotations on wpin4.dat (pin); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/stud/clikitsstud.dat",
+        "kind": "primitive",
+        "parts": 1,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "45481"
+        ],
+        "action": "Add or repair SNAP annotations on clikitsstud.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/stud/stud28a.dat",
+        "kind": "primitive",
+        "parts": 1,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "12602"
+        ],
+        "action": "Add or repair SNAP annotations on stud28a.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "primitive/stud/studxa.dat",
+        "kind": "primitive",
+        "parts": 1,
+        "aliases": 0,
+        "instances": 0,
+        "modelPairs": 0,
+        "top": [
+          "43123"
+        ],
+        "action": "Add or repair SNAP annotations on studxa.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+      },
+      {
+        "key": "annotation/cyl-m/pin+stud",
+        "kind": "annotation",
+        "parts": 6,
+        "aliases": 2,
+        "instances": 99,
+        "modelPairs": 18,
+        "top": [
+          "4274",
+          "501a",
+          "501b",
+          "501bc01",
+          "501c",
+          "501cc01"
+        ],
+        "action": "Inspect cyl M with families pin+stud; likely a dropped/consolidated snap, not a missing primitive."
+      },
+      {
+        "key": "annotation/cyl-f/conn-hole+peghole",
+        "kind": "annotation",
+        "parts": 5,
+        "aliases": 2,
+        "instances": 24,
+        "modelPairs": 3,
+        "top": [
+          "2850a",
+          "2850b",
+          "35186",
+          "44137",
+          "51342"
+        ],
+        "action": "Inspect cyl F with families conn-hole+peghole; likely a dropped/consolidated snap, not a missing primitive."
+      },
+      {
+        "key": "annotation/cyl-m/stud",
+        "kind": "annotation",
+        "parts": 3,
+        "aliases": 2,
+        "instances": 19,
+        "modelPairs": 15,
+        "top": [
+          "64567a",
+          "243c02",
+          "3838"
+        ],
+        "action": "Inspect cyl M with families stud; likely a dropped/consolidated snap, not a missing primitive."
+      },
+      {
+        "key": "annotation/cyl-f/axle-hole+conn-hole+peghole+stud",
+        "kind": "annotation",
+        "parts": 1,
+        "aliases": 0,
+        "instances": 12,
+        "modelPairs": 5,
+        "top": [
+          "3651"
+        ],
+        "action": "Inspect cyl F with families axle-hole+conn-hole+peghole+stud; likely a dropped/consolidated snap, not a missing primitive."
+      },
+      {
+        "key": "annotation/cyl-m/axle-hole+stud",
+        "kind": "annotation",
+        "parts": 2,
+        "aliases": 0,
+        "instances": 4,
+        "modelPairs": 1,
+        "top": [
+          "32494",
+          "32165"
+        ],
+        "action": "Inspect cyl M with families axle-hole+stud; likely a dropped/consolidated snap, not a missing primitive."
+      }
+    ]
+  },
+  "staleSupplementary": {
+    "records": 156,
+    "uniqueKeys": 154,
+    "high": 0,
+    "highUniqueKeys": 0,
+    "low": 74,
+    "ok": 82,
+    "highRows": [],
+    "highGroups": []
+  },
+  "flexible": {
+    "classified": 282,
+    "byKind": {
+      "rubber": 30,
+      "string": 23,
+      "cloth": 104,
+      "hose": 125
+    },
+    "candidates": 131
+  },
+  "integrity": {
+    "ok": true,
+    "checks": [
+      {
+        "name": "parts.csv row count matches frozen inventory",
+        "ok": true,
+        "detail": "35,575 vs 35,575"
+      },
+      {
+        "name": "parts.csv ids are unique",
+        "ok": true,
+        "detail": "35,575 unique of 35,575"
+      },
+      {
+        "name": "parts.csv has no id outside the frozen inventory",
+        "ok": true,
+        "detail": "0 missing"
+      },
+      {
+        "name": "frozen inventory is fully represented in parts.csv",
+        "ok": true,
+        "detail": "0 absent"
+      },
+      {
+        "name": "gap summary part count matches",
+        "ok": true,
+        "detail": "35,575 vs 35,575"
+      },
+      {
+        "name": "gap summary links the same inventory hash",
+        "ok": true,
+        "detail": "49111bf044e4af4bae907e721703fd4aa3dc5c4b8a5f212841642d2ce2e0d183 vs 49111bf044e4af4bae907e721703fd4aa3dc5c4b8a5f212841642d2ce2e0d183"
+      },
+      {
+        "name": "gap summary links the same inventory part count",
+        "ok": true,
+        "detail": "35,575 vs 35,575"
+      },
+      {
+        "name": "status total: covered",
+        "ok": true,
+        "detail": "25,019 vs 25,019"
+      },
+      {
+        "name": "status total: inheritance gap",
+        "ok": true,
+        "detail": "213 vs 213"
+      },
+      {
+        "name": "status total: geometry-only gap",
+        "ok": true,
+        "detail": "2,547 vs 2,547"
+      },
+      {
+        "name": "status total: no connectors expected",
+        "ok": true,
+        "detail": "4,635 vs 4,635"
+      },
+      {
+        "name": "status total: unknown",
+        "ok": true,
+        "detail": "3,161 vs 3,161"
+      },
+      {
+        "name": "status total: target missing",
+        "ok": true,
+        "detail": "0 vs 0"
+      },
+      {
+        "name": "status totals sum to the inventory",
+        "ok": true,
+        "detail": "35,575 vs 35,575"
+      },
+      {
+        "name": "review gap count reconciles with rankable gaps",
+        "ok": true,
+        "detail": "2,586 review vs 2,651 rankable - 65 flexible geometry"
+      },
+      {
+        "name": "every reviewable gap lands in exactly one cluster",
+        "ok": true,
+        "detail": "5,717 clustered vs 5,717 reviewable"
+      },
+      {
+        "name": "supplementary source wheelSeats: every key is a frozen part",
+        "ok": true,
+        "detail": "ok"
+      },
+      {
+        "name": "supplementary source connectorLibrary: every key is a frozen part",
+        "ok": true,
+        "detail": "ok"
+      },
+      {
+        "name": "supplementary source rimSeats: every key is a frozen part",
+        "ok": true,
+        "detail": "ok"
+      },
+      {
+        "name": "supplementary source studio: every key is a frozen part",
+        "ok": true,
+        "detail": "ok"
+      },
+      {
+        "name": "supplementary source bricknet: every key is a frozen part",
+        "ok": true,
+        "detail": "ok"
+      },
+      {
+        "name": "stale supplementary audit covers all sources",
+        "ok": true,
+        "detail": "156 redirect-keyed of 3,958 distinct source keys"
+      }
+    ]
+  }
+}

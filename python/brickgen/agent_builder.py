@@ -22,17 +22,109 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 from .bricklayer import COLORS, BrickBuild, ValidationReport
+from .native import ROOT
 
 SHOWCASE_DIR = Path("/Users/mac/Projects/BrickMotion-Data/brickgen/bricklayer_showcase")
 CODE_BLOCK_RE = re.compile(r"```(?:python)?\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
+
+FOUR_PASS_CAR_PLAN: tuple[tuple[str, str], ...] = (
+    (
+        "chassis",
+        "PASS 1 (CHASSIS): Build the rolling monocoque chassis spine, axles, wheels (`3700`+`3749`+`18976`+`18977`), "
+        "and flush `18974` wheel-arch mudguards matching the DNA wheelbase and track. MUST satisfy overlaps=0, groups=1, stands=True.",
+    ),
+    (
+        "shell",
+        "PASS 2 (SCULPTED SHELL): Wrap the exterior shell in hierarchical `with b.subassembly(...)` modules "
+        "(nose/hood, SNOT doors, greenhouse/roof, rear deck) using curved slopes (`11477`/`15068`/`29119`/`29120`), "
+        "wedges, and smooth tiles (`>=25%` slopes/curves/tiles, `<40%` slab volume) minimizing SDF error.",
+    ),
+    (
+        "greebles",
+        "PASS 3 (GREEBLE MACROS): Populate macro sockets with realistic automotive details: recessed grille (`2412b`), "
+        "DRL headlights (`54200`/`3070b` trans-clear + amber), clip mirrors, side vents, full-width LED taillights, "
+        "quad `3062b` exhausts, rear wing, and cockpit interior (`4079` + steering wheel).",
+    ),
+    (
+        "polish",
+        "PASS 4 (CRITIC POLISH): Inspect the 4-view Metal `bmshot` render + SDF Error Heatmap + structured defects "
+        "(worst_zone, exposed_studs_pct, seam_gap_count, max_collinear_run) and surgically fix every remaining flaw "
+        "while preserving overlaps=0, groups=1, stands=True.",
+    ),
+)
+
+
+def retrieve_dna_seed(prompt: str, scale: str = "8w") -> dict[str, Any] | None:
+    """Retrieve the nearest of 248 vehicles from `native/data/car8/dna_index.json` via `car8.brickforge`."""
+    py_dir = str(ROOT / "python")
+    if py_dir not in sys.path:
+        sys.path.insert(0, py_dir)
+    try:
+        from car8.brickforge import find_dna, safe_palette
+
+        dna = find_dna(prompt)
+        pal = safe_palette(dna.get("palette", {}))
+        return {
+            "id": dna.get("id", ""),
+            "label": dna.get("label", ""),
+            "genres": dna.get("genres", []),
+            "dimensions": dna.get("dimensions", {}),
+            "car8_mapping": dna.get("car8_mapping", {}),
+            "techniques": dna.get("techniques", {}),
+            "palette": pal,
+            "car_sdf_spec": {"dna": dna, "scale": scale},
+            "raw_dna": dna,
+        }
+    except Exception:
+        return None
+
+
+def compute_structured_defects(
+    b: BrickBuild,
+    car_sdf_spec: dict | str | None = None,
+    out_heatmap: Path | None = None,
+    flip_z: bool = False,
+) -> dict[str, Any]:
+    """Compute structured physical + SDF + craft defect telemetry for the visual/structured critic loop."""
+    chk = b.native.check()
+    defects: dict[str, Any] = {
+        "pieces": chk.pieces,
+        "overlaps": chk.overlaps,
+        "groups": chk.groups,
+        "stands": chk.stands,
+        "certified": chk.certified,
+        "margin_ldu": round(chk.margin, 1),
+    }
+    if car_sdf_spec is not None:
+        b.native.set_car_sdf(car_sdf_spec)
+        diag = b.diagnose_sdf(out_png=out_heatmap, max_err_gate=8.0, flip_z=flip_z)
+        if diag.get("ok"):
+            defects.update(
+                {
+                    "mean_sdf_error": round(float(diag.get("mean_sdf_err_ldu", 99.0)), 2),
+                    "p95_sdf_error": round(float(diag.get("p95_sdf_err_ldu", 99.0)), 2),
+                    "worst_zone": str(diag.get("worst_zone", "none")),
+                    "iou_mean": round(float(diag.get("iou_mean", 0.0)), 3),
+                    "seam_gap_count": int(diag.get("seam_gap_count", 0)),
+                    "exposed_studs_pct": round(float(diag.get("exposed_stud_pct", 0.0)), 1),
+                    "part_entropy": round(float(diag.get("part_entropy", 0.0)), 2),
+                    "curved_ratio": round(float(diag.get("curved_ratio", 0.0)), 3),
+                    "slab_volume_pct": round(float(diag.get("slab_volume_pct", 0.0)), 1),
+                    "distinct_families": int(diag.get("distinct_families", 0)),
+                    "max_collinear_run": int(diag.get("max_collinear_run", 1)),
+                }
+            )
+    return defects
 
 SYSTEM_PROMPT = """You are a master LEGO MOC designer writing Python code for BrickLayer-Studio (`BrickBuild`), backed by a native C++ exact mesh collision, typed connector, and physical stability engine (`libbmcore`) + Apple Metal renderer (`bmshot`).
 
@@ -308,8 +400,11 @@ def agent_build(
     backend: str = "auto",
     model: str | None = None,
     title: str | None = None,
+    four_pass_car: bool = False,
+    use_dna_seed: bool = True,
 ) -> dict:
-    """Run the autonomous BrickLayer-Agent synthesize -> libbmcore verify -> Metal render -> visual polish loop."""
+    """Run the autonomous BrickLayer-Agent: DNA retrieval -> 4-pass synthesis -> libbmcore verify ->
+    SDF Error Heatmap + Metal 4-view critic loop (keeping best-so-far)."""
     t0 = time.time()
     be = _detect_backend(backend)
     title = title or prompt.strip()[:48].title()
@@ -318,14 +413,35 @@ def agent_build(
     out_ldr.parent.mkdir(parents=True, exist_ok=True)
     out_png.parent.mkdir(parents=True, exist_ok=True)
 
-    best_score = (-1, -1, -1, -1, -1.0, -1)
+    is_car = four_pass_car or any(
+        w in prompt.lower() for w in ("car", "porsche", "ferrari", "lamborghini", "mustang", "coupe", "supercar", "gt", "rally", "truck", "racer")
+    )
+    dna_seed = retrieve_dna_seed(prompt) if (use_dna_seed and is_car) else None
+    car_sdf_spec = dna_seed["car_sdf_spec"] if dna_seed is not None else None
+    if four_pass_car:
+        rounds = max(rounds, 4)
+
+    best_score = (-1, -1, -1, -1, -999.0, -1)
     best_ldr: str | None = None
     best_code: str | None = None
     best_rep: ValidationReport | None = None
+    best_defects: dict[str, Any] = {}
     polished = 0
     last_code: str | None = None
     feedback = ""
     last_sheet: Path | None = None
+    last_heatmap: Path | None = None
+
+    dna_ctx = ""
+    if dna_seed is not None:
+        dna_ctx = (
+            f"\nRetrieved DNA Seed from `dna_index.json` (248 real MOCs): **{dna_seed['label']}**\n"
+            f"  - Genres: {dna_seed['genres']}\n"
+            f"  - Dimensions: {json.dumps(dna_seed['dimensions'])}\n"
+            f"  - Palette (LDraw codes): {json.dumps(dna_seed['palette'])}\n"
+            f"  - Part Idioms: {json.dumps(dna_seed['techniques'])}\n"
+            f"  - Use `with b.subassembly(name, origin=..., rot=..., mirror_x=...):` for chassis_spine, arches, snot_doors, cabin_roof, fascia.\n"
+        )
 
     with tempfile.TemporaryDirectory() as td:
         tdp = Path(td)
@@ -334,22 +450,31 @@ def agent_build(
             if image_ref is not None and Path(image_ref).exists():
                 imgs.append(Path(image_ref))
 
+            pass_directive = ""
+            if four_pass_car and rnd <= len(FOUR_PASS_CAR_PLAN):
+                _pname, ptxt = FOUR_PASS_CAR_PLAN[rnd - 1]
+                pass_directive = f"\nActive Stage Directive:\n{ptxt}\n"
+
             if rnd == 1 or last_code is None:
                 user_msg = (
-                    f"Design and build a human-grade LEGO MOC for:\n\"{prompt}\"\n\n"
+                    f"Design and build a human-grade LEGO MOC for:\n\"{prompt}\"\n"
+                    f"{dna_ctx}{pass_directive}\n"
                     f"Requirements:\n"
-                    f"1. Decompose into 4-6 clear `b.step(...)` sub-assemblies.\n"
+                    f"1. Decompose into hierarchical `with b.subassembly(...):` modules.\n"
                     f"2. Strictly obey stud-grid parity (even widths on integer coords, odd widths on half-integer coords).\n"
                     f"3. Ensure EVERY brick connects into ONE rigid component (`groups == 1`), `overlaps == 0`, and `stands == True`.\n"
-                    f"4. Return ONLY the ```python block containing `def build(b: BrickBuild) -> None:`."
+                    f"4. Enforce part diversity (`>=8` distinct part families, `>=25%` slopes/curves/wedges/tiles, `<40%` 2x4/2x6 slabs).\n"
+                    f"5. Return ONLY the ```python block containing `def build(b: BrickBuild) -> None:`."
                 )
             else:
                 if last_sheet is not None and last_sheet.exists():
                     imgs.append(last_sheet)
+                if last_heatmap is not None and last_heatmap.exists():
+                    imgs.append(last_heatmap)
                 user_msg = (
-                    f"Goal: \"{prompt}\"\n\n"
+                    f"Goal: \"{prompt}\"\n{dna_ctx}{pass_directive}\n"
                     f"Previous script:\n```python\n{last_code}\n```\n\n"
-                    f"Feedback from native C++ `libbmcore` + Metal 4-view render:\n{feedback}\n\n"
+                    f"Structured Critic Defects & Feedback from native C++ `libbmcore` + CarSdf + Metal 4-view render:\n{feedback}\n\n"
                     f"Return the COMPLETE fixed/polished `def build(b: BrickBuild) -> None:` inside a single ```python block."
                 )
 
@@ -371,15 +496,23 @@ def agent_build(
 
             try:
                 c = rep.check
+                heat_p = tdp / f"heatmap_{rnd}.png" if car_sdf_spec is not None else None
+                defects = compute_structured_defects(b, car_sdf_spec=car_sdf_spec, out_heatmap=heat_p)
+                last_heatmap = heat_p if (heat_p is not None and heat_p.exists()) else None
+
+                shape_rank = -float(defects.get("mean_sdf_error", 0.0)) + 2.0 * float(defects.get("curved_ratio", 0.0))
                 sc = (
                     int(c.certified),
                     int(c.overlaps == 0),
                     int(c.groups == 1),
                     int(c.stands),
-                    1 if rep.symmetry_score >= 0.85 else round(rep.symmetry_score, 2),
+                    round(shape_rank, 2),
                     c.pieces,
                 )
-                print(f"  Round {rnd}: {rep.summary().splitlines()[0]} | sym={rep.symmetry_score*100:.0f}%", flush=True)
+                print(
+                    f"  Round {rnd}: {rep.summary().splitlines()[0]} | sym={rep.symmetry_score*100:.0f}% | defects={json.dumps(defects)}",
+                    flush=True,
+                )
                 sheet_p = tdp / f"round_{rnd}.png"
                 try:
                     b.render_sheet(sheet_p, size=384, ref_image=image_ref)
@@ -392,25 +525,25 @@ def agent_build(
                     best_ldr = b.to_ldr()
                     best_code = code
                     best_rep = rep
+                    best_defects = defects
                     if last_sheet is not None and last_sheet.exists():
                         shutil.copy2(last_sheet, out_png)
 
-                if c.certified:
+                if c.certified and not (four_pass_car and rnd < 4):
                     if polished >= polish_rounds or rnd == rounds:
                         break
                     polished += 1
                     feedback = (
-                        f"STRUCTURALLY CERTIFIED ({c.pieces} parts, overlaps=0, groups=1, stands=True, sym={rep.symmetry_score*100:.0f}%).\n"
-                        f"Inspect the rendered 4-view Metal sheet carefully (and the reference image if provided). "
-                        f"Fix any inverted slope directions, awkward overhangs, missing details, or blocky surfaces so it looks 100% like an official LEGO set, "
-                        f"while keeping overlaps=0, groups=1, and stands=True!"
+                        f"STRUCTURALLY CERTIFIED.\nStructured defects: {json.dumps(defects, indent=2)}\n"
+                        f"Inspect the 4-view Metal sheet & SDF Error Heatmap (worst_zone={defects.get('worst_zone')}). "
+                        f"Reduce mean_sdf_error, close magenta gaps, cover exposed studs, and preserve overlaps=0, groups=1, stands=True."
                     )
                 else:
                     disc = _find_disconnected_details(b) if c.groups > 1 else []
                     disc_txt = ("\nDisconnected singleton bricks:\n  - " + "\n  - ".join(disc)) if disc else ""
                     feedback = (
-                        f"VALIDATION FAILED:\n{rep.summary()}{disc_txt}\n"
-                        f"Fix every disconnected brick and stability issue so overlaps=0, groups=1, stands=True."
+                        f"STRUCTURED DEFECTS:\n{json.dumps(defects, indent=2)}\n{rep.summary()}{disc_txt}\n"
+                        f"Advance to the next pass and fix every disconnected brick, SDF error, and stability issue."
                     )
             finally:
                 b.close()
@@ -432,6 +565,8 @@ def agent_build(
         "margin": round(c.margin, 1),
         "symmetry": best_rep.symmetry_score,
         "span_studs": best_rep.span_studs,
+        "defects": best_defects,
+        "dna_seed": dna_seed["label"] if dna_seed else None,
         "ldr": str(out_ldr),
         "png": str(out_png) if out_png.exists() else None,
         "seconds": round(time.time() - t0, 1),
