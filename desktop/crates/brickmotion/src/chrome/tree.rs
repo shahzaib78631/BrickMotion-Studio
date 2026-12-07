@@ -179,6 +179,8 @@ enum RowAction {
     Play(usize),
     /// Lay out the parts of the row at this index.
     LayOut(usize),
+    /// Open the Submodel / Side Build settings panel for the row at this index.
+    BuildSettings(usize),
     /// Return from a laid-out preview back to the assembled model.
     ShowAssembled,
     Rename(String),
@@ -348,6 +350,16 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
                         ) {
                             row_action = Some(RowAction::LayOut(i));
                         }
+                        if menu::item(
+                            ui,
+                            &t,
+                            Some(Icon::Sliders),
+                            "Build Settings…",
+                            None,
+                            playable && app.transport.lanes.is_some(),
+                        ) {
+                            row_action = Some(RowAction::BuildSettings(i));
+                        }
                         menu::separator(ui, &t);
                         if menu::item(ui, &t, None, "Rename…", None, true) {
                             row_action = Some(RowAction::Rename(def.clone()));
@@ -470,6 +482,38 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
         Some(RowAction::LayOut(i)) => {
             let path = focus_path(app, i);
             app.lay_out_submodel(&path);
+        }
+        Some(RowAction::BuildSettings(i)) => {
+            let mut want = app.tree.pieces_of(app.doc.session(), i).to_vec();
+            want.sort_unstable();
+            let path = focus_path(app, i);
+            let matched = app.transport.lanes.as_ref().and_then(|lanes| {
+                lanes
+                    .submodels
+                    .iter()
+                    .filter(|g| g.from_file)
+                    .filter(|g| {
+                        let mut have: Vec<u32> = g
+                            .pieces
+                            .iter()
+                            .map(|&p| app.transport.current_piece(p))
+                            .collect();
+                        have.sort_unstable();
+                        have == want
+                    })
+                    .max_by_key(|g| g.scheduled)
+                    .or_else(|| {
+                        lanes
+                            .submodels
+                            .iter()
+                            .filter(|g| g.from_file && g.path == path)
+                            .max_by_key(|g| g.scheduled)
+                    })
+                    .cloned()
+            });
+            if let Some(group) = matched {
+                super::side_build_panel::open(app, &group);
+            }
         }
         Some(RowAction::ShowAssembled) => {
             if let Some(vp) = app.doc.viewport() {

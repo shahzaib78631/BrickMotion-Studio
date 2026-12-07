@@ -396,6 +396,7 @@ typedef struct {
   uint8_t choice;      ///< where the author wants it joined: 0 automatic, 1 side, 2 model, 3 one by one
   uint8_t joined;      ///< where it is joined; 0: its pieces fly straight into the model
   bool from_file;      ///< a submodel of the file, not a group the planner made
+  bool custom;         ///< user-created side build
   bool adjustable;
   bool needed;         ///< one of its pieces has no way in alone
 } BmLaneSubmodel;
@@ -479,6 +480,8 @@ typedef struct {
 BMFFI_API BmBuildSettings bm_session_build_settings(const BmSession* s);
 /// Where a group (a lane submodel's pieces) is joined: 0 automatic, 1 side, 2 model, 3 one by one.
 BMFFI_API BmChange bm_session_set_join(BmSession* s, const uint32_t* pieces, size_t n, bool from_file, uint8_t mode);
+BMFFI_API BmChange bm_session_create_side_build(BmSession* s, const uint32_t* pieces, size_t n, uint8_t mode);
+BMFFI_API BmChange bm_session_remove_side_build(BmSession* s, const uint32_t* pieces, size_t n, bool from_file);
 BMFFI_API BmChange bm_session_set_build_settings(BmSession* s, BmBuildSettings settings);
 
 /// Returned strings point into thread-local storage valid until the next staging read; copy at once.
@@ -637,6 +640,9 @@ BMFFI_API BmChange bm_session_set_flight_path_point(BmSession* s, uint32_t piece
 BMFFI_API BmChange bm_session_delete_flight_path_point(BmSession* s, uint32_t piece, int32_t frame);
 BMFFI_API BmChange bm_session_return_flight_to_planner(BmSession* s, uint32_t piece);
 BMFFI_API BmChange bm_session_use_flight_in_build(BmSession* s, uint32_t piece, const BmFlightPose* route, size_t n);
+BMFFI_API BmChange bm_session_use_flight_in_build_with_points(BmSession* s, uint32_t piece, const BmFlightPose* route,
+                                                              size_t n, const double* points, size_t points_n);
+BMFFI_API size_t bm_session_flight_points(const BmSession* s, uint32_t piece, double* out, size_t cap);
 
 /// The viewport plays the key scene (true) or the planned Build (false).
 BMFFI_API void bm_viewport_use_keyframes(BmViewport* v, bool enabled);
@@ -648,6 +654,7 @@ BMFFI_API void bm_flight_path_free(BmFlightPath* p);
 BMFFI_API BmVec3 bm_viewport_drag_facing_view(const BmViewport* v, BmVec3 through, double x0, double y0, double x1,
                                               double y1);
 BMFFI_API size_t bm_viewport_edited_flight_route(BmViewport* v, uint32_t piece, BmFlightPose* out, size_t cap);
+BMFFI_API bool bm_viewport_edited_flight_span(BmViewport* v, uint32_t piece, int32_t* first_frame, int32_t* last_frame);
 
 BMFFI_API void bm_key_offset_limits(BmKeyScene scene, int32_t earliest, int32_t latest, int32_t* lower, int32_t* upper);
 BMFFI_API BmKeyScene bm_linked_key_scene(BmKeyScene scene, bool enabled, double build_duration);

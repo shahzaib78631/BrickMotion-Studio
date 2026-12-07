@@ -51,9 +51,11 @@ upBrkR = mate noseWall2 @10  -32 -170 99781 -10 8 0 r0 trim
 upGrL  = mate upBrkL -10 10 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
 upGrR  = mate upBrkR -10 10 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
 mirror {
+  # front-quarter begin headlights
   headBrk   = mate noseWall2 @50 -32 -170 99781 -10 8 0 r0 primary
   headMain  = mate headBrk -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
   headTurn  = mate headBrk 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+  # front-quarter end headlights
   fenderSub = mate noseWall2 @50 -32 -150 3023 -10 8 0 r0 primary
   earBCap   = mate guardFR @50 -16 -70 3070b 0 8 0 r0 primary
 }
@@ -62,7 +64,9 @@ mirror {
 mirror {
   fenderCapF  = mate headBrk @50 -40 -170 3068b -10 8 -10 r0 primary
   fenderFront = mate guardFR @70 -40 -110 15068 10 -8 10 r0 primary
+  # front-quarter begin shoulder
   fenderBack  = mate guardFR @50 -40 -90  3069b -10 8 0 r0 primary
+  # front-quarter end shoulder
 }
 
 # 7. Muscular V8 Power-Dome Hood (z = -170..-90, 100% gap-free with optional dual racing stripes or plug-in hood mods!)

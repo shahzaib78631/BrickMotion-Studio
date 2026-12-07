@@ -46,6 +46,9 @@ struct JoinChoice {
   std::vector<uint32_t> pieces;  ///< ascending
   Join join = Join::Side;
   bool use = false;
+  bool custom = false;        ///< user-created side build (not auto-grown by the planner)
+  bool hidden = false;        ///< removed planner group: kept apart and hidden from the Side builds lane
+  bool explicitJoin = true;   ///< false when a custom side build follows the project default (Automatic)
 };
 /// The choice for a group, or nullptr. Smaller choices go before larger ones they lie in.
 const JoinChoice* joinChoice(const std::vector<JoinChoice>& choices, const Model& model, const std::vector<uint32_t>& pieces, UnitSource source);
@@ -162,8 +165,8 @@ Extraction extract(const Context& ctx, const Unit& unit, const collide::World::P
 /// Groups the planner may move as one: each use of a submodel in the file (each set of its
 /// pieces that are joined to each other, when they are not all), and rigid bodies.
 struct Units {
-  std::vector<Unit> authored, bodies;
-  std::vector<std::vector<uint32_t>> authoredOf, bodyOf;  ///< per piece: the groups holding it, smallest first
+  std::vector<Unit> authored, bodies, custom;
+  std::vector<std::vector<uint32_t>> authoredOf, bodyOf, customOf;  ///< per piece: the groups holding it, smallest first
 };
 Units findUnits(const Model& model, const connect::Graph& graph);
 

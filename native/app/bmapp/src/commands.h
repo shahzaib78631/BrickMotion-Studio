@@ -165,6 +165,11 @@ Changed setRenderLookCommand(Session::Impl& s, const RenderLook& look);
 BuildSettings buildSettingsOf(const Session::Impl& s);
 Changed setBuildSettingsCommand(Session::Impl& s, const BuildSettings& settings);
 Changed setJoinCommand(Session::Impl& s, const PieceList& pieces, bool fromFile, JoinMode mode);
+Changed createSideBuildCommand(Session::Impl& s, const PieceList& pieces, JoinMode mode);
+Changed removeSideBuildCommand(Session::Impl& s, const PieceList& pieces, bool fromFile);
+uint64_t submodelItemOfImpl(const Session::Impl& s, const PieceList& pieces);
+JoinMode joinChoiceOfImpl(const Session::Impl& s, const PieceList& pieces, bool fromFile);
+std::vector<double> flightPointsOf(const Session::Impl& s, uint32_t piece);
 SideBuildSettings sideBuildOf(const Session::Impl& s, const PieceList& pieces, bool fromFile);
 Changed setSideBuildCommand(Session::Impl& s, const PieceList& pieces, bool fromFile, const SideBuildSettings& settings);
 /// `assembly.sideBuild` as settings, and back (an empty object when nothing is set).
@@ -181,7 +186,8 @@ Changed setKeysCommand(Session::Impl& s, uint32_t piece, const KeyList& keys, bo
 Changed addFlightPathPointCommand(Session::Impl& s, uint32_t piece, int frame);
 Changed setFlightPathPointCommand(Session::Impl& s, uint32_t piece, int frame, bm::Vec3 location, bool continuing);
 Changed deleteFlightPathPointCommand(Session::Impl& s, uint32_t piece, int frame);
-Changed updateFlightCommand(Session::Impl& s, uint32_t piece, const FlightPoseList* route = nullptr);
+Changed updateFlightCommand(Session::Impl& s, uint32_t piece, const FlightPoseList* route = nullptr,
+                            const std::vector<double>* controlPoints = nullptr);
 Changed moveKeyCommand(Session::Impl& s, uint32_t piece, KeyChannel channel, int from, int to);
 Changed moveKeysCommand(Session::Impl& s, uint32_t piece, const KeyList& keys, int offset, bool submodel = false);
 Changed editKeyRowsCommand(Session::Impl& s, const KeyRowPicks& picks, bool remove, int offset);

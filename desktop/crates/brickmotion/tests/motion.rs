@@ -1502,3 +1502,132 @@ fn smoothing_keeps_the_seating_approach() {
         "it still comes straight onto its studs"
     );
 }
+
+#[test]
+fn use_edited_flight_replays_in_build_and_preserves_keypoints_on_reopen() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = path_harness();
+    // Double-click near the middle of the flight line to add a custom user keypoint, then bend it high upward.
+    let initial_dots = open_dots(&mut h, 2);
+    let all_dots = h.state().flights.dots.clone();
+    let first_f = all_dots.iter().map(|d| d.0).min().unwrap();
+    let last_f = all_dots.iter().map(|d| d.0).max().unwrap();
+    let mid_f = (first_f + last_f) / 2;
+    let &(extra_f, line_pos) = h
+        .state()
+        .flights
+        .samples
+        .iter()
+        .flatten()
+        .filter(|(f, p)| {
+            *f > first_f + 1
+                && *f + 1 < last_f
+                && open_view(&h, *p)
+                && initial_dots.iter().all(|d| d.1.distance(*p) > 12.0)
+        })
+        .min_by_key(|(f, _)| (*f - mid_f).abs())
+        .expect("a stretch of line clear of existing dots");
+    double_click(&mut h, line_pos);
+    h.run_steps(3);
+    let dots_before = h.state().flights.dots.clone();
+    assert!(
+        dots_before.iter().any(|d| d.0 == extra_f),
+        "double-clicked keypoint {extra_f} should appear as a dot"
+    );
+    // Double-clicking picks the newly added point; nudge it 8 studs upward.
+    brickmotion::flight_path::nudge(h.state_mut(), bm::Vec3::new(0.0, 8.0, 0.0));
+    h.run_steps(3);
+
+    let edited_path = h
+        .state_mut()
+        .doc
+        .viewport()
+        .unwrap()
+        .flight_path(PIECE)
+        .expect("edited path");
+    let seat_y = edited_path.keys.last().unwrap().at.y;
+    let edited_peak = edited_path
+        .keys
+        .iter()
+        .map(|k| k.at.y - seat_y)
+        .fold(0.0_f64, f64::min);
+    let expected_dot_count = h.state().flights.dots.len();
+    let expected_extra_frac = (extra_f - first_f) as f64 / (last_f - first_f) as f64;
+
+    // Send edited flight to Build and wait for Build plan to complete.
+    brickmotion::flights::use_edited_flight(h.state_mut(), PIECE);
+    assert_eq!(h.state().transport.clock(), Clock::Build);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        h.step();
+        let version = h.state().session().version();
+        let tr = &h.state().transport;
+        if tr.ready() && tr.version == Some(version) && !tr.state.stale {
+            break;
+        }
+        assert!(Instant::now() < deadline, "plan never finished");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let saved_points = h.state().session().flight_points(PIECE);
+    assert_eq!(
+        saved_points.len(),
+        expected_dot_count,
+        "saved control points should match user dots: {saved_points:?}"
+    );
+    assert!(
+        saved_points
+            .iter()
+            .any(|u| (*u - expected_extra_frac).abs() < 0.05),
+        "added keypoint fraction {expected_extra_frac:.3} must be saved in {saved_points:?}"
+    );
+
+    // Reopen "Edit Flight as Keys" from Build: both the edited arc AND the user's keypoints must come back!
+    let start = h
+        .state()
+        .transport
+        .flights()
+        .iter()
+        .find(|f| f.piece == PIECE)
+        .unwrap()
+        .start;
+    brickmotion::flights::edit_flight(h.state_mut(), PIECE, start);
+    wait_idle(&mut h);
+    h.run_steps(4);
+    assert_eq!(h.state().transport.clock(), Clock::Keyframes);
+
+    let reopened_path = h
+        .state_mut()
+        .doc
+        .viewport()
+        .unwrap()
+        .flight_path(PIECE)
+        .expect("reopened path");
+    let reopened_seat_y = reopened_path.keys.last().unwrap().at.y;
+    let reopened_peak = reopened_path
+        .keys
+        .iter()
+        .map(|k| k.at.y - reopened_seat_y)
+        .fold(0.0_f64, f64::min);
+    assert!(
+        (reopened_peak - edited_peak).abs() < 12.0,
+        "reopened path must keep edited peak height: edited={edited_peak:.1}, reopened={reopened_peak:.1}"
+    );
+
+    let reopened_dots = h.state().flights.dots.clone();
+    assert_eq!(
+        reopened_dots.len(),
+        expected_dot_count,
+        "reopened flight must preserve user keypoints: before={dots_before:?}, after={reopened_dots:?}"
+    );
+    let r_first = reopened_dots.iter().map(|d| d.0).min().unwrap();
+    let r_last = reopened_dots.iter().map(|d| d.0).max().unwrap();
+    assert!(
+        reopened_dots.iter().any(|d| {
+            let frac = (d.0 - r_first) as f64 / (r_last - r_first).max(1) as f64;
+            (frac - expected_extra_frac).abs() < 0.08
+        }),
+        "reopened dots must keep added keypoint near {expected_extra_frac:.3}: {reopened_dots:?}"
+    );
+}

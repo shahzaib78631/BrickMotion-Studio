@@ -240,13 +240,13 @@ size_t bm_lanes_submodels_len(const BmLanes* l) {
 
 BmLaneSubmodel bm_lanes_submodel_at(const BmLanes* l, size_t i) {
   if (!l || i >= l->lanes.submodels.size())
-    return BmLaneSubmodel{false, -1, 0, 0, 0, 0, 0, false, "", 0, "", 0, 0, false, false, false};
+    return BmLaneSubmodel{false, -1, 0, 0, 0, 0, 0, false, "", 0, "", 0, 0, false, false, false, false};
   const bmapp::LaneSubmodel& sm = l->lanes.submodels[i];
   const char* name = sm.name.c_str();
   const bool hasAttach = sm.attach >= 0;
   return BmLaneSubmodel{sm.scheduled, sm.flight, sm.item, sm.depth, sm.start, sm.end,
                         hasAttach ? sm.attach : 0, hasAttach, name, sm.pieces.size(), sm.reason.c_str(),
-                        static_cast<uint8_t>(sm.choice), static_cast<uint8_t>(sm.joined), sm.fromFile, sm.adjustable, sm.needed};
+                        static_cast<uint8_t>(sm.choice), static_cast<uint8_t>(sm.joined), sm.fromFile, sm.custom, sm.adjustable, sm.needed};
 }
 
 size_t bm_lanes_submodel_pieces(const BmLanes* l, size_t i, uint32_t* out, size_t cap) {

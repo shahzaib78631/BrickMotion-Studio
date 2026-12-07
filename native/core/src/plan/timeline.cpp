@@ -421,14 +421,35 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
   const collide::World world(model, parts, sharedShapes ? *sharedShapes : localShapes, sharedShapes ? sharedTravel : nullptr);
   // Where a group may be joined just in front of its way in: the nearest pose on that way where
   // it, and each of its pieces coming into it, is clear of what is built by then and of the floor.
-  // The author's settings for the group of exactly these pieces, if any.
+  // The author's settings for this group, if any.
+  auto commonPrefix = [&](const std::vector<uint32_t>& set) -> std::string {
+    if (set.empty()) return {};
+    std::string common = pieces[set.front()].id;
+    for (size_t k = 1; k < set.size(); ++k) {
+      const std::string& id = pieces[set[k]].id;
+      size_t j = 0;
+      while (j < common.size() && j < id.size() && common[j] == id[j]) ++j;
+      common.resize(j);
+    }
+    const size_t slash = common.rfind('/');
+    return slash == std::string::npos ? std::string{} : common.substr(0, slash);
+  };
   auto sideBuildOf = [&](const Move& m) -> const SideBuild* {
     if (style.sideBuilds.empty() || m.unit.pieces.size() < 2) return nullptr;
     std::vector<uint32_t> set = m.unit.pieces;
     std::sort(set.begin(), set.end());
-    for (const SideBuild& b : style.sideBuilds)
-      if (b.use == (m.source == UnitSource::Authored) && b.pieces == set) return &b;
-    return nullptr;
+    const bool authoredUse = m.source == UnitSource::Authored;
+    const SideBuild* best = nullptr;
+    for (const SideBuild& b : style.sideBuilds) {
+      if (b.use != authoredUse) continue;
+      if (b.pieces == set) return &b;
+      if (authoredUse && b.pieces.size() >= set.size() &&
+          std::includes(b.pieces.begin(), b.pieces.end(), set.begin(), set.end()) &&
+          commonPrefix(set) == commonPrefix(b.pieces)) {
+        if (!best || b.pieces.size() < best->pieces.size()) best = &b;
+      }
+    }
+    return best;
   };
   auto inFront = [&](const Plan& p, uint32_t mi, const std::vector<staging::Region>& bands, const Xform& carry, Xform& out) {
     const Move& m = p.moves[mi];
@@ -464,26 +485,50 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
       return true;
     };
     const Box seat = boxOf(m.unit.pieces);
+    auto tryAt = [&](const Vec3& at) -> bool {
+      if (cancel && cancel->cancelled()) return false;
+      Xform shift;
+      shift.t = at;
+      const Box there = seat.transformed(carry * shift);
+      if (there.max.y > ground + 1e-6) return false;
+      const bool overWaiting = there.max.y > ground - 120 && std::any_of(bands.begin(), bands.end(), [&](const staging::Region& r) {
+        return there.max.x > r.x0 * kStud && there.min.x < (r.x0 + r.width) * kStud && there.max.z > r.z0 * kStud && there.min.z < (r.z0 + r.depth) * kStud;
+      });
+      if (overWaiting || !comeIn(sub, at)) return false;
+      out = shift;
+      return true;
+    };
     double walked = 0, next = std::max(m.seatTravel, 4.0) + 40;
     if (const SideBuild* b = sideBuildOf(m); b && b->front > next) next = b->front;
     for (size_t k = 0; k + 1 < m.path.size(); k++) {
       const Vec3 a = m.path[k].t, b = m.path[k + 1].t;
       const double leg = length(b - a);
-      for (; next <= walked + leg + 1e-9; next += 20) {
-        if (cancel && cancel->cancelled()) return false;
-        const Vec3 at = a + normalized(b - a) * (next - walked);
-        Xform shift;
-        shift.t = at;
-        const Box there = seat.transformed(carry * shift);
-        if (there.max.y > ground + 1e-6) continue;
-        const bool overWaiting = there.max.y > ground - 120 && std::any_of(bands.begin(), bands.end(), [&](const staging::Region& r) {
-          return there.max.x > r.x0 * kStud && there.min.x < (r.x0 + r.width) * kStud && there.max.z > r.z0 * kStud && there.min.z < (r.z0 + r.depth) * kStud;
-        });
-        if (overWaiting || !comeIn(sub, at)) continue;
-        out = shift;
-        return true;
-      }
+      for (; next <= walked + leg + 1e-9; next += 20)
+        if (tryAt(a + normalized(b - a) * (next - walked))) return true;
       walked += leg;
+    }
+    // `m.path` ends just outside the model's bounds (e.g. only 28 LDU above a roof piece).
+    // Continue straight out along its exit ray into open air, checking clearance along the extension.
+    const Vec3 tail = m.path.back().t - m.path[m.path.size() - 2].t;
+    if (length(tail) > 1e-9) {
+      const Vec3 dir = normalized(tail);
+      const double startExt = walked;
+      const double limit = std::max(walked, next) + 240.0;
+      double clearUpTo = startExt;
+      auto clearExtension = [&](double targetDist) -> bool {
+        for (double s_ = clearUpTo + collide::kSweepStep; s_ <= targetDist + 1e-9; s_ += collide::kSweepStep) {
+          const Vec3 pos = m.path.back().t + dir * (s_ - startExt);
+          for (uint32_t q : m.unit.pieces)
+            if (!local[q].empty() && !clear(q, pos)) return false;
+        }
+        clearUpTo = targetDist;
+        return true;
+      };
+      for (; next <= limit + 1e-9; next += 20) {
+        if (cancel && cancel->cancelled()) return false;
+        if (!clearExtension(next)) break;
+        if (tryAt(m.path.back().t + dir * (next - startExt))) return true;
+      }
     }
     return false;
   };
@@ -533,7 +578,9 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
     bool atModel = false;
     if (flies && m.sub >= 0 && static_cast<size_t>(m.sub) < p.subs.size() && level < 8) {
       const JoinChoice* choice = joinChoice(style.joins, model, m.unit.pieces, m.source);
-      const bool wanted = choice && choice->join != Join::Apart ? choice->join == Join::Model : style.joinAtModel && !authoredSpot(m);
+      const bool wanted = (choice && choice->join != Join::Apart && choice->explicitJoin)
+                              ? choice->join == Join::Model
+                              : style.joinAtModel && !authoredSpot(m);
       Xform front;
       const bool room = std::find(style.noRoom.begin(), style.noRoom.end(), m.unit.pieces) == style.noRoom.end();
       atModel = wanted && room && inFront(p, mi, ctxs[static_cast<size_t>(ctx)].bands, carry, front);
@@ -1414,7 +1461,9 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
           for (size_t k = np; k-- > 1;) {
             const Vec3 d = normalized(P[k] - P[k - 1]);
             const double along = dot(S - P[k - 1], d);
-            if (route.size() == 1 && (along < -1e-6 || along > length(P[k] - P[k - 1]) + 1e-6 || length(S - (P[k - 1] + d * along)) > 1e-3)) continue;
+            const double segLen = length(P[k] - P[k - 1]);
+            const bool beyondLast = k + 1 == np && along > segLen - 1e-6;
+            if (route.size() == 1 && (along < -1e-6 || (!beyondLast && along > segLen + 1e-6) || length(S - (P[k - 1] + d * along)) > 1e-3)) continue;
             for (Vec3 v : k > 1 ? std::vector<Vec3>{P[k - 1]} : std::vector<Vec3>{seatFrom, P[0]})
               if (length(v - route.back()) > 1e-6) route.push_back(v), routeTurn.push_back(1);
           }

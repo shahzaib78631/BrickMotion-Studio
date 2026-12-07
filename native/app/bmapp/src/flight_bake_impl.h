@@ -13,6 +13,7 @@ struct FlightBake::Impl {
     std::string id, previousId;
     bm::Vec3 pivot;
     int owner = -1;
+    std::vector<double> flightPoints;
   };
 
   uint64_t generation = 0, version = 0;

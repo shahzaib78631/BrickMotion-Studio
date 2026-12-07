@@ -328,6 +328,15 @@ struct Sequencer {
   bool apart(const std::vector<uint32_t>& pieces, UnitSource source) const {
     return options.authored && keptApart(options.authored->joins, ctx.model, pieces, source);
   }
+  bool hasAuthoredFlight(uint32_t piece) const {
+    return options.authored && piece < options.authored->flight.size() && options.authored->flight[piece].size() >= 2;
+  }
+  bool explicitUnit(const std::vector<uint32_t>& pieces, UnitSource source) const {
+    if (!options.authored) return false;
+    const JoinChoice* c = joinChoice(options.authored->joins, ctx.model, pieces, source);
+    if (!c || c->join == Join::Apart) return false;
+    return c->use ? c->explicitJoin : c->custom;
+  }
   Vec3 authoredAxis(uint32_t piece) const {
     if (!options.authored || piece >= options.authored->insertionAxis.size()) return {};
     return options.authored->insertionAxis[piece];
@@ -621,14 +630,18 @@ struct Sequencer {
     auto together = [&](const Unit& u, UnitSource source) {
       if (!std::all_of(u.pieces.begin(), u.pieces.end(), [&](uint32_t q) { return inSet[q] != 0 && present[q] != 0; })) return false;
       if (apart(u.pieces, source)) return false;
-      const bool mustClean = options.cleanGrownUnits || authored.anyConstrained(u);
+      const bool explicitReq = explicitUnit(u.pieces, source);
+      if (!explicitReq && source != UnitSource::Authored &&
+          std::any_of(u.pieces.begin(), u.pieces.end(), [&](uint32_t q) { return hasAuthoredFlight(q); }))
+        return false;
+      const bool mustClean = !explicitReq && (options.cleanGrownUnits || authored.anyConstrained(u));
       if (mustClean && source == UnitSource::Grown && rejectedGrown.count(u.pieces)) return false;
       const auto known = togetherBefore.find(u.pieces);
       if (known != togetherBefore.end() && !known->second.found.ok && stillHolds(u, known->second)) return false;
       if (!free(u) || !joined(u)) return false;
       Tried& tried = togetherBefore[u.pieces];
       if (!stillHolds(u, tried)) {
-        tried = {extract(ctx, u, &present, bounds), round};
+        tried = {extract(ctx, u, &present, bounds, {}, explicitReq), round};
         extractions++;
       }
       const Extraction e = tried.found;
@@ -644,15 +657,16 @@ struct Sequencer {
       }
       uint32_t stuck = UINT32_MAX;
       for (uint32_t q : u.pieces)
-        if (source != UnitSource::Authored && stuck == UINT32_MAX && !single[q].ok) stuck = q;
+        if (source != UnitSource::Authored && !explicitReq && stuck == UINT32_MAX && !single[q].ok) stuck = q;
       const uint32_t stuckBy = stuck == UINT32_MAX ? UINT32_MAX : single[stuck].blocker;
       const Flag stuckWhy = stuck == UINT32_MAX ? Flag::None : single[stuck].why;
       take(u, source, e, Flag::None);
       removed.back().stuck = stuck, removed.back().stuckBy = stuckBy, removed.back().stuckWhy = stuckWhy;
       return true;
     };
-    auto whole = [&](const Unit& u) {
-      return (anchoredToBuilt ? u.pieces.size() <= left : u.pieces.size() < left) &&
+    auto whole = [&](const Unit& u, bool allowFull = false) {
+      const bool allowEqual = anchoredToBuilt || (allowFull && depth == 0 && set.size() < n);
+      return (allowEqual ? u.pieces.size() <= left : u.pieces.size() < left) &&
              std::all_of(u.pieces.begin(), u.pieces.end(), [&](uint32_t q) { return inSet[q] != 0 && present[q] != 0; });
     };
     // The unit grown from `p`, kept while nothing it looked at has changed.
@@ -759,21 +773,39 @@ struct Sequencer {
       };
       bool took = false;
       if (depth < 4)
-        for (uint32_t p : latest) {  // a submodel placed in this step, the outermost use first
+        for (uint32_t p : latest) {  // a submodel or user-created side build placed in this step, outermost first
           for (size_t k = units.authoredOf[p].size(); k-- > 0 && !took;) {
             const Unit& u = units.authored[units.authoredOf[p][k]];
-            if (whole(u) && placedLatest(u)) took = together(u, UnitSource::Authored);
+            if (whole(u, explicitUnit(u.pieces, UnitSource::Authored)) && placedLatest(u)) took = together(u, UnitSource::Authored);
+          }
+          for (size_t k = units.customOf[p].size(); k-- > 0 && !took;) {
+            const Unit& u = units.custom[units.customOf[p][k]];
+            if (whole(u, true)) took = together(u, UnitSource::Grown);
           }
           if (took || outOfTime()) break;
         }
       if (took) continue;
-      for (uint32_t p : latest) {
-        if (!single[p].ok) continue;
-        const Unit u = unitOf({p});
-        if (!free(u) || !joined(u)) continue;
-        take(u, UnitSource::Piece, single[p], Flag::None);
-        took = true;
-        break;
+      // Avoid breaking apart an intact user-created side build or explicitly joined submodel
+      // while other non-member pieces in `latest` can still leave first.
+      auto inIntactExplicit = [&](uint32_t p) {
+        if (depth >= 4) return false;
+        for (uint32_t gi : units.customOf[p])
+          if (whole(units.custom[gi], true)) return true;
+        for (uint32_t gi : units.authoredOf[p])
+          if (explicitUnit(units.authored[gi].pieces, UnitSource::Authored) && whole(units.authored[gi], true)) return true;
+        return false;
+      };
+      for (bool allowExplicit : {false, true}) {
+        for (uint32_t p : latest) {
+          if (!single[p].ok) continue;
+          if (!allowExplicit && inIntactExplicit(p)) continue;
+          const Unit u = unitOf({p});
+          if (!free(u) || !joined(u)) continue;
+          take(u, UnitSource::Piece, single[p], Flag::None);
+          took = true;
+          break;
+        }
+        if (took) break;
       }
       if (took) continue;
       turnAll(latest);
@@ -936,6 +968,8 @@ struct Sequencer {
         if (depth < 4) {
           for (uint32_t gi : units.authoredOf[p])
             if (whole(units.authored[gi])) tries.emplace_back(units.authored[gi], UnitSource::Authored);
+          for (uint32_t gi : units.customOf[p])
+            if (whole(units.custom[gi])) tries.emplace_back(units.custom[gi], UnitSource::Grown);
           for (uint32_t gi : units.bodyOf[p])
             if (whole(units.bodies[gi])) tries.emplace_back(units.bodies[gi], UnitSource::Body);
           const Unit& grown = grownFrom(p);
@@ -1038,8 +1072,22 @@ struct Sequencer {
 
   /// Builds `set` forward in step order and bottom-up, with local splice / minimal 2-piece
   /// subassembly repair when a piece is blocked by one already placed.
-  void buildForward(const std::vector<uint32_t>& set, Plan& out, const World::Present* built = nullptr) {
+  void buildForward(const std::vector<uint32_t>& set, Plan& out, const World::Present* built = nullptr, int depth = 0) {
     const size_t n = ctx.model.pieces().size();
+    struct Floor {
+      Context& ctx;
+      double was;
+      ~Floor() { ctx.floor = was; }
+    } floorGuard{ctx, ctx.floor};
+    if (depth > 0) {
+      double lowest = -std::numeric_limits<double>::infinity();
+      for (uint32_t p : set) {
+        const Box& b = ctx.world.box(p);
+        if (b.empty()) continue;
+        for (int c = 0; c < 8; c++) lowest = std::max(lowest, dot(ctx.down, Vec3{c & 1 ? b.max.x : b.min.x, c & 2 ? b.max.y : b.min.y, c & 4 ? b.max.z : b.min.z}));
+      }
+      if (std::isfinite(lowest)) ctx.floor = lowest;
+    }
     World::Present placed = built ? *built : World::Present(n, 0);
     std::vector<uint8_t> remaining(n, 0);
     Box bounds;
@@ -1597,6 +1645,66 @@ struct Sequencer {
       }
     };
 
+    // Explicitly requested submodels (Join::Side / Join::Model) and user-created side builds
+    // active within `set` (largest first so outermost submodels take precedence at this depth).
+    struct RequestedUnit {
+      Unit unit;
+      UnitSource source;
+      std::vector<int> earliestStep;
+    };
+    std::vector<RequestedUnit> requestedUnits;
+    if (depth < 4) {
+      const bool allowFullSet = (depth == 0 && set.size() < n);
+      auto addReq = [&](const Unit& u, UnitSource source) {
+        if (u.pieces.size() < 2 || (allowFullSet ? u.pieces.size() > set.size() : u.pieces.size() >= set.size())) return;
+        for (uint32_t q : u.pieces)
+          if (!remaining[q]) return;
+        for (const auto& existing : requestedUnits)
+          if (existing.unit.pieces == u.pieces) return;
+        std::vector<int> firstStep = stepKey[u.pieces.front()];
+        for (uint32_t q : u.pieces)
+          if (earlierSteps(stepKey[q], firstStep)) firstStep = stepKey[q];
+        requestedUnits.push_back({u, source, std::move(firstStep)});
+      };
+      for (const Unit& u : units.authored)
+        if (explicitUnit(u.pieces, UnitSource::Authored)) addReq(u, UnitSource::Authored);
+      for (const Unit& u : units.custom)
+        if (!apart(u.pieces, UnitSource::Grown)) addReq(u, UnitSource::Grown);
+      std::sort(requestedUnits.begin(), requestedUnits.end(), [](const RequestedUnit& a, const RequestedUnit& b) {
+        return a.unit.pieces.size() != b.unit.pieces.size() ? a.unit.pieces.size() > b.unit.pieces.size() : a.unit.pieces < b.unit.pieces;
+      });
+    }
+    auto intactRequested = [&](const RequestedUnit& req) {
+      return std::all_of(req.unit.pieces.begin(), req.unit.pieces.end(), [&](uint32_t q) { return remaining[q] != 0; });
+    };
+    auto inIntactRequested = [&](uint32_t p) -> int {
+      for (size_t ui = 0; ui < requestedUnits.size(); ui++)
+        if (intactRequested(requestedUnits[ui]) &&
+            std::binary_search(requestedUnits[ui].unit.pieces.begin(), requestedUnits[ui].unit.pieces.end(), p))
+          return static_cast<int>(ui);
+      return -1;
+    };
+    auto placeRequested = [&](const RequestedUnit& req, bool allowFlagged) -> bool {
+      World::Present withU = placed;
+      for (uint32_t q : req.unit.pieces) withU[q] = 1;
+      Extraction eu = extract(ctx, req.unit, &withU, bounds, {}, true);
+      extractions++;
+      if (!eu.ok && !allowFlagged) return false;
+      Plan sub;
+      buildForward(req.unit.pieces, sub, nullptr, depth + 1);
+      const Flag flag = eu.ok ? Flag::None : (eu.why == Flag::None ? Flag::Blocked : eu.why);
+      builtMoves.push_back(makeMove(req.unit, req.source, eu, flag));
+      builtSubs.push_back(std::move(sub));
+      for (uint32_t q : req.unit.pieces) {
+        placed[q] = 1;
+        remaining[q] = 0;
+        left--;
+        last = &ctx.model.pieces()[q];
+      }
+      resetCaches();
+      return true;
+    };
+
     while (left > 0) {
       if (outOfTime()) {
         std::vector<uint32_t> rest;
@@ -1621,6 +1729,20 @@ struct Sequencer {
       bool any = false;
       for (uint32_t p : set)
         if (remaining[p] && (!any || earlierSteps(stepKey[p], frontier))) frontier = stepKey[p], any = true;
+
+      // Pass 0: place an explicitly requested submodel or user-created side build as a whole unit
+      // once its step reaches the frontier, its constraints are met, and it is supported.
+      bool placedUnit = false;
+      for (const RequestedUnit& req : requestedUnits) {
+        if (!intactRequested(req)) continue;
+        const bool touchesFrontier = !laterSteps(req.earliestStep, frontier);
+        if (!touchesFrontier || !moveConstraintsMet(req.unit, placed) || !moveSupported(req.unit, placed, !builtMoves.empty())) continue;
+        if (placeRequested(req, false)) {
+          placedUnit = true;
+          break;
+        }
+      }
+      if (placedUnit) continue;
 
       std::vector<uint32_t> candidates;
       for (uint32_t p : set)
@@ -1654,6 +1776,38 @@ struct Sequencer {
         for (uint32_t p : set)
           if (remaining[p] && stepKey[p] == frontier) candidates.push_back(p);
       std::sort(candidates.begin(), candidates.end(), forwardRank);
+
+      // Hold back pieces belonging to an intact requested unit while other non-unit candidates exist,
+      // so the unit's prerequisites/support build first rather than splitting the unit apart.
+      if (!requestedUnits.empty()) {
+        std::vector<uint32_t> nonUnit;
+        for (uint32_t p : candidates)
+          if (inIntactRequested(p) < 0) nonUnit.push_back(p);
+        if (!nonUnit.empty()) {
+          candidates = std::move(nonUnit);
+        } else {
+          // Only pieces of intact requested units remain in `candidates` (e.g. unsupported or blocked):
+          // place the unit cleanly if possible, otherwise as a flagged unit rather than splitting it.
+          for (uint32_t p : candidates) {
+            const int ui = inIntactRequested(p);
+            if (ui >= 0 && placeRequested(requestedUnits[static_cast<size_t>(ui)], false)) {
+              placedUnit = true;
+              break;
+            }
+          }
+          if (placedUnit) continue;
+          // Try any supported non-unit piece outside `frontier` first so a unit's support can land.
+          for (uint32_t p : set)
+            if (remaining[p] && inIntactRequested(p) < 0 && supported(p, placed) && constraintsMet(p, placed)) nonUnit.push_back(p);
+          if (!nonUnit.empty()) {
+            std::sort(nonUnit.begin(), nonUnit.end(), forwardRank);
+            candidates = std::move(nonUnit);
+          } else {
+            const int ui = inIntactRequested(candidates.front());
+            if (ui >= 0 && placeRequested(requestedUnits[static_cast<size_t>(ui)], true)) continue;
+          }
+        }
+      }
 
       // Pass 1: straight insertion for any ready candidate in this frontier (first valid wins).
       bool placedOne = false;
@@ -1797,6 +1951,9 @@ struct Sequencer {
           if (outOfTime() || triedMerges >= 4) break;
           const Move& mb = builtMoves[idx];
           if (authored.inPinChain[p] || authored.forced[p] || authored.anyConstrained(mb.unit)) continue;
+          if (hasAuthoredFlight(p) ||
+              std::any_of(mb.unit.pieces.begin(), mb.unit.pieces.end(), [&](uint32_t q) { return hasAuthoredFlight(q); }))
+            continue;
           if (mb.unit.pieces.size() >= static_cast<size_t>(kMaxGroup) || mb.flag != Flag::None || !connectedTo(p, mb.unit)) continue;
           triedMerges++;
           World::Present beforeB = built ? *built : World::Present(n, 0);
@@ -2018,7 +2175,34 @@ Plan planInternal(const Model& model, const connect::Graph& graph, const World& 
   const uint32_t n = static_cast<uint32_t>(model.pieces().size());
   if (n == 0) return out;
   Context ctx(model, graph, world, options.down);
-  const Units units = findUnits(model, graph);
+  Units units = findUnits(model, graph);
+  units.customOf.resize(n);
+  if (options.authored) {
+    for (const JoinChoice& c : options.authored->joins) {
+      if (c.join == Join::Apart || c.pieces.size() < 2 || c.pieces.size() >= n) continue;
+      std::vector<uint32_t> sorted = c.pieces;
+      std::sort(sorted.begin(), sorted.end());
+      sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
+      if (sorted.size() < 2 || sorted.size() >= n || sorted.back() >= n) continue;
+      if (c.use) {
+        const bool exists = std::any_of(units.authored.begin(), units.authored.end(),
+                                        [&](const Unit& u) { return u.pieces == sorted; });
+        if (!exists) {
+          const uint32_t gi = static_cast<uint32_t>(units.authored.size());
+          units.authored.push_back({sorted});
+          for (uint32_t p : sorted) units.authoredOf[p].push_back(gi);
+        }
+      } else if (c.custom) {
+        const bool exists = std::any_of(units.custom.begin(), units.custom.end(),
+                                        [&](const Unit& u) { return u.pieces == sorted; });
+        if (!exists) {
+          const uint32_t gi = static_cast<uint32_t>(units.custom.size());
+          units.custom.push_back({sorted});
+          for (uint32_t p : sorted) units.customOf[p].push_back(gi);
+        }
+      }
+    }
+  }
   const AuthoredOrder authored(n, options.authored);
   Sequencer seq{ctx, units, options, authored, options.pool ? *options.pool : JobPool::shared(), started, 0, false};
 
@@ -2050,6 +2234,10 @@ Plan planInternal(const Model& model, const connect::Graph& graph, const World& 
           for (uint32_t p : bucket)
             if (anchor == UINT32_MAX) anchor = p;
             else unite(anchor, p);
+      }
+      for (const JoinChoice& c : options.authored->joins) {
+        if (c.join == Join::Apart || c.pieces.size() < 2 || (!c.custom && !c.use)) continue;
+        for (size_t k = 1; k < c.pieces.size(); ++k) unite(c.pieces[0], c.pieces[k]);
       }
     }
   }
@@ -2140,115 +2328,122 @@ Plan planInternal(const Model& model, const connect::Graph& graph, const World& 
     };
     World::Present placed(n, 0);
     std::vector<uint32_t> nearPieces;
-    for (Move& m : out.moves) {
-      if (m.unit.pieces.size() == 1) {
-        const uint32_t p = m.unit.pieces[0];
-        if (p < options.authored->insertionAxis.size() && length(options.authored->insertionAxis[p]) > 0) m.authoredAxis = true;
-        if (p < options.authored->flight.size() && options.authored->flight[p].size() >= 2 && m.flag != Flag::Budget) {
-          const std::vector<Xform>& flight = options.authored->flight[p];
-          m.path.assign(flight.rbegin(), flight.rend());  // seat first
-          m.authoredFlight = true;
-          m.flag = Flag::None;
-          m.blocker = UINT32_MAX;
-          const Box pBox = world.box(p);
-          const Vec3 pivot = pBox.empty() ? Vec3{} : (pBox.min + pBox.max) * 0.5;
-          const double radius = pBox.empty() ? 0.0 : 0.5 * length(pBox.max - pBox.min);
-          Vec3 in{};
-          for (size_t k = 1; k < m.path.size(); ++k) {
-            const Vec3 delta = pivot - m.path[k].apply(pivot);
-            const double d = length(delta);
-            if (d > 1e-6) {
-              in = delta * (1.0 / d);
-              break;
+    std::function<void(Plan&, World::Present&)> applyAuthored = [&](Plan& plan, World::Present& state) {
+      for (Move& m : plan.moves) {
+        if (m.sub >= 0 && static_cast<size_t>(m.sub) < plan.subs.size()) {
+          World::Present subState(n, 0);
+          applyAuthored(plan.subs[static_cast<size_t>(m.sub)], subState);
+        }
+        if (m.unit.pieces.size() == 1) {
+          const uint32_t p = m.unit.pieces[0];
+          if (p < options.authored->insertionAxis.size() && length(options.authored->insertionAxis[p]) > 0) m.authoredAxis = true;
+          if (p < options.authored->flight.size() && options.authored->flight[p].size() >= 2 && m.flag != Flag::Budget) {
+            const std::vector<Xform>& flight = options.authored->flight[p];
+            m.path.assign(flight.rbegin(), flight.rend());  // seat first
+            m.authoredFlight = true;
+            m.flag = Flag::None;
+            m.blocker = UINT32_MAX;
+            const Box pBox = world.box(p);
+            const Vec3 pivot = pBox.empty() ? Vec3{} : (pBox.min + pBox.max) * 0.5;
+            const double radius = pBox.empty() ? 0.0 : 0.5 * length(pBox.max - pBox.min);
+            Vec3 in{};
+            for (size_t k = 1; k < m.path.size(); ++k) {
+              const Vec3 delta = pivot - m.path[k].apply(pivot);
+              const double d = length(delta);
+              if (d > 1e-6) {
+                in = delta * (1.0 / d);
+                break;
+              }
             }
-          }
-          if (length(in) > 0) m.insertion = in;
-          // Exempt the piece's own mate zones with already-placed neighbors near its seat so
-          // densely sampled seating legs sliding onto mating studs/pins are not falsely flagged.
-          std::vector<collide::Zone> mateZones;
-          double seatReach = 0;
-          const Vec3 outDir = length(in) > 0 ? -in : Vec3{};
-          for (uint32_t ci : ctx.connectionsOf[p]) {
-            const Connection& c = graph.connections[ci];
-            const uint32_t other = c.a == p ? c.b : c.a;
-            if (other >= placed.size() || !placed[other]) continue;
-            for (uint32_t k = 0; k < c.zoneCount; ++k) {
-              const size_t at = static_cast<size_t>(c.firstZone) + k;
-              if (at >= graph.releases.size() || at >= graph.zones.size()) break;
-              if (graph.releases[at].kind != connect::ReleaseKind::Any)
-                seatReach = std::max(seatReach, graph.releases[at].travel);
+            if (length(in) > 0) m.insertion = in;
+            // Exempt the piece's own mate zones with already-placed neighbors near its seat so
+            // densely sampled seating legs sliding onto mating studs/pins are not falsely flagged.
+            std::vector<collide::Zone> mateZones;
+            double seatReach = 0;
+            const Vec3 outDir = length(in) > 0 ? -in : Vec3{};
+            for (uint32_t ci : ctx.connectionsOf[p]) {
+              const Connection& c = graph.connections[ci];
+              const uint32_t other = c.a == p ? c.b : c.a;
+              if (other >= state.size() || !state[other]) continue;
+              for (uint32_t k = 0; k < c.zoneCount; ++k) {
+                const size_t at = static_cast<size_t>(c.firstZone) + k;
+                if (at >= graph.releases.size() || at >= graph.zones.size()) break;
+                if (graph.releases[at].kind != connect::ReleaseKind::Any)
+                  seatReach = std::max(seatReach, graph.releases[at].travel);
+              }
             }
-          }
-          const double mateMargin = seatReach + kClearMargin;
-          for (uint32_t ci : ctx.connectionsOf[p]) {
-            const Connection& c = graph.connections[ci];
-            const uint32_t other = c.a == p ? c.b : c.a;
-            if (other >= placed.size() || !placed[other]) continue;
-            for (uint32_t k = 0; k < c.zoneCount; ++k) {
-              const size_t at = static_cast<size_t>(c.firstZone) + k;
-              if (at >= graph.releases.size() || at >= graph.zones.size()) break;
-              const connect::MateZone& z = graph.zones[at];
-              const double stride = std::max(1.0, z.radius);
-              const double carried = length(outDir) > 0 && carriesZone(graph.releases[at], outDir) ? mateMargin + stride : 0;
-              for (double s = 0; s <= carried; s += stride)
-                mateZones.push_back({z.a + outDir * s, z.b + outDir * s, z.radius, p, other});
+            const double mateMargin = seatReach + kClearMargin;
+            for (uint32_t ci : ctx.connectionsOf[p]) {
+              const Connection& c = graph.connections[ci];
+              const uint32_t other = c.a == p ? c.b : c.a;
+              if (other >= state.size() || !state[other]) continue;
+              for (uint32_t k = 0; k < c.zoneCount; ++k) {
+                const size_t at = static_cast<size_t>(c.firstZone) + k;
+                if (at >= graph.releases.size() || at >= graph.zones.size()) break;
+                const connect::MateZone& z = graph.zones[at];
+                const double stride = std::max(1.0, z.radius);
+                const double carried = length(outDir) > 0 && carriesZone(graph.releases[at], outDir) ? mateMargin + stride : 0;
+                for (double s = 0; s <= carried; s += stride)
+                  mateZones.push_back({z.a + outDir * s, z.b + outDir * s, z.radius, p, other});
+              }
             }
-          }
-          // For sparse paths (<= 3 poses), skip leg 1 (the seat leg, the certifier's to judge).
-          // For dense paths (> 3 poses), check all legs with mate zones exempt near the seat,
-          // and sweep rotating legs around the piece's pivot rather than shifting by raw Xform::t.
-          const size_t minLeg = m.path.size() > 3 ? 1 : 2;
-          const std::vector<collide::Zone> noZones;
-          const auto& shape = world.shape(p);
-          const Xform& restPose = world.pose(p);
-          for (size_t leg = m.path.size(); leg-- > minLeg && m.flag == Flag::None;) {
-            const Xform& a = m.path[leg];
-            const Xform& b = m.path[leg - 1];
-            const Vec3 pa = a.apply(pivot), pb = b.apply(pivot);
-            const Vec3 step = pb - pa;
-            const double len = length(step);
-            const bool nearSeat = leg == 1 || length(pa - pivot) <= mateMargin + kTravelTol ||
-                                  length(pb - pivot) <= mateMargin + kTravelTol;
-            const auto& zones = nearSeat ? mateZones : noZones;
-            if (sameMat(a.r, b.r)) {
-              if (len > 0 && world.clearTravel(m.unit.pieces, step * (1 / len), len, &placed, zones, &m.blocker, a) < len - kTravelTol)
-                m.flag = Flag::AuthoredCrossing;
-            } else if (!shape.nodes.empty()) {
-              const Quat qa = quatOf(a.r), qb = quatOf(b.r);
-              const double dotQ = std::clamp(std::abs(qa.w * qb.w + qa.x * qb.x + qa.y * qb.y + qa.z * qb.z), 0.0, 1.0);
-              const double arc = radius * 2 * std::acos(dotQ);
-              const int steps = std::clamp(static_cast<int>(std::ceil((len + arc) / collide::kSweepStep)), 1, 64);
-              Box swept;
-              const Vec3 pad{radius + 1.0, radius + 1.0, radius + 1.0};
-              swept.grow(pa - pad), swept.grow(pa + pad), swept.grow(pb - pad), swept.grow(pb + pad);
-              nearPieces.clear();
-              world.near(swept, &placed, nearPieces);
-              for (int si = 0; si <= steps && m.flag == Flag::None; ++si) {
-                if (leg == 1 && si == steps) continue;  // seated rest overlap is not this flight's crossing
-                const double u = static_cast<double>(si) / steps;
-                const Mat3 r = matOf(slerp(qa, qb, u));
-                const Vec3 c = pa + step * u;
-                const Xform pose = Xform{r, c - r * pivot} * restPose;
-                const Box curBox = shape.bounds.transformed(pose);
-                for (uint32_t q : nearPieces) {
-                  if (q == p) continue;
-                  const Box& qbBox = world.box(q);
-                  if (qbBox.min.x > curBox.max.x || curBox.min.x > qbBox.max.x ||
-                      qbBox.min.y > curBox.max.y || curBox.min.y > qbBox.max.y ||
-                      qbBox.min.z > curBox.max.z || curBox.min.z > qbBox.max.z) continue;
-                  if (collide::overlap(shape, pose, world.shape(q), world.pose(q), zones)) {
-                    m.flag = Flag::AuthoredCrossing;
-                    m.blocker = q;
-                    break;
+            // For sparse paths (<= 3 poses), skip leg 1 (the seat leg, the certifier's to judge).
+            // For dense paths (> 3 poses), check all legs with mate zones exempt near the seat,
+            // and sweep rotating legs around the piece's pivot rather than shifting by raw Xform::t.
+            const size_t minLeg = m.path.size() > 3 ? 1 : 2;
+            const std::vector<collide::Zone> noZones;
+            const auto& shape = world.shape(p);
+            const Xform& restPose = world.pose(p);
+            for (size_t leg = m.path.size(); leg-- > minLeg && m.flag == Flag::None;) {
+              const Xform& a = m.path[leg];
+              const Xform& b = m.path[leg - 1];
+              const Vec3 pa = a.apply(pivot), pb = b.apply(pivot);
+              const Vec3 step = pb - pa;
+              const double len = length(step);
+              const bool nearSeat = leg == 1 || length(pa - pivot) <= mateMargin + kTravelTol ||
+                                    length(pb - pivot) <= mateMargin + kTravelTol;
+              const auto& zones = nearSeat ? mateZones : noZones;
+              if (sameMat(a.r, b.r)) {
+                if (len > 0 && world.clearTravel(m.unit.pieces, step * (1 / len), len, &state, zones, &m.blocker, a) < len - kTravelTol)
+                  m.flag = Flag::AuthoredCrossing;
+              } else if (!shape.nodes.empty()) {
+                const Quat qa = quatOf(a.r), qb = quatOf(b.r);
+                const double dotQ = std::clamp(std::abs(qa.w * qb.w + qa.x * qb.x + qa.y * qb.y + qa.z * qb.z), 0.0, 1.0);
+                const double arc = radius * 2 * std::acos(dotQ);
+                const int steps = std::clamp(static_cast<int>(std::ceil((len + arc) / collide::kSweepStep)), 1, 64);
+                Box swept;
+                const Vec3 pad{radius + 1.0, radius + 1.0, radius + 1.0};
+                swept.grow(pa - pad), swept.grow(pa + pad), swept.grow(pb - pad), swept.grow(pb + pad);
+                nearPieces.clear();
+                world.near(swept, &state, nearPieces);
+                for (int si = 0; si <= steps && m.flag == Flag::None; ++si) {
+                  if (leg == 1 && si == steps) continue;  // seated rest overlap is not this flight's crossing
+                  const double u = static_cast<double>(si) / steps;
+                  const Mat3 r = matOf(slerp(qa, qb, u));
+                  const Vec3 c = pa + step * u;
+                  const Xform pose = Xform{r, c - r * pivot} * restPose;
+                  const Box curBox = shape.bounds.transformed(pose);
+                  for (uint32_t q : nearPieces) {
+                    if (q == p) continue;
+                    const Box& qbBox = world.box(q);
+                    if (qbBox.min.x > curBox.max.x || curBox.min.x > qbBox.max.x ||
+                        qbBox.min.y > curBox.max.y || curBox.min.y > qbBox.max.y ||
+                        qbBox.min.z > curBox.max.z || curBox.min.z > qbBox.max.z) continue;
+                    if (collide::overlap(shape, pose, world.shape(q), world.pose(q), zones)) {
+                      m.flag = Flag::AuthoredCrossing;
+                      m.blocker = q;
+                      break;
+                    }
                   }
                 }
               }
             }
           }
         }
+        for (uint32_t p : m.unit.pieces) state[p] = 1;
       }
-      for (uint32_t p : m.unit.pieces) placed[p] = 1;
-    }
+    };
+    applyAuthored(out, placed);
   }
   out.complete = !seq.stopped;
   out.extractions = seq.extractions;

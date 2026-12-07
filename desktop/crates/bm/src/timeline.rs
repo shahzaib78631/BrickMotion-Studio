@@ -126,6 +126,8 @@ pub struct LaneSubmodel {
     pub joined: JoinMode,
     /// A submodel of the file, not a group the planner made.
     pub from_file: bool,
+    /// A side build created by the user.
+    pub custom: bool,
     pub adjustable: bool,
     /// One of its pieces has no way in alone.
     pub needed: bool,
@@ -251,6 +253,7 @@ impl BuildLanes {
                     choice: JoinMode::from_raw(sm.choice),
                     joined: JoinMode::from_raw(sm.joined),
                     from_file: sm.from_file,
+                    custom: sm.custom,
                     adjustable: sm.adjustable,
                     needed: sm.needed,
                 }
@@ -264,10 +267,14 @@ impl BuildLanes {
         diagnostics.truncate(got.min(diag_len));
 
         let mut groups: std::collections::HashMap<u32, usize> = Default::default();
-        for (i, s) in submodels.iter().enumerate().filter(|(_, s)| s.scheduled) {
+        for (i, s) in submodels.iter().enumerate() {
             for &p in &s.pieces {
                 let at = groups.entry(p).or_insert(i);
-                if submodels[*at].pieces.len() > s.pieces.len() {
+                let prev = &submodels[*at];
+                // Prefer scheduled groups over unscheduled submodels, then the innermost (fewest pieces).
+                let better = (s.scheduled && !prev.scheduled)
+                    || (s.scheduled == prev.scheduled && prev.pieces.len() > s.pieces.len());
+                if better {
                     *at = i;
                 }
             }
@@ -282,7 +289,7 @@ impl BuildLanes {
         }
     }
 
-    /// The innermost group this piece (the timeline's number for it) is joined in, or was asked not to be.
+    /// The innermost group (side build or file submodel) containing `piece`.
     pub fn group_of(&self, piece: u32) -> Option<&LaneSubmodel> {
         self.groups.get(&piece).map(|&i| &self.submodels[i])
     }
@@ -290,7 +297,7 @@ impl BuildLanes {
     /// Whether this piece is joined with others before it goes in.
     pub fn joined_first(&self, piece: u32) -> bool {
         self.group_of(piece)
-            .is_some_and(|g| g.joined != JoinMode::OneByOne)
+            .is_some_and(|g| g.scheduled && matches!(g.joined, JoinMode::Side | JoinMode::Model))
     }
 
     pub fn run_index_at(&self, seconds: f64) -> Option<usize> {

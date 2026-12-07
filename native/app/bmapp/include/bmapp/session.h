@@ -207,6 +207,14 @@ class Session {
   Changed setBuildSettings(const BuildSettings& settings);
   /// Where this group is joined. `fromFile`: it is a submodel of the file, and the choice is its use's.
   Changed setJoin(const PieceList& pieces, bool fromFile, JoinMode mode);
+  /// Creates a custom side build from 2+ pieces in the focused model (one undo step; replans).
+  Changed createSideBuild(const PieceList& pieces, JoinMode mode = JoinMode::Side);
+  /// Removes a side build (dissolves a planner group or deletes a user-created one; one undo step).
+  Changed removeSideBuild(const PieceList& pieces, bool fromFile);
+  /// Deepest submodel item id containing all `pieces` (0 when not a submodel use).
+  uint64_t submodelItemOf(const PieceList& pieces) const;
+  /// Saved join choice for `pieces` (`JoinMode::Automatic` when unset).
+  JoinMode joinChoiceOf(const PieceList& pieces, bool fromFile) const;
   /// This group's own settings (unset when it has none). A change is one undo step; a spot or a
   /// distance replans, a timing only retimes.
   SideBuildSettings sideBuild(const PieceList& pieces, bool fromFile) const;
@@ -253,6 +261,9 @@ class Session {
   Changed editBuildFlight(uint32_t piece, const KeyList& keys, const KeyScene& scene);
   Changed returnFlightToPlanner(uint32_t piece);
   Changed useFlightInBuild(uint32_t piece, const FlightPoseList& route);
+  Changed useFlightInBuild(uint32_t piece, const FlightPoseList& route, const std::vector<double>& controlPoints);
+  /// Saved normalized control-point fractions `[0, 1]` for an edited flight sent to Build (empty when none).
+  std::vector<double> flightPoints(uint32_t piece) const;
   /// To the end of `step` (stepCount() makes a new last step). A piece inside a submodel moves
   /// only with its whole use.
   Changed moveToStep(const std::vector<uint32_t>& pieces, size_t step);

@@ -2383,9 +2383,64 @@ std::vector<Loc> groupItems(const Session::Impl& s, const PieceList& pieces, boo
 }
 
 /// Whether an item's assembly still needs its `joinGroup`: a choice or settings ride on it.
-bool keepsGroup(const Json& assembly) { return assembly.contains("join") || assembly.contains("sideBuild"); }
+bool keepsGroup(const Json& assembly) {
+  return assembly.contains("join") || assembly.contains("sideBuild") || assembly.contains("joinCustom");
+}
 
 }  // namespace
+
+uint64_t submodelItemOfImpl(const Session::Impl& s, const PieceList& pieces) {
+  std::vector<uint32_t> group;
+  for (uint32_t piece : pieces)
+    if (piece < s.refs.size()) group.push_back(piece);
+  if (group.empty()) return 0;
+  const auto& first = s.refs[group.front()].chain;
+  size_t shared = first.size() - 1;
+  for (uint32_t piece : group) {
+    const auto& chain = s.refs[piece].chain;
+    size_t k = 0;
+    while (k < shared && k + 1 < chain.size() && chain[k] == first[k]) ++k;
+    shared = k;
+  }
+  return shared > 0 ? first[shared - 1] : 0;
+}
+
+JoinMode joinChoiceOfImpl(const Session::Impl& s, const PieceList& pieces, bool fromFile) {
+  std::string key, refusal;
+  const auto targets = groupItems(s, pieces, fromFile, key, refusal);
+  if (targets.empty()) return JoinMode::Automatic;
+  const Json& assembly = fieldObject(at(s.source, targets.front()).extra, "assembly");
+  if (!fromFile) {
+    const auto it = assembly.find("joinGroup");
+    if (it == assembly.end() || !it->is_string() || it->get<std::string>() != key) return JoinMode::Automatic;
+  }
+  const auto it = assembly.find("join");
+  if (it == assembly.end() || !it->is_string()) return JoinMode::Automatic;
+  const std::string name = it->get<std::string>();
+  if (name == "side") return JoinMode::Side;
+  if (name == "model") return JoinMode::Model;
+  if (name == "apart") return JoinMode::OneByOne;
+  return JoinMode::Automatic;
+}
+
+std::vector<double> flightPointsOf(const Session::Impl& s, uint32_t piece) {
+  std::vector<double> out;
+  if (piece >= s.refs.size() || s.refs[piece].chain.empty()) return out;
+  const auto locations = locate(s.source);
+  const auto found = locations.find(s.refs[piece].chain.back());
+  if (found == locations.end()) return out;
+  const Json& assembly = fieldObject(at(s.source, found->second).extra, "assembly");
+  const auto it = assembly.find("flightPoints");
+  if (it == assembly.end() || !it->is_array()) return out;
+  for (const auto& v : *it) {
+    if (!v.is_number()) continue;
+    const double u = v.get<double>();
+    if (std::isfinite(u) && u >= -1e-6 && u <= 1.0 + 1e-6) out.push_back(std::clamp(u, 0.0, 1.0));
+  }
+  std::sort(out.begin(), out.end());
+  out.erase(std::unique(out.begin(), out.end(), [](double a, double b) { return std::abs(a - b) < 1e-5; }), out.end());
+  return out;
+}
 
 SideBuildSettings readSideBuild(const Json& object) {
   SideBuildSettings out;
@@ -2489,6 +2544,7 @@ Changed setJoinCommand(Session::Impl& s, const PieceList& pieces, bool fromFile,
   // Choosing again what already stands changes nothing.
   const bool same = std::all_of(targets.begin(), targets.end(), [&](const Loc& loc) {
     const Json& a = fieldObject(at(s.source, loc).extra, "assembly");
+    if (a.contains("joinRemoved")) return false;
     const auto it = a.find("join");
     return it != a.end() && it->is_string() ? it->get<std::string>() == name : name.empty();
   });
@@ -2498,10 +2554,100 @@ Changed setJoinCommand(Session::Impl& s, const PieceList& pieces, bool fromFile,
     Item item = before;
     Json assembly = fieldObject(item.extra, "assembly");
     assembly.erase("join");
+    assembly.erase("joinRemoved");
     if (!name.empty()) assembly["join"] = name;
     if (!fromFile) {
       if (keepsGroup(assembly)) assembly["joinGroup"] = key;
       else assembly.erase("joinGroup");
+    }
+    setFieldObject(item.extra, "assembly", assembly);
+    if (item.extra != before.extra) c.items.push_back(edit(loc.def, loc.step, loc.index, before, std::move(item)));
+  }
+  return c.items.empty() ? unchanged(s) : push(s, std::move(c));
+}
+
+Changed createSideBuildCommand(Session::Impl& s, const PieceList& pieces, JoinMode mode) {
+  if (mode == JoinMode::OneByOne) mode = JoinMode::Side;
+  std::string key, refused;
+  const auto targets = groupItems(s, pieces, false, key, refused);
+  if (targets.size() < 2) return refusal(s, refused.empty() ? "Select at least two parts to create a side build." : refused);
+  std::set<std::string> touchedGroups;
+  std::set<ItemId> targetIds;
+  for (const Loc& loc : targets) {
+    const Item& before = at(s.source, loc);
+    targetIds.insert(before.id);
+    const Json& a = fieldObject(before.extra, "assembly");
+    if (const auto it = a.find("joinGroup"); it != a.end() && it->is_string() && it->get<std::string>() != key)
+      touchedGroups.insert(it->get<std::string>());
+  }
+  Command c;
+  c.kind = Edit::InsertionDirection;
+  c.name = "Create Side Build";
+  for (const Loc& loc : targets) {
+    const Item& before = at(s.source, loc);
+    Item item = before;
+    Json assembly = fieldObject(item.extra, "assembly");
+    assembly.erase("joinRemoved");
+    assembly["joinGroup"] = key;
+    assembly["joinCustom"] = true;
+    if (mode == JoinMode::Automatic) assembly.erase("join");
+    else assembly["join"] = mode == JoinMode::Model ? "model" : "side";
+    setFieldObject(item.extra, "assembly", assembly);
+    if (item.extra != before.extra) c.items.push_back(edit(loc.def, loc.step, loc.index, before, std::move(item)));
+  }
+  // Clean up any prior group that now has fewer than two remaining items.
+  for (const std::string& oldKey : touchedGroups) {
+    std::vector<Loc> leftovers;
+    auto scan = [&](const std::string& defName, const Def& def) {
+      for (size_t si = 0; si < def.steps.size(); ++si)
+        for (size_t ii = 0; ii < def.steps[si].items.size(); ++ii) {
+          const Item& it = def.steps[si].items[ii];
+          if (targetIds.contains(it.id)) continue;
+          const Json& a = fieldObject(it.extra, "assembly");
+          if (a.contains("joinGroup") && a["joinGroup"] == oldKey) leftovers.push_back(Loc{defName, si, ii});
+        }
+    };
+    scan("", s.source.root);
+    for (const auto& [name, def] : s.source.submodels) scan(name, def);
+    if (leftovers.size() == 1) {
+      const Loc& loc = leftovers.front();
+      const Item& before = at(s.source, loc);
+      Item item = before;
+      Json assembly = fieldObject(item.extra, "assembly");
+      for (const char* field : {"joinGroup", "join", "joinCustom", "joinRemoved", "sideBuild"}) assembly.erase(field);
+      setFieldObject(item.extra, "assembly", assembly);
+      if (item.extra != before.extra) c.items.push_back(edit(loc.def, loc.step, loc.index, before, std::move(item)));
+    }
+  }
+  return c.items.empty() ? unchanged(s) : push(s, std::move(c));
+}
+
+Changed removeSideBuildCommand(Session::Impl& s, const PieceList& pieces, bool fromFile) {
+  if (fromFile) return refusal(s, "A submodel of the file cannot be removed as a side build. Choose One by One to build it in place.");
+  std::string key, refused;
+  const auto targets = groupItems(s, pieces, false, key, refused);
+  if (targets.empty()) return refused.empty() ? unchanged(s) : refusal(s, refused);
+  const bool isCustom = std::all_of(targets.begin(), targets.end(), [&](const Loc& loc) {
+    const Json& a = fieldObject(at(s.source, loc).extra, "assembly");
+    return a.contains("joinCustom") && a["joinCustom"].is_boolean() && a["joinCustom"].get<bool>();
+  });
+  Command c;
+  c.kind = Edit::InsertionDirection;
+  c.name = "Remove Side Build";
+  for (const Loc& loc : targets) {
+    const Item& before = at(s.source, loc);
+    Item item = before;
+    Json assembly = fieldObject(item.extra, "assembly");
+    assembly.erase("sideBuild");
+    assembly.erase("joinCustom");
+    if (isCustom) {
+      assembly.erase("join");
+      assembly.erase("joinGroup");
+      assembly.erase("joinRemoved");
+    } else {
+      assembly["joinGroup"] = key;
+      assembly["join"] = "apart";
+      assembly["joinRemoved"] = true;
     }
     setFieldObject(item.extra, "assembly", assembly);
     if (item.extra != before.extra) c.items.push_back(edit(loc.def, loc.step, loc.index, before, std::move(item)));
@@ -2622,6 +2768,7 @@ void prepareBakeEdit(FlightBake::Impl& bake, const Session::Impl& s, const Piece
     }
     auto& captured = bake.targets[i];
     captured.id = std::move(target);
+    captured.flightPoints = flightPointsOf(s, pieces[i]);
     if (auto prior = s.model->pieces()[pieces[i]].id; prior != captured.id) captured.previousId = std::move(prior);
   }
   for (const auto& target : bake.targets)
@@ -2863,7 +3010,8 @@ Changed deleteFlightPathPointCommand(Session::Impl& s, uint32_t piece, int frame
   return setKeysCommand(s, piece, keys, false, true, false, nullptr, false, "Delete Path Point");
 }
 
-Changed updateFlightCommand(Session::Impl& s, uint32_t piece, const FlightPoseList* route) {
+Changed updateFlightCommand(Session::Impl& s, uint32_t piece, const FlightPoseList* route,
+                            const std::vector<double>* controlPoints) {
   if (piece >= s.refs.size() || s.refs[piece].chain.empty()) return unchanged(s);
   const auto& chain = s.refs[piece].chain;
   const bool nested = chain.size() > 1;
@@ -2875,6 +3023,7 @@ Changed updateFlightCommand(Session::Impl& s, uint32_t piece, const FlightPoseLi
   Item after = before;
   Json assembly = nested ? Json::object() : fieldObject(before.extra, "assembly");
   bool custom = assembly.erase("flight") > 0;
+  custom = (assembly.erase("flightPoints") > 0) || custom;
   if (route) {
     if (route->size() < 2 || route->size() > 256) return refusal(s, "The selected flight has no editable motion.");
     Json poses = Json::array();
@@ -2888,6 +3037,18 @@ Changed updateFlightCommand(Session::Impl& s, uint32_t piece, const FlightPoseLi
     }
     poses.back() = {0, 0, 0, 0, 0, 0, 1};
     assembly["flight"] = std::move(poses);
+    if (controlPoints && !controlPoints->empty()) {
+      std::vector<double> clean;
+      for (double u : *controlPoints)
+        if (std::isfinite(u) && u >= -1e-6 && u <= 1.0 + 1e-6) clean.push_back(std::clamp(u, 0.0, 1.0));
+      std::sort(clean.begin(), clean.end());
+      clean.erase(std::unique(clean.begin(), clean.end(), [](double a, double b) { return std::abs(a - b) < 1e-5; }), clean.end());
+      if (clean.size() >= 2 && clean.size() <= 128) {
+        Json pts = Json::array();
+        for (double u : clean) pts.push_back(std::round(u * 1e5) / 1e5);
+        assembly["flightPoints"] = std::move(pts);
+      }
+    }
     custom = true;
   }
   if (custom) setFieldObject(after.extra, "assembly", assembly);

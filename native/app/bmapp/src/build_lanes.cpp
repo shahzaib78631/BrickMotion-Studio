@@ -75,14 +75,15 @@ std::vector<LaneSubmodel> submodelsOf(const BuildTimeline& t, const Session* ses
     clip.pieces = row.pieces;
     clip.name = row.name.empty() && !row.path.empty() ? row.path.back() : row.name;
     clip.reason = row.reason;
-    clip.fromFile = row.fromFile, clip.adjustable = row.adjustable, clip.needed = row.needed;
+    clip.fromFile = row.fromFile, clip.custom = row.custom, clip.adjustable = row.adjustable, clip.needed = row.needed;
     clip.choice = row.choice, clip.joined = row.joined;
+    if (session && row.fromFile) clip.item = session->submodelItemOf(row.pieces);
     clips.push_back(std::move(clip));
   }
   if (!session) return clips;
   std::unordered_set<uint32_t> scheduled;
   for (const LaneSubmodel& clip : clips) {
-    if (clip.depth == 0) scheduled.insert(clip.pieces.begin(), clip.pieces.end());
+    if (clip.depth == 0 && clip.fromFile) scheduled.insert(clip.pieces.begin(), clip.pieces.end());
   }
   std::unordered_map<uint32_t, size_t> byPiece;
   for (size_t i = 0; i < t.flights.size(); ++i) byPiece.try_emplace(t.flights[i].piece, i);
@@ -111,6 +112,15 @@ std::vector<LaneSubmodel> submodelsOf(const BuildTimeline& t, const Session* ses
       clip.path = {item.name};
       clip.name = item.name;
       clip.pieces = item.pieces;
+      clip.fromFile = true;
+      clip.adjustable = item.pieces.size() >= 2 && !t.standardPreview;
+      clip.choice = session->joinChoiceOf(item.pieces, true);
+      clip.joined = clip.choice == JoinMode::OneByOne ? JoinMode::OneByOne : JoinMode::Automatic;
+      if (clip.choice == JoinMode::Side || clip.choice == JoinMode::Model) {
+        clip.reason = "Built in place: its pieces could not be joined into one unit.";
+      } else {
+        clip.reason = "Built in place: its pieces fly straight into the model.";
+      }
       clips.push_back(std::move(clip));
     }
   }

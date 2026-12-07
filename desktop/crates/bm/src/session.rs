@@ -813,6 +813,20 @@ impl Session {
         })
     }
 
+    /// Creates a custom side build from 2+ selected pieces.
+    pub fn create_side_build(&self, pieces: &[u32], mode: crate::timeline::JoinMode) -> Changed {
+        take_change(unsafe {
+            sys::bm_session_create_side_build(self.raw, pieces.as_ptr(), pieces.len(), mode as u8)
+        })
+    }
+
+    /// Removes a side build (deletes a custom one or dissolves a planner-made one).
+    pub fn remove_side_build(&self, pieces: &[u32], from_file: bool) -> Changed {
+        take_change(unsafe {
+            sys::bm_session_remove_side_build(self.raw, pieces.as_ptr(), pieces.len(), from_file)
+        })
+    }
+
     pub fn staging_settings(&self) -> crate::settings::StagingSettings {
         crate::settings::StagingSettings::from_raw(unsafe {
             sys::bm_session_staging_settings(self.raw)

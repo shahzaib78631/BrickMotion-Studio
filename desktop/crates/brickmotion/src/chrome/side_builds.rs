@@ -19,6 +19,14 @@ pub enum JoinAction {
         from_file: bool,
         mode: JoinMode,
     },
+    Create {
+        pieces: Vec<u32>,
+        mode: JoinMode,
+    },
+    Remove {
+        pieces: Vec<u32>,
+        from_file: bool,
+    },
     Select {
         pieces: Vec<u32>,
         end: f64,
@@ -60,7 +68,10 @@ pub fn join_choices(
                 });
             });
     }
-    let default = if app.doc.session().build_settings().join_at_model {
+    let bs = app.doc.session().build_settings();
+    let default = if group.from_file && bs.order == bm::settings::BuildOrder::BottomUp {
+        "Built in place"
+    } else if bs.join_at_model {
         "At the model"
     } else {
         "At the side"
@@ -93,6 +104,26 @@ pub fn apply(app: &mut BrickMotionApp, action: JoinAction) {
             mode,
         } => {
             let change = app.doc.session().set_join(&pieces, from_file, mode);
+            app.edited(change);
+        }
+        JoinAction::Create { pieces, mode } => {
+            let change = app.doc.session().create_side_build(&pieces, mode);
+            app.edited(change);
+        }
+        JoinAction::Remove { pieces, from_file } => {
+            let change = app.doc.session().remove_side_build(&pieces, from_file);
+            if change.refused.is_none()
+                && app.side_build.target.as_ref().is_some_and(|t| {
+                    let mut a = t.pieces.clone();
+                    let mut b = pieces.clone();
+                    a.sort_unstable();
+                    b.sort_unstable();
+                    a == b && t.from_file == from_file
+                })
+            {
+                app.side_build.target = None;
+                app.side_build.way = Default::default();
+            }
             app.edited(change);
         }
         JoinAction::Select { pieces, end } => {
@@ -181,6 +212,7 @@ pub fn lane(
     dur: f64,
     packed: &PackedLane,
     scheduled: bool,
+    depth: i32,
 ) {
     let Some(lanes) = app.transport.lanes.clone() else {
         return;
@@ -194,8 +226,17 @@ pub fn lane(
     let vis0 = view.visible_start() * dur - margin;
     let vis1 = view.visible_end() * dur + margin;
     let clip_p = ui.painter_at(r);
-    let selected: std::collections::HashSet<u32> =
-        app.doc.session().selection().into_iter().collect();
+    let raw_sel = app.doc.session().selection();
+    let selected: std::collections::HashSet<u32> = raw_sel.iter().copied().collect();
+    let local_sel: Vec<u32> = if scheduled {
+        raw_sel
+            .iter()
+            .copied()
+            .filter(|&p| crate::flights::is_local(app, p))
+            .collect()
+    } else {
+        Vec::new()
+    };
 
     if packed.rows > 1 {
         let sub_sep = Stroke::new(1.0, t.ink(10));
@@ -206,6 +247,30 @@ pub fn lane(
     }
 
     let mut action: Option<JoinAction> = None;
+    if scheduled {
+        let bg = ui.interact(
+            r,
+            ui.scope_id().with(("tl-sub-bg", scheduled, depth)),
+            Sense::click(),
+        );
+        bg.context_menu(|ui| {
+            menu::prepare_width(ui, 240.0);
+            let can_create = local_sel.len() >= 2 && local_sel.len() == raw_sel.len();
+            if menu::item(
+                ui,
+                &t,
+                Some(Icon::Stage),
+                "Create Side Build from Selection",
+                None,
+                can_create,
+            ) {
+                action = Some(JoinAction::Create {
+                    pieces: local_sel.clone(),
+                    mode: JoinMode::Automatic,
+                });
+            }
+        });
+    }
     for &PackedBar { index: idx, row } in &packed.bars {
         let Some(group) = lanes.submodels.get(idx) else {
             continue;
@@ -312,11 +377,18 @@ pub fn lane(
         let pinned_left = visible.left();
         let vis_w = visible.width();
         let mut text_x = pinned_left + 6.0;
-        if scheduled && vis_w > 22.0 {
+        if vis_w > 22.0 {
             let glyph = match group.joined {
                 JoinMode::Model => Icon::Seat,
                 JoinMode::OneByOne => Icon::Step,
-                _ => Icon::Stage,
+                JoinMode::Side => Icon::Stage,
+                JoinMode::Automatic => {
+                    if group.from_file {
+                        Icon::Layers
+                    } else {
+                        Icon::Stage
+                    }
+                }
             };
             let at =
                 Rect::from_center_size(pos2(pinned_left + 11.0, rect.center().y), vec2(12.0, 12.0));
@@ -339,47 +411,58 @@ pub fn lane(
                 );
             }
         }
-        if scheduled {
-            resp.context_menu(|ui| {
-                menu::prepare_width(ui, 260.0);
-                menu::header(ui, &t, &group.name, Some(place));
-                if group.adjustable {
-                    menu::separator(ui, &t);
-                    menu::section(ui, &t, "Join its parts");
-                    if let Some(a) = join_choices(ui, &t, app, group) {
-                        action = Some(a);
-                    }
-                }
+        resp.context_menu(|ui| {
+            menu::prepare_width(ui, 260.0);
+            menu::header(ui, &t, &group.name, Some(place));
+            if group.adjustable {
                 menu::separator(ui, &t);
-                if group.adjustable
-                    && menu::item(
-                        ui,
-                        &t,
-                        Some(Icon::Sliders),
-                        "Side Build Settings…",
-                        None,
-                        true,
-                    )
-                {
-                    action = Some(JoinAction::Settings(group.clone()));
+                menu::section(ui, &t, "Join its parts");
+                if let Some(a) = join_choices(ui, &t, app, group) {
+                    action = Some(a);
                 }
-                if menu::item(ui, &t, Some(Icon::Target), "Select Parts", None, true) {
-                    action = Some(JoinAction::Select {
+            }
+            menu::separator(ui, &t);
+            let settings_label = if group.from_file {
+                "Submodel Settings…"
+            } else {
+                "Side Build Settings…"
+            };
+            if group.adjustable
+                && menu::item(ui, &t, Some(Icon::Sliders), settings_label, None, true)
+            {
+                action = Some(JoinAction::Settings(group.clone()));
+            }
+            if menu::item(ui, &t, Some(Icon::Target), "Select Parts", None, true) {
+                action = Some(JoinAction::Select {
+                    pieces: pieces(),
+                    end: group.end,
+                });
+            }
+            if group.from_file
+                && !group.path.is_empty()
+                && menu::item(ui, &t, Some(Icon::Extract), "Open Submodel", None, true)
+            {
+                action = Some(JoinAction::Open(group.path.clone()));
+            }
+            if !group.from_file {
+                menu::separator(ui, &t);
+                if menu::item_destructive(
+                    ui,
+                    &t,
+                    Some(Icon::Close),
+                    "Remove Side Build",
+                    true,
+                ) {
+                    action = Some(JoinAction::Remove {
                         pieces: pieces(),
-                        end: group.end,
+                        from_file: false,
                     });
                 }
-                if group.from_file
-                    && !group.path.is_empty()
-                    && menu::item(ui, &t, Some(Icon::Extract), "Open Submodel", None, true)
-                {
-                    action = Some(JoinAction::Open(group.path.clone()));
-                }
-            });
-        }
+            }
+        });
         if resp.double_clicked() && !group.path.is_empty() {
             action = Some(JoinAction::Open(group.path.clone()));
-        } else if resp.double_clicked() && scheduled && group.adjustable {
+        } else if resp.double_clicked() && group.adjustable {
             action = Some(JoinAction::Settings(group.clone()));
         } else if resp.clicked() {
             action = Some(JoinAction::Select {
@@ -411,6 +494,7 @@ mod tests {
             pieces: vec![1],
             reason: String::new(),
             from_file: true,
+            custom: false,
             adjustable: true,
             needed: false,
             choice: JoinMode::Automatic,

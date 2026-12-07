@@ -233,10 +233,15 @@ BuildTimeline describe(const bm::Model& model, const bm::plan::Plan& plan, const
     row.joined = flight.atModel ? JoinMode::Model : JoinMode::Side;
     if (move) {
       row.adjustable = true;
-      if (const auto* choice = bm::plan::joinChoice(style.joins, model, pieces, move->source)) row.choice = modeOf(choice->join);
+      const auto* choice = bm::plan::joinChoice(style.joins, model, pieces, move->source);
+      if (choice) {
+        row.custom = choice->custom;
+        row.choice = choice->explicitJoin ? modeOf(choice->join) : JoinMode::Automatic;
+      }
       const std::string stuck = partName(move->stuck), by = partName(move->stuckBy);
       row.needed = !stuck.empty();
       if (fromFile) row.reason = "A submodel of the file, joined before it goes in.";
+      else if (row.custom) row.reason = "Side build created by you.";
       else if (stuck.empty()) row.reason = "Joined first: its pieces only go in together.";
       else if (move->stuckWhy == bm::plan::Flag::NoDirection) row.reason = "Joined first: " + stuck + " holds on to its neighbours in more than one direction, so it cannot go in alone.";
       else if (by.empty() || move->stuckBy == move->stuck) row.reason = "Joined first: " + stuck + " has no way in alone.";
@@ -246,9 +251,9 @@ BuildTimeline describe(const bm::Model& model, const bm::plan::Plan& plan, const
     }
     out.submodels.push_back(std::move(row));
   }
-  // Groups the author has taken apart: still on the lane, so they can be joined again.
+  // Groups the author has taken apart: still on the lane, so they can be joined again (unless removed).
   for (const auto& choice : style.joins) {
-    if (standard || choice.join != bm::plan::Join::Apart || choice.pieces.size() < 2) continue;
+    if (standard || choice.join != bm::plan::Join::Apart || choice.hidden || choice.pieces.size() < 2) continue;
     BuildSubmodelRow row;
     row.start = std::numeric_limits<double>::infinity();
     for (uint32_t piece : choice.pieces) {
@@ -264,6 +269,7 @@ BuildTimeline describe(const bm::Model& model, const bm::plan::Plan& plan, const
     row.flight = -2 - static_cast<int>(out.submodels.size());  // no flight of its own
     row.pieces = choice.pieces;
     row.fromFile = choice.use;
+    row.custom = choice.custom;
     if (choice.use) row.path = model.pieces()[choice.pieces.front()].path;
     for (uint32_t piece : choice.pieces) {
       const auto& other = model.pieces()[piece].path;
@@ -900,6 +906,7 @@ struct Viewport::Impl {
         // shifted model while keeping waiting floor bands around the unmoved model footprint.
         auto planningModel = copy;
         bm::Xform seatXf;
+        bm::plan::Constraints shiftedConstraints;
         const bool fixedFloorSpot = style.hasAssemblySpot && !style.loosePiecesFollow;
         if (fixedFloorSpot) {
           const bm::Box unmovedAll = copy->bounds(*full);
@@ -909,6 +916,12 @@ struct Viewport::Impl {
             style.hasFloorLayoutOverride = true;
             style.floorLayoutOverride = {unmovedAll.min.x, unmovedAll.min.z, unmovedAll.max.x, unmovedAll.max.z};
             style.spotInverse = seatXf.inverse();
+            shiftedConstraints = authored->constraints;
+            for (auto& axis : shiftedConstraints.insertionAxis)
+              if (bm::length(axis) > 0) axis = bm::normalized(seatXf.r * axis);
+            for (auto& fl : shiftedConstraints.flight)
+              for (auto& xf : fl) xf = seatXf * xf * style.spotInverse;
+            options.authored = &shiftedConstraints;
           }
         }
         // The local repair re-runs the take-apart sequencer around one piece; other settings plan whole.
@@ -925,6 +938,17 @@ struct Viewport::Impl {
           auto& sources = *workspace->connectors;
           if (useStandard) {
             result->graph = bm::connect::buildGraph(*planningModel, sources.connectors, &sources.gears);
+            if (options.authored) {
+              for (uint32_t p = 0; p < options.authored->flight.size(); ++p) {
+                const auto& fl = options.authored->flight[p];
+                if (fl.size() < 2) continue;
+                bm::plan::Move m;
+                m.unit = {{p}};
+                m.authoredFlight = true;
+                m.path.assign(fl.rbegin(), fl.rend());
+                result->plan.moves.push_back(std::move(m));
+              }
+            }
           } else {
             result->plan = bm::plan::planModel(*planningModel, result->graph, sources.connectors, &sources.gears, *full, workspace->shapes, options);
             j->stage.store(PlanStage::CheckingFlights, std::memory_order_relaxed);
@@ -2022,7 +2046,23 @@ FlightPoseList Viewport::editedFlightRoute(uint32_t piece) {
   const auto track = std::find_if(tracks.begin(), tracks.end(), [&](const auto& row) {
     return row.object == piece && row.baked && row.members.size() == 1;
   });
-  return track == tracks.end() ? FlightPoseList{} : flightRouteFromKeys(*track, v.renderer->scene(), *v.model());
+  if (track == tracks.end()) return {};
+  const bm::Xform sceneXf = v.planned ? v.authoredTimeline.sceneTransform : bm::Xform{};
+  return flightRouteSampleFromKeys(*track, v.renderer->scene(), *v.model(), sceneXf).poses;
+}
+
+std::pair<int, int> Viewport::editedFlightSpan(uint32_t piece) {
+  auto& v = *impl_;
+  v.follow();
+  if (!v.renderer || !v.session->isLocalPiece(piece)) return {-1, -1};
+  const auto tracks = readKeyTracks(v.session->impl());
+  const auto track = std::find_if(tracks.begin(), tracks.end(), [&](const auto& row) {
+    return row.object == piece && row.baked && row.members.size() == 1;
+  });
+  if (track == tracks.end()) return {-1, -1};
+  const bm::Xform sceneXf = v.planned ? v.authoredTimeline.sceneTransform : bm::Xform{};
+  const auto sample = flightRouteSampleFromKeys(*track, v.renderer->scene(), *v.model(), sceneXf);
+  return {sample.firstFrame, sample.lastFrame};
 }
 
 FlightPath Viewport::flightPath(uint32_t piece) {
@@ -2077,7 +2117,7 @@ FlightBake* Viewport::captureFlightBake(const PieceList& selected, bool detach) 
     for (const auto piece : pieces) {
       const auto& modelPiece = v.model()->pieces()[piece];
       const auto pivot = keyPivot(v.renderer->scene(), piece, modelPiece.world);
-      bake->targets.push_back({{}, {}, pivot, v.owners[piece]});
+      bake->targets.push_back({{}, {}, pivot, v.owners[piece], {}});
     }
   }
   prepareBakeEdit(*bake, v.session->impl(), pieces);

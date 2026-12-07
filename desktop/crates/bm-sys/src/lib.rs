@@ -397,6 +397,7 @@ pub struct BmLaneSubmodel {
     pub choice: u8,
     pub joined: u8,
     pub from_file: bool,
+    pub custom: bool,
     pub adjustable: bool,
     pub needed: bool,
 }
@@ -1340,6 +1341,18 @@ unsafe extern "C" {
         from_file: bool,
         mode: u8,
     ) -> BmChange;
+    pub fn bm_session_create_side_build(
+        s: *mut BmSession,
+        pieces: *const u32,
+        n: usize,
+        mode: u8,
+    ) -> BmChange;
+    pub fn bm_session_remove_side_build(
+        s: *mut BmSession,
+        pieces: *const u32,
+        n: usize,
+        from_file: bool,
+    ) -> BmChange;
     pub fn bm_session_set_build_settings(s: *mut BmSession, settings: BmBuildSettings) -> BmChange;
     pub fn bm_session_staging_settings(s: *const BmSession) -> BmStagingSettings;
     pub fn bm_session_set_staging_settings(
@@ -1508,6 +1521,20 @@ unsafe extern "C" {
         route: *const BmFlightPose,
         n: usize,
     ) -> BmChange;
+    pub fn bm_session_use_flight_in_build_with_points(
+        s: *mut BmSession,
+        piece: u32,
+        route: *const BmFlightPose,
+        n: usize,
+        points: *const f64,
+        points_n: usize,
+    ) -> BmChange;
+    pub fn bm_session_flight_points(
+        s: *const BmSession,
+        piece: u32,
+        out: *mut f64,
+        cap: usize,
+    ) -> usize;
     pub fn bm_viewport_use_keyframes(v: *mut BmViewport, enabled: bool);
     pub fn bm_viewport_flight_path(v: *mut BmViewport, piece: u32) -> *mut BmFlightPath;
     pub fn bm_flight_path_line(
@@ -1535,6 +1562,12 @@ unsafe extern "C" {
         out: *mut BmFlightPose,
         cap: usize,
     ) -> usize;
+    pub fn bm_viewport_edited_flight_span(
+        v: *mut BmViewport,
+        piece: u32,
+        first_frame: *mut i32,
+        last_frame: *mut i32,
+    ) -> bool;
     pub fn bm_key_offset_limits(
         scene: BmKeyScene,
         earliest: i32,
@@ -2277,6 +2310,8 @@ pub const DECLARED: &[&str] = &[
     "bm_session_apply_staging",
     "bm_session_turn_waiting_part",
     "bm_session_set_join",
+    "bm_session_create_side_build",
+    "bm_session_remove_side_build",
     "bm_viewport_can_turn_waiting_part",
     "bm_viewport_waiting_turn_to_match",
     "bm_viewport_can_move_waiting_part",
@@ -2326,6 +2361,8 @@ pub const DECLARED: &[&str] = &[
     "bm_session_delete_flight_path_point",
     "bm_session_return_flight_to_planner",
     "bm_session_use_flight_in_build",
+    "bm_session_use_flight_in_build_with_points",
+    "bm_session_flight_points",
     "bm_viewport_use_keyframes",
     "bm_viewport_flight_path",
     "bm_flight_path_line",
@@ -2333,6 +2370,7 @@ pub const DECLARED: &[&str] = &[
     "bm_flight_path_free",
     "bm_viewport_drag_facing_view",
     "bm_viewport_edited_flight_route",
+    "bm_viewport_edited_flight_span",
     "bm_key_offset_limits",
     "bm_linked_key_scene",
     "bm_flight_keys_start",

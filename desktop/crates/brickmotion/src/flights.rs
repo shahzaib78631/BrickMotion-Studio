@@ -267,6 +267,9 @@ fn open_keys(app: &mut BrickMotionApp, piece: u32, start: f64) {
 
 /// Use Edited Flight in Build: the keyed flight becomes the piece's Build route, then Build replans.
 pub fn use_edited_flight(app: &mut BrickMotionApp, piece: u32) {
+    if app.flights.drag.take().is_some() {
+        app.doc.session().end_gesture();
+    }
     let Some(vp) = app.doc.viewport() else { return };
     let route = vp.edited_flight_route(piece);
     if route.is_empty() {
@@ -276,19 +279,73 @@ pub fn use_edited_flight(app: &mut BrickMotionApp, piece: u32) {
         );
         return;
     }
-    let c = app.doc.session().use_flight_in_build(piece, &route);
+    let span = vp.edited_flight_span(piece);
+    let path = vp.flight_path(piece);
+    let mut points = Vec::new();
+    if let Some((first, last)) = span
+        && last > first
+    {
+        let same_doc = app
+            .flights
+            .control_key
+            .is_some_and(|(p, (g, _))| p == piece && g == doc_key(app).0);
+        let frames: Vec<i32> = if let Some(path) = path.as_ref().filter(|p| !p.keys.is_empty()) {
+            let control = if same_doc && !app.flights.control.is_empty() {
+                app.flights.control.clone()
+            } else {
+                crate::flight_points::shape(&path.keys)
+            };
+            crate::flight_points::points(&path.keys, &control)
+                .into_iter()
+                .map(|p| p.frame)
+                .collect()
+        } else if same_doc {
+            app.flights.control.iter().copied().collect()
+        } else {
+            Vec::new()
+        };
+        let span_len = (last - first) as f64;
+        points.push(0.0);
+        for f in frames {
+            if f >= first && f <= last {
+                points.push(((f - first) as f64 / span_len).clamp(0.0, 1.0));
+            }
+        }
+        points.push(1.0);
+        points.sort_by(f64::total_cmp);
+        points.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    }
+    let c = app
+        .doc
+        .session()
+        .use_flight_in_build_with_points(piece, &route, &points);
     let ok = c.refused.is_none();
     app.edited(c);
-    if ok && let Some(vp) = app.doc.viewport() {
-        app.transport.set_clock(vp, Clock::Build);
-        app.transport.plan(vp);
+    if ok {
+        app.flights.control.clear();
+        app.flights.control_key = None;
+        app.flights.picked.clear();
+        app.flights.path = None;
+        app.flights.edit = None;
+        if let Some(vp) = app.doc.viewport() {
+            app.transport.set_clock(vp, Clock::Build);
+            app.transport.plan(vp);
+        }
     }
 }
 
 /// Return Flight to Planner: drops the baked keys so Build plans the flight again.
 pub fn return_to_planner(app: &mut BrickMotionApp, piece: u32) {
     let c = app.doc.session().return_flight_to_planner(piece);
+    let ok = c.refused.is_none();
     app.edited(c);
+    if ok {
+        app.flights.control.clear();
+        app.flights.control_key = None;
+        app.flights.picked.clear();
+        app.flights.path = None;
+        app.flights.edit = None;
+    }
 }
 
 /// A piece of the open model itself (not inside a submodel), cached per document version.
@@ -402,6 +459,11 @@ pub fn poll(app: &mut BrickMotionApp, ctx: &egui::Context) {
                 let ok = c.refused.is_none();
                 app.edited(c);
                 if ok {
+                    app.flights.control.clear();
+                    app.flights.control_key = None;
+                    app.flights.picked.clear();
+                    app.flights.path = None;
+                    app.flights.edit = None;
                     let flights = if b.result.flights == 1 {
                         "1 flight".to_owned()
                     } else {

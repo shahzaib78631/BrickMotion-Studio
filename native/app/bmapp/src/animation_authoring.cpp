@@ -175,9 +175,17 @@ AnimationAuthoring animationAuthoring(const Session& session) {
       } else if (const auto group = assembly.find("joinGroup"); group != assembly.end() && group->is_string()) {
         groupKey = group->get<std::string>();
       }
-      if (const auto join = joinOf(assembly); join && !groupKey.empty()) {
+      const bool isCustom = !item.submodel && assembly.contains("joinCustom") && assembly["joinCustom"].is_boolean() &&
+                            assembly["joinCustom"].get<bool>();
+      const bool isHidden = !item.submodel && assembly.contains("joinRemoved") && assembly["joinRemoved"].is_boolean() &&
+                            assembly["joinRemoved"].get<bool>();
+      if (const auto join = joinOf(assembly); (join || isCustom) && !groupKey.empty()) {
         auto& choice = joins[{item.submodel, groupKey}];
-        choice.join = *join, choice.use = item.submodel;
+        choice.join = join ? *join : (out.style.joinAtModel ? bm::plan::Join::Model : bm::plan::Join::Side);
+        choice.use = item.submodel;
+        choice.custom = choice.custom || isCustom;
+        choice.hidden = choice.hidden || isHidden;
+        choice.explicitJoin = join.has_value();
         choice.pieces.push_back(static_cast<uint32_t>(i));
       }
       if (const SideBuildSettings side = readSideBuild(object(assembly, "sideBuild")); side != SideBuildSettings{} && !groupKey.empty()) {
@@ -522,15 +530,27 @@ void retimeAnimation(const bm::Model& model, const bm::plan::Plan& plan, bm::pla
     if (unit.size() > 1 && !authored.groupMotion.empty()) {  // a side build's own move into the model
       std::vector<uint32_t> set(unit.begin(), unit.end());
       std::sort(set.begin(), set.end());
-      for (const auto& [pieces, own] : authored.groupMotion)
+      const MotionFields* foundOwn = nullptr;
+      size_t bestSize = SIZE_MAX;
+      for (const auto& [pieces, own] : authored.groupMotion) {
         if (pieces == set) {
-          if (own.time >= 0) motion.time = std::clamp(own.time, 0.25, 4.0);
-          if (own.landing >= 0) motion.landing = std::clamp(own.landing, 0.1, 0.7);
-          if (own.hover >= 0) motion.hover = std::clamp(own.hover, 0.0, 0.4);
-          static constexpr const char* eases[] = {"smooth", "gentle", "soft", "linear"};
-          if (own.ease >= 0 && own.ease < 4) bm::plan::parse(eases[own.ease], motion.ease);
+          foundOwn = &own;
           break;
         }
+        if (pieces.size() > set.size() && pieces.size() < bestSize &&
+            std::includes(pieces.begin(), pieces.end(), set.begin(), set.end())) {
+          foundOwn = &own;
+          bestSize = pieces.size();
+        }
+      }
+      if (foundOwn) {
+        const auto& own = *foundOwn;
+        if (own.time >= 0) motion.time = std::clamp(own.time, 0.25, 4.0);
+        if (own.landing >= 0) motion.landing = std::clamp(own.landing, 0.1, 0.7);
+        if (own.hover >= 0) motion.hover = std::clamp(own.hover, 0.0, 0.4);
+        static constexpr const char* eases[] = {"smooth", "gentle", "soft", "linear"};
+        if (own.ease >= 0 && own.ease < 4) bm::plan::parse(eases[own.ease], motion.ease);
+      }
     }
     const auto frames = flight.frames > 0 ? std::max(1, static_cast<int>(std::lround(flight.frames * motion.time))) : 0;
     int wait = std::max(0, sourceStart - previousSourceEnd);

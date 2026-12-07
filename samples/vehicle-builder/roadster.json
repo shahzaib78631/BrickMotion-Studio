@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "Flint Roadster",
+  "platform": "speed_champ",
+  "palette": {
+    "primary": 4, "trim": 0, "structure": 72,
+    "interior": 0, "glass": 40, "head_lens": 47, "tail_lens": 36
+  },
+  "design": {
+    "cabin": "open",
+    "hood": "solid",
+    "deck": "split",
+    "intake": "flat",
+    "taillights": "segments"
+  }
+}

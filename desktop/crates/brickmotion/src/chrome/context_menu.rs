@@ -19,6 +19,9 @@ pub enum Action {
     UseColour(i32),
     OpenSubmodel(Vec<String>),
     TurnWaiting(u32, f64),
+    CreateSideBuild(Vec<u32>),
+    SideBuildSettings(bm::timeline::LaneSubmodel),
+    RemoveSideBuild(Vec<u32>),
 }
 
 /// One row of a context menu.
@@ -214,6 +217,61 @@ fn piece_rows(app: &mut BrickMotionApp, piece: u32) -> Vec<Row> {
         out.push(cmd(app, "model.fit_together"));
     }
     out.push(cmd(app, "model.make_submodel"));
+    if !in_use {
+        let local_sel: Vec<u32> = sel
+            .iter()
+            .copied()
+            .filter(|&p| crate::flights::is_local(app, p))
+            .collect();
+        let can_side_build = sel.len() >= 2 && local_sel.len() == sel.len();
+        out.push(Row::plain(
+            Some(Icon::Stage),
+            "Create Side Build",
+            Action::CreateSideBuild(local_sel),
+            can_side_build,
+        ));
+    }
+    if let Some(lanes) = app.transport.lanes.clone()
+        && let Some(group) = lanes
+            .submodels
+            .iter()
+            .filter(|g| {
+                g.adjustable
+                    && g.pieces
+                        .iter()
+                        .any(|&p| app.transport.current_piece(p) == piece)
+            })
+            .min_by_key(|g| (!g.scheduled, g.pieces.len()))
+            .cloned()
+    {
+        let label = if group.from_file {
+            "Submodel Settings…"
+        } else {
+            "Side Build Settings…"
+        };
+        out.push(Row::plain(
+            Some(Icon::Sliders),
+            label,
+            Action::SideBuildSettings(group.clone()),
+            true,
+        ));
+        if !group.from_file {
+            let group_pieces: Vec<u32> = group
+                .pieces
+                .iter()
+                .map(|&p| app.transport.current_piece(p))
+                .collect();
+            out.push(Row::Item {
+                icon: Some(Icon::Close),
+                label: "Remove Side Build".into(),
+                keys: None,
+                action: Action::RemoveSideBuild(group_pieces),
+                enabled: true,
+                danger: true,
+                checked: None,
+            });
+        }
+    }
     if in_use {
         out.push(cmd(app, "model.extract"));
         out.push(cmd(app, "model.make_unique"));
@@ -385,6 +443,27 @@ pub fn apply(app: &mut BrickMotionApp, action: Action) {
         Action::TurnWaiting(piece, deg) => {
             let c = s.turn_waiting_part(piece, deg);
             app.edited(c);
+        }
+        Action::CreateSideBuild(pieces) => {
+            super::side_builds::apply(
+                app,
+                super::side_builds::JoinAction::Create {
+                    pieces,
+                    mode: bm::timeline::JoinMode::Automatic,
+                },
+            );
+        }
+        Action::SideBuildSettings(group) => {
+            super::side_builds::apply(app, super::side_builds::JoinAction::Settings(group));
+        }
+        Action::RemoveSideBuild(pieces) => {
+            super::side_builds::apply(
+                app,
+                super::side_builds::JoinAction::Remove {
+                    pieces,
+                    from_file: false,
+                },
+            );
         }
     }
 }

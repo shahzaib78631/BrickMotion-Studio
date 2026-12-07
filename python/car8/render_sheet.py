@@ -22,6 +22,39 @@ VIEWS = [
     ("Top 3/4",   "300,-480,-340", "0,-16,0"),
 ]
 
+COMPARISON_VIEWS = [
+    ("Front three-quarter", "420,-210,-460", "0,-26,0"),
+    ("Side", "680,-26,0", "0,-26,0"),
+    ("Front", "0,-26,-570", "0,-26,0"),
+    ("Top", "1,-700,0", "0,-26,0"),
+]
+
+
+def render_matched_sheet(models, out_path, cell_w=560, cell_h=360):
+    """Render multiple builds under an identical camera and lighting rig."""
+    env = dict(os.environ, BM_LDRAW_DIR=os.environ.get("BM_LDRAW_DIR", os.path.join(ROOT, "public", "ldraw")))
+    heading, label_height = 34, 28
+    sheet = Image.new("RGB", (len(COMPARISON_VIEWS) * cell_w, heading + (cell_h + label_height) * len(models)),
+                      (246, 247, 248))
+    draw = ImageDraw.Draw(sheet)
+    with tempfile.TemporaryDirectory(prefix="car8_matched_") as tmp:
+        for column, (view, _, _) in enumerate(COMPARISON_VIEWS):
+            draw.text((column * cell_w + 14, 9), view, fill=(31, 42, 56), font_size=16)
+        for row, (label, model) in enumerate(models):
+            offset = heading + row * (cell_h + label_height)
+            draw.text((14, offset + 4), label, fill=(31, 42, 56), font_size=16)
+            for column, (_, eye, target) in enumerate(COMPARISON_VIEWS):
+                target_png = os.path.join(tmp, f"{row}-{column}.png")
+                run = subprocess.run([SHOT, str(model), "--out", target_png, "--size", f"{cell_w}x{cell_h}",
+                                      "--eye", eye, "--target", target, "--detail", "0", "--lights-fixed"],
+                                     capture_output=True, text=True, env=env, timeout=120)
+                if run.returncode:
+                    raise ValueError(run.stderr.strip() or f"bmshot exited with status {run.returncode}")
+                with Image.open(target_png) as shot:
+                    sheet.paste(shot.convert("RGB"), (column * cell_w, offset + label_height))
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    sheet.save(out_path)
+
 
 def render_sheet(model, out_path, title="", cell_w=640, cell_h=420, dist_scale=1.0):
     env = dict(os.environ, BM_LDRAW_DIR=os.environ.get("BM_LDRAW_DIR", os.path.join(ROOT, "public", "ldraw")))
@@ -66,5 +99,14 @@ if __name__ == "__main__":
     ap.add_argument("--width", type=int, default=640)
     ap.add_argument("--height", type=int, default=420)
     ap.add_argument("--scale", type=float, default=1.0)
+    ap.add_argument("--against", help="render this model first in a matched comparison")
+    ap.add_argument("--blind", action="store_true", help="label the comparison Design A and Design B")
     a = ap.parse_args()
-    render_sheet(a.model, a.out, a.title, a.width, a.height, a.scale)
+    if a.against:
+        labels = ("Design A", "Design B") if a.blind else ("Baseline", a.title or "Selected design")
+        try:
+            render_matched_sheet(list(zip(labels, (a.against, a.model))), a.out, a.width, a.height)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            ap.exit(1, f"car8 shots: {error}\n")
+    else:
+        render_sheet(a.model, a.out, a.title, a.width, a.height, a.scale)

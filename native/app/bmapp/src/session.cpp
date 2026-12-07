@@ -655,6 +655,10 @@ Changed Session::setRenderLook(const RenderLook& look) { BM_EDIT(setRenderLookCo
 ScenePresets Session::scenes() { return scenePresets(); }
 BuildSettings Session::buildSettings() const { return buildSettingsOf(*impl_); }
 Changed Session::setJoin(const PieceList& pieces, bool fromFile, JoinMode mode) { BM_EDIT(setJoinCommand(*impl_, pieces, fromFile, mode)); }
+Changed Session::createSideBuild(const PieceList& pieces, JoinMode mode) { BM_EDIT(createSideBuildCommand(*impl_, pieces, mode)); }
+Changed Session::removeSideBuild(const PieceList& pieces, bool fromFile) { BM_EDIT(removeSideBuildCommand(*impl_, pieces, fromFile)); }
+uint64_t Session::submodelItemOf(const PieceList& pieces) const { return submodelItemOfImpl(*impl_, pieces); }
+JoinMode Session::joinChoiceOf(const PieceList& pieces, bool fromFile) const { return joinChoiceOfImpl(*impl_, pieces, fromFile); }
 SideBuildSettings Session::sideBuild(const PieceList& pieces, bool fromFile) const { return sideBuildOf(*impl_, pieces, fromFile); }
 Changed Session::setSideBuild(const PieceList& pieces, bool fromFile, const SideBuildSettings& settings) {
   BM_EDIT(setSideBuildCommand(*impl_, pieces, fromFile, settings));
@@ -746,6 +750,10 @@ Changed Session::returnFlightToPlanner(uint32_t piece) {
 Changed Session::useFlightInBuild(uint32_t piece, const FlightPoseList& route) {
   BM_EDIT(updateFlightCommand(*impl_, piece, &route));
 }
+Changed Session::useFlightInBuild(uint32_t piece, const FlightPoseList& route, const std::vector<double>& controlPoints) {
+  BM_EDIT(updateFlightCommand(*impl_, piece, &route, &controlPoints));
+}
+std::vector<double> Session::flightPoints(uint32_t piece) const { return flightPointsOf(*impl_, piece); }
 Changed Session::moveToStep(const std::vector<uint32_t>& pieces, size_t step) { BM_EDIT(moveToStepCommand(*impl_, focusedDef(*impl_), pieces, step)); }
 Changed Session::moveToNewStep(const PieceList& pieces, size_t index) { BM_EDIT(moveToStepCommand(*impl_, focusedDef(*impl_), pieces, index, true)); }
 Changed Session::moveArrival(const PieceList& pieces, size_t step, size_t destination, bool force) {

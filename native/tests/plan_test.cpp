@@ -1717,3 +1717,148 @@ TEST_CASE("submodel buildSpot places authored submodel staging on the chosen flo
   REQUIRE_THAT(fwd.x, WithinAbs(1.0, 1e-6));
   REQUIRE_THAT(fwd.z, WithinAbs(0.0, 1e-6));
 }
+
+TEST_CASE("bottom-up order honors explicit file submodel and custom side build joins", "[plan][sequence][timeline]") {
+  Scene s;
+  const uint32_t base = s.add(0, 0, 0);
+  const uint32_t sa = s.addIn(0, -24, 0), sb = s.addIn(0, -48, 0);
+  const uint32_t ca = s.add(20, 0, 0), cb = s.add(20, -24, 0);
+  s.stud(base, sa);
+  s.stud(sa, sb);
+  s.stud(ca, cb);
+
+  // Default Bottom-Up: file submodels are built in place (no scheduled side build unit).
+  Options opt;
+  opt.order = Order::Forward;
+  const Plan plain = s.plan(opt);
+  REQUIRE(plain.complete);
+  for (const Move& m : plain.moves) {
+    CHECK(m.sub < 0);
+    CHECK(m.unit.pieces.size() == 1);
+  }
+
+  // Requesting Join::Side on the file submodel and creating a custom Join::Model side build.
+  Constraints auth;
+  JoinChoice subChoice;
+  subChoice.pieces = {sa, sb};
+  subChoice.join = Join::Side;
+  subChoice.use = true;
+  subChoice.custom = false;
+  subChoice.explicitJoin = true;
+  auth.joins.push_back(subChoice);
+
+  JoinChoice customChoice;
+  customChoice.pieces = {ca, cb};
+  customChoice.join = Join::Model;
+  customChoice.use = false;
+  customChoice.custom = true;
+  customChoice.explicitJoin = true;
+  auth.joins.push_back(customChoice);
+
+  opt.authored = &auth;
+  const Plan planned = s.plan(opt);
+  REQUIRE(planned.complete);
+
+  bool foundSub = false, foundCustom = false;
+  for (const Move& m : planned.moves) {
+    std::vector<uint32_t> ps = m.unit.pieces;
+    std::sort(ps.begin(), ps.end());
+    if (ps == std::vector<uint32_t>{sa, sb}) {
+      foundSub = true;
+      CHECK(m.sub >= 0);
+      CHECK(m.source == UnitSource::Authored);
+    }
+    if (ps == std::vector<uint32_t>{ca, cb}) {
+      foundCustom = true;
+      CHECK(m.sub >= 0);
+    }
+  }
+  REQUIRE(foundSub);
+  REQUIRE(foundCustom);
+
+  Style style;
+  style.joins = auth.joins;
+  const Timeline t = buildTimeline(*s.model, s.parts, planned, style);
+  bool subAtSide = false, customAtModel = false;
+  for (const Flight& f : t.flights) {
+    std::vector<uint32_t> ps = f.pieces;
+    std::sort(ps.begin(), ps.end());
+    if (ps == std::vector<uint32_t>{sa, sb}) subAtSide = !f.atModel;
+    if (ps == std::vector<uint32_t>{ca, cb}) customAtModel = f.atModel;
+  }
+  CHECK(subAtSide);
+  CHECK(customAtModel);
+
+  const PlayCheck play = certifyPlay(*s.model, s.graph, s.parts, s.shapes, planned, t);
+  CHECK(play.crossings == 0);
+  CHECK(play.underFloor == 0);
+}
+
+TEST_CASE("inFront extends past a short exit path so roof groups can join at the model", "[plan][timeline]") {
+  Scene s;
+  // Base brick + a 2-brick group right on top: its take-apart path exits the bounding box in ~24 LDU,
+  // which is shorter than the minimum front standoff (44 LDU).
+  const uint32_t base = s.add(0, 0, 0);
+  const uint32_t topA = s.add(0, -24, 0), topB = s.add(0, -48, 0);
+  s.stud(base, topA);
+  s.stud(topA, topB);
+
+  Constraints auth;
+  JoinChoice c;
+  c.pieces = {topA, topB};
+  c.join = Join::Model;
+  c.use = false;
+  c.custom = true;
+  c.explicitJoin = true;
+  auth.joins.push_back(c);
+
+  Options opt;
+  opt.authored = &auth;
+  const Plan p = s.plan(opt);
+  REQUIRE(p.complete);
+
+  Style style;
+  style.joins = auth.joins;
+  const Timeline t = buildTimeline(*s.model, s.parts, p, style);
+  const Flight* group = nullptr;
+  for (const Flight& f : t.flights) {
+    if (f.pieces.size() == 2) group = &f;
+  }
+  REQUIRE(group != nullptr);
+  CHECK(group->atModel);
+  CHECK(group->staging.t.y < -30.0);
+
+  const PlayCheck play = certifyPlay(*s.model, s.graph, s.parts, s.shapes, p, t);
+  CHECK(play.crossings == 0);
+  CHECK(play.underFloor == 0);
+}
+
+TEST_CASE("authored flight applies inside sub-plans", "[plan][sequence]") {
+  Scene s;
+  const uint32_t base = s.add(0, 0, 0);
+  const uint32_t sa = s.addIn(0, -24, 0), sb = s.addIn(0, -48, 0);
+  s.stud(base, sa);
+  s.stud(sa, sb);
+
+  Constraints auth;
+  auth.flight.resize(3);
+  auth.flight[sb] = {
+      Xform{Mat3::identity(), Vec3{0, -140, 80}},
+      Xform{Mat3::identity(), Vec3{0, -80, 40}},
+      Xform{Mat3::identity(), Vec3{0, 0, 0}},
+  };
+  Options opt;
+  opt.authored = &auth;
+  const Plan p = s.plan(opt);
+  REQUIRE(p.complete);
+
+  bool foundAuthoredInSub = false;
+  for (const Plan& sub : p.subs) {
+    for (const Move& m : sub.moves) {
+      if (m.unit.pieces.size() == 1 && m.unit.pieces[0] == sb) {
+        foundAuthoredInSub = m.authoredFlight && m.path.size() == 3;
+      }
+    }
+  }
+  CHECK(foundAuthoredInSub);
+}

@@ -100,6 +100,7 @@ struct BuildSubmodelRow {
   std::string name;
   std::string reason;       ///< why its pieces are joined before they go in, and what came of the choice
   bool fromFile = false;    ///< a submodel of the file; otherwise the planner joined its pieces
+  bool custom = false;      ///< user-created side build
   bool adjustable = false;  ///< where it is joined can be chosen
   bool needed = false;      ///< one of its pieces has no way in alone
   JoinMode choice = JoinMode::Automatic;
@@ -225,6 +226,8 @@ class Viewport {
   KeyList bakeFlightInScene(uint32_t piece, const KeyScene& scene);
   FlightBake* captureFlightBake(const PieceList& pieces, bool detach) SWIFT_RETURNS_RETAINED;
   FlightPoseList editedFlightRoute(uint32_t piece);
+  /// Active `[first, last]` frame span used by `editedFlightRoute`, or `{-1, -1}` when unavailable.
+  std::pair<int, int> editedFlightSpan(uint32_t piece);
   /// The path a piece's flight, open as keys on the Keyframes timeline, flies (empty otherwise).
   FlightPath flightPath(uint32_t piece);
   /// How far a point at `through` (LDU) moves when dragged from (x0, y0) to (x1, y1) (points, top

@@ -41,7 +41,7 @@ struct LaneSubmodel {
   StringList path;
   PieceList pieces;
   std::string name, reason;
-  bool fromFile = true, adjustable = false, needed = false;
+  bool fromFile = true, custom = false, adjustable = false, needed = false;
   JoinMode choice = JoinMode::Automatic;
   JoinMode joined = JoinMode::Automatic;  ///< Automatic: not joined anywhere first (its pieces fly into the model)
 };

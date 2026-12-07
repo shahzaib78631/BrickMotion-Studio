@@ -1,0 +1,2 @@
+# End the dashboard inboard of the brackets so it can be inserted vertically.
+dashBase = mate base @-30 0 -50 3710 -30 8 0 r0 interior

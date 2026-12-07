@@ -11,7 +11,9 @@ cowlPad  = mate platform @-30 0 -70 3710 -30 8 0 r0 structure
 cowlBase = mate cowlPad -30 0 0 3010 -30 24 0 r0 structure
 
 # 2. Dashboard on base front bulkhead (z = -50, y = -8) + LHD/RHD steering wheel on recessed floor
+# front-quarter begin dashboard
 dashBase = mate base @-50 0 -50 3666 -50 8 0 r0 interior
+# front-quarter end dashboard
 dashVent = mate dashBase @-10 -8 -50 2412b -10 8 0 r0 trim
 asymmetric {
   if lhd {
@@ -62,13 +64,13 @@ if stripe {
 
 # 6. Master-Builder 3D Sculpted GT Side Doors: Solid Recessed Fender Extractor Cove + Curved 11477 Door Sweep!
 mirror {
-  # 2x2 solid recessed front fender cove (z = -50..-30, x = 64..72) + 2x3 rear door carrier (z = +10..+50, x = 64..72)!
+  # front-quarter begin intake
   coveBack    = mate base 64 10 -50 3022 -10 8 -10 [ 0 -1 0 0 0 -1 1 0 0 ] trim
   sillCarrier = mate base 64 10 10  3021 -20 8 -10 [ 0 -1 0 0 0 -1 1 0 0 ] primary
-  # Continuous lower carbon aero rocker skirt (z = -50..+50, x = 72..80)
   sideSkirt   = mate coveBack @72 10 -50 6636 -50 8 0 [ 0 -1 0 0 0 -1 1 0 0 ] trim
-  # Recessed louvered front fender extractor grille + curved 11477 GT side-cove ramp sweeping smoothly OUTWARD!
   coveGrill   = mate coveBack    @72 -10 -50 2412b -10 8 0 [ 0 -1 0 0 0 -1 1 0 0 ] trim
+  # front-quarter end intake
+  # Curved 11477 ramp sweeps outward from the extractor into the door.
   coveSweep   = mate sillCarrier @72 -10 10  11477 0 -8 10 [ 0 -1 0 1 0 0 0 0 1 ] primary
   # Flush rear GT quarter-door blade (z = +30..+50, x = 72..80)
   doorRear    = mate sillCarrier @72 -10 30 3069b -10 8 0 [ 0 -1 0 0 0 -1 1 0 0 ] primary
@@ -79,6 +81,8 @@ mirror {
   wingMirror  = mate mirrorStalk 0 -2 -14 98138 0 4 0 [ 0 -1 0 1 0 0 0 0 1 ] primary
   doorShld1M  = mate beltline @70 -40 -30 3623 20 0 0 r1 primary
   doorShld1R  = mate beltline @70 -40 30  3023 10 0 0 r1 primary
+  # front-quarter begin beltline
   doorShld2F  = mate mirrorStalk @70 -32 -50 3023 10 0 0 r1 trim
   doorShld2R  = mate doorShld1M  @70 -32 -10 3710 30 0 0 r1 primary
+  # front-quarter end beltline
 }

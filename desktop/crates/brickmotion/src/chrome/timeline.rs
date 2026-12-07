@@ -978,6 +978,18 @@ fn timeline_body(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect
                             format!("{kind} ({})", depth + 1)
                         };
                         let lane_h = super::side_builds::lane_height(packed.rows);
+                        let (can_create_sb, local_sel) = if scheduled && depth == 0 {
+                            let raw = app.doc.session().selection();
+                            let local: Vec<u32> = raw
+                                .iter()
+                                .copied()
+                                .filter(|&p| crate::flights::is_local(app, p))
+                                .collect();
+                            (local.len() >= 2 && local.len() == raw.len(), local)
+                        } else {
+                            (false, Vec::new())
+                        };
+                        let mut create_sb = false;
                         split_row(
                             ui,
                             heads.width(),
@@ -986,9 +998,38 @@ fn timeline_body(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect
                             row_sep,
                             |ui, hr| {
                                 sub_head(ui, &t, hr, sub_bg, &head_label);
+                                let mut right_x = hr.right() - 6.0;
+                                if scheduled && depth == 0 {
+                                    let btn_r = Rect::from_center_size(
+                                        pos2(right_x - 9.0, hr.center().y),
+                                        vec2(18.0, 18.0),
+                                    );
+                                    let tip = if can_create_sb {
+                                        "Create Side Build from selected parts"
+                                    } else {
+                                        "Select 2 or more parts to create a side build"
+                                    };
+                                    ui.scope_builder(UiBuilder::new().max_rect(btn_r), |ui| {
+                                        if icon_button_tip(
+                                            ui,
+                                            &t,
+                                            Icon::Plus,
+                                            "Create Side Build",
+                                            tip,
+                                            can_create_sb,
+                                            false,
+                                            18.0,
+                                        )
+                                        .clicked()
+                                        {
+                                            create_sb = true;
+                                        }
+                                    });
+                                    right_x = btn_r.left() - 4.0;
+                                }
                                 if packed.rows > 1 {
                                     ui.painter().text(
-                                        pos2(hr.right() - 10.0, hr.center().y),
+                                        pos2(right_x - 4.0, hr.center().y),
                                         Align2::RIGHT_CENTER,
                                         format!("{} rows", packed.rows),
                                         FontId::proportional(10.5),
@@ -998,9 +1039,18 @@ fn timeline_body(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect
                             },
                             |ui, lr| {
                                 ui.painter().rect_filled(lr, 0.0, sub_bg);
-                                super::side_builds::lane(ui, app, lr, dur, packed, scheduled);
+                                super::side_builds::lane(ui, app, lr, dur, packed, scheduled, depth);
                             },
                         );
+                        if create_sb {
+                            super::side_builds::apply(
+                                app,
+                                super::side_builds::JoinAction::Create {
+                                    pieces: local_sel,
+                                    mode: bm::timeline::JoinMode::Automatic,
+                                },
+                            );
+                        }
                     }
 
                     // 2e. Parts lane

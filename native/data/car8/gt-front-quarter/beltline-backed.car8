@@ -1,0 +1,5 @@
+# The bracket faces point into the cabin and back the seam under the door caps.
+doorShld2F  = mate mirrorStalk @70 -32 -50 99781 10 0 0 r1 trim
+doorShld2M  = mate doorShld1M  @70 -32 -10 99781 10 0 0 r1 trim
+doorShld2R  = mate doorShld1R  @70 -32 30  36841 0 0 0 r1 trim
+doorShldCap = mate doorShld1R  @70 -32 50  3024 0 0 0 r1 primary

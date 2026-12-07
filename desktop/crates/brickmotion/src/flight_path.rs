@@ -45,7 +45,6 @@ fn piece(app: &BrickMotionApp) -> Option<u32> {
 fn refresh(app: &mut BrickMotionApp) -> Option<(u32, FlightPath)> {
     let Some(piece) = piece(app) else {
         app.flights.picked.clear();
-        app.flights.control_key = None;
         return None;
     };
     let version = app.doc.session().version();
@@ -65,22 +64,54 @@ fn refresh(app: &mut BrickMotionApp) -> Option<(u32, FlightPath)> {
         return None;
     };
     let now = (piece, doc_key(app));
-    let f = &mut app.flights;
-    if f.control_key != Some(now) {
-        let same = f
+    if app.flights.control_key != Some(now) {
+        let same = app
+            .flights
             .control_key
             .is_some_and(|(p, (g, _))| p == piece && g == now.1.0);
+        let saved = if !same {
+            app.doc.session().flight_points(piece)
+        } else {
+            Vec::new()
+        };
+        let f = &mut app.flights;
         if !same {
             f.control.clear();
             f.picked.clear();
+            let mut restored = false;
+            if saved.len() >= 2 {
+                let ends = fp::points(&path.keys, &BTreeSet::new());
+                if let (Some(first), Some(last)) = (ends.first(), ends.last())
+                    && last.frame > first.frame
+                {
+                    let span = (last.frame - first.frame) as f64;
+                    for u in saved {
+                        let target = first.frame + (span * u.clamp(0.0, 1.0)).round() as i32;
+                        if let Some(best) = path
+                            .keys
+                            .iter()
+                            .filter(|k| k.frame >= first.frame && k.frame <= last.frame)
+                            .min_by_key(|k| (k.frame - target).abs())
+                        {
+                            f.control.insert(best.frame);
+                        }
+                    }
+                    restored = f.control.len() >= 2;
+                }
+            }
+            if !restored {
+                f.control.extend(fp::shape(&path.keys));
+            }
+        } else {
+            // An edit from elsewhere (undo, the dope sheet, a new bake): what still stands stays, and
+            // any bend it brought gets its point.
+            let have: BTreeSet<i32> = path.keys.iter().map(|k| k.frame).collect();
+            f.control.retain(|x| have.contains(x));
+            f.control.extend(fp::shape(&path.keys));
         }
-        // An edit from elsewhere (undo, the dope sheet, a new bake): what still stands stays, and
-        // any bend it brought gets its point.
-        let have: BTreeSet<i32> = path.keys.iter().map(|k| k.frame).collect();
-        f.control.retain(|x| have.contains(x));
-        f.control.extend(fp::shape(&path.keys));
         f.control_key = Some(now);
     }
+    let f = &mut app.flights;
     let names: BTreeSet<i32> = fp::points(&path.keys, &f.control)
         .iter()
         .map(|p| p.frame)
@@ -190,7 +221,11 @@ impl PathEdit {
                 self.studs[*i].z - d.z / 20.0,
             ];
             for (a, channel) in LOCATION.into_iter().enumerate() {
-                let value = (v[a] * 1e5).round() / 1e5;
+                let value = if d == bm::Vec3::ZERO {
+                    v[a]
+                } else {
+                    (v[a] * 1e5).round() / 1e5
+                };
                 out.push(Keyframe {
                     channel,
                     frame: self.keys[*i].frame,

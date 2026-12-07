@@ -452,6 +452,39 @@ impl Session {
             sys::bm_session_use_flight_in_build(self.raw, piece, raw.as_ptr(), raw.len())
         })
     }
+
+    pub fn use_flight_in_build_with_points(
+        &self,
+        piece: u32,
+        route: &[FlightPose],
+        points: &[f64],
+    ) -> Changed {
+        let raw: Vec<sys::BmFlightPose> = route.iter().map(|p| p.to_raw()).collect();
+        let pts_ptr = if points.is_empty() {
+            std::ptr::null()
+        } else {
+            points.as_ptr()
+        };
+        take_change(unsafe {
+            sys::bm_session_use_flight_in_build_with_points(
+                self.raw,
+                piece,
+                raw.as_ptr(),
+                raw.len(),
+                pts_ptr,
+                points.len(),
+            )
+        })
+    }
+
+    pub fn flight_points(&self, piece: u32) -> Vec<f64> {
+        let n = unsafe { sys::bm_session_flight_points(self.raw, piece, std::ptr::null_mut(), 0) };
+        let mut out = vec![0.0; n];
+        let got =
+            unsafe { sys::bm_session_flight_points(self.raw, piece, out.as_mut_ptr(), out.len()) };
+        out.truncate(got.min(n));
+        out
+    }
 }
 
 fn copy_points(
@@ -507,6 +540,14 @@ impl Viewport {
         };
         raw.truncate(got.min(n));
         raw.into_iter().map(FlightPose::from_raw).collect()
+    }
+
+    pub fn edited_flight_span(&mut self, piece: u32) -> Option<(i32, i32)> {
+        let (mut first, mut last) = (-1, -1);
+        let ok = unsafe {
+            sys::bm_viewport_edited_flight_span(self.raw, piece, &mut first, &mut last)
+        };
+        (ok && last > first).then_some((first, last))
     }
 }
 

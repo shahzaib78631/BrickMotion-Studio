@@ -300,20 +300,54 @@ KeyList bakeFlightKeys(size_t leaf, bm::Vec3 pivot, const KeyScene& scene,
     fi = flight.parent;
   }
   if (sample.size() > 5000) return {};
-  KeyList out;
-  std::array<double, 3> previous{};
+  struct RawSample {
+    int frame = 0;
+    bm::Vec3 slide;
+    std::array<double, 3> euler{};
+    bool pole = false;
+    double poleSign = 0;
+    double poleBaseX = 0;
+    bool shown = false;
+  };
+  std::vector<RawSample> raw;
+  raw.reserve(sample.size());
+  constexpr double deg = 180 / std::numbers::pi;
   for (int at : sample) {
     const double build = std::max(0.0, (at - scene.buildStart) / rate);
     const auto move = bm::plan::motionAt(timeline, leaf, build);
     const auto slide = (move.apply(pivot) - pivot) * 0.05;
     const double* m = move.r.m;
-    constexpr double deg = 180 / std::numbers::pi;
     const double y = -std::asin(std::clamp(m[2], -1.0, 1.0)) * deg;
     const bool pole = std::abs(m[2]) >= 0.9999999;
+    const double baseX = std::atan2(m[7], m[4]) * deg;
     std::array<double, 3> euler{
-      (pole ? std::atan2(m[7], m[4]) : std::atan2(-m[5], m[8])) * deg,
-      y, pole ? 0 : -std::atan2(-m[1], m[0]) * deg};
-    if (!out.empty()) {
+      (pole ? baseX : std::atan2(-m[5], m[8]) * deg),
+      y, pole ? 0.0 : -std::atan2(-m[1], m[0]) * deg};
+    const bool shown = at >= scene.buildStart && bm::plan::shownAt(timeline.flights[leaf], build);
+    raw.push_back({at, slide, euler, pole, m[2] >= 0 ? 1.0 : -1.0, baseX, shown});
+  }
+  // At gimbal lock (|sin y| == 1), rx and rz are coupled (rx - sign*rz = baseX). Seed pole frames
+  // with the adjacent non-pole frame's rz so leaving or entering gimbal lock never jumps 90 deg.
+  double seedZ = 0;
+  for (const auto& r : raw) {
+    if (!r.pole) {
+      seedZ = r.euler[2];
+      break;
+    }
+  }
+  KeyList out;
+  out.reserve(raw.size() * 10);
+  std::array<double, 3> previous{};
+  bool hasPrevious = false;
+  for (size_t idx = 0; idx < raw.size(); ++idx) {
+    auto euler = raw[idx].euler;
+    if (raw[idx].pole) {
+      double z = hasPrevious ? previous[2] : seedZ;
+      if (hasPrevious && idx + 1 < raw.size() && !raw[idx + 1].pole) z = raw[idx + 1].euler[2];
+      euler[2] = z;
+      euler[0] = raw[idx].poleBaseX + raw[idx].poleSign * z;
+    }
+    if (hasPrevious) {
       auto other = std::array{euler[0] + 180, 180 - euler[1], euler[2] + 180};
       const auto distance = [&](auto& angles) {
         double sum = 0;
@@ -328,10 +362,11 @@ KeyList bakeFlightKeys(size_t leaf, bm::Vec3 pivot, const KeyScene& scene,
       if (distance(other) < primary) euler = other;
     }
     previous = euler;
-    const bool shown = at >= scene.buildStart && bm::plan::shownAt(timeline.flights[leaf], build);
-    const std::array values{slide.x, -slide.y, -slide.z, euler[0], euler[1], euler[2], 1.0, 1.0, 1.0, shown ? 1.0 : 0.0};
+    hasPrevious = true;
+    const auto& slide = raw[idx].slide;
+    const std::array values{slide.x, -slide.y, -slide.z, euler[0], euler[1], euler[2], 1.0, 1.0, 1.0, raw[idx].shown ? 1.0 : 0.0};
     for (size_t i = 0; i < values.size(); ++i)
-      out.push_back({static_cast<KeyChannel>(i), at, values[i], i == 9 ? KeyInterpolation::Hold : KeyInterpolation::Linear});
+      out.push_back({static_cast<KeyChannel>(i), raw[idx].frame, values[i], i == 9 ? KeyInterpolation::Hold : KeyInterpolation::Linear});
   }
   return out;
 }
@@ -363,50 +398,100 @@ FlightPath flightPathFromKeys(const KeyTrack& track, const bmr::Scene& geometry,
   return path;
 }
 
-FlightPoseList flightRouteFromKeys(const KeyTrack& track, const bmr::Scene& geometry, const bm::Model& model) {
-  if (!track.baked || track.members.size() != 1 || track.object >= model.pieces().size()) return {};
+FlightRouteSample flightRouteSampleFromKeys(const KeyTrack& track, const bmr::Scene& geometry, const bm::Model& model,
+                                            const bm::Xform& sceneTransform) {
+  FlightRouteSample result;
+  if (!track.baked || track.members.size() != 1 || track.object >= model.pieces().size()) return result;
   const uint32_t piece = track.object;
-  std::set<int> frames;
+  std::set<int> frames, transformFrames, locationFrames;
   for (const auto& key : track.keys) {
-    if (key.channel < KeyChannel::ScaleX && sampleKeys(track, KeyChannel::Visibility, key.frame) >= 0.5)
+    if (key.channel < KeyChannel::ScaleX && sampleKeys(track, KeyChannel::Visibility, key.frame) >= 0.5) {
       frames.insert(key.frame);
-    else if (key.channel == KeyChannel::Visibility && key.value >= 0.5)
+      transformFrames.insert(key.frame);
+      if (key.channel <= KeyChannel::PositionZ) locationFrames.insert(key.frame);
+    } else if (key.channel == KeyChannel::Visibility && key.value >= 0.5) {
       frames.insert(key.frame);
+    }
   }
-  if (frames.size() < 2) return {};
+  if (frames.size() < 2) return result;
   const auto& seat = model.pieces()[piece].world;
   const auto back = seat.inverse();
+  const auto unscene = sceneTransform.inverse();
   const auto box = partBox(geometry, piece).transformed(seat);
   const bm::Vec3 pivot = box.empty() ? seat.t : (box.min + box.max) * 0.5;
-  const auto localAt = [&](double frame) { return back * offset(track, frame, pivot) * seat; };
-  const auto samePose = [](const bm::Xform& a, const bm::Xform& b) {
-    if (bm::length(a.t - b.t) > 1e-5) return false;
-    for (int i = 0; i < 9; ++i)
-      if (std::abs(a.r.m[i] - b.r.m[i]) > 1e-6) return false;
+  const auto localAt = [&](double frame) { return back * unscene * offset(track, frame, pivot) * seat; };
+  const auto worldPivotAt = [&](double frame) { return (unscene * offset(track, frame, pivot)).apply(pivot); };
+  const auto pivotDelta = [&](double a, double b) {
+    return bm::length(worldPivotAt(a) - worldPivotAt(b));
+  };
+  const auto rotDelta = [&](const bm::Xform& a, const bm::Xform& b) {
+    double maxDiff = 0;
+    for (int i = 0; i < 9; ++i) maxDiff = std::max(maxDiff, std::abs(a.r.m[i] - b.r.m[i]));
+    return maxDiff;
+  };
+  // Use tolerances above path-editor key rounding (0.0002 LDU for flight_path.rs, 0.02 LDU for
+  // setFlightPathPoint) so motionless floor holds and post-landing holds are always trimmed cleanly.
+  const auto stationarySpan = [&](int a, int b, double posTol, double rotTol) {
+    const bm::Vec3 refPos = worldPivotAt(static_cast<double>(a));
+    const bm::Xform refRot = localAt(static_cast<double>(a));
+    for (const double frac : {0.25, 0.5, 0.75, 1.0}) {
+      const double f = std::lerp(static_cast<double>(a), static_cast<double>(b), frac);
+      if (bm::length(worldPivotAt(f) - refPos) > posTol || rotDelta(refRot, localAt(f)) > rotTol)
+        return false;
+    }
     return true;
   };
-  const auto stationarySpan = [&](int a, int b) {
-    const bm::Xform ref = localAt(static_cast<double>(a));
+  const auto posStationary = [&](int a, int b, double posTol) {
     for (const double frac : {0.25, 0.5, 0.75, 1.0})
-      if (!samePose(ref, localAt(std::lerp(static_cast<double>(a), static_cast<double>(b), frac)))) return false;
+      if (pivotDelta(static_cast<double>(a), std::lerp(static_cast<double>(a), static_cast<double>(b), frac)) > posTol)
+        return false;
     return true;
   };
   // Trim motionless floor-waiting and post-landing holds (e.g. appear..start and end..scene.last)
   // so sampling focuses on the active flight instead of stepping over it or padding seated poses.
   const std::vector<int> keyFrames(frames.begin(), frames.end());
   size_t lo = 0, hi = keyFrames.size() - 1;
-  while (lo + 1 < hi && stationarySpan(keyFrames[lo], keyFrames[lo + 1])) ++lo;
-  while (hi > lo + 1 && stationarySpan(keyFrames[hi - 1], keyFrames[hi])) --hi;
+  while (lo + 1 < hi) {
+    const int a = keyFrames[lo], b = keyFrames[lo + 1];
+    if (stationarySpan(a, b, 0.025, 5e-4)) {
+      ++lo;
+      continue;
+    }
+    // A visibility-only appear frame (with no transform key on it) before the first transform key
+    // is a waiting-floor hold even if a missing rotation hold key caused slight drift before takeoff.
+    if (!transformFrames.count(a) && transformFrames.size() >= 2 && posStationary(a, b, 0.05)) {
+      ++lo;
+      continue;
+    }
+    break;
+  }
+  while (hi > lo + 1) {
+    const int a = keyFrames[hi - 1], b = keyFrames[hi];
+    if (stationarySpan(a, b, 0.025, 5e-4)) {
+      --hi;
+      continue;
+    }
+    // A long trailing hold to scene.last where the piece is already seated (with only tiny residual
+    // rotation drift from deleted/edited keys) is not part of the active flight.
+    if (b - a > 10 && posStationary(a, b, 0.05) &&
+        bm::length(worldPivotAt(static_cast<double>(b)) - pivot) <= 0.05 &&
+        rotDelta(localAt(static_cast<double>(b)), bm::Xform{}) < 0.02 &&
+        rotDelta(localAt(static_cast<double>(a)), localAt(static_cast<double>(b))) < 0.02) {
+      --hi;
+      continue;
+    }
+    break;
+  }
   const int first = keyFrames[lo], last = keyFrames[hi];
-  if (last <= first) return {};
-  const int count = std::clamp(1 + (last - first) * 4, 2, 128);
+  if (last <= first) return result;
+  const int count = std::clamp(1 + (last - first) * 4, 2, 256);
   FlightPoseList route;
   route.reserve(count);
   bool moves = false;
   for (int i = 0; i < count; ++i) {
     const double frame = std::lerp(static_cast<double>(first), static_cast<double>(last), i / static_cast<double>(count - 1));
     for (auto channel : {KeyChannel::ScaleX, KeyChannel::ScaleY, KeyChannel::ScaleZ})
-      if (std::abs(sampleKeys(track, channel, frame) - 1) > 1e-6) return {};
+      if (std::abs(sampleKeys(track, channel, frame) - 1) > 1e-6) return result;
     const auto local = localAt(frame);
     const double* m = local.r.m;
     const simd_double3x3 rotation{{simd_make_double3(m[0], m[3], m[6]), simd_make_double3(m[1], m[4], m[7]),
@@ -421,9 +506,30 @@ FlightPoseList flightRouteFromKeys(const KeyTrack& track, const bmr::Scene& geom
     }
     route.push_back({{local.t.x, local.t.y, local.t.z}, q[0], q[1], q[2], q[3]});
   }
-  if (!moves) return {};
+  if (!moves) return result;
   route.back() = {};
-  return route;
+  result.poses = std::move(route);
+  result.firstFrame = first;
+  result.lastFrame = last;
+  // Fallback normalized control-point fractions for callers without UI control-point state:
+  // ends plus every hand-set location keyframe that stands apart or marks a bend.
+  std::vector<int> activeLoc;
+  for (int f : locationFrames)
+    if (f >= first && f <= last) activeLoc.push_back(f);
+  if (activeLoc.empty() || activeLoc.front() != first) activeLoc.insert(activeLoc.begin(), first);
+  if (activeLoc.back() != last) activeLoc.push_back(last);
+  const double span = static_cast<double>(last - first);
+  result.points.push_back(0.0);
+  for (size_t i = 1; i + 1 < activeLoc.size(); ++i) {
+    const bool apart = (activeLoc[i] - activeLoc[i - 1] > 1) && (activeLoc[i + 1] - activeLoc[i] > 1);
+    if (apart) result.points.push_back((activeLoc[i] - first) / span);
+  }
+  result.points.push_back(1.0);
+  return result;
+}
+
+FlightPoseList flightRouteFromKeys(const KeyTrack& track, const bmr::Scene& geometry, const bm::Model& model) {
+  return flightRouteSampleFromKeys(track, geometry, model).poses;
 }
 
 }  // namespace bmapp

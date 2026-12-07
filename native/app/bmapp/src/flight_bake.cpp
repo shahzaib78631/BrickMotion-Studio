@@ -22,11 +22,12 @@ bool reproducible(const Keyframe& a, const Keyframe& b, const Keyframe& c) {
   return std::abs(std::lerp(a.value, c.value, t) - b.value) < 1e-10;
 }
 
-Json encodeFlight(const KeyList& keys, int& count) {
+Json encodeFlight(const KeyList& keys, int& count, const std::unordered_set<int>& pinnedFrames) {
   std::array<KeyList, kKeyChannels.size()> lanes;
   for (const auto& key : keys) {
     auto& lane = lanes[static_cast<size_t>(key.channel)];
-    if (lane.size() >= 2 && reproducible(lane[lane.size() - 2], lane.back(), key)) lane.back() = key;
+    const bool keepBack = key.channel <= KeyChannel::PositionZ && !lane.empty() && pinnedFrames.contains(lane.back().frame);
+    if (!keepBack && lane.size() >= 2 && reproducible(lane[lane.size() - 2], lane.back(), key)) lane.back() = key;
     else lane.push_back(key);
   }
   Json channels = Json::object();
@@ -97,7 +98,20 @@ FlightBakeResult FlightBake::prepare() {
     if (poses.empty()) return fail("A flight exceeds the per-piece sample limit. Reduce the scene FPS or increase Build speed.");
     sampled += poses.size() / kKeyChannels.size();
     if (sampled > 300000) return fail("This bake exceeds 300,000 sampled poses. Reduce the scene FPS or bake a smaller selection.");
-    auto channels = encodeFlight(poses, keys);
+    std::unordered_set<int> pinnedFrames;
+    if (!target.flightPoints.empty() && static_cast<size_t>(target.owner) < bake.timeline.flights.size() && bake.buildFPS > 0) {
+      const auto& fl = bake.timeline.flights[static_cast<size_t>(target.owner)];
+      const double rate = scene.fps / (bake.buildFPS * scene.buildSpeed);
+      const auto toFrame = [&](int build) { return scene.buildStart + static_cast<int>(std::ceil(build * rate - 1e-8)); };
+      const int fStart = std::clamp(toFrame(fl.startFrame), scene.first, scene.last);
+      const int fEnd = std::clamp(toFrame(fl.startFrame + fl.frames), scene.first, scene.last);
+      for (double u : target.flightPoints) {
+        if (!std::isfinite(u)) continue;
+        const int f = std::clamp(static_cast<int>(std::lround(std::lerp(static_cast<double>(fStart), static_cast<double>(fEnd), std::clamp(u, 0.0, 1.0)))), scene.first, scene.last);
+        pinnedFrames.insert(f);
+      }
+    }
+    auto channels = encodeFlight(poses, keys, pinnedFrames);
     if (keys + existingKeys > 380000) return fail("This bake would exceed the 380,000-key project limit.");
     tracks.push_back({{"kind", "object"}, {"model", bake.scope}, {"target", target.id},
                       {"source", "baked-flight"}, {"channels", std::move(channels)}});

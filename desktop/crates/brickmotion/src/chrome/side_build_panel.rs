@@ -5,7 +5,7 @@
 use bm::motion::{MotionFields, MotionScope, SideBuildSettings, effective_motion};
 use bm::settings::AssemblySpot;
 use bm::timeline::{JoinMode, LaneSubmodel};
-use egui::Ui;
+use egui::{CornerRadius, RichText, Stroke, Ui, vec2};
 
 use super::float_panel::{self, Head, PanelKind, group_heading};
 use super::motion_panel::{multiplier, percent};
@@ -31,6 +31,7 @@ type TimingRow = (
 pub struct SideBuildTarget {
     pub pieces: Vec<u32>,
     pub from_file: bool,
+    pub custom: bool,
     pub item: u64,
     pub name: String,
 }
@@ -57,6 +58,7 @@ pub fn open(app: &mut BrickMotionApp, group: &LaneSubmodel) {
     app.side_build.target = Some(SideBuildTarget {
         pieces,
         from_file: group.from_file,
+        custom: group.custom,
         item: group.item,
         name: group.name.clone(),
     });
@@ -68,23 +70,40 @@ pub fn is_open(app: &BrickMotionApp) -> bool {
     app.side_build.target.is_some()
 }
 
-/// The lane's group of exactly these pieces now, if the plan still makes it.
+/// The lane's group of these pieces now, if the plan still makes it (on Side builds or Submodels).
 fn live_group(app: &BrickMotionApp, target: &SideBuildTarget) -> Option<LaneSubmodel> {
     let lanes = app.transport.lanes.as_ref()?;
     let mut want = target.pieces.clone();
     want.sort_unstable();
+    let matches_pieces = |g: &LaneSubmodel| {
+        let mut have: Vec<u32> = g
+            .pieces
+            .iter()
+            .map(|&p| app.transport.current_piece(p))
+            .collect();
+        have.sort_unstable();
+        have == want
+    };
     lanes
         .submodels
         .iter()
         .filter(|g| g.scheduled)
-        .find(|g| {
-            let mut have: Vec<u32> = g
-                .pieces
+        .find(|g| matches_pieces(g))
+        .or_else(|| {
+            lanes
+                .submodels
                 .iter()
-                .map(|&p| app.transport.current_piece(p))
-                .collect();
-            have.sort_unstable();
-            have == want
+                .filter(|g| !g.scheduled)
+                .find(|g| matches_pieces(g))
+        })
+        .or_else(|| {
+            (target.from_file && target.item != 0).then(|| {
+                lanes
+                    .submodels
+                    .iter()
+                    .filter(|g| g.from_file && g.item == target.item)
+                    .max_by_key(|g| g.scheduled)
+            })?
         })
         .cloned()
 }
@@ -139,8 +158,12 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: egui::Rect, next_top: &
         next_top,
         PanelKind::SideBuild,
         Head {
-            icon: Icon::Stage,
-            title: "",
+            icon: if target.from_file {
+                Icon::Layers
+            } else {
+                Icon::Stage
+            },
+            title: if target.from_file { "Submodel" } else { "" },
             subtitle: &target.name,
         },
         |ui, app| body(ui, app, &target),
@@ -154,6 +177,17 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: egui::Rect, next_top: &
 fn body(ui: &mut Ui, app: &mut BrickMotionApp, target: &SideBuildTarget) {
     let t = app.theme;
     let group = live_group(app, target);
+    let effective_item = group
+        .as_ref()
+        .map(|g| g.item)
+        .filter(|&id| id != 0)
+        .unwrap_or(target.item);
+    let resolved = SideBuildTarget {
+        item: effective_item,
+        custom: group.as_ref().map_or(target.custom, |g| g.custom),
+        ..target.clone()
+    };
+    let target = &resolved;
     let own = app
         .doc
         .session()
@@ -165,7 +199,10 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp, target: &SideBuildTarget) {
     // Where its parts are joined.
     group_heading(ui, &t, "Join its parts", "");
     inset_group(ui, |ui| {
-        let default = if app.doc.session().build_settings().join_at_model {
+        let bs = app.doc.session().build_settings();
+        let default = if target.from_file && bs.order == bm::settings::BuildOrder::BottomUp {
+            "Built in place"
+        } else if bs.join_at_model {
             "At the Model"
         } else {
             "At the Side"
@@ -224,6 +261,42 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp, target: &SideBuildTarget) {
         move_section(ui, app, target, own);
     }
 
+    if !target.from_file {
+        ui.add_space(6.0);
+        inset_group(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.add_space(10.0);
+                let btn = egui::Button::new(
+                    RichText::new("Remove Side Build").size(12.0).color(t.danger),
+                )
+                .fill(t.ink(10))
+                .stroke(Stroke::new(0.5, t.ink(20)))
+                .corner_radius(CornerRadius::same(6))
+                .min_size(vec2(0.0, 26.0));
+                if ui.add(btn).clicked() {
+                    super::side_builds::apply(
+                        app,
+                        JoinAction::Remove {
+                            pieces: target.pieces.clone(),
+                            from_file: false,
+                        },
+                    );
+                    app.side_build.commits += 1;
+                }
+            });
+            ui.add_space(4.0);
+        });
+        footnote(
+            ui,
+            &t,
+            if target.custom {
+                "Removes this custom side build so its parts fly on their own."
+            } else {
+                "Dissolves this side build and removes it from the lane so its parts fly one by one."
+            },
+        );
+    }
+
     let mut reset = false;
     float_panel::footer(
         ui,
@@ -234,7 +307,7 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp, target: &SideBuildTarget) {
     );
     if reset {
         commit(app, target, SideBuildSettings::default());
-        if target.from_file && file_spot(app, target.item).0.is_some() {
+        if target.from_file && target.item != 0 && file_spot(app, target.item).0.is_some() {
             set_file_spot(app, target.item, None);
         }
     }
@@ -248,7 +321,8 @@ fn side_section(
     own: SideBuildSettings,
 ) {
     let t = app.theme;
-    let (placed, now) = if target.from_file {
+    let use_file_spot = target.from_file && target.item != 0;
+    let (placed, now) = if use_file_spot {
         file_spot(app, target.item)
     } else {
         let now = app
@@ -262,7 +336,7 @@ fn side_section(
         )
     };
     let write = |app: &mut BrickMotionApp, spot: Option<AssemblySpot>| {
-        if target.from_file {
+        if use_file_spot {
             set_file_spot(app, target.item, spot);
         } else {
             let next = SideBuildSettings {

@@ -148,6 +148,19 @@ BmChange bm_session_set_join(BmSession* s, const uint32_t* pieces, size_t n, boo
   });
 }
 
+BmChange bm_session_create_side_build(BmSession* s, const uint32_t* pieces, size_t n, uint8_t mode) {
+  return bmffi::change(s, [&] {
+    return s->s->createSideBuild(pieces ? bmapp::PieceList(pieces, pieces + n) : bmapp::PieceList{},
+                                 static_cast<bmapp::JoinMode>(mode > 3 ? 1 : mode));
+  });
+}
+
+BmChange bm_session_remove_side_build(BmSession* s, const uint32_t* pieces, size_t n, bool from_file) {
+  return bmffi::change(s, [&] {
+    return s->s->removeSideBuild(pieces ? bmapp::PieceList(pieces, pieces + n) : bmapp::PieceList{}, from_file);
+  });
+}
+
 BmChange bm_session_set_build_settings(BmSession* s, BmBuildSettings settings) {
   return bmffi::change(s, [&] { return s->s->setBuildSettings(toBuild(settings)); });
 }

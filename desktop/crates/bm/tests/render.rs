@@ -65,7 +65,7 @@ fn signatures(text: &str, start: &str, end: char) -> Vec<(String, usize)> {
                 .last()?
                 .trim_start_matches('*')
                 .to_string();
-            let params = decl[open + 1..decl.rfind(')')?].trim();
+            let params = decl[open + 1..decl.rfind(')')?].trim().trim_end_matches(',');
             let n = if params.is_empty() || params == "void" {
                 0
             } else {
@@ -94,7 +94,7 @@ fn header_and_rust_decls_agree() {
         "\n    pub fn ",
         ';',
     );
-    assert_eq!(header.len(), 462);
+    assert_eq!(header.len(), 467);
     for (name, n) in &header {
         assert!(bm_sys::DECLARED.contains(&name.as_str()), "missing {name}");
         let r = rust

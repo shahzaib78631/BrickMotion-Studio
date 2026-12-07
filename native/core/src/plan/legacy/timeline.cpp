@@ -112,7 +112,6 @@ Mat3 transposed(const Mat3& r) {
 Timeline buildLegacyTimeline(const Model& model, ldraw::PartCache& parts, connect::ConnectorDb& connectors, connect::Graph& graph,
                              const Plan& authored, const Style& style, Vec3 down) {
   (void)connectors;
-  (void)authored;
   (void)down;
   Timeline out;
   const auto& modelPieces = model.pieces();
@@ -260,6 +259,13 @@ Timeline buildLegacyTimeline(const Model& model, ldraw::PartCache& parts, connec
   for (size_t k = 0; k < n; k++) builtTop = std::min(builtTop, floorBoxOf[k].min.y);
   double clock = 0;  // frames
 
+  // Authored per-piece flights passed via `authored.moves` override legacy route generation.
+  std::vector<const std::vector<Xform>*> authoredPathOf(n, nullptr);
+  for (const Move& m : authored.moves)
+    if (m.authoredFlight && m.unit.pieces.size() == 1 && m.path.size() >= 2 && m.unit.pieces[0] < n)
+      authoredPathOf[m.unit.pieces[0]] = &m.path;
+  std::vector<uint8_t> stagedOnFloor(n, 1);
+
   for (size_t u = 0; u < play.size(); u++) {
     const uint32_t p = play[u];
     const Xform worldInv = modelPieces[p].world.inverse();  // motions are from the piece's seat
@@ -269,8 +275,38 @@ Timeline buildLegacyTimeline(const Model& model, ldraw::PartCache& parts, connec
     f.ease = style.ease;
     f.startFrame = static_cast<int>(std::ceil(clock - 1e-9));
     f.frames = flightFrames;
-    f.staging = floorOf[p] * worldInv;
     f.appearFrame = f.startFrame;
+
+    const Box dst = inst[p].full.transformed(modelPieces[p].world);
+    if (authoredPathOf[p]) {
+      const std::vector<Xform>& path = *authoredPathOf[p];
+      f.authored = true;
+      f.hasLegacy = false;
+      f.pivot = (dst.min + dst.max) * 0.5;
+      f.waypoints.clear();
+      f.waypoints.reserve(path.size());
+      for (size_t k = path.size(); k-- > 0;) f.waypoints.push_back(path[k]);
+      f.waypoints.back() = Xform{};
+      f.staging = f.waypoints.front();
+      const size_t nw = f.waypoints.size();
+      f.at.resize(nw);
+      for (size_t k = 0; k < nw; ++k) f.at[k] = static_cast<double>(k) / static_cast<double>(nw - 1);
+      const Box startBox = inst[p].full.transformed(f.staging * modelPieces[p].world);
+      stagedOnFloor[p] = !startBox.empty() && std::abs(startBox.max.y - ground) <= 24.0 ? 1 : 0;
+      f.liftAt = 0.25 * f.frames;
+      f.pathAt = f.liftAt;
+      f.seatAt = (nw >= 2 ? f.at[nw - 2] : 0.8) * f.frames;
+      f.seatFrames = f.frames - f.seatAt;
+
+      present[p] = 1;
+      restingBoxes.push_back(dst);
+      builtTop = std::min(builtTop, dst.min.y);
+      clock = f.startFrame + f.frames + style.gap * fps;
+      if (u + 1 < play.size() && stepsOf(p) != stepsOf(play[u + 1])) clock += pause * fps;
+      continue;
+    }
+
+    f.staging = floorOf[p] * worldInv;
     f.hasLegacy = true;
     f.legacy.from = f.staging;
     f.legacy.to = Xform{};  // the seat
@@ -278,7 +314,6 @@ Timeline buildLegacyTimeline(const Model& model, ldraw::PartCache& parts, connec
     f.legacy.stationary = false;
     f.legacy.hasStyle = false;
 
-    const Box dst = inst[p].full.transformed(modelPieces[p].world);
     const Box fromBox = inst[p].full.transformed(floorOf[p]);
     const double spans[3] = {dst.max.x - dst.min.x, dst.max.y - dst.min.y, dst.max.z - dst.min.z};
     (void)spans;
@@ -372,7 +407,10 @@ Timeline buildLegacyTimeline(const Model& model, ldraw::PartCache& parts, connec
         const Flight& prev = flights[playIndex(id)];
         appear = std::max(appear, prev.startFrame + prev.liftAt + 0.01 * fps);
       }
-    for (uint32_t id : windowIds[wi]) flights[playIndex(id)].appearFrame = static_cast<int>(std::ceil(appear - 1e-9));
+    for (uint32_t id : windowIds[wi]) {
+      Flight& fl = flights[playIndex(id)];
+      if (stagedOnFloor[id]) fl.appearFrame = static_cast<int>(std::ceil(appear - 1e-9));
+    }
   }
 
   out.flights = std::move(flights);
