@@ -11,6 +11,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 DYLIB = Path(__file__).resolve().parent / "_brickgen_native.dylib"
+METADATA_DYLIB = ROOT / ".cache/brickgen/_brickgen_metadata.dylib"
 BUILD_SCRIPT = Path(__file__).resolve().parent / "build_native.sh"
 KIND_NAMES = ("stud", "clip", "hinge", "technic", "generic")
 MAX_CANDS = 8192
@@ -70,17 +71,22 @@ class CheckResult:
         return self.pieces > 0 and self.overlaps == 0 and self.groups == 1 and self.stands
 
 
-def ensure_built() -> Path:
-    if not DYLIB.exists():
-        subprocess.run(["bash", str(BUILD_SCRIPT)], check=True)
-    return DYLIB
+def ensure_built(with_metadata: bool = False) -> Path:
+    if not with_metadata:
+        if not DYLIB.exists():
+            subprocess.run(["bash", str(BUILD_SCRIPT)], check=True)
+        return DYLIB
+    inputs = (DYLIB.with_suffix(".cpp"), BUILD_SCRIPT, ROOT / "native/build/core/libbmcore.a")
+    if not METADATA_DYLIB.exists() or any(p.stat().st_mtime > METADATA_DYLIB.stat().st_mtime for p in inputs):
+        subprocess.run(["bash", str(BUILD_SCRIPT), str(METADATA_DYLIB)], check=True)
+    return METADATA_DYLIB
 
 
 class BrickGenNative:
     """High-speed native C++ LEGO geometry, connector, collision & stability engine."""
 
-    def __init__(self, use_studio: bool = True):
-        dylib = ensure_built()
+    def __init__(self, use_studio: bool = True, *, with_metadata: bool = False):
+        dylib = ensure_built(with_metadata)
         lib = ctypes.CDLL(str(dylib))
 
         lib.bg_ctx_create.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
@@ -116,9 +122,17 @@ class BrickGenNative:
 
         lib.bg_world_check.argtypes = [ctypes.c_void_p, ctypes.POINTER(_BgCheck)]
         lib.bg_world_check.restype = ctypes.c_int
+        self._last_insertion = getattr(lib, "bg_world_last_insertion_json", None)
+        if self._last_insertion is not None:
+            self._last_insertion.argtypes = [ctypes.c_void_p]
+            self._last_insertion.restype = ctypes.c_char_p
 
         lib.bg_load_model_json.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_int]
         lib.bg_load_model_json.restype = ctypes.c_char_p
+        detailed = getattr(lib, "bg_load_model_detailed_json", None)
+        if detailed is not None:
+            detailed.argtypes = lib.bg_load_model_json.argtypes
+            detailed.restype = ctypes.c_char_p
 
         lib.bg_car_sdf_set.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
         lib.bg_car_sdf_set.restype = ctypes.c_char_p
@@ -188,8 +202,14 @@ class BrickGenNative:
         self._part_cache[part] = out
         return out
 
-    def load_model(self, path: str | Path, check_overlaps: bool = False, check_stability: bool = False) -> dict:
-        raw = self._lib.bg_load_model_json(
+    def load_model(self, path: str | Path, check_overlaps: bool = False, check_stability: bool = False,
+                   *, detailed: bool = False) -> dict:
+        loader = self._lib.bg_load_model_json
+        if detailed:
+            loader = getattr(self._lib, "bg_load_model_detailed_json", None)
+            if loader is None:
+                raise RuntimeError("Rebuild BrickGen's native library with python/brickgen/build_native.sh")
+        raw = loader(
             self._ctx, str(path).encode(), 1 if check_overlaps else 0, 1 if check_stability else 0
         )
         if not raw:
@@ -303,6 +323,17 @@ class BrickGenNative:
             margin=float(chk.margin),
             mass=float(chk.mass),
         )
+
+    def last_insertion(self) -> dict:
+        """Check insertion of the last brick after validating the world's rest state."""
+        if self.size() < 2:
+            raise ValueError("Insertion requires a placed context and a candidate brick")
+        if self._last_insertion is None:
+            raise RuntimeError("Rebuild the native bridge or open it with with_metadata=True")
+        raw = self._last_insertion(self._ctx)
+        if not raw:
+            raise RuntimeError("Native insertion planning failed")
+        return json.loads(raw)
 
     # ---- Forge v3 Analytic CarSdf, Isosurface Sampler, Diagnostics & Free Connectors ----
 

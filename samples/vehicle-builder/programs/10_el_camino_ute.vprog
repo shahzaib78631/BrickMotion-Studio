@@ -1,0 +1,30 @@
+# 10 — Classic American Ute / Pickup with Open Slatted Cargo Bed (target archetype: Chevy El Camino)
+vehicle "Camino Hauler Ute" (platform=speed_champ, mudguard=18974, wheel_face=18978a):
+    palette(primary=4, secondary=71, trim=0, structure=72, interior=71,
+            glass=40, head_lens=47, tail_lens=36, accent=1, chrome=71, rim=71)
+
+    underbody(end=front, splitter=bumper_bar, colour=trim, accent_colour=chrome)
+    underbody(end=rear,  splitter=bumper_bar, exhaust=none, colour=trim, accent_colour=chrome)
+
+    fascia(end=front, tier=low,  pattern=bumper_chrome_6,         recess=flush,
+           colour=chrome, flank_colour=head_lens, carrier_colour=trim)
+    fascia(end=front, tier=high, pattern=split_grille_quad_lamps, recess=flush,
+           colour=trim, flank_colour=head_lens, accent_colour=primary, carrier_colour=trim)
+    fascia(end=rear,  tier=low,  pattern=bumper_chrome_6,         recess=flush,
+           colour=chrome, flank_colour=tail_lens, carrier_colour=trim)
+    fascia(end=rear,  tier=high, pattern=taillight_bar,           recess=flush,
+           colour=primary, flank_colour=tail_lens, carrier_colour=trim)
+
+    with mirror(plane=x=0, exceptions=[steering_wheel]):
+        fender_arch(end=front, profile=boxy_flare, shoulder=flush)
+        fender_arch(end=rear,  profile=boxy_flare, shoulder=flush)
+        side_body(sill=flush, door=two_tone, intake=none,
+                  beltline=backed, wing_mirror=classic, intake_colour=accent)
+
+    deck(zone=hood, height_plates=5, profile=flat_tile, livery=solid, colour=secondary)
+    deck(zone=rear, height_plates=5, profile=open_bed,  livery=solid)
+    repeat(n=4, var=i):
+        surface_rib(zone=bed, z=70 + i * 20, width=4, style=grille, colour=trim)
+
+    cockpit(drive=lhd, dash=auto, firewall_plates=4)
+    greenhouse(style=pickup_cab, roof_finish=tiled, roof_colour=primary, pillar_colour=primary)

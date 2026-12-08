@@ -1,0 +1,37 @@
+# 08 — Layer 2 DTM Performance Station Wagon / Estate (target archetype: Audi RS6 Avant DTM)
+vehicle "Avant DTM Estate" (platform=speed_champ, mudguard=18974, wheel_face=18979b):
+    palette(primary=72, secondary=71, trim=0, structure=72, interior=4,
+            glass=40, head_lens=47, tail_lens=36, accent=4, rim=0)
+
+    # Layer 1: DTM underbody & two-tier deep-recessed Singleframe SNOT fascias
+    underbody(end=front, splitter=twin_prong, colour=trim, accent_colour=trim)
+    underbody(end=rear,  splitter=finned, exhaust=quad_round, colour=trim, accent_colour=secondary)
+
+    fascia(end=front, tier=low,  pattern=wide_grille_6_vents_1, recess=flush,
+           colour=trim, flank_colour=accent, carrier_colour=trim)
+    fascia(end=front, tier=high, pattern=audi_singleframe_high, recess=flush,
+           colour=trim, flank_colour=head_lens, carrier_colour=trim)
+    fascia(end=rear,  tier=low,  pattern=r8_rear_vents,         recess=flush,
+           colour=trim, flank_colour=secondary, carrier_colour=trim)
+    fascia(end=rear,  tier=high, pattern=taillight_bar,         recess=flush,
+           colour=tail_lens, flank_colour=tail_lens, carrier_colour=trim)
+
+    # Layer 1 + Layer 2 bilateral bodywork & geometric 35787 diagonal DTM flanks
+    with mirror(plane=x=0, exceptions=[steering_wheel]):
+        fender_arch(end=front, profile=boxy_flare, shoulder=flush)
+        fender_arch(end=rear,  profile=boxy_flare, shoulder=flush)
+        side_body(sill=contrast_trim, door=flat_tile, intake=none,
+                  beltline=backed, wing_mirror=aero)
+        side_sculpt(style=dtm_triangles, shoulder_detail=dtm_flares,
+                    primary_colour=primary, secondary_colour=secondary,
+                    accent_colour=accent, trim_colour=trim)
+
+    deck(zone=hood, height_plates=5, profile=flat_tile,   livery=solid, colour=secondary)
+    deck(zone=rear, height_plates=5, profile=wagon_floor, livery=solid)
+    hood_sculpt(style=dtm_chevron, colour=primary, secondary_colour=secondary, accent_colour=accent)
+    fastback_tail(style=dtm_estate_detail, colour=primary, secondary_colour=secondary)
+    aero_detail(front_canards=clip_canards, rear_diffuser=dtm_finned, colour=trim, accent_colour=accent)
+
+    cockpit(drive=lhd, dash=auto, firewall_plates=5)
+    greenhouse(style=wagon_estate, roof_finish=tiled, roof_rack=cargo_box,
+               roof_colour=primary, pillar_colour=primary)

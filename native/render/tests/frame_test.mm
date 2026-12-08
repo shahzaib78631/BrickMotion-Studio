@@ -1210,6 +1210,362 @@ TEST_CASE("real-time path tracing movie export renders smooth mover shadows on s
   REQUIRE(m128Err < 5.0);
 }
 
+TEST_CASE("real-time path tracing movie export renders clean firefly-free glass over dark and tan interiors", "[gpu][frame][rtpt][rtpt_movie_glass]") {
+  NEED_GPU();
+  // Miniature car cabin + headlight rig: bright (15) interior and glossy black (0) housing under a black roof
+  // seen through real dielectric glass (color 36 Trans_Red in fixture LDConfig; camera at -z looks toward +z!).
+  std::string text;
+  text += piece("3001.dat", -30, 0, 20, 15);    // bright interior brick behind left glass
+  text += piece("3001.dat", -30, -24, 20, 15);  // bright backrest behind left glass
+  text += piece("3001.dat", 40, 0, 20, 0);      // glossy black housing behind right glass
+  text += piece("3001.dat", 40, -24, 20, 0);
+  text += piece("3001.dat", -30, -48, 0, 0);    // solid black cabin roof
+  text += piece("3001.dat", 40, -48, 0, 0);
+  const uint32_t glassFirst = 6u;
+  text += piece("3001.dat", -30, 0, -24, 36);   // trans-red glass lower
+  text += piece("3001.dat", -30, -24, -24, 36); // trans-red glass upper
+  text += piece("3001.dat", 40, 0, -24, 36);    // trans-red glass headlight cover
+  const uint32_t glassLast = 8u;
+
+  const int w = 480, h = 360;
+  bmtest::GpuRig rig(text, w, h);
+  REQUIRE(rig.renderer);
+
+  OrbitCamera view = OrbitCamera::framing(rig.renderer->scene().bounds, 0.45, double(w) / h);
+  view.target = {5.0, -18.0, 0.0};
+  view.distance = 220.0;
+  view.elevation = 0.28;
+  view.azimuth = 0.32;
+  const Camera cam = view.camera(double(w) / h, rig.renderer->scene().bounds);
+
+  // Isolate interior glass pixels via piece picking.
+  REQUIRE(rig.renderer->draw(cam, plain()).submitted);
+  std::vector<std::pair<int, int>> glassPx;
+  for (int y = 4; y < h - 4; y++) {
+    for (int x = 4; x < w - 4; x++) {
+      const uint32_t p = rig.renderer->pick(x, y);
+      if (p < glassFirst || p > glassLast) continue;
+      bool interior = true;
+      for (int dy = -1; dy <= 1 && interior; dy++)
+        for (int dx = -1; dx <= 1 && interior; dx++) {
+          const uint32_t np = rig.renderer->pick(x + dx, y + dy);
+          if (np < glassFirst || np > glassLast) interior = false;
+        }
+      if (interior) glassPx.push_back({x, y});
+    }
+  }
+  REQUIRE(glassPx.size() > 800);
+
+  // Ground-truth PT128 reference.
+  FrameOptions pt;
+  pt.pathTraced = true;
+  pt.pathMaxSamples = 128;
+  pt.pathSamplesPerFrame = 128;
+  REQUIRE(rig.renderer->draw(cam, pt).submitted);
+  const Image refImg = rig.renderer->readback();
+
+  auto measureGlass = [&](const Image& img, const Image& ref) {
+    std::vector<double> errs;
+    errs.reserve(glassPx.size());
+    double errSum = 0.0, lapSum = 0.0;
+    for (auto [x, y] : glassPx) {
+      const uint8_t* a = img.at(x, y);
+      const uint8_t* b = ref.at(x, y);
+      const double e = (std::abs(int(a[0]) - int(b[0])) + std::abs(int(a[1]) - int(b[1])) + std::abs(int(a[2]) - int(b[2]))) / 3.0;
+      errs.push_back(e);
+      errSum += e;
+      const double c = luminance(a);
+      const double avg4 = 0.25 * (luminance(img.at(x - 1, y)) + luminance(img.at(x + 1, y)) +
+                                  luminance(img.at(x, y - 1)) + luminance(img.at(x, y + 1)));
+      lapSum += std::abs(c - avg4);
+    }
+    std::sort(errs.begin(), errs.end());
+    const double n = static_cast<double>(glassPx.size());
+    const double p99 = errs[static_cast<size_t>(0.99 * (errs.size() - 1))];
+    return std::tuple{errSum / n, p99, lapSum / n};
+  };
+  const auto [refZ, refP99Z, refLap] = measureGlass(refImg, refImg);
+  (void)refZ;
+  (void)refP99Z;
+
+  // Movie export static frames 1 and 8.
+  bmtest::GpuRig mRig(text, w, h);
+  REQUIRE(mRig.renderer);
+  FrameOptions mov;
+  mov.realtimePathTrace = true;
+  mov.exportOneSpp = true;
+  mov.pathMaxSamples = 120;
+  REQUIRE(mRig.renderer->draw(cam, mov).submitted);
+  const Image movF1 = mRig.renderer->readback();
+  for (int i = 0; i < 7; i++) REQUIRE(mRig.renderer->draw(cam, mov).submitted);
+  const Image movF8 = mRig.renderer->readback();
+
+  // Movie export orbiting camera ending at exact same camera angle `cam`.
+  bmtest::GpuRig oRig(text, w, h);
+  REQUIRE(oRig.renderer);
+  for (int i = 5; i >= 0; i--) {
+    OrbitCamera ov = view;
+    ov.azimuth = view.azimuth - i * 0.025;
+    REQUIRE(oRig.renderer->draw(ov.camera(double(w) / h, oRig.renderer->scene().bounds), mov).submitted);
+  }
+  const Image movOrbit = oRig.renderer->readback();
+
+  const auto [f1Err, f1P99, f1Lap] = measureGlass(movF1, refImg);
+  const auto [f8Err, f8P99, f8Lap] = measureGlass(movF8, refImg);
+  const auto [orbErr, orbP99, orbLap] = measureGlass(movOrbit, refImg);
+  std::printf("rtpt_movie_glass: ref_lap=%.2f | f1 err=%.2f p99=%.2f lap=%.2f | f8 err=%.2f p99=%.2f lap=%.2f | orb err=%.2f p99=%.2f lap=%.2f\n",
+              refLap, f1Err, f1P99, f1Lap, f8Err, f8P99, f8Lap, orbErr, orbP99, orbLap);
+  REQUIRE(f1Err < 10.0);
+  REQUIRE(f8Err < 6.5);
+  REQUIRE(f8P99 < 35.0);
+  REQUIRE(orbErr < 10.0);
+  REQUIRE(orbLap < refLap + 5.0);
+}
+
+TEST_CASE("real-time path tracing movie export keeps studio floor clean across repeated piece seatings without blotches", "[gpu][frame][rtpt][rtpt_movie_floor]") {
+  NEED_GPU();
+  // Base cluster of 4 bricks + 20 staged bricks seated one-by-one onto the model (20 repeated lift/seat cycles
+  // in exportOneSpp mode, exercising direct dirty rebake + 128-SPP convergence instead of sparse Absorb walk).
+  std::string text;
+  text += piece("3001.dat", -40, 0, -20, 0);
+  text += piece("3001.dat",  40, 0, -20, 0);
+  text += piece("3001.dat", -40, 0,  20, 0);
+  text += piece("3001.dat",  40, 0,  20, 0);
+  struct Slot { double x, y, z; };
+  std::vector<Slot> slots;
+  for (int layer = 0; layer < 2; layer++) {
+    for (int i = 0; i < 10; i++) {
+      const double x = -80.0 + (i % 5) * 40.0;
+      const double z = (i < 5) ? -40.0 : 40.0;
+      const double y = (layer == 0) ? -24.0 : -48.0;
+      slots.push_back({x, y, z});
+      text += piece("3003.dat", x, y, z, (i & 1) ? 0 : 71);
+    }
+  }
+
+  const int w = 480, h = 360;
+  bmtest::GpuRig rig(text, w, h);
+  REQUIRE(rig.renderer);
+  OrbitCamera view = OrbitCamera::framing(rig.renderer->scene().bounds, 0.45, double(w) / h);
+  view.target = {0.0, -10.0, 0.0};
+  view.distance = 360.0;
+  view.elevation = 0.42;
+  view.azimuth = 0.55;
+  const Camera cam = view.camera(double(w) / h, rig.renderer->scene().bounds);
+
+  FrameOptions mov;
+  mov.realtimePathTrace = true;
+  mov.exportOneSpp = true;
+  mov.pathMaxSamples = 120;
+
+  bm::plan::Plan emptyPlan;
+  bm::plan::Timeline emptyTimeline;
+
+  // Start with all 20 staged bricks hidden, then fly + seat them one by one over 20 steps!
+  std::vector<uint32_t> hidden;
+  for (uint32_t i = 4u; i < 24u; i++) hidden.push_back(i);
+  rig.renderer->setHidden(hidden);
+  for (int f = 0; f < 4; f++) REQUIRE(rig.renderer->draw(cam, mov).submitted);
+
+  for (size_t k = 0; k < slots.size(); k++) {
+    const uint32_t idx = static_cast<uint32_t>(4 + k);
+    hidden.erase(std::remove(hidden.begin(), hidden.end(), idx), hidden.end());
+    rig.renderer->setHidden(hidden);
+    // Hover as active mover for 2 frames before seating into final rest pose.
+    for (int step = 0; step < 2; step++) {
+      bm::Xform xf;
+      xf.t = {slots[k].x, slots[k].y - 36.0 + step * 18.0, slots[k].z};
+      rig.renderer->setFrame(emptyPlan, emptyTimeline, 0.0, {PiecePose{idx, xf, false}});
+      REQUIRE(rig.renderer->draw(cam, mov).submitted);
+    }
+    rig.renderer->setFrame(emptyPlan, emptyTimeline, 0.0, {});
+    REQUIRE(rig.renderer->draw(cam, mov).submitted);
+  }
+  REQUIRE(rig.renderer->draw(cam, mov).submitted);
+  const Image afterSeatings = rig.renderer->readback();
+
+  // Compare against a fresh full-bake of the identical final state!
+  bmtest::GpuRig freshRig(text, w, h);
+  REQUIRE(freshRig.renderer);
+  for (int f = 0; f < 3; f++) REQUIRE(freshRig.renderer->draw(cam, mov).submitted);
+  const Image freshFullBake = freshRig.renderer->readback();
+
+  // Isolate floor shadow-penumbra pixels around the model (exclude brick pixels & pure white corners).
+  REQUIRE(freshRig.renderer->draw(cam, plain()).submitted);
+  std::vector<std::pair<int, int>> floorPx;
+  for (int y = 6; y < h - 6; y++) {
+    for (int x = 6; x < w - 6; x++) {
+      bool allFloor = true;
+      for (int dy = -2; dy <= 2 && allFloor; dy++)
+        for (int dx = -2; dx <= 2 && allFloor; dx++)
+          if (freshRig.renderer->pick(x + dx, y + dy) != UINT32_MAX) allFloor = false;
+      if (!allFloor) continue;
+      const double flLum = luminance(freshFullBake.at(x, y));
+      if (flLum < 246.0 && flLum > 120.0) floorPx.push_back({x, y});
+    }
+  }
+  REQUIRE(floorPx.size() > 1000);
+
+  std::vector<double> diffs, blotchAfter, blotchFresh;
+  diffs.reserve(floorPx.size());
+  blotchAfter.reserve(floorPx.size());
+  blotchFresh.reserve(floorPx.size());
+  double diffSum = 0.0;
+  auto localDev = [](const Image& im, int x, int y) {
+    double sum = 0.0;
+    for (int dy = -2; dy <= 2; dy++)
+      for (int dx = -2; dx <= 2; dx++) sum += luminance(im.at(x + dx, y + dy));
+    return std::abs(luminance(im.at(x, y)) - sum / 25.0);
+  };
+  for (auto [x, y] : floorPx) {
+    const double d = std::abs(luminance(afterSeatings.at(x, y)) - luminance(freshFullBake.at(x, y)));
+    diffs.push_back(d);
+    diffSum += d;
+    blotchAfter.push_back(localDev(afterSeatings, x, y));
+    blotchFresh.push_back(localDev(freshFullBake, x, y));
+  }
+  std::sort(diffs.begin(), diffs.end());
+  std::sort(blotchAfter.begin(), blotchAfter.end());
+  std::sort(blotchFresh.begin(), blotchFresh.end());
+  const double meanDiff = diffSum / floorPx.size();
+  const double p99Diff = diffs[static_cast<size_t>(0.99 * (diffs.size() - 1))];
+  const double p99BlotchAfter = blotchAfter[static_cast<size_t>(0.99 * (blotchAfter.size() - 1))];
+  const double p99BlotchFresh = blotchFresh[static_cast<size_t>(0.99 * (blotchFresh.size() - 1))];
+  std::printf("rtpt_movie_floor: px=%zu | vs_fresh mean=%.3f p99=%.3f | blotch_p99 after=%.3f fresh=%.3f\n",
+              floorPx.size(), meanDiff, p99Diff, p99BlotchAfter, p99BlotchFresh);
+  REQUIRE(meanDiff < 1.5);
+  REQUIRE(p99Diff < 5.0);
+  REQUIRE(p99BlotchAfter < p99BlotchFresh + 0.6);
+}
+
+TEST_CASE("real-time path tracing movie export keeps stationary glass flicker-free when unrelated pieces are added", "[gpu][frame][rtpt][rtpt_movie_glass_flicker]") {
+  NEED_GPU();
+  // Left side (camera at -z looking toward +z): stationary real dielectric glass (color 36 Trans_Red, z=-20)
+  // in front of open bright floor/backdrop. Far right: unrelated red brick (color 4) that flies in, lands,
+  // and pauses 12 frames (crossing u.size.w = 1..12). Directly behind glass (z=+24): hidden black brick (color 0)
+  // revealed at the end to verify genuinely affected glass still updates cleanly!
+  std::string text;
+  text += piece("3001.dat", -70, 0, 64, 15);     // 0: light backing far behind glass
+  text += piece("3001.dat", -70, -24, 64, 15);   // 1: light upper backing
+  const uint32_t glassA = 2u, glassB = 3u;
+  text += piece("3001.dat", -70, 0, -20, 36);    // 2: stationary trans-red glass lower (in front!)
+  text += piece("3001.dat", -70, -24, -20, 36);  // 3: stationary trans-red glass upper (in front!)
+  // 8 static bystander bricks so moving 1 brick is never bigSceneJump.
+  for (int i = 0; i < 8; i++) {
+    text += piece("3005.dat", -180 + i * 32, 0, 140, 0);
+  }
+  const uint32_t moverIdx = 12u;
+  text += piece("3001.dat", 120, 0, 0, 4);       // 12: unrelated red brick on far right
+  const uint32_t behindIdx = 13u;
+  text += piece("3001.dat", -70, -12, 24, 0);    // 13: solid black brick directly behind glass
+
+  const int w = 480, h = 360;
+  bmtest::GpuRig rig(text, w, h);
+  REQUIRE(rig.renderer);
+
+  OrbitCamera view = OrbitCamera::framing(rig.renderer->scene().bounds, 0.45, double(w) / h);
+  view.target = {10.0, -12.0, 0.0};
+  view.distance = 320.0;
+  view.elevation = 0.28;
+  view.azimuth = 0.25;
+  const Camera cam = view.camera(double(w) / h, rig.renderer->scene().bounds);
+
+  rig.renderer->setHidden({behindIdx});
+  REQUIRE(rig.renderer->draw(cam, plain()).submitted);
+  std::vector<std::pair<int, int>> glassPx;
+  for (int y = 4; y < h - 4; y++) {
+    for (int x = 4; x < w - 4; x++) {
+      const uint32_t p = rig.renderer->pick(x, y);
+      if (p == glassA || p == glassB) glassPx.push_back({x, y});
+    }
+  }
+  REQUIRE(glassPx.size() > 400);
+
+  bm::plan::Plan emptyPlan;
+  bm::plan::Timeline emptyTimeline;
+  FrameOptions mov;
+  mov.realtimePathTrace = true;
+  mov.exportOneSpp = true;
+  mov.pathMaxSamples = 120;
+
+  // Warm up 20 frames with mover parked high/away so glass converges cleanly.
+  bm::Xform farXf;
+  farXf.t = {120.0, -180.0, 0.0};
+  rig.renderer->setFrame(emptyPlan, emptyTimeline, 0.0, {PiecePose{moverIdx, farXf, false}});
+  for (int f = 0; f < 20; f++) REQUIRE(rig.renderer->draw(cam, mov).submitted);
+  Image prev = rig.renderer->readback();
+
+  auto diffGlass = [&](const Image& a, const Image& b) {
+    std::vector<double> d;
+    d.reserve(glassPx.size());
+    double sum = 0.0, mx = 0.0;
+    for (auto [x, y] : glassPx) {
+      const uint8_t* pa = a.at(x, y);
+      const uint8_t* pb = b.at(x, y);
+      const double v = (std::abs(int(pa[0]) - int(pb[0])) + std::abs(int(pa[1]) - int(pb[1])) + std::abs(int(pa[2]) - int(pb[2]))) / 3.0;
+      d.push_back(v);
+      sum += v;
+      mx = std::max(mx, v);
+    }
+    std::sort(d.begin(), d.end());
+    return std::tuple{sum / glassPx.size(), d[static_cast<size_t>(0.99 * (d.size() - 1))], mx};
+  };
+
+  double worstMean = 0.0, worstP99 = 0.0, worstMax = 0.0;
+  // 1) Fly unrelated yellow brick smoothly down over 8 frames.
+  for (int step = 1; step <= 8; step++) {
+    bm::Xform xf;
+    xf.t = {120.0, -160.0 + step * 20.0, 0.0};
+    rig.renderer->setFrame(emptyPlan, emptyTimeline, 0.0, {PiecePose{moverIdx, xf, false}});
+    REQUIRE(rig.renderer->draw(cam, mov).submitted);
+    const Image cur = rig.renderer->readback();
+    const auto [m, p99, mx] = diffGlass(cur, prev);
+    worstMean = std::max(worstMean, m);
+    worstP99 = std::max(worstP99, p99);
+    worstMax = std::max(worstMax, mx);
+    prev = cur;
+  }
+  // 2) Seat yellow brick and pause for 12 frames (crossing u.size.w = 1, 2, 3, 4, 5, ..., 12!).
+  rig.renderer->setFrame(emptyPlan, emptyTimeline, 0.0, {});
+  for (int p = 0; p < 12; p++) {
+    REQUIRE(rig.renderer->draw(cam, mov).submitted);
+    const Image cur = rig.renderer->readback();
+    const auto [m, p99, mx] = diffGlass(cur, prev);
+    worstMean = std::max(worstMean, m);
+    worstP99 = std::max(worstP99, p99);
+    worstMax = std::max(worstMax, mx);
+    prev = cur;
+  }
+
+  // 3) Now reveal a solid black brick directly behind the glass -> glass MUST visibly update to match a fresh render!
+  const Image beforeBehind = prev;
+  rig.renderer->setHidden({});
+  for (int f = 0; f < 4; f++) REQUIRE(rig.renderer->draw(cam, mov).submitted);
+  const Image afterBehind = rig.renderer->readback();
+  const auto [behindMean, behindP99, behindMax] = diffGlass(afterBehind, beforeBehind);
+
+  bmtest::GpuRig freshRig(text, w, h);
+  REQUIRE(freshRig.renderer);
+  for (int f = 0; f < 4; f++) REQUIRE(freshRig.renderer->draw(cam, mov).submitted);
+  const Image freshBehind = freshRig.renderer->readback();
+  const auto [errVsFresh, errVsFreshP99, errVsFreshMax] = diffGlass(afterBehind, freshBehind);
+
+  if (const char* dump = std::getenv("BM_DUMP_FLICKER_TEST")) {
+    std::filesystem::create_directories(dump);
+    writePng(beforeBehind, std::filesystem::path(dump) / "before_behind.png");
+    writePng(afterBehind, std::filesystem::path(dump) / "after_behind.png");
+    writePng(freshBehind, std::filesystem::path(dump) / "fresh_behind.png");
+  }
+
+  std::printf("rtpt_movie_glass_flicker: px=%zu | unrelated worst mean=%.3f p99=%.3f max=%.1f | behind_change mean=%.2f p99=%.1f max=%.1f | vs_fresh mean=%.2f p99=%.1f\n",
+              glassPx.size(), worstMean, worstP99, worstMax, behindMean, behindP99, behindMax, errVsFresh, errVsFreshP99);
+  REQUIRE(worstMean < 0.8);
+  REQUIRE(worstP99 < 4.5);
+  REQUIRE(worstMax < 16.0);
+  REQUIRE(behindP99 > 15.0);
+  REQUIRE(errVsFresh < 1.5);
+}
+
 TEST_CASE("WorldRenderer batches instanced draws, traces nested dielectrics, and streams dynamic meshes with per-vertex motion vectors", "[gpu][frame][world]") {
   NEED_GPU();
   auto makeBox = [](float cx, float cy, float cz, float hx, float hy, float hz, int mat) {

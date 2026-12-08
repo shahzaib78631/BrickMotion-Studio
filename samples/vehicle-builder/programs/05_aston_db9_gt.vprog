@@ -1,0 +1,26 @@
+# 05 — British Front-Engine Grand Tourer (target archetype: Aston Martin DB9)
+vehicle "Silverstone V12 GT" (platform=speed_champ, mudguard=18974, wheel_face=18979a):
+    palette(primary=71, secondary=72, trim=72, structure=72, interior=70,
+            glass=40, head_lens=47, tail_lens=36, rim=72)
+
+    underbody(end=front, splitter=flush,  colour=trim)
+    underbody(end=rear,  splitter=finned, exhaust=dual_round, colour=trim, accent_colour=primary)
+
+    fascia(end=front, tier=low,  pattern=grille_4_lamps_2,   recess=flush,
+           colour=trim, flank_colour=head_lens, carrier_colour=trim)
+    fascia(end=rear,  tier=low,  pattern=diffuser_4_lamps_2, recess=flush,
+           colour=trim, flank_colour=primary, carrier_colour=trim)
+    fascia(end=rear,  tier=high, pattern=taillight_bar,      recess=flush,
+           colour=primary, flank_colour=tail_lens, carrier_colour=trim)
+
+    with mirror(plane=x=0, exceptions=[steering_wheel]):
+        fender_arch(end=front, profile=curved,        shoulder=flush)
+        fender_arch(end=rear,  profile=haunch_curved, shoulder=flush)
+        side_body(sill=flush, door=curved_sweep, intake=front_louver,
+                  beltline=backed, wing_mirror=aero)
+
+    deck(zone=hood, height_plates=4, profile=power_dome,      livery=solid, vent=twin_vents)
+    deck(zone=rear, height_plates=5, profile=curved_fastback, livery=solid)
+    cockpit(drive=rhd, dash=auto, firewall_plates=5)
+    greenhouse(style=canopy_gt, roof_finish=tiled)
+    aero_wing(style=ducktail, colour=primary)

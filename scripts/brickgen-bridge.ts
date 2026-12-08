@@ -21,6 +21,8 @@ const PY_BIN = join(REPO_ROOT, 'python/.venv/bin/python');
 const DATA_DIR = '/Users/mac/Projects/BrickMotion-Data/brickgen';
 const SHOWCASE_DIR = join(DATA_DIR, 'bricklayer_showcase');
 const BMSHOT_BIN = join(REPO_ROOT, 'native/build/render/bmshot');
+const FACADE_CHECKPOINT = join(REPO_ROOT, 'native/data/brickstudio-ai/facade.pt');
+const BM_BIN = join(REPO_ROOT, 'native/build/tools/bm/bm');
 
 const SHOWCASE_ITEMS = [
   { id: 'calusa_villa', title: 'The Calusa Villa — Plan F1-4817 (486p)', ldr: 'calusa_villa.ldr', png: 'calusa_villa_sheet.png' },
@@ -96,12 +98,14 @@ export function brickgenBridge(): Plugin {
     const hasDpo = existsSync(join(DATA_DIR, 'brickgen_v3_dpo.pt'));
     const hasBlueprint = existsSync(join(DATA_DIR, 'blueprint.pt'));
     const hasBmshot = existsSync(BMSHOT_BIN);
+    const hasFacade = hasPy && existsSync(FACADE_CHECKPOINT) && existsSync(BM_BIN);
     const showcase = SHOWCASE_ITEMS.filter((s) => existsSync(join(SHOWCASE_DIR, s.ldr))).map((s) => ({
       id: s.id,
       title: s.title,
     }));
     return {
-      ready: hasPy && (hasV3 || showcase.length > 0),
+      ready: hasPy && (hasFacade || hasV3 || showcase.length > 0),
+      hasFacade,
       hasV3,
       hasDpo,
       hasBlueprint,
@@ -111,7 +115,7 @@ export function brickgenBridge(): Plugin {
   };
 
   type Body = {
-    mode?: 'neural' | 'agent' | 'showcase';
+    mode?: 'facade' | 'neural' | 'agent' | 'showcase';
     prompt?: string;
     showcaseId?: string;
     imageDataUrl?: string;
@@ -155,6 +159,33 @@ export function brickgenBridge(): Plugin {
       const outLdr = join(workDir, 'model.ldr');
       const outPng = join(workDir, 'render.png');
       const outBp = join(workDir, 'blueprint.png');
+
+      if (mode === 'facade') {
+        if (!getStatus().hasFacade) return { ok: false, message: 'The façade checkpoint and native bm tool are required.' };
+        const reportPath = join(workDir, 'report.json');
+        const seed = Number.isSafeInteger(body.seed) ? body.seed : 31;
+        const r = await runPy([
+          '-m', 'brickstudio_ai', 'generate', '--out', outLdr, '--report', reportPath,
+          '--preview', outPng, '--seed', String(seed), '--', prompt,
+        ], 4 * 60_000, stop);
+        if (r.code !== 0 || !existsSync(reportPath)) {
+          return { ok: false, message: r.killed ? 'Cancelled or timed out.' : (r.stderr || r.stdout).trim().slice(-600) || `Exited with ${r.code}` };
+        }
+        const { audit } = JSON.parse(await readFile(reportPath, 'utf8')) as {
+          audit: { accepted: boolean; pieces: number; overlaps: number; groups: number; stands: boolean; certificate: { certified: number } };
+        };
+        if (!audit.accepted) return { ok: false, message: 'The façade failed assembly certification.' };
+        return {
+          ok: true,
+          title: prompt.slice(0, 72),
+          ldr: await readFile(outLdr, 'utf8'),
+          renderDataUrl: await fileToDataUrl(outPng),
+          stats: {
+            pieces: audit.pieces, overlaps: audit.overlaps, groups: audit.groups, stands: audit.stands,
+            certifiedMoves: audit.certificate.certified, source: 'BrickMotion Façade LM',
+          },
+        };
+      }
 
       let imgPath: string | null = null;
       if (typeof body.imageDataUrl === 'string' && body.imageDataUrl.startsWith('data:image/')) {

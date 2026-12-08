@@ -396,6 +396,17 @@ class BlueprintProgressTracker:
         self.M = max(len(self.coords), 1)
         self.placed_cnt = np.zeros((g, g, g), dtype=np.int32)
         self._stack: list[tuple[int, int, int, int, int, int]] = []
+        # Surface cells: target occupancy with at least one empty 6-neighbour. Used to
+        # prefer sculpted (tile/slope) parts on the visible shell and structure inside.
+        occ = self.target_occ
+        er = occ.copy()
+        er[1:, :, :] &= occ[:-1, :, :]
+        er[:-1, :, :] &= occ[1:, :, :]
+        er[:, 1:, :] &= occ[:, :-1, :]
+        er[:, :-1, :] &= occ[:, 1:, :]
+        er[:, :, 1:] &= occ[:, :, :-1]
+        er[:, :, :-1] &= occ[:, :, 1:]
+        self.surface = occ & ~er
 
     def reset(self) -> None:
         self.placed_cnt.fill(0)

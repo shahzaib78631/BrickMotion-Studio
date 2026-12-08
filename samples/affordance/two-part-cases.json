@@ -1,0 +1,63 @@
+[
+  {
+    "name": "bracket-and-tile",
+    "split": "development",
+    "host": "3023",
+    "parts": ["99780", "3069b"],
+    "expected_additions": ["99780", "3069b"],
+    "target": {
+      "view": "front",
+      "depth_ldu": -22,
+      "window_ldu": [-20, 20, -28, -8],
+      "min_area_ldu2": 780,
+      "max_growth_ldu": [0, 16, 12],
+      "require_standing": true
+    }
+  },
+  {
+    "name": "covered-mount",
+    "split": "blocked-control",
+    "context": "covered-mount.ldr",
+    "parts": ["99780", "3069b"],
+    "blocked_step": 1,
+    "blocking_part": "3710",
+    "target": {
+      "view": "front",
+      "depth_ldu": -22,
+      "window_ldu": [-20, 20, -28, -8],
+      "min_area_ldu2": 780,
+      "max_growth_ldu": [0, 2, 12],
+      "require_standing": true
+    }
+  },
+  {
+    "name": "recessed-edge",
+    "split": "transfer",
+    "context": "recessed-edge.ldr",
+    "parts": ["99207", "3069b"],
+    "expected_additions": ["99207", "3069b"],
+    "target": {
+      "view": "front",
+      "depth_ldu": -32,
+      "window_ldu": [0, 40, -28, -8],
+      "min_area_ldu2": 780,
+      "max_growth_ldu": [0, 36, 12],
+      "require_standing": true
+    }
+  },
+  {
+    "name": "raised-side",
+    "split": "transfer",
+    "context": "raised-side.ldr",
+    "parts": ["99780", "3070b"],
+    "expected_additions": ["99780", "3070b"],
+    "target": {
+      "view": "right",
+      "depth_ldu": -52,
+      "window_ldu": [0, 20, -52, -32],
+      "min_area_ldu2": 380,
+      "max_growth_ldu": [12, 18, 0],
+      "require_standing": true
+    }
+  }
+]

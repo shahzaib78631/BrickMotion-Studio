@@ -13,6 +13,7 @@ export type BrickGenShowcaseItem = { id: string; title: string };
 
 export type BrickGenStatus = {
   ready: boolean;
+  hasFacade: boolean;
   hasV3: boolean;
   hasDpo: boolean;
   hasBlueprint: boolean;
@@ -25,6 +26,7 @@ export type BrickGenStats = {
   overlaps: number;
   groups: number;
   stands: boolean;
+  certifiedMoves?: number;
   clip?: number;
   imgSim?: number;
   bpIou?: number;
@@ -40,8 +42,10 @@ export type BrickGenResult = {
   blueprintDataUrl?: string;
 };
 
+export type BrickGenMode = 'facade' | 'neural' | 'agent' | 'showcase';
+
 export type BrickGenRequest = {
-  mode: 'neural' | 'agent' | 'showcase';
+  mode: BrickGenMode;
   prompt?: string;
   showcaseId?: string;
   imageDataUrl?: string;

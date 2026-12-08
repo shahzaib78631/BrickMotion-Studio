@@ -80,6 +80,15 @@ class Panel:
 
 
 @dataclass(frozen=True)
+class FasciaSegment:
+    width: int
+    surface: tuple[str, ...]
+    colour: int
+    depth: str = "flush"  # "flush" (99780/99781), "mid" (87087/11211), or "deep" (4070)
+    carrier_colour: int | None = None
+
+
+@dataclass(frozen=True)
 class Fascia:
     name: str
     first: Vec
@@ -90,9 +99,24 @@ class Fascia:
     carrier_colour: int
     target: tuple[int, int]
     tolerance: tuple[int, int]
+    segments: tuple[FasciaSegment, ...] = ()
 
 
-Feature = Fixed | Panel | Fascia
+@dataclass(frozen=True)
+class ChoiceOption:
+    label: str
+    pieces: tuple[Placement, ...]
+    cost: int = 0
+    metrics: tuple[tuple[str, int | str], ...] = ()
+
+
+@dataclass(frozen=True)
+class ChoiceFeature:
+    name: str
+    options: tuple[ChoiceOption, ...]
+
+
+Feature = Fixed | Panel | Fascia | ChoiceFeature
 
 
 @dataclass(frozen=True)
@@ -104,11 +128,18 @@ class Brief:
     features: tuple[Feature, ...]
     max_candidates: int
     part_limits: dict[str, int]
+    mudguard: str = "18974"
+    wheel_face: str = "18978a"
 
     @classmethod
     def read(cls, path: Path) -> Brief:
+        if path.suffix.lower() == ".vprog":
+            from vehicle_builder.idioms import compile_program
+            from vehicle_builder.program import parse_program
+            return compile_program(parse_program(path.read_text(), source=str(path)))
         data = json.loads(path.read_text())
-        fields(data, "version name platform palette", "design features wheel_volumes max_candidates part_limits")
+        fields(data, "version name platform palette",
+               "design features wheel_volumes max_candidates part_limits mudguard wheel_face")
         integer(data["version"], "version", 1, 1)
         name = data["name"]
         if not isinstance(name, str) or not name.strip() or len(name) > 100:
@@ -137,7 +168,9 @@ class Brief:
         if not isinstance(limits, dict):
             raise ValueError("part_limits must map LDraw part IDs to maximum quantities")
         limits = {part_id(part): integer(limit, part, 0, 10000) for part, limit in limits.items()}
-        return cls(name, platform, palette, wheel_volumes, features, maximum, limits)
+        mudguard = part_id(data["mudguard"]) if "mudguard" in data else "18974"
+        wheel_face = part_id(data["wheel_face"]) if "wheel_face" in data else "18978a"
+        return cls(name, platform, palette, wheel_volumes, features, maximum, limits, mudguard, wheel_face)
 
 
 def read_feature(data: object, palette: dict[str, int]) -> Feature:

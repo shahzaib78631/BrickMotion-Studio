@@ -1,40 +1,40 @@
 {
   "version": 3,
   "corpus_dir": "/Users/mac/Projects/BrickMotion-Data/MOC/cars8",
-  "vehicle_count": 248,
-  "duplicates_skipped": 9,
-  "palette_count": 211,
+  "vehicle_count": 292,
+  "duplicates_skipped": 10,
+  "palette_count": 250,
   "summary": {
     "scale_breakdown": {
-      "technic_large": 85,
-      "compact_6w": 46,
+      "technic_large": 113,
+      "compact_6w": 50,
       "speed_champ_8w": 30,
-      "brick_built_8w": 68,
-      "wide_custom": 17,
-      "multi_axle_6x6": 2
+      "brick_built_8w": 75,
+      "wide_custom": 20,
+      "multi_axle_6x6": 4
     },
     "genre_breakdown": {
-      "supercar": 55,
+      "supercar": 69,
       "lemans": 13,
-      "gt_coupe": 95,
-      "offroad_buggy": 19,
-      "muscle": 26,
+      "gt_coupe": 110,
+      "offroad_buggy": 25,
+      "muscle": 28,
       "rally": 12,
-      "multi_axle": 10,
-      "truck_rig": 27,
+      "multi_axle": 14,
+      "truck_rig": 31,
       "concept_movie": 18,
-      "formula": 4,
+      "formula": 5,
       "jdm": 7,
       "hotrod": 1,
       "wedge_80s": 4,
-      "van_camper": 6,
+      "van_camper": 7,
       "dragster": 3,
-      "wagon": 2
+      "wagon": 3
     },
-    "eight_wide_count": 98,
+    "eight_wide_count": 105,
     "eight_wide_avg_snot_pct": 25.1,
-    "eight_wide_avg_half_stud_pct": 41.7,
-    "eight_wide_avg_angled_pct": 3.7
+    "eight_wide_avg_half_stud_pct": 42.0,
+    "eight_wide_avg_angled_pct": 3.9
   },
   "vehicles": [
     {
@@ -7448,6 +7448,122 @@
       }
     },
     {
+      "id": "dna_ute_racer",
+      "label": "Ute Racer",
+      "file": "MOC-100191_Apachaihapachai_Ute Racer.io",
+      "sha256": "1839d7863417d60c",
+      "genres": [
+        "gt_coupe"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "gt_front",
+        "cabin": "gt_cabin",
+        "rear": "gt_rear",
+        "wing": "ducktail",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "stripe"
+      },
+      "pieces": 1161,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 49.0,
+        "width_studs": 19.0,
+        "height_bricks": 12.5,
+        "wheelbase_studs": 28.4,
+        "front_overhang_studs": 10.3,
+        "rear_overhang_studs": 10.3,
+        "track_studs": 16.1,
+        "aspect_lw": 2.58,
+        "aspect_hl": 0.31,
+        "axle_count": 2,
+        "cabin_center_frac": 0.6,
+        "tumblehome": 0.93
+      },
+      "envelopes": {
+        "side_profile": [
+          0.6,
+          0.622,
+          0.633,
+          0.65,
+          0.672,
+          0.841,
+          0.934,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.806,
+          0.735,
+          0.701,
+          0.701,
+          0.946
+        ],
+        "plan_profile": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.948,
+          0.948,
+          0.948,
+          0.948,
+          0.948,
+          1.0,
+          0.948,
+          1.0,
+          0.948,
+          0.947,
+          0.947
+        ]
+      },
+      "techniques": {
+        "snot_pct": 51.0,
+        "angled_pct": 12.5,
+        "half_stud_pct": 1.5,
+        "zone_snot_pct": {
+          "front": 62.9,
+          "cabin": 63.7,
+          "rear": 64.0
+        },
+        "top_snot_parts": [
+          "2780",
+          "43093",
+          "32054",
+          "6558",
+          "32140",
+          "42003"
+        ],
+        "top_angled_parts": [
+          "43093",
+          "2780",
+          "57515",
+          "6141"
+        ]
+      },
+      "idioms": {
+        "round_micro_lamps": 12,
+        "technic_parts": 380
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 4,
+        "secondary": 25,
+        "accent": 70,
+        "trim": 0,
+        "interior": 19,
+        "rim": 0,
+        "glass": 40
+      }
+    },
+    {
       "id": "dna_mclaren_f1_1",
       "label": "McLaren F1 (1)",
       "file": "MOC-101407_Apachaihapachai_McLaren F1 (1).io",
@@ -9191,6 +9307,134 @@
       }
     },
     {
+      "id": "dna_semitruck",
+      "label": "semitruck",
+      "file": "MOC-121477_1plaintext_semitruck.ldr",
+      "sha256": "d3b94f8a23a527b3",
+      "genres": [
+        "truck_rig",
+        "multi_axle"
+      ],
+      "car8_mapping": {
+        "chassis": "offroad_6x6",
+        "front": "rig_front",
+        "cabin": "rig_cabin",
+        "rear": "rig_rear",
+        "wing": "none",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 202,
+      "scale_class": "multi_axle_6x6",
+      "dimensions": {
+        "length_studs": 20.6,
+        "width_studs": 7.0,
+        "height_bricks": 7.3,
+        "wheelbase_studs": 14.0,
+        "front_overhang_studs": 4.0,
+        "rear_overhang_studs": 2.6,
+        "track_studs": 7.0,
+        "aspect_lw": 2.94,
+        "aspect_hl": 0.42,
+        "axle_count": 3,
+        "cabin_center_frac": 0.32,
+        "tumblehome": 0.714
+      },
+      "envelopes": {
+        "side_profile": [
+          0.425,
+          0.54,
+          0.54,
+          0.632,
+          0.621,
+          0.862,
+          0.448,
+          1.0,
+          1.0,
+          0.667,
+          0.172,
+          0.218,
+          0.276,
+          0.172,
+          0.218,
+          0.172
+        ],
+        "plan_profile": [
+          1.0,
+          0.857,
+          1.0,
+          1.0,
+          1.0,
+          0.971,
+          0.714,
+          0.971,
+          0.714,
+          0.0,
+          0.857,
+          0.0,
+          0.0,
+          0.857,
+          0.143,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 26.7,
+        "angled_pct": 3.5,
+        "half_stud_pct": 1.0,
+        "zone_snot_pct": {
+          "front": 25.9,
+          "cabin": 39.7,
+          "rear": 20.5
+        },
+        "top_snot_parts": [
+          "2412b",
+          "6231",
+          "3023",
+          "3710",
+          "3024",
+          "99207"
+        ],
+        "top_angled_parts": [
+          "48336",
+          "85984",
+          "6134",
+          "3680"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 11,
+        "snot_bricks": 2,
+        "curved_slopes": 3,
+        "wedge_slopes": 12,
+        "jumpers": 2,
+        "hinge_clips": 4,
+        "round_micro_lamps": 6,
+        "grille_vents": 13
+      },
+      "hardware": {
+        "canopies": [
+          "4176"
+        ],
+        "mudguards": [],
+        "tyres": [
+          "92402",
+          "55981"
+        ],
+        "staggered_tyres": true
+      },
+      "palette": {
+        "primary": 4,
+        "secondary": 70,
+        "accent": 30,
+        "trim": 0,
+        "interior": 19,
+        "rim": 0,
+        "glass": 40
+      }
+    },
+    {
       "id": "dna_crawler_front_loader",
       "label": "Crawler Front Loader",
       "file": "MOC-123530_Apachaihapachai_Crawler Front Loader.io",
@@ -10313,6 +10557,126 @@
       "palette": {
         "primary": 1,
         "secondary": 321,
+        "accent": 4,
+        "trim": 0,
+        "interior": 72,
+        "rim": 0,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_moc_141436_cyborg_samurai_8838_shock_cycle_redes",
+      "label": "MOC-141436 Cyborg-Samurai 8838 Shock Cycle redesign V2",
+      "file": "MOC-141436_Cyborg-Samurai_8838_Shock_Cycle_redesign_V2.io",
+      "sha256": "2995dbf429c92e44",
+      "genres": [
+        "offroad_buggy"
+      ],
+      "car8_mapping": {
+        "chassis": "offroad_4x4",
+        "front": "offroad_front",
+        "cabin": "offroad_cabin",
+        "rear": "offroad_rear",
+        "wing": "none",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 377,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 23.5,
+        "width_studs": 9.0,
+        "height_bricks": 12.1,
+        "wheelbase_studs": 13.6,
+        "front_overhang_studs": 4.9,
+        "rear_overhang_studs": 4.9,
+        "track_studs": 7.7,
+        "aspect_lw": 2.61,
+        "aspect_hl": 0.62,
+        "axle_count": 2,
+        "cabin_center_frac": 0.51,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.626,
+          0.788,
+          1.0,
+          0.978,
+          0.963,
+          0.858,
+          0.84,
+          0.803,
+          0.784,
+          0.747,
+          0.744,
+          0.791,
+          0.815,
+          0.862,
+          0.886,
+          0.933
+        ],
+        "plan_profile": [
+          0.61,
+          0.444,
+          0.889,
+          1.0,
+          1.0,
+          0.556,
+          0.584,
+          1.0,
+          0.444,
+          0.667,
+          0.841,
+          0.556,
+          0.556,
+          0.667,
+          0.834,
+          0.389
+        ]
+      },
+      "techniques": {
+        "snot_pct": 28.6,
+        "angled_pct": 38.2,
+        "half_stud_pct": 38.7,
+        "zone_snot_pct": {
+          "front": 84.4,
+          "cabin": 47.5,
+          "rear": 92.8
+        },
+        "top_snot_parts": [
+          "41677",
+          "32123a",
+          "15100",
+          "32140",
+          "40490",
+          "32526"
+        ],
+        "top_angled_parts": [
+          "3711",
+          "2780",
+          "32123a",
+          "32062"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 3,
+        "curved_slopes": 3,
+        "wedge_slopes": 2,
+        "round_micro_lamps": 7,
+        "grille_vents": 8,
+        "technic_parts": 74
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 14,
+        "secondary": 19,
         "accent": 4,
         "trim": 0,
         "interior": 72,
@@ -11563,6 +11927,128 @@
         "trim": 0,
         "interior": 72,
         "rim": 0,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_moc_154900_cyborg_samurai_9397_log_truck_modded_",
+      "label": "MOC-154900 Cyborg-Samurai 9397 log truck modded V3",
+      "file": "MOC-154900_Cyborg-Samurai_9397_log_truck_modded_V3.io",
+      "sha256": "09ab4314eb318044",
+      "genres": [
+        "truck_rig",
+        "multi_axle"
+      ],
+      "car8_mapping": {
+        "chassis": "offroad_6x6",
+        "front": "offroad_front",
+        "cabin": "offroad_cabin",
+        "rear": "truck6x6_rear",
+        "wing": "none",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 2019,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 60.3,
+        "width_studs": 18.0,
+        "height_bricks": 30.7,
+        "wheelbase_studs": 17.5,
+        "front_overhang_studs": 42.0,
+        "rear_overhang_studs": 0.8,
+        "track_studs": 0.0,
+        "aspect_lw": 3.36,
+        "aspect_hl": 0.61,
+        "axle_count": 8,
+        "cabin_center_frac": 0.69,
+        "tumblehome": 0.339
+      },
+      "envelopes": {
+        "side_profile": [
+          0.328,
+          0.326,
+          0.326,
+          0.502,
+          0.502,
+          0.638,
+          0.556,
+          0.794,
+          0.911,
+          1.0,
+          1.0,
+          1.0,
+          0.976,
+          0.913,
+          0.677,
+          0.59
+        ],
+        "plan_profile": [
+          0.78,
+          0.838,
+          0.78,
+          1.0,
+          0.891,
+          0.78,
+          1.0,
+          1.0,
+          0.891,
+          0.891,
+          0.983,
+          0.928,
+          0.974,
+          0.953,
+          0.992,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 37.3,
+        "angled_pct": 14.7,
+        "half_stud_pct": 64.6,
+        "zone_snot_pct": {
+          "front": 52.8,
+          "cabin": 49.6,
+          "rear": 55.0
+        },
+        "top_snot_parts": [
+          "32054",
+          "6141",
+          "32526",
+          "2780",
+          "32140",
+          "6558"
+        ],
+        "top_angled_parts": [
+          "209",
+          "4274",
+          "6558",
+          "6542b"
+        ]
+      },
+      "idioms": {
+        "wedge_slopes": 27,
+        "jumpers": 2,
+        "round_micro_lamps": 56,
+        "grille_vents": 27,
+        "technic_parts": 587
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [
+          "56145"
+        ],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 14,
+        "secondary": 4,
+        "accent": 19,
+        "trim": 0,
+        "interior": 72,
+        "rim": 71,
         "glass": 40
       }
     },
@@ -13803,6 +14289,127 @@
       }
     },
     {
+      "id": "dna_land_rover_wmik",
+      "label": "Land Rover WMIK",
+      "file": "MOC-177666_TheEvilCactus_Land_Rover_WMIK.io",
+      "sha256": "9a60f83dbbd62c99",
+      "genres": [
+        "gt_coupe"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "gt_front",
+        "cabin": "gt_cabin",
+        "rear": "gt_rear",
+        "wing": "ducktail",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "stripe"
+      },
+      "pieces": 134,
+      "scale_class": "compact_6w",
+      "dimensions": {
+        "length_studs": 14.6,
+        "width_studs": 5.7,
+        "height_bricks": 4.8,
+        "wheelbase_studs": 8.5,
+        "front_overhang_studs": 3.1,
+        "rear_overhang_studs": 3.1,
+        "track_studs": 4.9,
+        "aspect_lw": 2.54,
+        "aspect_hl": 0.39,
+        "axle_count": 2,
+        "cabin_center_frac": 0.64,
+        "tumblehome": 0.87
+      },
+      "envelopes": {
+        "side_profile": [
+          0.26,
+          0.347,
+          0.486,
+          0.555,
+          0.486,
+          0.416,
+          0.347,
+          1.0,
+          0.954,
+          0.953,
+          0.468,
+          0.953,
+          0.468,
+          0.662,
+          0.954,
+          0.156
+        ],
+        "plan_profile": [
+          0.87,
+          0.87,
+          0.935,
+          0.983,
+          0.848,
+          0.0,
+          0.87,
+          0.87,
+          0.87,
+          0.87,
+          0.991,
+          0.935,
+          0.87,
+          0.87,
+          0.87,
+          0.696
+        ]
+      },
+      "techniques": {
+        "snot_pct": 26.1,
+        "angled_pct": 9.7,
+        "half_stud_pct": 73.9,
+        "zone_snot_pct": {
+          "front": 38.1,
+          "cabin": 43.6,
+          "rear": 28.3
+        },
+        "top_snot_parts": [
+          "48729b",
+          "56890",
+          "6014b",
+          "3023",
+          "3024",
+          "87580"
+        ],
+        "top_angled_parts": [
+          "23443",
+          "87994",
+          "48729b",
+          "58176"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 2,
+        "jumpers": 2,
+        "hinge_clips": 26,
+        "round_micro_lamps": 6,
+        "grille_vents": 2
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [
+          "98282"
+        ],
+        "tyres": [],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 72,
+        "secondary": 0,
+        "accent": 14,
+        "trim": 0,
+        "interior": 72,
+        "rim": 71,
+        "glass": 40
+      }
+    },
+    {
       "id": "dna_cyberpunk_2077_porsche_turbo_convertible",
       "label": "Cyberpunk 2077 Porsche Turbo Convertible",
       "file": "MOC-179240_Linse_Cyberpunk_2077_Porsche_Turbo_Convertible.io",
@@ -14186,6 +14793,129 @@
       }
     },
     {
+      "id": "dna_jackal_mwmik",
+      "label": "Jackal MWMIK",
+      "file": "MOC-188552_TheEvilCactus_Jackal_MWMIK.io",
+      "sha256": "e8edd7148d6ef5fd",
+      "genres": [
+        "offroad_buggy"
+      ],
+      "car8_mapping": {
+        "chassis": "offroad_4x4",
+        "front": "offroad_front",
+        "cabin": "offroad_cabin",
+        "rear": "offroad_rear",
+        "wing": "none",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 164,
+      "scale_class": "brick_built_8w",
+      "dimensions": {
+        "length_studs": 16.2,
+        "width_studs": 7.2,
+        "height_bricks": 5.9,
+        "wheelbase_studs": 8.0,
+        "front_overhang_studs": 4.6,
+        "rear_overhang_studs": 3.6,
+        "track_studs": 4.0,
+        "aspect_lw": 2.25,
+        "aspect_hl": 0.43,
+        "axle_count": 2,
+        "cabin_center_frac": 0.47,
+        "tumblehome": 0.972
+      },
+      "envelopes": {
+        "side_profile": [
+          0.384,
+          0.754,
+          0.64,
+          0.413,
+          0.932,
+          1.0,
+          0.512,
+          1.0,
+          0.868,
+          0.925,
+          0.925,
+          0.868,
+          0.583,
+          0.697,
+          0.583,
+          0.384
+        ],
+        "plan_profile": [
+          0.694,
+          0.694,
+          1.0,
+          1.0,
+          1.0,
+          0.972,
+          1.0,
+          1.0,
+          1.0,
+          0.833,
+          0.722,
+          0.403,
+          0.694,
+          0.0,
+          0.694,
+          0.694
+        ]
+      },
+      "techniques": {
+        "snot_pct": 26.2,
+        "angled_pct": 7.3,
+        "half_stud_pct": 66.5,
+        "zone_snot_pct": {
+          "front": 25.0,
+          "cabin": 47.1,
+          "rear": 21.1
+        },
+        "top_snot_parts": [
+          "3069b",
+          "15712",
+          "30374",
+          "23443",
+          "2540",
+          "26601"
+        ],
+        "top_angled_parts": [
+          "11090",
+          "48729b",
+          "30377",
+          "23443"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 8,
+        "snot_bricks": 2,
+        "wedge_slopes": 8,
+        "jumpers": 2,
+        "hinge_clips": 15,
+        "round_micro_lamps": 2
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [
+          "55981",
+          "30648"
+        ],
+        "staggered_tyres": true
+      },
+      "palette": {
+        "primary": 19,
+        "secondary": 70,
+        "accent": 14,
+        "trim": 0,
+        "interior": 72,
+        "rim": 0,
+        "glass": 40
+      }
+    },
+    {
       "id": "dna_moc_189975_porsche_911_gt3_rs_mod_1",
       "label": "MOC-189975 Porsche 911 GT3 RS MOD 1",
       "file": "MOC-189975_LOUIS444_MOC-189975_Porsche_911_GT3_RS_MOD_1.io",
@@ -14309,6 +15039,126 @@
         "interior": 19,
         "rim": 0,
         "glass": 40
+      }
+    },
+    {
+      "id": "dna_panther_clv",
+      "label": "Panther CLV",
+      "file": "MOC-190351_TheEvilCactus_Panther_CLV.io",
+      "sha256": "1bf1dc6cc6bd2e17",
+      "genres": [
+        "van_camper"
+      ],
+      "car8_mapping": {
+        "chassis": "offroad_4x4",
+        "front": "offroad_front",
+        "cabin": "offroad_cabin",
+        "rear": "camper_rear",
+        "wing": "none",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 142,
+      "scale_class": "compact_6w",
+      "dimensions": {
+        "length_studs": 17.2,
+        "width_studs": 5.8,
+        "height_bricks": 6.4,
+        "wheelbase_studs": 10.0,
+        "front_overhang_studs": 3.6,
+        "rear_overhang_studs": 3.6,
+        "track_studs": 4.9,
+        "aspect_lw": 2.99,
+        "aspect_hl": 0.45,
+        "axle_count": 2,
+        "cabin_center_frac": 0.35,
+        "tumblehome": 0.974
+      },
+      "envelopes": {
+        "side_profile": [
+          0.315,
+          0.379,
+          0.483,
+          0.328,
+          0.483,
+          0.741,
+          0.793,
+          0.935,
+          1.0,
+          0.793,
+          0.69,
+          0.793,
+          0.741,
+          0.793,
+          0.741,
+          0.315
+        ],
+        "plan_profile": [
+          0.87,
+          0.87,
+          0.348,
+          1.0,
+          0.87,
+          0.87,
+          0.87,
+          0.174,
+          0.974,
+          0.87,
+          0.87,
+          0.87,
+          1.0,
+          0.0,
+          0.87,
+          0.7
+        ]
+      },
+      "techniques": {
+        "snot_pct": 15.5,
+        "angled_pct": 0.0,
+        "half_stud_pct": 65.5,
+        "zone_snot_pct": {
+          "front": 19.5,
+          "cabin": 12.5,
+          "rear": 15.1
+        },
+        "top_snot_parts": [
+          "3069b",
+          "3070b",
+          "2412b",
+          "98138",
+          "15712",
+          "3005"
+        ],
+        "top_angled_parts": []
+      },
+      "idioms": {
+        "snot_brackets": 6,
+        "snot_bricks": 2,
+        "curved_slopes": 3,
+        "jumpers": 1,
+        "hinge_clips": 2,
+        "round_micro_lamps": 2,
+        "grille_vents": 4
+      },
+      "hardware": {
+        "canopies": [
+          "92583"
+        ],
+        "mudguards": [
+          "98282"
+        ],
+        "tyres": [],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 19,
+        "secondary": 0,
+        "accent": 14,
+        "trim": 0,
+        "interior": 72,
+        "rim": 0,
+        "glass": 47
       }
     },
     {
@@ -15332,6 +16182,250 @@
       }
     },
     {
+      "id": "dna_42184_fwd_car",
+      "label": "42184 FWD car",
+      "file": "MOC-212742_Raptor9889_42184_FWD_car.io",
+      "sha256": "8649040d768a2d91",
+      "genres": [
+        "supercar"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "supercar_front",
+        "cabin": "supercar_cabin",
+        "rear": "supercar_rear",
+        "wing": "gt",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 446,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 32.9,
+        "width_studs": 12.9,
+        "height_bricks": 6.7,
+        "wheelbase_studs": 22.0,
+        "front_overhang_studs": 4.9,
+        "rear_overhang_studs": 6.0,
+        "track_studs": 12.9,
+        "aspect_lw": 2.54,
+        "aspect_hl": 0.24,
+        "axle_count": 2,
+        "cabin_center_frac": 0.38,
+        "tumblehome": 0.658
+      },
+      "envelopes": {
+        "side_profile": [
+          0.625,
+          0.625,
+          0.829,
+          0.915,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.824,
+          0.689,
+          0.75,
+          0.625,
+          0.721,
+          0.375,
+          0.696
+        ],
+        "plan_profile": [
+          0.773,
+          0.696,
+          1.0,
+          0.618,
+          0.928,
+          0.928,
+          0.928,
+          0.928,
+          0.928,
+          0.928,
+          0.928,
+          1.0,
+          0.618,
+          1.0,
+          0.618,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 46.6,
+        "angled_pct": 9.9,
+        "half_stud_pct": 97.3,
+        "zone_snot_pct": {
+          "front": 48.6,
+          "cabin": 57.3,
+          "rear": 63.2
+        },
+        "top_snot_parts": [
+          "2780",
+          "43093",
+          "60483",
+          "6558",
+          "6536",
+          "41677"
+        ],
+        "top_angled_parts": [
+          "43093",
+          "4369",
+          "98138",
+          "24316"
+        ]
+      },
+      "idioms": {
+        "curved_slopes": 1,
+        "round_micro_lamps": 4,
+        "technic_parts": 114
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [
+          "56145",
+          "44309",
+          "30699"
+        ],
+        "staggered_tyres": true
+      },
+      "palette": {
+        "primary": 4,
+        "secondary": 27,
+        "accent": 19,
+        "trim": 0,
+        "interior": 19,
+        "rim": 0,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_brabham_bt62",
+      "label": "Brabham BT62",
+      "file": "MOC-214813_AD_Brabham_BT62.io",
+      "sha256": "6b4fca6c73aaf063",
+      "genres": [
+        "gt_coupe"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "gt_front",
+        "cabin": "gt_cabin",
+        "rear": "gt_rear",
+        "wing": "ducktail",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "stripe"
+      },
+      "pieces": 3622,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 69.6,
+        "width_studs": 30.0,
+        "height_bricks": 12.5,
+        "wheelbase_studs": 40.4,
+        "front_overhang_studs": 14.6,
+        "rear_overhang_studs": 14.6,
+        "track_studs": 25.5,
+        "aspect_lw": 2.32,
+        "aspect_hl": 0.21,
+        "axle_count": 2,
+        "cabin_center_frac": 0.62,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.417,
+          0.561,
+          0.711,
+          0.711,
+          0.711,
+          0.742,
+          0.949,
+          1.0,
+          1.0,
+          1.0,
+          0.976,
+          0.9,
+          0.833,
+          0.739,
+          0.849,
+          1.0
+        ],
+        "plan_profile": [
+          0.925,
+          1.0,
+          0.865,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.8,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 39.7,
+        "angled_pct": 20.3,
+        "half_stud_pct": 4.8,
+        "zone_snot_pct": {
+          "front": 60.6,
+          "cabin": 56.4,
+          "rear": 62.7
+        },
+        "top_snot_parts": [
+          "2780",
+          "6558",
+          "43093",
+          "32054",
+          "80",
+          "15100"
+        ],
+        "top_angled_parts": [
+          "2780",
+          "43093",
+          "32062",
+          "6558"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 2,
+        "snot_bricks": 3,
+        "curved_slopes": 28,
+        "wedge_slopes": 38,
+        "jumpers": 14,
+        "hinge_clips": 12,
+        "round_micro_lamps": 11,
+        "grille_vents": 52,
+        "technic_parts": 1179
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 4,
+        "secondary": 19,
+        "accent": 2,
+        "trim": 0,
+        "interior": 19,
+        "rim": 0,
+        "glass": 40
+      }
+    },
+    {
       "id": "dna_austin_healey_3000_mk1_dark_blue_over_tan_v2",
       "label": "Austin Healey 3000 Mk1 dark blue over tan V2",
       "file": "MOC-214873_Linse_Austin_Healey_3000_Mk1_dark_blue_over_tan_V2.io",
@@ -15458,6 +16552,374 @@
         "interior": 19,
         "rim": 71,
         "glass": 47
+      }
+    },
+    {
+      "id": "dna_mq_r_military_quad",
+      "label": "MQ-R Military Quad",
+      "file": "MOC-217150_TheEvilCactus_MQ-R_Military_Quad.io",
+      "sha256": "57bd46df64fe1215",
+      "genres": [
+        "offroad_buggy"
+      ],
+      "car8_mapping": {
+        "chassis": "offroad_4x4",
+        "front": "offroad_front",
+        "cabin": "offroad_cabin",
+        "rear": "offroad_rear",
+        "wing": "none",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 183,
+      "scale_class": "brick_built_8w",
+      "dimensions": {
+        "length_studs": 14.0,
+        "width_studs": 6.9,
+        "height_bricks": 7.2,
+        "wheelbase_studs": 8.1,
+        "front_overhang_studs": 2.9,
+        "rear_overhang_studs": 2.9,
+        "track_studs": 5.8,
+        "aspect_lw": 2.04,
+        "aspect_hl": 0.62,
+        "axle_count": 2,
+        "cabin_center_frac": 0.72,
+        "tumblehome": 0.873
+      },
+      "envelopes": {
+        "side_profile": [
+          0.386,
+          0.432,
+          0.479,
+          0.479,
+          0.683,
+          0.82,
+          0.82,
+          0.826,
+          0.832,
+          0.878,
+          1.0,
+          0.925,
+          1.0,
+          0.786,
+          0.581,
+          0.27
+        ],
+        "plan_profile": [
+          0.785,
+          0.982,
+          1.0,
+          0.436,
+          0.873,
+          0.873,
+          0.873,
+          0.0,
+          0.582,
+          0.364,
+          0.982,
+          0.873,
+          0.873,
+          0.873,
+          1.0,
+          0.873
+        ]
+      },
+      "techniques": {
+        "snot_pct": 26.2,
+        "angled_pct": 4.9,
+        "half_stud_pct": 76.0,
+        "zone_snot_pct": {
+          "front": 30.8,
+          "cabin": 44.1,
+          "rear": 26.2
+        },
+        "top_snot_parts": [
+          "85861",
+          "11477",
+          "3070b",
+          "32828",
+          "15712",
+          "3023b"
+        ],
+        "top_angled_parts": [
+          "23443",
+          "64567b",
+          "20482",
+          "78258"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 5,
+        "snot_bricks": 4,
+        "curved_slopes": 10,
+        "wedge_slopes": 2,
+        "jumpers": 17,
+        "hinge_clips": 12,
+        "round_micro_lamps": 12,
+        "grille_vents": 1
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 2,
+        "secondary": 70,
+        "accent": 14,
+        "trim": 0,
+        "interior": 72,
+        "rim": 0,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_afv_25_ursa",
+      "label": "AFV-25 Ursa",
+      "file": "MOC-218140_TheEvilCactus_AFV-25_Ursa.io",
+      "sha256": "501be6d2819fc94e",
+      "genres": [
+        "offroad_buggy"
+      ],
+      "car8_mapping": {
+        "chassis": "offroad_4x4",
+        "front": "offroad_front",
+        "cabin": "offroad_cabin",
+        "rear": "offroad_rear",
+        "wing": "none",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 650,
+      "scale_class": "wide_custom",
+      "dimensions": {
+        "length_studs": 30.2,
+        "width_studs": 12.2,
+        "height_bricks": 12.4,
+        "wheelbase_studs": 17.5,
+        "front_overhang_studs": 6.3,
+        "rear_overhang_studs": 6.3,
+        "track_studs": 10.4,
+        "aspect_lw": 2.48,
+        "aspect_hl": 0.49,
+        "axle_count": 2,
+        "cabin_center_frac": 0.69,
+        "tumblehome": 0.951
+      },
+      "envelopes": {
+        "side_profile": [
+          0.725,
+          0.725,
+          0.725,
+          0.725,
+          0.725,
+          0.725,
+          0.725,
+          0.725,
+          0.903,
+          0.97,
+          0.991,
+          1.0,
+          1.0,
+          0.946,
+          0.725,
+          0.832
+        ],
+        "plan_profile": [
+          0.082,
+          0.0,
+          0.246,
+          0.82,
+          0.902,
+          0.959,
+          0.82,
+          1.0,
+          0.82,
+          0.82,
+          1.0,
+          1.0,
+          0.933,
+          0.82,
+          1.0,
+          0.82
+        ]
+      },
+      "techniques": {
+        "snot_pct": 20.6,
+        "angled_pct": 11.7,
+        "half_stud_pct": 73.8,
+        "zone_snot_pct": {
+          "front": 51.0,
+          "cabin": 24.1,
+          "rear": 32.7
+        },
+        "top_snot_parts": [
+          "15712",
+          "2412b",
+          "54200",
+          "11477",
+          "3023b",
+          "48336"
+        ],
+        "top_angled_parts": [
+          "32028",
+          "60478",
+          "61252",
+          "3021"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 11,
+        "snot_bricks": 16,
+        "curved_slopes": 15,
+        "wedge_slopes": 30,
+        "jumpers": 15,
+        "hinge_clips": 44,
+        "round_micro_lamps": 18,
+        "grille_vents": 22,
+        "technic_parts": 8
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 2,
+        "secondary": 4,
+        "accent": 14,
+        "trim": 0,
+        "interior": 72,
+        "rim": 0,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_edtomaso_p72",
+      "label": "EDTOMASO P72",
+      "file": "MOC-218302_AD_EDTOMASO_P72.io",
+      "sha256": "17f3f97228cba86c",
+      "genres": [
+        "supercar"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "supercar_front",
+        "cabin": "supercar_cabin",
+        "rear": "supercar_rear",
+        "wing": "gt",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 3775,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 70.7,
+        "width_studs": 30.0,
+        "height_bricks": 11.7,
+        "wheelbase_studs": 41.0,
+        "front_overhang_studs": 14.9,
+        "rear_overhang_studs": 14.9,
+        "track_studs": 25.5,
+        "aspect_lw": 2.36,
+        "aspect_hl": 0.2,
+        "axle_count": 2,
+        "cabin_center_frac": 0.53,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.438,
+          0.64,
+          0.751,
+          0.766,
+          0.822,
+          0.973,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.988,
+          0.911,
+          0.879,
+          0.834,
+          0.786,
+          0.827
+        ],
+        "plan_profile": [
+          0.954,
+          1.0,
+          0.999,
+          0.95,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.947,
+          0.998,
+          1.0,
+          0.994
+        ]
+      },
+      "techniques": {
+        "snot_pct": 36.0,
+        "angled_pct": 26.9,
+        "half_stud_pct": 5.1,
+        "zone_snot_pct": {
+          "front": 62.5,
+          "cabin": 63.9,
+          "rear": 62.1
+        },
+        "top_snot_parts": [
+          "2780",
+          "6558",
+          "89678",
+          "32054",
+          "15100",
+          "43093"
+        ],
+        "top_angled_parts": [
+          "2780",
+          "43093",
+          "32062",
+          "6558"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 6,
+        "snot_bricks": 2,
+        "curved_slopes": 66,
+        "wedge_slopes": 12,
+        "jumpers": 6,
+        "hinge_clips": 4,
+        "round_micro_lamps": 6,
+        "grille_vents": 34,
+        "technic_parts": 911
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 191,
+        "secondary": 484,
+        "accent": 4,
+        "trim": 0,
+        "interior": 72,
+        "rim": 0,
+        "glass": 40
       }
     },
     {
@@ -18461,6 +19923,130 @@
       }
     },
     {
+      "id": "dna_moc_245624_aleks_f1",
+      "label": "MOC-245624  aleks  F1",
+      "file": "MOC-245624__aleks__F1.io",
+      "sha256": "a5f6c098bdcd2ab7",
+      "genres": [
+        "formula"
+      ],
+      "car8_mapping": {
+        "chassis": "formula_f1",
+        "front": "f1_front",
+        "cabin": "f1_cabin",
+        "rear": "f1_rear",
+        "wing": "gt",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 220,
+      "scale_class": "brick_built_8w",
+      "dimensions": {
+        "length_studs": 22.9,
+        "width_studs": 8.8,
+        "height_bricks": 3.3,
+        "wheelbase_studs": 14.0,
+        "front_overhang_studs": 4.5,
+        "rear_overhang_studs": 4.4,
+        "track_studs": 7.6,
+        "aspect_lw": 2.6,
+        "aspect_hl": 0.17,
+        "axle_count": 2,
+        "cabin_center_frac": 0.73,
+        "tumblehome": 0.663
+      },
+      "envelopes": {
+        "side_profile": [
+          0.3,
+          0.3,
+          0.511,
+          0.464,
+          0.5,
+          0.5,
+          0.65,
+          0.842,
+          0.6,
+          0.975,
+          1.0,
+          0.89,
+          0.744,
+          0.803,
+          0.598,
+          0.95
+        ],
+        "plan_profile": [
+          0.795,
+          0.341,
+          0.568,
+          0.977,
+          0.568,
+          0.795,
+          0.909,
+          1.0,
+          1.0,
+          1.0,
+          0.818,
+          0.682,
+          0.977,
+          0.568,
+          0.364,
+          0.682
+        ]
+      },
+      "techniques": {
+        "snot_pct": 27.3,
+        "angled_pct": 5.5,
+        "half_stud_pct": 65.0,
+        "zone_snot_pct": {
+          "front": 6.5,
+          "cabin": 45.5,
+          "rear": 40.0
+        },
+        "top_snot_parts": [
+          "99780",
+          "85984",
+          "35480",
+          "25269",
+          "3023b",
+          "3024"
+        ],
+        "top_angled_parts": [
+          "61252",
+          "3023b",
+          "3623",
+          "87994"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 19,
+        "snot_bricks": 10,
+        "curved_slopes": 8,
+        "wedge_slopes": 15,
+        "jumpers": 15,
+        "hinge_clips": 6,
+        "round_micro_lamps": 12,
+        "grille_vents": 2
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [
+          "18977"
+        ],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 3,
+        "secondary": 85,
+        "accent": 191,
+        "trim": 0,
+        "interior": 72,
+        "rim": 0,
+        "glass": 40
+      }
+    },
+    {
       "id": "dna_70s_station_wagon_8w_v2",
       "label": "70s Station Wagon 8w V2",
       "file": "MOC-246222_Linse_70s_Station_Wagon_8w_V2.io",
@@ -18705,6 +20291,132 @@
         "trim": 0,
         "interior": 19,
         "rim": 0,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_cho_013_the_big_cossie",
+      "label": "CHO-013 The Big Cossie",
+      "file": "MOC-249159_Derhaseausdemwald_CHO-013_The_Big_Cossie.io",
+      "sha256": "3ee5ee4e8fb1297a",
+      "genres": [
+        "gt_coupe"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "gt_front",
+        "cabin": "gt_cabin",
+        "rear": "gt_rear",
+        "wing": "ducktail",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "stripe"
+      },
+      "pieces": 1560,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 36.5,
+        "width_studs": 15.0,
+        "height_bricks": 9.5,
+        "wheelbase_studs": 23.0,
+        "front_overhang_studs": 6.5,
+        "rear_overhang_studs": 7.0,
+        "track_studs": 12.6,
+        "aspect_lw": 2.43,
+        "aspect_hl": 0.31,
+        "axle_count": 2,
+        "cabin_center_frac": 0.62,
+        "tumblehome": 0.84
+      },
+      "envelopes": {
+        "side_profile": [
+          0.386,
+          0.607,
+          0.577,
+          0.624,
+          0.63,
+          0.811,
+          0.912,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.89,
+          0.804,
+          0.804
+        ],
+        "plan_profile": [
+          0.933,
+          0.933,
+          1.0,
+          0.933,
+          1.0,
+          1.0,
+          0.933,
+          0.947,
+          0.933,
+          0.933,
+          1.0,
+          0.947,
+          1.0,
+          0.893,
+          1.0,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 17.1,
+        "angled_pct": 6.7,
+        "half_stud_pct": 72.4,
+        "zone_snot_pct": {
+          "front": 19.7,
+          "cabin": 31.5,
+          "rear": 21.3
+        },
+        "top_snot_parts": [
+          "85984",
+          "54200",
+          "3023b",
+          "3024",
+          "15068",
+          "11477"
+        ],
+        "top_angled_parts": [
+          "2420",
+          "3710",
+          "85984",
+          "65578"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 107,
+        "snot_bricks": 42,
+        "curved_slopes": 75,
+        "wedge_slopes": 93,
+        "jumpers": 75,
+        "hinge_clips": 30,
+        "round_micro_lamps": 45,
+        "grille_vents": 7,
+        "technic_parts": 9
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [
+          "56145",
+          "44309"
+        ],
+        "staggered_tyres": true
+      },
+      "palette": {
+        "primary": 4,
+        "secondary": 1,
+        "accent": 226,
+        "trim": 0,
+        "interior": 19,
+        "rim": 4,
         "glass": 40
       }
     },
@@ -19339,6 +21051,128 @@
       }
     },
     {
+      "id": "dna_moc_252975_aleks_off_road_truck",
+      "label": "MOC-252975  aleks  off-road truck",
+      "file": "MOC-252975__aleks__off-road_truck.io",
+      "sha256": "bf7a9bb8cd07fc70",
+      "genres": [
+        "truck_rig",
+        "offroad_buggy",
+        "multi_axle"
+      ],
+      "car8_mapping": {
+        "chassis": "offroad_6x6",
+        "front": "offroad_front",
+        "cabin": "offroad_cabin",
+        "rear": "truck6x6_rear",
+        "wing": "none",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 870,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 52.6,
+        "width_studs": 14.0,
+        "height_bricks": 11.7,
+        "wheelbase_studs": 30.9,
+        "front_overhang_studs": 9.6,
+        "rear_overhang_studs": 12.1,
+        "track_studs": 13.0,
+        "aspect_lw": 3.75,
+        "aspect_hl": 0.27,
+        "axle_count": 3,
+        "cabin_center_frac": 0.54,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.602,
+          0.929,
+          0.929,
+          0.857,
+          0.929,
+          1.0,
+          1.0,
+          0.857,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.857,
+          1.0,
+          1.0
+        ],
+        "plan_profile": [
+          0.998,
+          1.0,
+          1.0,
+          1.0,
+          0.855,
+          0.998,
+          0.998,
+          0.998,
+          1.0,
+          1.0,
+          0.89,
+          0.998,
+          1.0,
+          0.998,
+          0.862,
+          0.855
+        ]
+      },
+      "techniques": {
+        "snot_pct": 37.4,
+        "angled_pct": 7.8,
+        "half_stud_pct": 20.7,
+        "zone_snot_pct": {
+          "front": 53.1,
+          "cabin": 39.5,
+          "rear": 41.3
+        },
+        "top_snot_parts": [
+          "4459",
+          "43093",
+          "32140",
+          "32523",
+          "6558",
+          "18654"
+        ],
+        "top_angled_parts": [
+          "4459",
+          "59443",
+          "3705",
+          "32062"
+        ]
+      },
+      "idioms": {
+        "jumpers": 2,
+        "round_micro_lamps": 2,
+        "technic_parts": 124
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [
+          "55976",
+          "56145"
+        ],
+        "staggered_tyres": true
+      },
+      "palette": {
+        "primary": 321,
+        "secondary": 70,
+        "accent": 19,
+        "trim": 0,
+        "interior": 72,
+        "rim": 71,
+        "glass": 40
+      }
+    },
+    {
       "id": "dna_tuned_1979_chevy_camaro_8w_v1",
       "label": "Tuned 1979 Chevy Camaro 8w V1",
       "file": "MOC-252979_Linse_Tuned_1979_Chevy_Camaro_8w_V1.io",
@@ -19463,6 +21297,128 @@
         "interior": 72,
         "rim": 0,
         "glass": 47
+      }
+    },
+    {
+      "id": "dna_moc_253868_aleks_ah_6_little_bird",
+      "label": "MOC-253868  aleks  ah 6 little bird",
+      "file": "MOC-253868__aleks__ah_6_little_bird.io",
+      "sha256": "ee5f3ea54c4732c9",
+      "genres": [
+        "gt_coupe"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "gt_front",
+        "cabin": "gt_cabin",
+        "rear": "gt_rear",
+        "wing": "ducktail",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "stripe"
+      },
+      "pieces": 322,
+      "scale_class": "brick_built_8w",
+      "dimensions": {
+        "length_studs": 36.6,
+        "width_studs": 9.3,
+        "height_bricks": 12.0,
+        "wheelbase_studs": 21.2,
+        "front_overhang_studs": 7.7,
+        "rear_overhang_studs": 7.7,
+        "track_studs": 7.9,
+        "aspect_lw": 3.93,
+        "aspect_hl": 0.39,
+        "axle_count": 2,
+        "cabin_center_frac": 0.61,
+        "tumblehome": 0.973
+      },
+      "envelopes": {
+        "side_profile": [
+          1.0,
+          0.669,
+          0.668,
+          0.668,
+          0.668,
+          0.668,
+          0.703,
+          0.814,
+          0.786,
+          0.814,
+          0.968,
+          1.0,
+          0.995,
+          0.958,
+          0.454,
+          0.419
+        ],
+        "plan_profile": [
+          0.882,
+          0.215,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.004,
+          0.007,
+          0.149,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 31.4,
+        "angled_pct": 11.5,
+        "half_stud_pct": 36.3,
+        "zone_snot_pct": {
+          "front": 75.0,
+          "cabin": 47.4,
+          "rear": 37.7
+        },
+        "top_snot_parts": [
+          "62462",
+          "18654",
+          "3023b",
+          "11477",
+          "3710",
+          "3623"
+        ],
+        "top_angled_parts": [
+          "32013",
+          "98135",
+          "6636",
+          "23443"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 6,
+        "snot_bricks": 8,
+        "curved_slopes": 10,
+        "wedge_slopes": 10,
+        "jumpers": 3,
+        "hinge_clips": 14,
+        "round_micro_lamps": 17,
+        "technic_parts": 4
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 4,
+        "secondary": 379,
+        "accent": 19,
+        "trim": 0,
+        "interior": 19,
+        "rim": 0,
+        "glass": 40
       }
     },
     {
@@ -20220,6 +22176,128 @@
       }
     },
     {
+      "id": "dna_moc_257047_aleks_harybdis",
+      "label": "MOC-257047  aleks  Harybdis",
+      "file": "MOC-257047__aleks__Harybdis.io",
+      "sha256": "559e6d4b145b48d6",
+      "genres": [
+        "gt_coupe"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "gt_front",
+        "cabin": "gt_cabin",
+        "rear": "gt_rear",
+        "wing": "ducktail",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "stripe"
+      },
+      "pieces": 698,
+      "scale_class": "wide_custom",
+      "dimensions": {
+        "length_studs": 26.2,
+        "width_studs": 13.0,
+        "height_bricks": 8.1,
+        "wheelbase_studs": 15.2,
+        "front_overhang_studs": 5.5,
+        "rear_overhang_studs": 5.5,
+        "track_studs": 11.1,
+        "aspect_lw": 2.02,
+        "aspect_hl": 0.37,
+        "axle_count": 2,
+        "cabin_center_frac": 0.72,
+        "tumblehome": 0.775
+      },
+      "envelopes": {
+        "side_profile": [
+          0.629,
+          0.67,
+          0.866,
+          0.866,
+          0.866,
+          0.866,
+          0.866,
+          0.866,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.907,
+          0.711
+        ],
+        "plan_profile": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 4.7,
+        "angled_pct": 10.7,
+        "half_stud_pct": 2.6,
+        "zone_snot_pct": {
+          "front": 17.4,
+          "cabin": 9.9,
+          "rear": 19.1
+        },
+        "top_snot_parts": [
+          "2412b",
+          "15068",
+          "32028",
+          "37352",
+          "3020",
+          "3460"
+        ],
+        "top_angled_parts": [
+          "3873",
+          "18654",
+          "4593",
+          "11477"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 4,
+        "snot_bricks": 8,
+        "curved_slopes": 18,
+        "wedge_slopes": 29,
+        "jumpers": 14,
+        "hinge_clips": 7,
+        "round_micro_lamps": 10,
+        "grille_vents": 8
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 19,
+        "secondary": 2,
+        "accent": 14,
+        "trim": 0,
+        "interior": 72,
+        "rim": 0,
+        "glass": 40
+      }
+    },
+    {
       "id": "dna_aston_martin_db9_8wide_v1",
       "label": "Aston Martin DB9 8wide V1",
       "file": "MOC-257523_Linse_Aston_Martin_DB9_8wide_V1.io",
@@ -20470,6 +22548,239 @@
         "accent": 14,
         "trim": 0,
         "interior": 19,
+        "rim": 0,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_moc_257671_aleks_scania_r_730",
+      "label": "MOC-257671  aleks  Scania R 730",
+      "file": "MOC-257671__aleks__Scania_R_730.io",
+      "sha256": "af614f83570b3c5d",
+      "genres": [
+        "supercar"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "supercar_front",
+        "cabin": "supercar_cabin",
+        "rear": "supercar_rear",
+        "wing": "gt",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 522,
+      "scale_class": "brick_built_8w",
+      "dimensions": {
+        "length_studs": 38.7,
+        "width_studs": 10.0,
+        "height_bricks": 9.0,
+        "wheelbase_studs": 22.4,
+        "front_overhang_studs": 8.1,
+        "rear_overhang_studs": 8.1,
+        "track_studs": 8.5,
+        "aspect_lw": 3.87,
+        "aspect_hl": 0.28,
+        "axle_count": 2,
+        "cabin_center_frac": 0.12,
+        "tumblehome": 0.9
+      },
+      "envelopes": {
+        "side_profile": [
+          0.935,
+          1.0,
+          1.0,
+          0.917,
+          0.296,
+          0.296,
+          0.222,
+          0.222,
+          0.185,
+          0.222,
+          0.176,
+          0.185,
+          0.222,
+          0.185,
+          0.185,
+          0.222
+        ],
+        "plan_profile": [
+          1.0,
+          1.0,
+          1.0,
+          0.9,
+          0.96,
+          0.61,
+          0.8,
+          0.3,
+          0.978,
+          0.3,
+          0.3,
+          0.978,
+          0.3,
+          0.978,
+          0.3,
+          0.3
+        ]
+      },
+      "techniques": {
+        "snot_pct": 31.8,
+        "angled_pct": 2.1,
+        "half_stud_pct": 4.0,
+        "zone_snot_pct": {
+          "front": 40.8,
+          "cabin": 29.4,
+          "rear": 11.2
+        },
+        "top_snot_parts": [
+          "2412b",
+          "3023b",
+          "65249",
+          "55982",
+          "98138",
+          "3069b"
+        ],
+        "top_angled_parts": [
+          "18649",
+          "3069b",
+          "11090",
+          "37762"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 21,
+        "snot_bricks": 16,
+        "curved_slopes": 19,
+        "wedge_slopes": 21,
+        "jumpers": 63,
+        "hinge_clips": 8,
+        "round_micro_lamps": 36,
+        "grille_vents": 10,
+        "technic_parts": 4
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 19,
+        "secondary": 28,
+        "accent": 191,
+        "trim": 0,
+        "interior": 72,
+        "rim": 15,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_moc_257957_aleks_container_ship",
+      "label": "MOC-257957  aleks  container ship",
+      "file": "MOC-257957__aleks__container_ship.io",
+      "sha256": "7dad6ebe0794d25f",
+      "genres": [
+        "gt_coupe"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "gt_front",
+        "cabin": "gt_cabin",
+        "rear": "gt_rear",
+        "wing": "ducktail",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "stripe"
+      },
+      "pieces": 265,
+      "scale_class": "compact_6w",
+      "dimensions": {
+        "length_studs": 39.5,
+        "width_studs": 5.0,
+        "height_bricks": 6.7,
+        "wheelbase_studs": 22.9,
+        "front_overhang_studs": 8.3,
+        "rear_overhang_studs": 8.3,
+        "track_studs": 4.3,
+        "aspect_lw": 7.91,
+        "aspect_hl": 0.2,
+        "axle_count": 2,
+        "cabin_center_frac": 0.69,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.775,
+          0.45,
+          0.25,
+          0.7,
+          0.7,
+          0.7,
+          0.7,
+          0.7,
+          0.7,
+          0.7,
+          0.95,
+          1.0,
+          0.7,
+          0.7,
+          0.7,
+          0.7
+        ],
+        "plan_profile": [
+          0.538,
+          0.6,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 3.0,
+        "angled_pct": 0.4,
+        "half_stud_pct": 77.7,
+        "zone_snot_pct": {
+          "front": 1.6,
+          "cabin": 9.5,
+          "rear": 0.0
+        },
+        "top_snot_parts": [
+          "54200"
+        ],
+        "top_angled_parts": [
+          "4735"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 4,
+        "curved_slopes": 2,
+        "wedge_slopes": 14,
+        "jumpers": 1
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 2,
+        "secondary": 4,
+        "accent": 25,
+        "trim": 0,
+        "interior": 72,
         "rim": 0,
         "glass": 40
       }
@@ -22507,6 +24818,127 @@
       }
     },
     {
+      "id": "dna_moc_265174_aleks_btr_80",
+      "label": "MOC-265174  aleks  BTR-80",
+      "file": "MOC-265174__aleks__BTR-80.io",
+      "sha256": "78386ee1dfa84b5d",
+      "genres": [
+        "supercar"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "supercar_front",
+        "cabin": "supercar_cabin",
+        "rear": "supercar_rear",
+        "wing": "gt",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 171,
+      "scale_class": "compact_6w",
+      "dimensions": {
+        "length_studs": 16.5,
+        "width_studs": 6.0,
+        "height_bricks": 3.4,
+        "wheelbase_studs": 9.6,
+        "front_overhang_studs": 3.5,
+        "rear_overhang_studs": 3.5,
+        "track_studs": 5.1,
+        "aspect_lw": 2.75,
+        "aspect_hl": 0.24,
+        "axle_count": 2,
+        "cabin_center_frac": 0.55,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.596,
+          0.596,
+          0.739,
+          0.795,
+          0.717,
+          1.0,
+          1.0,
+          0.994,
+          0.596,
+          0.795,
+          0.398,
+          0.795,
+          0.717,
+          0.795,
+          0.782,
+          0.895
+        ],
+        "plan_profile": [
+          1.0,
+          0.083,
+          0.96,
+          0.0,
+          0.96,
+          0.942,
+          0.533,
+          0.96,
+          0.933,
+          0.96,
+          0.942,
+          0.96,
+          0.96,
+          0.942,
+          1.0,
+          0.895
+        ]
+      },
+      "techniques": {
+        "snot_pct": 28.1,
+        "angled_pct": 21.6,
+        "half_stud_pct": 21.6,
+        "zone_snot_pct": {
+          "front": 48.9,
+          "cabin": 42.3,
+          "rear": 60.0
+        },
+        "top_snot_parts": [
+          "85984",
+          "54200",
+          "3023b",
+          "28192",
+          "2412b",
+          "26601"
+        ],
+        "top_angled_parts": [
+          "60700",
+          "63864",
+          "2412b",
+          "15712"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 9,
+        "curved_slopes": 9,
+        "wedge_slopes": 19,
+        "jumpers": 2,
+        "hinge_clips": 12,
+        "round_micro_lamps": 8,
+        "grille_vents": 10
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 72,
+        "secondary": 0,
+        "accent": 14,
+        "trim": 0,
+        "interior": 72,
+        "rim": 71,
+        "glass": 40
+      }
+    },
+    {
       "id": "dna_bmw_m8_gte_8w_mod_v1",
       "label": "BMW M8 GTE 8w MOD V1",
       "file": "MOC-265899_Linse_BMW_M8_GTE_8w_MOD_V1.io",
@@ -23501,6 +25933,130 @@
       }
     },
     {
+      "id": "dna_moc_269135_aleks_lav_25",
+      "label": "MOC-269135  aleks  Lav-25",
+      "file": "MOC-269135__aleks__Lav-25.io",
+      "sha256": "994c2b3e0552f217",
+      "genres": [
+        "multi_axle"
+      ],
+      "car8_mapping": {
+        "chassis": "offroad_6x6",
+        "front": "offroad_front",
+        "cabin": "offroad_cabin",
+        "rear": "truck6x6_rear",
+        "wing": "none",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 693,
+      "scale_class": "multi_axle_6x6",
+      "dimensions": {
+        "length_studs": 27.9,
+        "width_studs": 11.6,
+        "height_bricks": 7.7,
+        "wheelbase_studs": 16.0,
+        "front_overhang_studs": 6.6,
+        "rear_overhang_studs": 5.4,
+        "track_studs": 10.0,
+        "aspect_lw": 2.41,
+        "aspect_hl": 0.33,
+        "axle_count": 4,
+        "cabin_center_frac": 0.62,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.49,
+          0.556,
+          0.57,
+          0.817,
+          0.613,
+          0.817,
+          0.817,
+          1.0,
+          1.0,
+          1.0,
+          0.957,
+          0.957,
+          0.957,
+          0.806,
+          0.591,
+          0.57
+        ],
+        "plan_profile": [
+          0.603,
+          0.931,
+          0.862,
+          0.944,
+          1.0,
+          0.931,
+          0.957,
+          1.0,
+          0.948,
+          0.974,
+          0.966,
+          1.0,
+          1.0,
+          0.948,
+          0.931,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 19.9,
+        "angled_pct": 12.8,
+        "half_stud_pct": 56.0,
+        "zone_snot_pct": {
+          "front": 29.4,
+          "cabin": 28.6,
+          "rear": 40.7
+        },
+        "top_snot_parts": [
+          "92946",
+          "99780",
+          "3023b",
+          "3069b",
+          "4162",
+          "98138"
+        ],
+        "top_angled_parts": [
+          "3023b",
+          "15712",
+          "32803",
+          "5404"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 28,
+        "snot_bricks": 16,
+        "curved_slopes": 11,
+        "wedge_slopes": 17,
+        "jumpers": 34,
+        "hinge_clips": 33,
+        "round_micro_lamps": 49,
+        "grille_vents": 4
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [
+          "55981"
+        ],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 4,
+        "secondary": 80,
+        "accent": 14,
+        "trim": 0,
+        "interior": 19,
+        "rim": 0,
+        "glass": 40
+      }
+    },
+    {
       "id": "dna_lucid_air_sapphire_8w_mod_v1",
       "label": "Lucid Air Sapphire 8w MOD V1",
       "file": "MOC-269246_Linse_Lucid_Air_Sapphire_8w_MOD_V1.io",
@@ -23876,6 +26432,134 @@
       }
     },
     {
+      "id": "dna_cho_019_the_spear",
+      "label": "CHO-019 The Spear",
+      "file": "MOC-271015_Derhaseausdemwald_CHO-019_The_Spear.io",
+      "sha256": "d6a5d6a6a4920d62",
+      "genres": [
+        "supercar"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "supercar_front",
+        "cabin": "supercar_cabin",
+        "rear": "supercar_rear",
+        "wing": "gt",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 2044,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 42.3,
+        "width_studs": 17.2,
+        "height_bricks": 8.8,
+        "wheelbase_studs": 25.9,
+        "front_overhang_studs": 8.3,
+        "rear_overhang_studs": 8.0,
+        "track_studs": 16.0,
+        "aspect_lw": 2.46,
+        "aspect_hl": 0.25,
+        "axle_count": 2,
+        "cabin_center_frac": 0.54,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.625,
+          0.639,
+          0.647,
+          0.655,
+          1.0,
+          0.735,
+          0.785,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.962,
+          0.835,
+          0.73,
+          0.674,
+          0.655
+        ],
+        "plan_profile": [
+          1.0,
+          1.0,
+          0.953,
+          1.0,
+          0.988,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.953,
+          0.988,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 31.9,
+        "angled_pct": 10.2,
+        "half_stud_pct": 53.3,
+        "zone_snot_pct": {
+          "front": 37.2,
+          "cabin": 41.6,
+          "rear": 47.6
+        },
+        "top_snot_parts": [
+          "85984",
+          "80",
+          "3024",
+          "30136",
+          "85861",
+          "15068"
+        ],
+        "top_angled_parts": [
+          "80",
+          "3024",
+          "3938",
+          "3023b"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 133,
+        "snot_bricks": 31,
+        "curved_slopes": 112,
+        "wedge_slopes": 100,
+        "jumpers": 49,
+        "hinge_clips": 59,
+        "round_micro_lamps": 73,
+        "grille_vents": 7,
+        "technic_parts": 26
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [
+          "65735"
+        ],
+        "tyres": [
+          "56145",
+          "15413"
+        ],
+        "staggered_tyres": true
+      },
+      "palette": {
+        "primary": 1,
+        "secondary": 19,
+        "accent": 135,
+        "trim": 0,
+        "interior": 72,
+        "rim": 71,
+        "glass": 40
+      }
+    },
+    {
       "id": "dna_mizutani_shion_coyote_mod_v1",
       "label": "Mizutani Shion Coyote MOD V1",
       "file": "MOC-271046_Linse_Mizutani_Shion_Coyote_MOD_V1.io",
@@ -23995,6 +26679,389 @@
         "primary": 14,
         "secondary": 3,
         "accent": 4,
+        "trim": 0,
+        "interior": 72,
+        "rim": 71,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_cho_005_b_the_hunter",
+      "label": "CHO-005-B The Hunter",
+      "file": "MOC-271360_Derhaseausdemwald_CHO-005-B_The_Hunter.io",
+      "sha256": "3747609ca5fa787a",
+      "genres": [
+        "gt_coupe"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "gt_front",
+        "cabin": "gt_cabin",
+        "rear": "gt_rear",
+        "wing": "ducktail",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "stripe"
+      },
+      "pieces": 1677,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 45.0,
+        "width_studs": 17.2,
+        "height_bricks": 9.1,
+        "wheelbase_studs": 26.0,
+        "front_overhang_studs": 8.5,
+        "rear_overhang_studs": 10.5,
+        "track_studs": 16.0,
+        "aspect_lw": 2.61,
+        "aspect_hl": 0.24,
+        "axle_count": 2,
+        "cabin_center_frac": 0.71,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.596,
+          0.596,
+          0.596,
+          0.596,
+          0.596,
+          0.903,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.889,
+          0.89,
+          0.769,
+          0.669,
+          0.669,
+          0.669
+        ],
+        "plan_profile": [
+          1.0,
+          1.0,
+          0.988,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.988,
+          1.0,
+          0.988,
+          1.0,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 21.3,
+        "angled_pct": 7.9,
+        "half_stud_pct": 55.9,
+        "zone_snot_pct": {
+          "front": 17.2,
+          "cabin": 39.3,
+          "rear": 30.7
+        },
+        "top_snot_parts": [
+          "85984",
+          "3024",
+          "15068",
+          "11477",
+          "3710",
+          "2877"
+        ],
+        "top_angled_parts": [
+          "3938",
+          "6134",
+          "2877",
+          "2431"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 81,
+        "snot_bricks": 10,
+        "curved_slopes": 75,
+        "wedge_slopes": 49,
+        "jumpers": 22,
+        "hinge_clips": 62,
+        "round_micro_lamps": 33,
+        "grille_vents": 23,
+        "technic_parts": 61
+      },
+      "hardware": {
+        "canopies": [
+          "24607"
+        ],
+        "mudguards": [],
+        "tyres": [
+          "15413",
+          "56145"
+        ],
+        "staggered_tyres": true
+      },
+      "palette": {
+        "primary": 1,
+        "secondary": 70,
+        "accent": 191,
+        "trim": 0,
+        "interior": 72,
+        "rim": 71,
+        "glass": 47
+      }
+    },
+    {
+      "id": "dna_cho_019_a_the_long_spear_rb",
+      "label": "CHO-019-A The Long Spear RB",
+      "file": "MOC-271559_Derhaseausdemwald_CHO-019-A_The_Long_Spear_RB.io",
+      "sha256": "e0c3187aee8f2bfe",
+      "genres": [
+        "supercar"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "supercar_front",
+        "cabin": "supercar_cabin",
+        "rear": "supercar_rear",
+        "wing": "gt",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 1976,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 42.9,
+        "width_studs": 17.2,
+        "height_bricks": 8.8,
+        "wheelbase_studs": 25.9,
+        "front_overhang_studs": 8.3,
+        "rear_overhang_studs": 8.6,
+        "track_studs": 16.0,
+        "aspect_lw": 2.49,
+        "aspect_hl": 0.25,
+        "axle_count": 2,
+        "cabin_center_frac": 0.52,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.634,
+          0.719,
+          0.723,
+          0.731,
+          1.0,
+          0.735,
+          0.941,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.94,
+          0.835,
+          0.73,
+          0.675,
+          0.656
+        ],
+        "plan_profile": [
+          1.0,
+          1.0,
+          0.953,
+          0.988,
+          0.988,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.988,
+          0.953,
+          0.988,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 28.7,
+        "angled_pct": 10.6,
+        "half_stud_pct": 54.6,
+        "zone_snot_pct": {
+          "front": 32.8,
+          "cabin": 42.2,
+          "rear": 42.9
+        },
+        "top_snot_parts": [
+          "85984",
+          "80",
+          "30136",
+          "3024",
+          "15068",
+          "61409b"
+        ],
+        "top_angled_parts": [
+          "80",
+          "3024",
+          "3938",
+          "3023b"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 125,
+        "snot_bricks": 28,
+        "curved_slopes": 108,
+        "wedge_slopes": 102,
+        "jumpers": 33,
+        "hinge_clips": 59,
+        "round_micro_lamps": 40,
+        "grille_vents": 7,
+        "technic_parts": 28
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [
+          "65735"
+        ],
+        "tyres": [
+          "15413"
+        ],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 4,
+        "secondary": 135,
+        "accent": 14,
+        "trim": 0,
+        "interior": 19,
+        "rim": 0,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_cho_020_spear_x_rb",
+      "label": "CHO-020 Spear X RB",
+      "file": "MOC-271658_Derhaseausdemwald_CHO-020_Spear_X_RB.io",
+      "sha256": "c22fc404b0d7764e",
+      "genres": [
+        "supercar"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "supercar_front",
+        "cabin": "supercar_cabin",
+        "rear": "supercar_rear",
+        "wing": "gt",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 1971,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 40.5,
+        "width_studs": 17.2,
+        "height_bricks": 8.8,
+        "wheelbase_studs": 24.0,
+        "front_overhang_studs": 8.3,
+        "rear_overhang_studs": 8.2,
+        "track_studs": 16.0,
+        "aspect_lw": 2.36,
+        "aspect_hl": 0.26,
+        "axle_count": 2,
+        "cabin_center_frac": 0.55,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.625,
+          0.631,
+          0.647,
+          0.655,
+          0.669,
+          1.0,
+          0.717,
+          0.963,
+          1.0,
+          1.0,
+          1.0,
+          0.885,
+          0.834,
+          0.729,
+          0.674,
+          0.655
+        ],
+        "plan_profile": [
+          1.0,
+          1.0,
+          0.953,
+          1.0,
+          0.988,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.988,
+          1.0,
+          0.988,
+          1.0,
+          0.953,
+          0.988,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 30.0,
+        "angled_pct": 10.7,
+        "half_stud_pct": 53.7,
+        "zone_snot_pct": {
+          "front": 36.9,
+          "cabin": 43.6,
+          "rear": 41.4
+        },
+        "top_snot_parts": [
+          "85984",
+          "80",
+          "3024",
+          "85861",
+          "15068",
+          "3070b"
+        ],
+        "top_angled_parts": [
+          "80",
+          "3024",
+          "3938",
+          "3023b"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 131,
+        "snot_bricks": 31,
+        "curved_slopes": 108,
+        "wedge_slopes": 96,
+        "jumpers": 49,
+        "hinge_clips": 59,
+        "round_micro_lamps": 73,
+        "grille_vents": 7,
+        "technic_parts": 27
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [
+          "65735"
+        ],
+        "tyres": [
+          "56145",
+          "15413"
+        ],
+        "staggered_tyres": true
+      },
+      "palette": {
+        "primary": 191,
+        "secondary": 19,
+        "accent": 135,
         "trim": 0,
         "interior": 72,
         "rim": 71,
@@ -24127,6 +27194,508 @@
       }
     },
     {
+      "id": "dna_cho_020_sharp_spear_x",
+      "label": "CHO-020 Sharp Spear X",
+      "file": "MOC-272745_Derhaseausdemwald_CHO-020_Sharp_Spear_X.io",
+      "sha256": "cbda73f8f8b5ee3d",
+      "genres": [
+        "supercar"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "supercar_front",
+        "cabin": "supercar_cabin",
+        "rear": "supercar_rear",
+        "wing": "gt",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 1899,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 40.9,
+        "width_studs": 17.2,
+        "height_bricks": 8.8,
+        "wheelbase_studs": 24.0,
+        "front_overhang_studs": 8.4,
+        "rear_overhang_studs": 8.5,
+        "track_studs": 16.0,
+        "aspect_lw": 2.38,
+        "aspect_hl": 0.26,
+        "axle_count": 2,
+        "cabin_center_frac": 0.55,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.625,
+          0.713,
+          0.719,
+          0.726,
+          0.669,
+          1.0,
+          0.785,
+          0.963,
+          1.0,
+          1.0,
+          1.0,
+          0.885,
+          0.834,
+          0.729,
+          0.674,
+          0.655
+        ],
+        "plan_profile": [
+          1.0,
+          1.0,
+          0.953,
+          0.988,
+          0.988,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.988,
+          1.0,
+          0.988,
+          0.988,
+          0.953,
+          0.988,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 26.6,
+        "angled_pct": 11.1,
+        "half_stud_pct": 55.6,
+        "zone_snot_pct": {
+          "front": 32.2,
+          "cabin": 42.4,
+          "rear": 37.9
+        },
+        "top_snot_parts": [
+          "80",
+          "85984",
+          "3024",
+          "15068",
+          "61409b",
+          "30136"
+        ],
+        "top_angled_parts": [
+          "80",
+          "3024",
+          "3938",
+          "3023b"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 123,
+        "snot_bricks": 28,
+        "curved_slopes": 100,
+        "wedge_slopes": 98,
+        "jumpers": 33,
+        "hinge_clips": 59,
+        "round_micro_lamps": 40,
+        "grille_vents": 7,
+        "technic_parts": 27
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [
+          "65735"
+        ],
+        "tyres": [
+          "15413"
+        ],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 135,
+        "secondary": 1,
+        "accent": 4,
+        "trim": 0,
+        "interior": 72,
+        "rim": 0,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_moc_272881_aleks_pseudograph_of_the_cougar_class",
+      "label": "MOC-272881  aleks  Pseudograph of the cougar class",
+      "file": "MOC-272881__aleks__Pseudograph_of_the_cougar_class.io",
+      "sha256": "0705ce3aa7381884",
+      "genres": [
+        "supercar"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "supercar_front",
+        "cabin": "supercar_cabin",
+        "rear": "supercar_rear",
+        "wing": "gt",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 929,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 55.4,
+        "width_studs": 54.0,
+        "height_bricks": 9.5,
+        "wheelbase_studs": 32.1,
+        "front_overhang_studs": 11.6,
+        "rear_overhang_studs": 11.6,
+        "track_studs": 45.9,
+        "aspect_lw": 1.03,
+        "aspect_hl": 0.21,
+        "axle_count": 2,
+        "cabin_center_frac": 0.52,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.47,
+          0.924,
+          0.999,
+          1.0,
+          1.0,
+          0.93,
+          1.0,
+          1.0,
+          0.965,
+          0.93,
+          0.789,
+          0.93,
+          0.93,
+          0.93,
+          0.895,
+          1.0
+        ],
+        "plan_profile": [
+          0.24,
+          0.089,
+          0.074,
+          0.074,
+          0.0,
+          0.537,
+          0.926,
+          1.0,
+          1.0,
+          1.0,
+          0.17,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.426
+        ]
+      },
+      "techniques": {
+        "snot_pct": 34.8,
+        "angled_pct": 13.1,
+        "half_stud_pct": 43.9,
+        "zone_snot_pct": {
+          "front": 71.0,
+          "cabin": 43.8,
+          "rear": 0.0
+        },
+        "top_snot_parts": [
+          "2412b",
+          "3001",
+          "3069b",
+          "32028",
+          "2654",
+          "25269"
+        ],
+        "top_angled_parts": [
+          "754",
+          "99207",
+          "3023b",
+          "3820"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 22,
+        "snot_bricks": 4,
+        "curved_slopes": 53,
+        "wedge_slopes": 53,
+        "jumpers": 28,
+        "hinge_clips": 17,
+        "round_micro_lamps": 25,
+        "grille_vents": 34,
+        "technic_parts": 9
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 25,
+        "secondary": 14,
+        "accent": 4,
+        "trim": 0,
+        "interior": 72,
+        "rim": 0,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_moc_273360_aleks_mi_54",
+      "label": "MOC-273360  aleks  Mi-54",
+      "file": "MOC-273360__aleks__Mi-54.io",
+      "sha256": "e8ac3cd1943019ba",
+      "genres": [
+        "supercar"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "supercar_front",
+        "cabin": "supercar_cabin",
+        "rear": "supercar_rear",
+        "wing": "gt",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 204,
+      "scale_class": "brick_built_8w",
+      "dimensions": {
+        "length_studs": 35.6,
+        "width_studs": 7.4,
+        "height_bricks": 7.4,
+        "wheelbase_studs": 20.6,
+        "front_overhang_studs": 7.5,
+        "rear_overhang_studs": 7.5,
+        "track_studs": 6.3,
+        "aspect_lw": 4.8,
+        "aspect_hl": 0.25,
+        "axle_count": 2,
+        "cabin_center_frac": 0.07,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.471,
+          0.644,
+          0.723,
+          0.914,
+          0.993,
+          1.0,
+          0.98,
+          0.883,
+          0.58,
+          0.613,
+          0.511,
+          0.596,
+          0.588,
+          0.58,
+          0.614,
+          1.0
+        ],
+        "plan_profile": [
+          0.0,
+          0.405,
+          0.405,
+          0.677,
+          0.837,
+          0.675,
+          1.0,
+          0.583,
+          0.594,
+          0.27,
+          0.0,
+          0.001,
+          0.0,
+          0.0,
+          0.0,
+          0.27
+        ]
+      },
+      "techniques": {
+        "snot_pct": 16.7,
+        "angled_pct": 9.8,
+        "half_stud_pct": 38.7,
+        "zone_snot_pct": {
+          "front": 15.9,
+          "cabin": 39.2,
+          "rear": 10.5
+        },
+        "top_snot_parts": [
+          "98138",
+          "3024",
+          "54200",
+          "49307",
+          "61678",
+          "3623"
+        ],
+        "top_angled_parts": [
+          "98135",
+          "61409b",
+          "76116",
+          "86208"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 3,
+        "snot_bricks": 15,
+        "curved_slopes": 8,
+        "wedge_slopes": 5,
+        "jumpers": 5,
+        "hinge_clips": 4,
+        "round_micro_lamps": 15
+      },
+      "hardware": {
+        "canopies": [
+          "2437"
+        ],
+        "mudguards": [],
+        "tyres": [
+          "4624"
+        ],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 14,
+        "secondary": 19,
+        "accent": 4,
+        "trim": 0,
+        "interior": 72,
+        "rim": 0,
+        "glass": 47
+      }
+    },
+    {
+      "id": "dna_cho_021_more_than_a_number_rb_st_1",
+      "label": "CHO-021 More Than A Number RB st (1)",
+      "file": "MOC-273373_Derhaseausdemwald_CHO-021_More_Than_A_Number_RB_st (1).io",
+      "sha256": "cec69fd4d92c36cc",
+      "genres": [
+        "supercar"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "supercar_front",
+        "cabin": "supercar_cabin",
+        "rear": "supercar_rear",
+        "wing": "gt",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 1338,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 35.8,
+        "width_studs": 15.0,
+        "height_bricks": 8.2,
+        "wheelbase_studs": 23.0,
+        "front_overhang_studs": 5.3,
+        "rear_overhang_studs": 7.5,
+        "track_studs": 12.6,
+        "aspect_lw": 2.39,
+        "aspect_hl": 0.28,
+        "axle_count": 2,
+        "cabin_center_frac": 0.56,
+        "tumblehome": 0.82
+      },
+      "envelopes": {
+        "side_profile": [
+          0.535,
+          0.485,
+          0.616,
+          0.657,
+          0.606,
+          0.818,
+          0.919,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.919,
+          0.779,
+          0.617,
+          0.627,
+          0.536
+        ],
+        "plan_profile": [
+          1.0,
+          1.0,
+          1.0,
+          0.933,
+          1.0,
+          1.0,
+          0.947,
+          0.933,
+          0.947,
+          0.947,
+          0.933,
+          0.947,
+          1.0,
+          0.933,
+          1.0,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 21.2,
+        "angled_pct": 7.2,
+        "half_stud_pct": 4.7,
+        "zone_snot_pct": {
+          "front": 30.0,
+          "cabin": 28.2,
+          "rear": 26.5
+        },
+        "top_snot_parts": [
+          "85984",
+          "3023b",
+          "15068",
+          "11477",
+          "54200",
+          "3024"
+        ],
+        "top_angled_parts": [
+          "99563",
+          "32803",
+          "23443",
+          "65578"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 51,
+        "snot_bricks": 24,
+        "curved_slopes": 86,
+        "wedge_slopes": 106,
+        "jumpers": 55,
+        "hinge_clips": 36,
+        "round_micro_lamps": 72,
+        "grille_vents": 5
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [
+          "62361"
+        ],
+        "tyres": [
+          "56145",
+          "44309"
+        ],
+        "staggered_tyres": true
+      },
+      "palette": {
+        "primary": 4,
+        "secondary": 0,
+        "accent": 14,
+        "trim": 0,
+        "interior": 19,
+        "rim": 71,
+        "glass": 40
+      }
+    },
+    {
       "id": "dna_bronco_heritage_8w_v1",
       "label": "Bronco Heritage 8w V1",
       "file": "MOC-273535_Linse_Bronco_Heritage_8w_V1.io",
@@ -24249,6 +27818,256 @@
       }
     },
     {
+      "id": "dna_cho_021_b_timeless_wagon_rb",
+      "label": "CHO-021-B Timeless Wagon RB",
+      "file": "MOC-274427_Derhaseausdemwald_CHO-021-B_Timeless_Wagon_RB.io",
+      "sha256": "c33cef0ea0473a29",
+      "genres": [
+        "wagon"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "wagon_front",
+        "cabin": "wagon_cabin",
+        "rear": "wagon_rear",
+        "wing": "none",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 1370,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 36.0,
+        "width_studs": 15.0,
+        "height_bricks": 8.2,
+        "wheelbase_studs": 23.0,
+        "front_overhang_studs": 5.4,
+        "rear_overhang_studs": 7.6,
+        "track_studs": 12.6,
+        "aspect_lw": 2.4,
+        "aspect_hl": 0.28,
+        "axle_count": 2,
+        "cabin_center_frac": 0.66,
+        "tumblehome": 0.82
+      },
+      "envelopes": {
+        "side_profile": [
+          0.535,
+          0.485,
+          0.616,
+          0.657,
+          0.606,
+          0.818,
+          0.919,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.96,
+          0.919,
+          0.649
+        ],
+        "plan_profile": [
+          1.0,
+          1.0,
+          1.0,
+          0.933,
+          1.0,
+          1.0,
+          0.947,
+          0.933,
+          0.947,
+          0.947,
+          0.933,
+          0.947,
+          1.0,
+          0.933,
+          1.0,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 20.6,
+        "angled_pct": 7.7,
+        "half_stud_pct": 2.8,
+        "zone_snot_pct": {
+          "front": 29.2,
+          "cabin": 28.6,
+          "rear": 27.2
+        },
+        "top_snot_parts": [
+          "85984",
+          "3023b",
+          "15068",
+          "11477",
+          "78329",
+          "54200"
+        ],
+        "top_angled_parts": [
+          "99563",
+          "23443",
+          "32803",
+          "65578"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 49,
+        "snot_bricks": 24,
+        "curved_slopes": 75,
+        "wedge_slopes": 104,
+        "jumpers": 53,
+        "hinge_clips": 40,
+        "round_micro_lamps": 78,
+        "grille_vents": 5
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [
+          "62361"
+        ],
+        "tyres": [
+          "56145",
+          "44309"
+        ],
+        "staggered_tyres": true
+      },
+      "palette": {
+        "primary": 4,
+        "secondary": 0,
+        "accent": 14,
+        "trim": 0,
+        "interior": 19,
+        "rim": 71,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_moc_274463_aleks_bmw_e30_cup_car_rc",
+      "label": "MOC-274463  aleks  BMW E30 Cup Car RC",
+      "file": "MOC-274463__aleks__BMW_E30_Cup_Car_RC.io",
+      "sha256": "5a522f52151803b9",
+      "genres": [
+        "gt_coupe"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "gt_front",
+        "cabin": "gt_cabin",
+        "rear": "gt_rear",
+        "wing": "ducktail",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "stripe"
+      },
+      "pieces": 879,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 33.5,
+        "width_studs": 14.0,
+        "height_bricks": 7.8,
+        "wheelbase_studs": 20.0,
+        "front_overhang_studs": 5.5,
+        "rear_overhang_studs": 8.0,
+        "track_studs": 13.1,
+        "aspect_lw": 2.39,
+        "aspect_hl": 0.28,
+        "axle_count": 2,
+        "cabin_center_frac": 0.59,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.564,
+          0.576,
+          0.597,
+          0.609,
+          0.693,
+          0.819,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.89,
+          0.709,
+          0.624,
+          0.738
+        ],
+        "plan_profile": [
+          1.0,
+          0.786,
+          1.0,
+          0.715,
+          1.0,
+          1.0,
+          0.858,
+          0.858,
+          0.858,
+          0.858,
+          1.0,
+          0.843,
+          1.0,
+          0.786,
+          0.858,
+          0.858
+        ]
+      },
+      "techniques": {
+        "snot_pct": 45.5,
+        "angled_pct": 7.4,
+        "half_stud_pct": 1.4,
+        "zone_snot_pct": {
+          "front": 59.3,
+          "cabin": 43.1,
+          "rear": 56.4
+        },
+        "top_snot_parts": [
+          "6558",
+          "4459",
+          "32140",
+          "15100",
+          "32316",
+          "3623"
+        ],
+        "top_angled_parts": [
+          "41677",
+          "4274",
+          "6536",
+          "18654"
+        ]
+      },
+      "idioms": {
+        "curved_slopes": 12,
+        "wedge_slopes": 16,
+        "jumpers": 1,
+        "round_micro_lamps": 6,
+        "technic_parts": 179
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [
+          "44309",
+          "56145",
+          "30699"
+        ],
+        "staggered_tyres": true
+      },
+      "palette": {
+        "primary": 70,
+        "secondary": 14,
+        "accent": 19,
+        "trim": 0,
+        "interior": 72,
+        "rim": 71,
+        "glass": 40
+      }
+    },
+    {
       "id": "dna_testarossa_spider_8w_mod_v1",
       "label": "Testarossa Spider 8w MOD V1",
       "file": "MOC-274583_Linse_Testarossa_Spider_8w_MOD_V1.io",
@@ -24367,6 +28186,764 @@
         "accent": 14,
         "trim": 0,
         "interior": 72,
+        "rim": 71,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_moc_275041_aleks_crawler",
+      "label": "MOC-275041  aleks  Crawler",
+      "file": "MOC-275041__aleks__Crawler.io",
+      "sha256": "e964348279eef1c5",
+      "genres": [
+        "offroad_buggy"
+      ],
+      "car8_mapping": {
+        "chassis": "offroad_4x4",
+        "front": "offroad_front",
+        "cabin": "offroad_cabin",
+        "rear": "offroad_rear",
+        "wing": "none",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 509,
+      "scale_class": "wide_custom",
+      "dimensions": {
+        "length_studs": 26.2,
+        "width_studs": 11.0,
+        "height_bricks": 7.8,
+        "wheelbase_studs": 15.2,
+        "front_overhang_studs": 5.5,
+        "rear_overhang_studs": 5.5,
+        "track_studs": 9.4,
+        "aspect_lw": 2.38,
+        "aspect_hl": 0.36,
+        "axle_count": 2,
+        "cabin_center_frac": 0.31,
+        "tumblehome": 0.642
+      },
+      "envelopes": {
+        "side_profile": [
+          0.495,
+          0.416,
+          0.495,
+          0.41,
+          0.581,
+          1.0,
+          0.882,
+          0.882,
+          0.882,
+          0.882,
+          1.0,
+          0.882,
+          0.656,
+          0.797,
+          0.699,
+          0.656
+        ],
+        "plan_profile": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.909,
+          0.927,
+          0.818,
+          0.818,
+          0.818,
+          0.818,
+          0.822,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 11.0,
+        "angled_pct": 16.3,
+        "half_stud_pct": 2.0,
+        "zone_snot_pct": {
+          "front": 31.5,
+          "cabin": 15.3,
+          "rear": 33.0
+        },
+        "top_snot_parts": [
+          "54200",
+          "92946",
+          "11477",
+          "3873",
+          "3069b",
+          "2432"
+        ],
+        "top_angled_parts": [
+          "3873",
+          "3749",
+          "23443",
+          "15712"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 4,
+        "snot_bricks": 12,
+        "curved_slopes": 21,
+        "wedge_slopes": 41,
+        "jumpers": 12,
+        "hinge_clips": 16,
+        "round_micro_lamps": 9,
+        "grille_vents": 6
+      },
+      "hardware": {
+        "canopies": [
+          "62576"
+        ],
+        "mudguards": [],
+        "tyres": [],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 19,
+        "secondary": 14,
+        "accent": 14,
+        "trim": 0,
+        "interior": 72,
+        "rim": 0,
+        "glass": 47
+      }
+    },
+    {
+      "id": "dna_cho_021_a_the_3_body_kit_rb",
+      "label": "CHO-021-A-The 3 Body Kit-RB",
+      "file": "MOC-275229_Derhaseausdemwald_CHO-021-A-The_3_Body_Kit-RB.io",
+      "sha256": "bfee86bed320aed5",
+      "genres": [
+        "supercar"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "supercar_front",
+        "cabin": "supercar_cabin",
+        "rear": "supercar_rear",
+        "wing": "gt",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 1370,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 35.9,
+        "width_studs": 15.0,
+        "height_bricks": 8.2,
+        "wheelbase_studs": 23.0,
+        "front_overhang_studs": 5.2,
+        "rear_overhang_studs": 7.7,
+        "track_studs": 12.6,
+        "aspect_lw": 2.39,
+        "aspect_hl": 0.28,
+        "axle_count": 2,
+        "cabin_center_frac": 0.56,
+        "tumblehome": 0.819
+      },
+      "envelopes": {
+        "side_profile": [
+          0.535,
+          0.485,
+          0.616,
+          0.657,
+          0.606,
+          0.818,
+          0.919,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.919,
+          0.779,
+          0.627,
+          0.626,
+          0.737
+        ],
+        "plan_profile": [
+          1.0,
+          0.931,
+          1.0,
+          0.931,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.931,
+          1.0,
+          0.931,
+          1.0,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 21.3,
+        "angled_pct": 7.0,
+        "half_stud_pct": 4.9,
+        "zone_snot_pct": {
+          "front": 31.0,
+          "cabin": 27.7,
+          "rear": 25.8
+        },
+        "top_snot_parts": [
+          "3023b",
+          "37352",
+          "3069b",
+          "85984",
+          "78329",
+          "3024"
+        ],
+        "top_angled_parts": [
+          "99563",
+          "32803",
+          "23443",
+          "65578"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 53,
+        "snot_bricks": 24,
+        "curved_slopes": 52,
+        "wedge_slopes": 84,
+        "jumpers": 60,
+        "hinge_clips": 34,
+        "round_micro_lamps": 74,
+        "grille_vents": 5
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [
+          "62361"
+        ],
+        "tyres": [
+          "56145",
+          "44309"
+        ],
+        "staggered_tyres": true
+      },
+      "palette": {
+        "primary": 226,
+        "secondary": 0,
+        "accent": 14,
+        "trim": 0,
+        "interior": 72,
+        "rim": 71,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_cho_021_c_joy_drive_rb",
+      "label": "CHO-021-C Joy Drive RB",
+      "file": "MOC-275947_Derhaseausdemwald_CHO-021-C_Joy_Drive_RB_.io",
+      "sha256": "b349b780f2f0a3a2",
+      "genres": [
+        "supercar"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "supercar_front",
+        "cabin": "supercar_cabin",
+        "rear": "supercar_rear",
+        "wing": "gt",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 1276,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 36.1,
+        "width_studs": 15.0,
+        "height_bricks": 8.2,
+        "wheelbase_studs": 23.0,
+        "front_overhang_studs": 5.6,
+        "rear_overhang_studs": 7.5,
+        "track_studs": 12.6,
+        "aspect_lw": 2.41,
+        "aspect_hl": 0.27,
+        "axle_count": 2,
+        "cabin_center_frac": 0.56,
+        "tumblehome": 0.82
+      },
+      "envelopes": {
+        "side_profile": [
+          0.535,
+          0.485,
+          0.616,
+          0.576,
+          0.657,
+          0.783,
+          0.919,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.919,
+          0.779,
+          0.617,
+          0.627,
+          0.536
+        ],
+        "plan_profile": [
+          1.0,
+          1.0,
+          1.0,
+          0.933,
+          1.0,
+          1.0,
+          0.947,
+          0.933,
+          0.947,
+          0.933,
+          0.947,
+          0.933,
+          1.0,
+          0.933,
+          1.0,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 21.4,
+        "angled_pct": 7.5,
+        "half_stud_pct": 4.9,
+        "zone_snot_pct": {
+          "front": 30.7,
+          "cabin": 29.3,
+          "rear": 26.5
+        },
+        "top_snot_parts": [
+          "85984",
+          "3023b",
+          "15068",
+          "54200",
+          "78329",
+          "3070b"
+        ],
+        "top_angled_parts": [
+          "99563",
+          "32803",
+          "23443",
+          "65578"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 47,
+        "snot_bricks": 22,
+        "curved_slopes": 84,
+        "wedge_slopes": 106,
+        "jumpers": 43,
+        "hinge_clips": 36,
+        "round_micro_lamps": 56,
+        "grille_vents": 5
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [
+          "62361"
+        ],
+        "tyres": [
+          "56145",
+          "44309"
+        ],
+        "staggered_tyres": true
+      },
+      "palette": {
+        "primary": 272,
+        "secondary": 0,
+        "accent": 14,
+        "trim": 0,
+        "interior": 19,
+        "rim": 71,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_cho_007_a_the_winner_rb",
+      "label": "CHO-007-A The Winner RB",
+      "file": "MOC-276082_Derhaseausdemwald_CHO-007-A_The_Winner_RB.io",
+      "sha256": "42ad020816ff942a",
+      "genres": [
+        "gt_coupe"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "gt_front",
+        "cabin": "gt_cabin",
+        "rear": "gt_rear",
+        "wing": "ducktail",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "stripe"
+      },
+      "pieces": 1895,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 48.3,
+        "width_studs": 17.2,
+        "height_bricks": 9.0,
+        "wheelbase_studs": 28.0,
+        "front_overhang_studs": 10.1,
+        "rear_overhang_studs": 10.1,
+        "track_studs": 14.6,
+        "aspect_lw": 2.81,
+        "aspect_hl": 0.22,
+        "axle_count": 2,
+        "cabin_center_frac": 0.6,
+        "tumblehome": 0.988
+      },
+      "envelopes": {
+        "side_profile": [
+          0.479,
+          0.599,
+          0.599,
+          0.599,
+          0.599,
+          0.599,
+          0.929,
+          1.0,
+          1.0,
+          1.0,
+          0.893,
+          0.876,
+          0.773,
+          0.673,
+          0.742,
+          1.0
+        ],
+        "plan_profile": [
+          1.0,
+          1.0,
+          1.0,
+          0.93,
+          0.988,
+          1.0,
+          0.999,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.99,
+          0.988,
+          1.0,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 18.8,
+        "angled_pct": 7.4,
+        "half_stud_pct": 64.3,
+        "zone_snot_pct": {
+          "front": 22.5,
+          "cabin": 32.9,
+          "rear": 22.6
+        },
+        "top_snot_parts": [
+          "85984",
+          "3024",
+          "15068",
+          "99780",
+          "3023b",
+          "11477"
+        ],
+        "top_angled_parts": [
+          "6134",
+          "85984",
+          "3938",
+          "99780"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 92,
+        "snot_bricks": 21,
+        "curved_slopes": 69,
+        "wedge_slopes": 70,
+        "jumpers": 37,
+        "hinge_clips": 47,
+        "round_micro_lamps": 28,
+        "grille_vents": 8,
+        "technic_parts": 61
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [
+          "65735"
+        ],
+        "tyres": [],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 4,
+        "secondary": 14,
+        "accent": 2,
+        "trim": 0,
+        "interior": 19,
+        "rim": 0,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_cho_022_the_fox_horse_rb_yw",
+      "label": "CHO-022 The Fox Horse-RB YW",
+      "file": "MOC-277040_Derhaseausdemwald_CHO-022_The_Fox_Horse-RB_YW.io",
+      "sha256": "5ade21a86136dc04",
+      "genres": [
+        "gt_coupe"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "gt_front",
+        "cabin": "gt_cabin",
+        "rear": "gt_rear",
+        "wing": "ducktail",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "stripe"
+      },
+      "pieces": 1261,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 35.6,
+        "width_studs": 15.6,
+        "height_bricks": 7.7,
+        "wheelbase_studs": 20.0,
+        "front_overhang_studs": 8.0,
+        "rear_overhang_studs": 7.6,
+        "track_studs": 13.0,
+        "aspect_lw": 2.28,
+        "aspect_hl": 0.26,
+        "axle_count": 2,
+        "cabin_center_frac": 0.59,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.533,
+          0.665,
+          0.678,
+          0.686,
+          0.693,
+          0.696,
+          0.849,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.989,
+          0.861,
+          0.734,
+          0.745,
+          0.818
+        ],
+        "plan_profile": [
+          1.0,
+          1.0,
+          1.0,
+          0.897,
+          0.897,
+          1.0,
+          1.0,
+          0.962,
+          1.0,
+          0.962,
+          1.0,
+          0.897,
+          0.897,
+          0.897,
+          1.0,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 22.4,
+        "angled_pct": 14.5,
+        "half_stud_pct": 70.7,
+        "zone_snot_pct": {
+          "front": 39.4,
+          "cabin": 28.7,
+          "rear": 43.5
+        },
+        "top_snot_parts": [
+          "85984",
+          "3024",
+          "3023b",
+          "3069b",
+          "54200",
+          "33909"
+        ],
+        "top_angled_parts": [
+          "3938",
+          "85984",
+          "32803",
+          "54200"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 48,
+        "snot_bricks": 19,
+        "curved_slopes": 38,
+        "wedge_slopes": 103,
+        "jumpers": 43,
+        "hinge_clips": 59,
+        "round_micro_lamps": 34,
+        "grille_vents": 3,
+        "technic_parts": 1
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [
+          "62361"
+        ],
+        "tyres": [
+          "44309"
+        ],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 14,
+        "secondary": 1,
+        "accent": 191,
+        "trim": 0,
+        "interior": 72,
+        "rim": 0,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_cho_022_the_fox_horse_gb_rb",
+      "label": "CHO-022 The Fox Horse-GB RB",
+      "file": "MOC-277515_Derhaseausdemwald_CHO-022_The_Fox_Horse-GB_RB.io",
+      "sha256": "1cd519aad314bb0e",
+      "genres": [
+        "gt_coupe"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "gt_front",
+        "cabin": "gt_cabin",
+        "rear": "gt_rear",
+        "wing": "ducktail",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "stripe"
+      },
+      "pieces": 1263,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 35.6,
+        "width_studs": 15.6,
+        "height_bricks": 7.7,
+        "wheelbase_studs": 20.0,
+        "front_overhang_studs": 8.0,
+        "rear_overhang_studs": 7.6,
+        "track_studs": 13.0,
+        "aspect_lw": 2.28,
+        "aspect_hl": 0.26,
+        "axle_count": 2,
+        "cabin_center_frac": 0.59,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.533,
+          0.665,
+          0.678,
+          0.686,
+          0.693,
+          0.696,
+          0.849,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.989,
+          0.861,
+          0.734,
+          0.749,
+          0.815
+        ],
+        "plan_profile": [
+          1.0,
+          1.0,
+          1.0,
+          0.897,
+          0.897,
+          1.0,
+          1.0,
+          0.962,
+          1.0,
+          0.962,
+          1.0,
+          0.897,
+          0.897,
+          0.897,
+          1.0,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 22.7,
+        "angled_pct": 14.5,
+        "half_stud_pct": 71.1,
+        "zone_snot_pct": {
+          "front": 39.9,
+          "cabin": 28.7,
+          "rear": 43.8
+        },
+        "top_snot_parts": [
+          "85984",
+          "3024",
+          "3023b",
+          "3069b",
+          "54200",
+          "33909"
+        ],
+        "top_angled_parts": [
+          "3938",
+          "85984",
+          "32803",
+          "54200"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 48,
+        "snot_bricks": 19,
+        "curved_slopes": 38,
+        "wedge_slopes": 103,
+        "jumpers": 43,
+        "hinge_clips": 59,
+        "round_micro_lamps": 34,
+        "grille_vents": 3,
+        "technic_parts": 1
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [
+          "62361"
+        ],
+        "tyres": [
+          "56145",
+          "44309"
+        ],
+        "staggered_tyres": true
+      },
+      "palette": {
+        "primary": 4,
+        "secondary": 1,
+        "accent": 14,
+        "trim": 0,
+        "interior": 19,
         "rim": 71,
         "glass": 40
       }
@@ -25003,6 +29580,133 @@
       }
     },
     {
+      "id": "dna_cho_022_a_new_fox_horse_rb_dt",
+      "label": "CHO-022-A New Fox Horse RB DT",
+      "file": "MOC-280608_Derhaseausdemwald_CHO-022-A_New_Fox_Horse_RB_DT.io",
+      "sha256": "c2d8bd4e983432dd",
+      "genres": [
+        "gt_coupe"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "gt_front",
+        "cabin": "gt_cabin",
+        "rear": "gt_rear",
+        "wing": "ducktail",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "stripe"
+      },
+      "pieces": 1298,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 36.0,
+        "width_studs": 15.0,
+        "height_bricks": 7.7,
+        "wheelbase_studs": 20.0,
+        "front_overhang_studs": 8.4,
+        "rear_overhang_studs": 7.6,
+        "track_studs": 13.0,
+        "aspect_lw": 2.4,
+        "aspect_hl": 0.26,
+        "axle_count": 2,
+        "cabin_center_frac": 0.59,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.522,
+          0.665,
+          0.678,
+          0.686,
+          0.693,
+          0.696,
+          0.849,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.989,
+          0.861,
+          0.737,
+          0.721,
+          0.756
+        ],
+        "plan_profile": [
+          0.933,
+          1.0,
+          1.0,
+          0.933,
+          0.933,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.946,
+          0.933,
+          0.933,
+          1.0,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 22.4,
+        "angled_pct": 13.6,
+        "half_stud_pct": 69.2,
+        "zone_snot_pct": {
+          "front": 37.3,
+          "cabin": 27.8,
+          "rear": 44.3
+        },
+        "top_snot_parts": [
+          "85984",
+          "3069b",
+          "3023b",
+          "54200",
+          "3024",
+          "33909"
+        ],
+        "top_angled_parts": [
+          "85984",
+          "32803",
+          "3023b",
+          "54200"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 56,
+        "snot_bricks": 12,
+        "curved_slopes": 44,
+        "wedge_slopes": 106,
+        "jumpers": 45,
+        "hinge_clips": 59,
+        "round_micro_lamps": 30,
+        "grille_vents": 1,
+        "technic_parts": 1
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [
+          "62361"
+        ],
+        "tyres": [
+          "44309"
+        ],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 272,
+        "secondary": 19,
+        "accent": 1,
+        "trim": 0,
+        "interior": 19,
+        "rim": 71,
+        "glass": 40
+      }
+    },
+    {
       "id": "dna_camaro_z28_1975_dark_blue_v1_1",
       "label": "Camaro Z28 1975 dark blue V1 (1)",
       "file": "MOC-280727_Linse_Camaro_Z28_1975_dark_blue_V1 (1).io",
@@ -25133,6 +29837,133 @@
       }
     },
     {
+      "id": "dna_cho_022_a_new_fox_horse_red_copy",
+      "label": "CHO-022-A New Fox Horse RED Copy",
+      "file": "MOC-280732_Derhaseausdemwald_CHO-022-A_New_Fox_Horse_RED_Copy.io",
+      "sha256": "cdc9d57c2836a1c2",
+      "genres": [
+        "gt_coupe"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "gt_front",
+        "cabin": "gt_cabin",
+        "rear": "gt_rear",
+        "wing": "ducktail",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "stripe"
+      },
+      "pieces": 1302,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 35.9,
+        "width_studs": 15.0,
+        "height_bricks": 7.7,
+        "wheelbase_studs": 20.0,
+        "front_overhang_studs": 8.4,
+        "rear_overhang_studs": 7.5,
+        "track_studs": 13.0,
+        "aspect_lw": 2.39,
+        "aspect_hl": 0.26,
+        "axle_count": 2,
+        "cabin_center_frac": 0.59,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.522,
+          0.665,
+          0.678,
+          0.686,
+          0.693,
+          0.696,
+          0.849,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.989,
+          0.861,
+          0.756,
+          0.732,
+          0.743
+        ],
+        "plan_profile": [
+          0.933,
+          1.0,
+          1.0,
+          0.933,
+          0.933,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.946,
+          0.933,
+          0.933,
+          1.0,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 22.7,
+        "angled_pct": 13.6,
+        "half_stud_pct": 68.4,
+        "zone_snot_pct": {
+          "front": 37.7,
+          "cabin": 27.7,
+          "rear": 44.8
+        },
+        "top_snot_parts": [
+          "85984",
+          "3069b",
+          "3023b",
+          "54200",
+          "3024",
+          "33909"
+        ],
+        "top_angled_parts": [
+          "85984",
+          "32803",
+          "3023b",
+          "54200"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 56,
+        "snot_bricks": 12,
+        "curved_slopes": 44,
+        "wedge_slopes": 107,
+        "jumpers": 45,
+        "hinge_clips": 59,
+        "round_micro_lamps": 32,
+        "grille_vents": 1
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [
+          "62361"
+        ],
+        "tyres": [
+          "44309",
+          "56145"
+        ],
+        "staggered_tyres": true
+      },
+      "palette": {
+        "primary": 4,
+        "secondary": 1,
+        "accent": 14,
+        "trim": 0,
+        "interior": 19,
+        "rim": 71,
+        "glass": 40
+      }
+    },
+    {
       "id": "dna_bmw_e30_sedan_mod_v1",
       "label": "BMW E30 Sedan MOD V1",
       "file": "MOC-281460_Linse_BMW_E30_Sedan_MOD_V1.io",
@@ -25256,6 +30087,127 @@
         "trim": 0,
         "interior": 19,
         "rim": 71,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_moc_282815_aleks_gt_tr_maral",
+      "label": "MOC-282815  aleks  GT-TR MARAL",
+      "file": "MOC-282815__aleks__GT-TR_MARAL.io",
+      "sha256": "b8bb6c67b7a18c0d",
+      "genres": [
+        "gt_coupe"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "gt_front",
+        "cabin": "gt_cabin",
+        "rear": "gt_rear",
+        "wing": "ducktail",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "stripe"
+      },
+      "pieces": 477,
+      "scale_class": "brick_built_8w",
+      "dimensions": {
+        "length_studs": 17.7,
+        "width_studs": 8.0,
+        "height_bricks": 6.2,
+        "wheelbase_studs": 10.3,
+        "front_overhang_studs": 3.7,
+        "rear_overhang_studs": 3.7,
+        "track_studs": 6.8,
+        "aspect_lw": 2.21,
+        "aspect_hl": 0.42,
+        "axle_count": 2,
+        "cabin_center_frac": 0.62,
+        "tumblehome": 0.979
+      },
+      "envelopes": {
+        "side_profile": [
+          0.533,
+          0.648,
+          0.664,
+          0.812,
+          0.881,
+          1.0,
+          0.946,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.946,
+          1.0,
+          1.0
+        ],
+        "plan_profile": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 14.0,
+        "angled_pct": 12.2,
+        "half_stud_pct": 34.6,
+        "zone_snot_pct": {
+          "front": 52.6,
+          "cabin": 8.1,
+          "rear": 19.5
+        },
+        "top_snot_parts": [
+          "26603",
+          "3023b",
+          "63864",
+          "2431",
+          "73825",
+          "54200"
+        ],
+        "top_angled_parts": [
+          "3711",
+          "85984",
+          "54200",
+          "23443"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 16,
+        "snot_bricks": 16,
+        "curved_slopes": 1,
+        "wedge_slopes": 17,
+        "jumpers": 41,
+        "hinge_clips": 16,
+        "round_micro_lamps": 5
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 25,
+        "secondary": 19,
+        "accent": 1,
+        "trim": 0,
+        "interior": 72,
+        "rim": 0,
         "glass": 40
       }
     },
@@ -25511,6 +30463,135 @@
         "trim": 0,
         "interior": 19,
         "rim": 71,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_cho_024_racing_eleven_lime",
+      "label": "CHO-024-Racing Eleven Lime",
+      "file": "MOC-284593_Derhaseausdemwald_CHO-024-Racing_Eleven_Lime.io",
+      "sha256": "707d66c1fbad056c",
+      "genres": [
+        "supercar"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "supercar_front",
+        "cabin": "supercar_cabin",
+        "rear": "supercar_rear",
+        "wing": "gt",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 1518,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 39.7,
+        "width_studs": 16.4,
+        "height_bricks": 9.2,
+        "wheelbase_studs": 23.0,
+        "front_overhang_studs": 7.5,
+        "rear_overhang_studs": 9.3,
+        "track_studs": 15.9,
+        "aspect_lw": 2.42,
+        "aspect_hl": 0.28,
+        "axle_count": 2,
+        "cabin_center_frac": -0.01,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.547,
+          0.667,
+          0.667,
+          0.667,
+          0.667,
+          0.694,
+          1.0,
+          1.0,
+          1.0,
+          0.911,
+          0.935,
+          0.924,
+          0.863,
+          0.774,
+          0.735,
+          0.746
+        ],
+        "plan_profile": [
+          0.915,
+          0.976,
+          1.0,
+          1.0,
+          0.976,
+          0.976,
+          1.0,
+          0.976,
+          0.976,
+          0.976,
+          1.0,
+          0.976,
+          1.0,
+          0.976,
+          0.976,
+          0.915
+        ]
+      },
+      "techniques": {
+        "snot_pct": 26.4,
+        "angled_pct": 17.2,
+        "half_stud_pct": 3.2,
+        "zone_snot_pct": {
+          "front": 33.8,
+          "cabin": 45.5,
+          "rear": 49.0
+        },
+        "top_snot_parts": [
+          "3023b",
+          "3024",
+          "6141",
+          "3710",
+          "99207",
+          "37352"
+        ],
+        "top_angled_parts": [
+          "2412b",
+          "2420",
+          "15068",
+          "92946"
+        ]
+      },
+      "idioms": {
+        "snot_brackets": 18,
+        "snot_bricks": 39,
+        "curved_slopes": 45,
+        "wedge_slopes": 19,
+        "jumpers": 34,
+        "hinge_clips": 36,
+        "round_micro_lamps": 81,
+        "grille_vents": 27,
+        "technic_parts": 31
+      },
+      "hardware": {
+        "canopies": [
+          "65734"
+        ],
+        "mudguards": [
+          "65735"
+        ],
+        "tyres": [
+          "15413"
+        ],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 27,
+        "secondary": 25,
+        "accent": 4,
+        "trim": 0,
+        "interior": 72,
+        "rim": 0,
         "glass": 40
       }
     },
@@ -26120,6 +31201,251 @@
       }
     },
     {
+      "id": "dna_moc_50156_cyborg_samurai_v10_muscle_car",
+      "label": "MOC-50156 Cyborg-Samurai v10 muscle car",
+      "file": "MOC-50156_Cyborg-Samurai_v10_muscle_car.io",
+      "sha256": "569c3a4509dca863",
+      "genres": [
+        "muscle"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "muscle_front",
+        "cabin": "muscle_cabin",
+        "rear": "muscle_rear",
+        "wing": "ducktail",
+        "hoodMod": "blower",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 798,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 34.4,
+        "width_studs": 14.0,
+        "height_bricks": 6.2,
+        "wheelbase_studs": 19.0,
+        "front_overhang_studs": 7.1,
+        "rear_overhang_studs": 8.3,
+        "track_studs": 13.0,
+        "aspect_lw": 2.46,
+        "aspect_hl": 0.22,
+        "axle_count": 2,
+        "cabin_center_frac": 0.67,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.669,
+          0.69,
+          0.736,
+          0.721,
+          0.761,
+          0.801,
+          0.869,
+          1.0,
+          0.267,
+          0.935,
+          0.935,
+          1.0,
+          0.866,
+          0.8,
+          0.947,
+          0.8
+        ],
+        "plan_profile": [
+          1.0,
+          1.0,
+          0.715,
+          1.0,
+          0.714,
+          1.0,
+          0.902,
+          1.0,
+          0.214,
+          0.951,
+          1.0,
+          0.871,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "techniques": {
+        "snot_pct": 47.6,
+        "angled_pct": 10.4,
+        "half_stud_pct": 88.5,
+        "zone_snot_pct": {
+          "front": 60.2,
+          "cabin": 56.2,
+          "rear": 57.4
+        },
+        "top_snot_parts": [
+          "32526",
+          "60483",
+          "32123a",
+          "3623",
+          "3023",
+          "32523"
+        ],
+        "top_angled_parts": [
+          "4519",
+          "2780",
+          "6558",
+          "43093"
+        ]
+      },
+      "idioms": {
+        "curved_slopes": 1,
+        "wedge_slopes": 25,
+        "round_micro_lamps": 1,
+        "grille_vents": 3,
+        "technic_parts": 230
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [
+          "44309",
+          "56145",
+          "30699"
+        ],
+        "staggered_tyres": true
+      },
+      "palette": {
+        "primary": 80,
+        "secondary": 4,
+        "accent": 70,
+        "trim": 0,
+        "interior": 72,
+        "rim": 71,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_moc_50454_cyborg_samurai_dodge_charger_daytona_1",
+      "label": "MOC-50454 Cyborg-Samurai Dodge Charger Daytona 1969 v2 faster",
+      "file": "MOC-50454_Cyborg-Samurai_Dodge_Charger_Daytona_1969_v2_faster.io",
+      "sha256": "b497b4078c026278",
+      "genres": [
+        "muscle"
+      ],
+      "car8_mapping": {
+        "chassis": "speed_champ",
+        "front": "muscle_front",
+        "cabin": "muscle_cabin",
+        "rear": "muscle_rear",
+        "wing": "ducktail",
+        "hoodMod": "blower",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 727,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 41.1,
+        "width_studs": 14.0,
+        "height_bricks": 8.4,
+        "wheelbase_studs": 20.0,
+        "front_overhang_studs": 11.0,
+        "rear_overhang_studs": 10.1,
+        "track_studs": 13.0,
+        "aspect_lw": 2.94,
+        "aspect_hl": 0.24,
+        "axle_count": 2,
+        "cabin_center_frac": 0.06,
+        "tumblehome": 0.857
+      },
+      "envelopes": {
+        "side_profile": [
+          1.0,
+          1.0,
+          0.591,
+          0.646,
+          0.87,
+          0.801,
+          0.809,
+          0.801,
+          0.801,
+          0.504,
+          0.501,
+          0.501,
+          0.531,
+          0.501,
+          0.432,
+          0.393
+        ],
+        "plan_profile": [
+          1.0,
+          1.0,
+          1.0,
+          0.786,
+          1.0,
+          0.857,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.571,
+          1.0,
+          1.0,
+          1.0,
+          0.861
+        ]
+      },
+      "techniques": {
+        "snot_pct": 45.3,
+        "angled_pct": 8.0,
+        "half_stud_pct": 1.1,
+        "zone_snot_pct": {
+          "front": 59.2,
+          "cabin": 36.8,
+          "rear": 60.3
+        },
+        "top_snot_parts": [
+          "2780",
+          "4274",
+          "43093",
+          "32524",
+          "32140",
+          "11214"
+        ],
+        "top_angled_parts": [
+          "2780",
+          "6558",
+          "32123a",
+          "43093"
+        ]
+      },
+      "idioms": {
+        "curved_slopes": 4,
+        "wedge_slopes": 2,
+        "round_micro_lamps": 4,
+        "technic_parts": 292
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [
+          "56145",
+          "44309",
+          "30699"
+        ],
+        "staggered_tyres": true
+      },
+      "palette": {
+        "primary": 321,
+        "secondary": 14,
+        "accent": 19,
+        "trim": 0,
+        "interior": 72,
+        "rim": 15,
+        "glass": 40
+      }
+    },
+    {
       "id": "dna_zz_dodge_charger_2006",
       "label": "zz Dodge Charger 2006",
       "file": "MOC-56696_brick_zz_Dodge_Charger_2006.io",
@@ -26476,6 +31802,129 @@
         "accent": 14,
         "trim": 0,
         "interior": 72,
+        "rim": 0,
+        "glass": 40
+      }
+    },
+    {
+      "id": "dna_moc_57878_cyborg_samurai_42041_1_race_truck_modi",
+      "label": "MOC-57878 Cyborg-Samurai 42041-1 - Race Truck modified",
+      "file": "MOC-57878_Cyborg-Samurai_42041-1_-_Race_Truck_modified.io",
+      "sha256": "f30650b85324b123",
+      "genres": [
+        "truck_rig"
+      ],
+      "car8_mapping": {
+        "chassis": "offroad_4x4",
+        "front": "offroad_front",
+        "cabin": "offroad_cabin",
+        "rear": "offroad_rear",
+        "wing": "none",
+        "hoodMod": "stock",
+        "roofMod": "none",
+        "livery": "solid"
+      },
+      "pieces": 1309,
+      "scale_class": "technic_large",
+      "dimensions": {
+        "length_studs": 39.6,
+        "width_studs": 18.0,
+        "height_bricks": 14.6,
+        "wheelbase_studs": 24.0,
+        "front_overhang_studs": 10.2,
+        "rear_overhang_studs": 5.4,
+        "track_studs": 16.4,
+        "aspect_lw": 2.2,
+        "aspect_hl": 0.44,
+        "axle_count": 2,
+        "cabin_center_frac": 0.22,
+        "tumblehome": 1.0
+      },
+      "envelopes": {
+        "side_profile": [
+          0.974,
+          0.981,
+          0.986,
+          0.993,
+          1.0,
+          1.0,
+          0.948,
+          0.498,
+          0.4,
+          0.406,
+          0.409,
+          0.416,
+          0.411,
+          0.31,
+          0.315,
+          0.208
+        ],
+        "plan_profile": [
+          0.956,
+          1.0,
+          1.0,
+          0.889,
+          1.0,
+          1.0,
+          1.0,
+          0.867,
+          0.806,
+          0.889,
+          0.778,
+          0.889,
+          0.533,
+          0.909,
+          0.333,
+          0.975
+        ]
+      },
+      "techniques": {
+        "snot_pct": 55.2,
+        "angled_pct": 13.0,
+        "half_stud_pct": 15.6,
+        "zone_snot_pct": {
+          "front": 70.4,
+          "cabin": 62.2,
+          "rear": 73.2
+        },
+        "top_snot_parts": [
+          "80",
+          "2780",
+          "6558",
+          "43093",
+          "32140",
+          "2412b"
+        ],
+        "top_angled_parts": [
+          "80",
+          "2780",
+          "43093",
+          "32062"
+        ]
+      },
+      "idioms": {
+        "snot_bricks": 1,
+        "curved_slopes": 4,
+        "wedge_slopes": 7,
+        "hinge_clips": 2,
+        "round_micro_lamps": 10,
+        "grille_vents": 21,
+        "technic_parts": 357
+      },
+      "hardware": {
+        "canopies": [],
+        "mudguards": [],
+        "tyres": [
+          "41897"
+        ],
+        "staggered_tyres": false
+      },
+      "palette": {
+        "primary": 4,
+        "secondary": 14,
+        "accent": 19,
+        "trim": 0,
+        "interior": 19,
         "rim": 0,
         "glass": 40
       }

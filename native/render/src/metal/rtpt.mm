@@ -550,7 +550,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     seatPieces.erase(std::unique(seatPieces.begin(), seatPieces.end()), seatPieces.end());
   }
   std::vector<LiftedPrevInstance> prebakeInsts;
-  const bool wantPrebakeStep = options.floor && !hasPlaceholders && rtptPrebake.active &&
+  const bool wantPrebakeStep = !nativeExport && options.floor && !hasPlaceholders && rtptPrebake.active &&
                                rtptPrebake.phaseDone < 4 && seatBox.empty() && liftedBox.empty() &&
                                rtptFloorPlateValid && !bigSceneJump && !lookChanged;
   if (wantPrebakeStep) {
@@ -581,7 +581,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
   // Stage 3: On active interactive playback/orbit frames and 1-SPP Live Path Traced movie export
   // (plus 4-frame inter-flight pause hysteresis so 1-3 frame pauses never jolt Halton jitter back on),
   // disable Halton jitter (jx=jy=0) and use full-display-res 4x MSAA analytic coverage instead.
-  const bool msaaActive = (rtptStillFrames <= 4u);
+  const bool msaaActive = nativeExport || (rtptStillFrames <= 4u);
   const uint32_t jitterPeriod = taauActive ? 32u : 16u;
   const uint32_t jitterIdx = (rtptFrameIdx % jitterPeriod) + 1u;
   const float jx = (msaaActive || (rtptFrameIdx == 0u && !rtptHasHistory)) ? 0.0f : (halton(jitterIdx, 2u) - 0.5f);
@@ -1065,6 +1065,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       [gce setTexture:rtptNorm[cur] atIndex:1];
       [gce setTexture:rtptMat atIndex:2];
       [gce setTexture:rtptSpecRaw atIndex:3];
+      [gce setTexture:rtptTaa[prev] atIndex:4];
       if (rtptGlassConfig().pack) [gce setBuffer:rtptTileIndirect offset:0 atIndex:9];
       const MTLSize glassTg = rtptGlassConfig().pack ? MTLSizeMake(8, rtptGlassConfig().group / 8, 1) : tg;
       if (rtptGlassConfig().overlap == 2 && !rtptGlassConfig().pack)
@@ -1228,6 +1229,10 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
         int x0, y0, x1, y1;
         if (!boxTexelRect(bx, tier, 0, x0, y0, x1, y1)) return;
         RtptUniformsGpu pu = ru;
+        if (pso == pipelines.rtptFloorPlateBake && mode == 1u) {
+          pu.dirtyMin = rtptF4(bx.min, 1.0);
+          pu.dirtyMax = rtptF4(bx.max, 0.0);
+        }
         pu.plateRect = simd_make_uint4(static_cast<uint32_t>(x0), static_cast<uint32_t>(y0), tier, mode);
         [ce setComputePipelineState:pso];
         [ce setBytes:&pu length:sizeof(pu) atIndex:0];
@@ -1265,10 +1270,16 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
       };
 
       // 3b-1: Absorb newly seated piece (0x04) into World-Space Floor Plate:
-      // - Fast path (Stage 4 Pillar 3): if pre-flight look-ahead finished all 4 strided phases into staging,
-      //   commit in ~0.04 ms (0 Cone-IS rays on the landing frame!).
-      // - Fallback: direct 2-intersector Cone-IS absorb.
+      // - Movie export (`nativeExport`): bypass sparse 6-ray incremental absorb/commit completely and run an
+      //   unbiased direct dirty rebake (`mode = 1`), then converge those dirty texels to 128 SPP below.
+      //   Eliminates cumulative random-walk blotches/spots that grew across hundreds of piece seatings/lift-offs.
+      // - Live fast path (Stage 4 Pillar 3): commit pre-flight look-ahead staging in ~0.04 ms, or Cone-IS absorb.
       if (hasSeating && seatTlas) {
+        if (nativeExport) {
+          dispatchPlateBox(pipelines.rtptFloorPlateBake, seatBox, 0u, 1u /* dirty rebake */, nil);
+          dispatchPlateBox(pipelines.rtptFloorPlateBake, seatBox, 1u, 1u /* dirty rebake */, nil);
+          rtptPrebake = {};
+        } else {
         const bool prebakeCommitReady = !hasPlaceholders && rtptPrebake.active && rtptPrebake.phaseDone == 4 &&
                                         !seatPieces.empty() && seatPieces == rtptPrebake.pieces &&
                                         rtptFloorPlateStageInner && rtptFloorPlateStageOuter;
@@ -1294,6 +1305,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
           dispatchPlateBox(pipelines.rtptFloorPlateAbsorb, seatBox, 0u, 0u, seatTlas);
           dispatchPlateBox(pipelines.rtptFloorPlateAbsorb, seatBox, 1u, 0u, seatTlas);
           rtptPrebake = {};
+        }
         }
       } else if (!plateFullReset && !hasLifted && wantPrebakeStep && ps.prebakeInstances &&
                  rtptFloorPlateStageInner && rtptFloorPlateStageOuter) {
@@ -1341,7 +1353,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
         }
       } else {
         if (hasLifted) {
-          if (!hasPlaceholders && ps.liftInstances) {
+          if (!nativeExport && !hasPlaceholders && ps.liftInstances) {
             // Exact Cone-IS positive un-absorb (+E[V_0x06 * (1 - V_liftPrev)]) -> ZERO full-rebake jump & ZERO p95 spike!
             dispatchPlateBox(pipelines.rtptFloorPlateAbsorb, liftedBox, 0u, 1u /* un-absorb */, ps.liftInstances);
             dispatchPlateBox(pipelines.rtptFloorPlateAbsorb, liftedBox, 1u, 1u /* un-absorb */, ps.liftInstances);
@@ -1380,7 +1392,7 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
             }
             dispatchPlateFilterRect(tier, 0, 0, static_cast<int>(res) - 1, static_cast<int>(res) - 1, false);
           }
-        } else {
+        } else if (!nativeExport || rtptPlateRefineLeft == 0u) {
           // Active playback: filter ONLY the dirty seated/lifted sub-rects (0.00 ms on untouched settled floor!).
           if (hasSeating) {
             for (uint32_t tier = 0u; tier < 2u; tier++) {

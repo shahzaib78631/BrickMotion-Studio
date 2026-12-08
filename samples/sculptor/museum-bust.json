@@ -1,0 +1,550 @@
+{
+  "name": "Museum Study \u2014 stylized head and plinth",
+  "mesh": "museum-bust.obj",
+  "coordinates": "ldraw",
+  "max_pieces": 45,
+  "scaffold": [
+    {
+      "studs": [
+        6,
+        4
+      ],
+      "color": 72
+    },
+    {
+      "studs": [
+        4,
+        2
+      ],
+      "color": 72
+    },
+    {
+      "studs": [
+        2,
+        2
+      ],
+      "kind": "brick",
+      "repeat": 2,
+      "color": 19
+    },
+    {
+      "studs": [
+        4,
+        2
+      ],
+      "color": 19
+    },
+    {
+      "studs": [
+        4,
+        2
+      ],
+      "kind": "front-mount",
+      "color": 19
+    },
+    {
+      "studs": [
+        4,
+        2
+      ],
+      "kind": "side-mount",
+      "color": 19
+    },
+    {
+      "studs": [
+        4,
+        2
+      ],
+      "kind": "front-mount",
+      "color": 19
+    },
+    {
+      "studs": [
+        4,
+        2
+      ],
+      "color": 70
+    },
+    {
+      "studs": [
+        4,
+        2
+      ],
+      "color": 70
+    }
+  ],
+  "regions": [
+    {
+      "name": "nose",
+      "bounds_ldu": [
+        [
+          -17,
+          -125,
+          -47
+        ],
+        [
+          17,
+          -99,
+          -24
+        ]
+      ],
+      "anchor_at_ldu": [
+        0,
+        -110,
+        -20
+      ],
+      "parts": [
+        "3069b",
+        "3070b",
+        "54200",
+        "11477",
+        "3024",
+        "99780"
+      ],
+      "color": 19,
+      "views": [
+        "front",
+        "top"
+      ],
+      "cell_ldu": 1.5,
+      "tolerance_ldu": 10,
+      "min_fit": 0.1,
+      "final_min_fit": 0.11,
+      "max_additions": 3,
+      "required": true
+    },
+    {
+      "name": "left-eye",
+      "bounds_ldu": [
+        [
+          -39,
+          -144,
+          -35
+        ],
+        [
+          -19,
+          -125,
+          -20
+        ]
+      ],
+      "anchor_at_ldu": [
+        -30,
+        -134,
+        -20
+      ],
+      "parts": [
+        "98138"
+      ],
+      "color": 0,
+      "views": [
+        "front",
+        "top"
+      ],
+      "cell_ldu": 1.5,
+      "tolerance_ldu": 10,
+      "min_fit": 0.1,
+      "final_min_fit": 0.11,
+      "max_additions": 1,
+      "required": true
+    },
+    {
+      "name": "right-eye",
+      "bounds_ldu": [
+        [
+          19,
+          -144,
+          -35
+        ],
+        [
+          39,
+          -125,
+          -20
+        ]
+      ],
+      "anchor_at_ldu": [
+        30,
+        -134,
+        -20
+      ],
+      "parts": [
+        "98138"
+      ],
+      "color": 0,
+      "views": [
+        "front",
+        "top"
+      ],
+      "cell_ldu": 1.5,
+      "tolerance_ldu": 10,
+      "min_fit": 0.1,
+      "final_min_fit": 0.11,
+      "max_additions": 1,
+      "required": true
+    },
+    {
+      "name": "left-cheek",
+      "bounds_ldu": [
+        [
+          -41,
+          -123,
+          -37
+        ],
+        [
+          -19,
+          -98,
+          -18
+        ]
+      ],
+      "anchor_at_ldu": [
+        -30,
+        -110,
+        -20
+      ],
+      "parts": [
+        "3069b",
+        "3070b",
+        "54200",
+        "11477",
+        "3024",
+        "99780"
+      ],
+      "color": 19,
+      "views": [
+        "front",
+        "top"
+      ],
+      "cell_ldu": 1.5,
+      "tolerance_ldu": 10,
+      "min_fit": 0.1,
+      "final_min_fit": 0.11,
+      "max_additions": 2,
+      "required": true
+    },
+    {
+      "name": "right-cheek",
+      "bounds_ldu": [
+        [
+          19,
+          -123,
+          -37
+        ],
+        [
+          41,
+          -98,
+          -18
+        ]
+      ],
+      "anchor_at_ldu": [
+        30,
+        -110,
+        -20
+      ],
+      "parts": [
+        "3069b",
+        "3070b",
+        "54200",
+        "11477",
+        "3024",
+        "99780"
+      ],
+      "color": 19,
+      "views": [
+        "front",
+        "top"
+      ],
+      "cell_ldu": 1.5,
+      "tolerance_ldu": 10,
+      "min_fit": 0.1,
+      "final_min_fit": 0.11,
+      "max_additions": 2,
+      "required": true
+    },
+    {
+      "name": "mouth",
+      "bounds_ldu": [
+        [
+          -22,
+          -96,
+          -36
+        ],
+        [
+          22,
+          -79,
+          -22
+        ]
+      ],
+      "anchor_at_ldu": [
+        0,
+        -86,
+        -20
+      ],
+      "parts": [
+        "3069b",
+        "3070b",
+        "98138"
+      ],
+      "color": 70,
+      "views": [
+        "front",
+        "top"
+      ],
+      "cell_ldu": 1.5,
+      "tolerance_ldu": 10,
+      "min_fit": 0.1,
+      "final_min_fit": 0.11,
+      "max_additions": 1,
+      "required": true
+    },
+    {
+      "name": "left-jaw",
+      "bounds_ldu": [
+        [
+          -42,
+          -98,
+          -35
+        ],
+        [
+          -21,
+          -76,
+          -14
+        ]
+      ],
+      "anchor_at_ldu": [
+        -30,
+        -86,
+        -20
+      ],
+      "parts": [
+        "3069b",
+        "3070b",
+        "54200",
+        "11477",
+        "3024",
+        "99780"
+      ],
+      "color": 19,
+      "views": [
+        "front",
+        "top"
+      ],
+      "cell_ldu": 1.5,
+      "tolerance_ldu": 10,
+      "min_fit": 0.1,
+      "final_min_fit": 0.11,
+      "max_additions": 2,
+      "required": true
+    },
+    {
+      "name": "right-jaw",
+      "bounds_ldu": [
+        [
+          21,
+          -98,
+          -35
+        ],
+        [
+          42,
+          -76,
+          -14
+        ]
+      ],
+      "anchor_at_ldu": [
+        30,
+        -86,
+        -20
+      ],
+      "parts": [
+        "3069b",
+        "3070b",
+        "54200",
+        "11477",
+        "3024",
+        "99780"
+      ],
+      "color": 19,
+      "views": [
+        "front",
+        "top"
+      ],
+      "cell_ldu": 1.5,
+      "tolerance_ldu": 10,
+      "min_fit": 0.1,
+      "final_min_fit": 0.11,
+      "max_additions": 2,
+      "required": true
+    },
+    {
+      "name": "left-ear",
+      "bounds_ldu": [
+        [
+          -52,
+          -120,
+          -3
+        ],
+        [
+          -34,
+          -101,
+          22
+        ]
+      ],
+      "anchor_at_ldu": [
+        -39,
+        -110,
+        10
+      ],
+      "parts": [
+        "98138",
+        "3070b",
+        "11477"
+      ],
+      "color": 19,
+      "views": [
+        "left",
+        "front"
+      ],
+      "cell_ldu": 1.5,
+      "tolerance_ldu": 10,
+      "min_fit": 0.1,
+      "final_min_fit": 0.11,
+      "max_additions": 1,
+      "required": true
+    },
+    {
+      "name": "right-ear",
+      "bounds_ldu": [
+        [
+          34,
+          -120,
+          -3
+        ],
+        [
+          52,
+          -101,
+          22
+        ]
+      ],
+      "anchor_at_ldu": [
+        39,
+        -110,
+        10
+      ],
+      "parts": [
+        "98138",
+        "3070b",
+        "11477"
+      ],
+      "color": 19,
+      "views": [
+        "right",
+        "front"
+      ],
+      "cell_ldu": 1.5,
+      "tolerance_ldu": 10,
+      "min_fit": 0.1,
+      "final_min_fit": 0.11,
+      "max_additions": 1,
+      "required": true
+    },
+    {
+      "name": "left-crown",
+      "bounds_ldu": [
+        [
+          -39,
+          -177,
+          -29
+        ],
+        [
+          -1,
+          -149,
+          28
+        ]
+      ],
+      "anchor_at_ldu": [
+        -20,
+        -160,
+        0
+      ],
+      "parts": [
+        "15068",
+        "11477",
+        "3069b",
+        "3024"
+      ],
+      "color": 70,
+      "views": [
+        "top",
+        "front"
+      ],
+      "cell_ldu": 1.5,
+      "tolerance_ldu": 10,
+      "min_fit": 0.055,
+      "final_min_fit": 0.11,
+      "max_additions": 2,
+      "required": true
+    },
+    {
+      "name": "right-crown",
+      "bounds_ldu": [
+        [
+          1,
+          -177,
+          -29
+        ],
+        [
+          39,
+          -149,
+          28
+        ]
+      ],
+      "anchor_at_ldu": [
+        20,
+        -160,
+        0
+      ],
+      "parts": [
+        "15068",
+        "11477",
+        "3069b",
+        "3024"
+      ],
+      "color": 70,
+      "views": [
+        "top",
+        "front"
+      ],
+      "cell_ldu": 1.5,
+      "tolerance_ldu": 10,
+      "min_fit": 0.055,
+      "final_min_fit": 0.11,
+      "max_additions": 2,
+      "required": true
+    }
+  ],
+  "landmarks_ldu": {
+    "nose-tip": [
+      0,
+      -111,
+      -42
+    ],
+    "left-eye": [
+      -26,
+      -134,
+      -30
+    ],
+    "right-eye": [
+      26,
+      -134,
+      -30
+    ],
+    "mouth-centre": [
+      0,
+      -89,
+      -31
+    ],
+    "chin": [
+      0,
+      -76,
+      -25
+    ]
+  }
+}

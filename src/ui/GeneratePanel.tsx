@@ -11,7 +11,7 @@ import type { RemixResult } from '../ai/remix';
 import type { VariantResult } from '../ai/variant';
 import { useAppSettings } from '../state/appSettings';
 import type { Plan } from '../plan/types';
-import type { BrickGenResult, BrickGenStatus } from '../ai/brickgenBridge';
+import type { BrickGenMode, BrickGenResult, BrickGenStatus } from '../ai/brickgenBridge';
 
 type Any<T> = T | 'any';
 
@@ -188,7 +188,7 @@ export function GeneratePanel() {
  */
 function BrickGenSection({ seed }: { seed: number }) {
   const [status, setStatus] = useState<BrickGenStatus | null>(null);
-  const [mode, setMode] = useState<'neural' | 'agent' | 'showcase'>('neural');
+  const [mode, setMode] = useState<BrickGenMode>('neural');
   const [prompt, setPrompt] = useState('');
   const [showcaseId, setShowcaseId] = useState('speed_champions_gt');
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
@@ -205,7 +205,8 @@ function BrickGenSection({ seed }: { seed: number }) {
   useEffect(() => {
     void import('../ai/brickgenBridge').then((m) => m.brickgenStatus()).then((s) => {
       setStatus(s);
-      if (s && !s.hasV3 && s.showcase.length > 0) setMode('showcase');
+      if (s?.hasFacade) setMode('facade');
+      else if (s && !s.hasV3 && s.showcase.length > 0) setMode('showcase');
     });
   }, []);
 
@@ -244,9 +245,11 @@ function BrickGenSection({ seed }: { seed: number }) {
     setStage(
       mode === 'showcase'
         ? 'Loading certified showcase MOC…'
-        : mode === 'agent'
-          ? 'BrickLayer-Agent building & visually polishing (libbmcore + Metal)…'
-          : 'Generating certified LEGO model on local MPS (BrickGen v3 + libbmcore)…',
+        : mode === 'facade'
+          ? 'Designing the façade and checking every assembly move…'
+          : mode === 'agent'
+            ? 'BrickLayer-Agent building & visually polishing (libbmcore + Metal)…'
+            : 'Generating certified LEGO model on local MPS (BrickGen v3 + libbmcore)…',
     );
     try {
       const { generateWithBrickGen } = await import('../ai/brickgenBridge');
@@ -255,8 +258,8 @@ function BrickGenSection({ seed }: { seed: number }) {
         mode,
         prompt: prompt.trim(),
         showcaseId,
-        imageDataUrl: imageDataUrl ?? undefined,
-        meshText: meshText ?? undefined,
+        imageDataUrl: mode === 'facade' ? undefined : imageDataUrl ?? undefined,
+        meshText: mode === 'neural' ? meshText ?? undefined : undefined,
         meshExt: ext,
         useBlueprint: status.hasBlueprint,
         useDpo: status.hasDpo && useDpo,
@@ -283,11 +286,12 @@ function BrickGenSection({ seed }: { seed: number }) {
   const canRun = mode === 'showcase' || !!prompt.trim();
   return (
     <>
-      <div className="nx-sub">BrickGen v3 (Text / Reference Image / 3D Mesh)</div>
+      <div className="nx-sub">BrickGen</div>
       <div className="bm-generate-grid">
         <label className="nx-field">
           Engine
-          <select value={mode} onChange={(e) => setMode(e.target.value as 'neural' | 'agent' | 'showcase')}>
+          <select value={mode} disabled={busy} onChange={(e) => setMode(e.target.value as BrickGenMode)}>
+            {status.hasFacade && <option value="facade">BrickMotion Façade LM</option>}
             {status.hasV3 && <option value="neural">BrickGen v3 Neural (~10s)</option>}
             <option value="agent">BrickLayer Agent (100+ part MOC)</option>
             {status.showcase.length > 0 && <option value="showcase">Certified Showcase MOC</option>}
@@ -318,12 +322,12 @@ function BrickGenSection({ seed }: { seed: number }) {
             <input
               type="text"
               value={prompt}
-              placeholder="a sleek red LEGO Speed Champions sports car with yellow headlights and rear spoiler"
+              placeholder={mode === 'facade' ? '16-stud arched dark red storefront with tan trim' : 'a sleek red LEGO Speed Champions sports car with yellow headlights and rear spoiler'}
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && canRun && !busy) void run(); }}
             />
           </label>
-          <div className="nx-row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          {mode !== 'facade' && <div className="nx-row" style={{ gap: 6, flexWrap: 'wrap' }}>
             <label className="nx-btn" style={{ cursor: 'pointer' }}>
               {imageName ? `Ref: ${imageName.slice(0, 18)}` : '+ Reference Image'}
               <input type="file" accept="image/png,image/jpeg,image/webp" style={{ display: 'none' }}
@@ -344,8 +348,8 @@ function BrickGenSection({ seed }: { seed: number }) {
                 )}
               </>
             )}
-          </div>
-          {imageDataUrl && (
+          </div>}
+          {mode !== 'facade' && imageDataUrl && (
             <img src={imageDataUrl} alt="Reference" style={{ width: '100%', maxHeight: 120, objectFit: 'contain', borderRadius: 6, background: '#1114' }} />
           )}
         </>
@@ -365,6 +369,7 @@ function BrickGenSection({ seed }: { seed: number }) {
               <b>{result.plan.name}</b>
               <span className={result.stats.overlaps === 0 && result.stats.groups === 1 && result.stats.stands ? 'bm-generate-ok' : 'bm-generate-bad'}>
                 {result.stats.source ?? 'BrickGen'} · {result.stats.pieces} parts · overlaps={result.stats.overlaps} · groups={result.stats.groups} · stands={result.stats.stands ? 'YES' : 'NO'}
+                {result.stats.certifiedMoves !== undefined ? ` · ${result.stats.certifiedMoves} certified moves` : ''}
                 {result.stats.bpIou !== undefined ? ` · bp_iou=${result.stats.bpIou.toFixed(2)}` : ''}
                 {result.stats.imgSim !== undefined ? ` · img_sim=${result.stats.imgSim.toFixed(2)}` : ''}
                 {result.stats.clip !== undefined ? ` · clip=${result.stats.clip.toFixed(2)}` : ''}

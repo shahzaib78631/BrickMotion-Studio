@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-OUT="$ROOT/python/brickgen/_brickgen_native.dylib"
+OUT="${1:-$ROOT/python/brickgen/_brickgen_native.dylib}"
 SRC="$ROOT/python/brickgen/_brickgen_native.cpp"
+mkdir -p "$(dirname "$OUT")"
+BUILD_OUTPUT="$(mktemp "$OUT.XXXXXX")"
+trap 'rm -f "$BUILD_OUTPUT"' EXIT
 
 clang++ -std=c++20 -O3 -shared -fPIC \
   -I"$ROOT/native/core/include" \
@@ -10,7 +13,7 @@ clang++ -std=c++20 -O3 -shared -fPIC \
   "$SRC" \
   "$ROOT/native/build/core/libbmcore.a" \
   "$ROOT/native/build/_deps/miniz-build/libminiz.a" \
-  -o "$OUT.new"
+  -o "$BUILD_OUTPUT"
 
-mv "$OUT.new" "$OUT"
+mv "$BUILD_OUTPUT" "$OUT"
 echo "Built $OUT ($(du -h "$OUT" | cut -f1))"

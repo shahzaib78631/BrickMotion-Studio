@@ -1,0 +1,61 @@
+{
+  "prompt": "16-stud arched storefront with textured masonry, dark red walls, tan trim and a dark green awning",
+  "conditions": {
+    "width": 16,
+    "feature": "arched",
+    "masonry": "textured",
+    "storefront": "awning",
+    "wall_color": 320,
+    "trim_color": 19,
+    "accent_color": 288
+  },
+  "program": {
+    "width": 16,
+    "feature": "arched",
+    "masonry": "textured",
+    "roofline": "stepped",
+    "wall_color": 320,
+    "trim_color": 19,
+    "accent_color": 288,
+    "storefront": "awning"
+  },
+  "seed": 31,
+  "rejected": [],
+  "audit": {
+    "accepted": true,
+    "pieces": 246,
+    "geometry_complete": true,
+    "geometry_issues": {
+      "missing": [],
+      "cycles": [],
+      "skipped_lines": 0,
+      "parts": []
+    },
+    "overlaps": 0,
+    "groups": 1,
+    "stands": true,
+    "certificate": {
+      "certified": 246,
+      "crossings": 0,
+      "flagged": 0,
+      "floating": 0,
+      "moves": 246,
+      "offAxis": 0,
+      "unjoined": 0
+    },
+    "plan_complete": true,
+    "not_checked": [
+      "part-colour availability",
+      "physical load and clutch strength",
+      "physical assembly and handling",
+      "glass insertion within preassembled window units"
+    ],
+    "largest_group": 246,
+    "unsupported": 0,
+    "tipping": 0,
+    "margin": 78.58911810811402,
+    "physical_pieces": 254,
+    "preassembled_windows": 8,
+    "uncertified_moves": []
+  }
+}

@@ -56,3 +56,19 @@ The compiler emits mechanical interfaces and feature requirements. It provides f
 The native build starts with a chassis spine and installs the generated feature layers. Verification checks connections, overlap, pivots, wheel keep-outs, cockpit parts, stability, and colours. Export requires a separate complete assembly certificate with zero strict playback crossings. Reports preserve planner witnesses for later search improvements.
 
 The first compiler has fixed chassis hardpoints and a small palette of construction techniques. The fascia solver explores directly mounted carriers, and larger bodies still need a compiler for their platforms. The ranking measures construction cost and supported feature targets. Expert styling, physical clutch strength, alternate insertion paths and multi-stage support synthesis are the next capabilities to validate.
+
+## Front fender, hood, and windscreen experiment
+
+Run from the repository root with the local part catalogue and construction technique atlas built. The experiment starts from an authored eight-wide program and searches three manually specified front-body briefs over the same candidate pool.
+
+```sh
+PYTHONPATH=python python/.venv/bin/python -m vehicle_builder.front_design \
+  samples/vehicle-builder/programs/03_s13_drift_coupe.vprog \
+  --spec samples/vehicle-builder/front-junction.json --out .cache/car8/joint-design-trial
+```
+
+The solver varies hood height and profile, fender crown, and glazing. The atlas adds narrower moulds with connector metadata and dimensions suited to a paired fender crown. The native vehicle builder checks collisions, wheel clearance, colour, stability, and assembly before a candidate enters the comparison. The measurement then compares exact placements outside the designed zone against the authored baseline. The glazing may change its roof and cockpit supports. The wheels, chassis, doors, and rear body are fixed.
+
+A two-LDraw-unit top projection separates hood, fender, and glass by their exported feature membership. Paired scanlines measure the horizontal gap and height transition at the shoulder and cowl. The comparison uses the same certified candidates for landmark-only ranking and ranking with the interface terms. True numerical ties use the candidate order.
+
+The run certified 32 configurations, including eight with pairs of atlas-suggested `11477` or `5404` elements. On the raised-fender brief the interface terms chose a hood with a 13.0 LDraw unit rise at the shoulder, down from 21.0 at equal landmark error. The two other briefs agreed with their landmark-only winners. The touring brief chose the learned `5404` pair but retained a 9.7 LDraw unit rise against its flush target. The experiment measures digital assembly and specified geometry. Visual preference and physical assembly remain open.

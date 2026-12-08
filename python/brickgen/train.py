@@ -34,12 +34,14 @@ from .blueprint import (
 from .clip_encoder import ClipEncoder
 from .geometry import augment_mirror_x_arrays, augment_yaw90_arrays, quantize_abs, quantize_rel
 from .model import (
+    SMOOTH_PARTS,
     PAD_ID,
     PART_OFFSET,
     PRESETS,
     BrickGen,
     BrickGenConfig,
     scale_bucket,
+    size_class_of,
 )
 
 DEFAULT_CORPUS = Path("/Users/mac/Projects/BrickMotion-Data/brickgen/corpus_v3")
@@ -92,6 +94,27 @@ def auto_device() -> str:
     return "cpu"
 
 
+def _exposed_faces(bb: np.ndarray, L: int) -> np.ndarray:
+    """Count exposed bbox faces per part (no neighbouring part on that face)."""
+    out = np.zeros(L, dtype=np.int32)
+    if L <= 1:
+        return np.full(L, 6, dtype=np.int32)
+    lo, hi = bb[:L, :3], bb[:L, 3:]
+    for i in range(L):
+        for ax in range(3):
+            t0, t1 = [a for a in range(3) if a != ax]
+            ov = (
+                (lo[:, t0] < hi[i, t0] - 1.0) & (hi[:, t0] > lo[i, t0] + 1.0)
+                & (lo[:, t1] < hi[i, t1] - 1.0) & (hi[:, t1] > lo[i, t1] + 1.0)
+            )
+            ov[i] = False
+            if not np.any(ov & (np.abs(hi[:, ax] - lo[i, ax]) < 1.0)):
+                out[i] += 1
+            if not np.any(ov & (np.abs(lo[:, ax] - hi[i, ax]) < 1.0)):
+                out[i] += 1
+    return out
+
+
 class BrickCorpusSplit:
     """Memory-compact in-RAM loader for one canonical BrickGen corpus split."""
 
@@ -103,6 +126,8 @@ class BrickCorpusSplit:
         mirror_ok: np.ndarray | None = None,
         color_rgba_lut: np.ndarray | None = None,
         compute_blueprint: bool = False,
+        part_volume: np.ndarray | None = None,
+        part_smooth: np.ndarray | None = None,
     ):
         d = np.load(npz_path, allow_pickle=False)
         self.part_id = d["part_id"]
@@ -125,6 +150,8 @@ class BrickCorpusSplit:
         self.mirror_ok = mirror_ok
         self.color_rgba_lut = color_rgba_lut
         self.compute_blueprint = compute_blueprint
+        self.part_volume = part_volume
+        self.part_smooth = part_smooth
 
         # Index models by source with quality-aware length & whole-set weights
         self.by_source: dict[int, np.ndarray] = {}
@@ -271,6 +298,29 @@ class BrickCorpusSplit:
             "source": torch.from_numpy(src),
             "scale": torch.from_numpy(scl),
         }
+        if self.part_volume is not None:
+            vol = np.ones((b, S), dtype=np.float32)
+            scls = np.zeros((b, S), dtype=np.int64)
+            for row, idx in enumerate(indices.tolist()):
+                p0 = int(self.seq_ptr[idx])
+                L = int(self.lengths[idx])
+                raw_p = self.part_id[p0 : p0 + L].astype(np.int64)
+                pv = self.part_volume[np.clip(raw_p - PART_OFFSET, 0, len(self.part_volume) - 1)]
+                vol[row, :L] = pv
+                scls[row, :L] = size_class_of(pv)
+            batch["part_volume"] = torch.from_numpy(vol)
+            batch["size_class"] = torch.from_numpy(scls)
+        if self.compute_blueprint and self.part_smooth is not None:
+            skin = np.zeros((b, S), dtype=np.float32)
+            for row, idx in enumerate(indices.tolist()):
+                p0 = int(self.seq_ptr[idx])
+                L = int(self.lengths[idx])
+                raw_p = self.part_id[p0 : p0 + L].astype(np.int64)
+                bb = self.bbox[p0 : p0 + L].astype(np.float32)
+                exposed = _exposed_faces(bb, L)
+                smooth = self.part_smooth[np.clip(raw_p - PART_OFFSET, 0, len(self.part_smooth) - 1)]
+                skin[row, :L] = ((exposed >= 1) & smooth).astype(np.float32)
+            batch["skin"] = torch.from_numpy(skin)
         if self.compute_blueprint:
             batch["bp_grid"] = torch.from_numpy(bp_grid)
             batch["bp_scale"] = torch.from_numpy(bp_scale)
@@ -458,6 +508,11 @@ def train(
     use_blueprint: bool = True,
     seed: int = 0,
     device: str | None = None,
+    init_checkpoint: Path | None = None,
+    use_reference: bool = False,
+    use_size_head: bool = False,
+    use_skin_head: bool = False,
+    volume_weighted_loss: bool = False,
 ) -> dict:
     corpus_dir, out_dir = Path(corpus_dir), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -466,16 +521,42 @@ def train(
     np.random.seed(seed)
 
     vocab = json.loads((corpus_dir / "vocab.json").read_text())
-    p_kw = dict(PRESETS[preset])
-    if max_bricks is not None:
-        p_kw["max_bricks"] = max_bricks
-    p_kw["use_blueprint"] = bool(use_blueprint)
-
-    cfg = BrickGenConfig(n_parts=len(vocab["parts"]), n_colors=len(vocab["colors"]), **p_kw)
-    print(f"Device: {dev} | Preset: {preset} | Blueprint3D={cfg.use_blueprint} | Config: {cfg.to_dict()}", flush=True)
+    init_state = None
+    if init_checkpoint is not None:
+        st0 = torch.load(init_checkpoint, map_location="cpu", weights_only=False)
+        cfg = BrickGenConfig.from_dict(st0["config"])
+        cfg.n_parts = len(vocab["parts"])
+        cfg.n_colors = len(vocab["colors"])
+        cfg.use_blueprint = bool(use_blueprint)
+        if max_bricks is not None:
+            cfg.max_bricks = max_bricks
+        init_state = st0["model"]
+    else:
+        p_kw = dict(PRESETS[preset])
+        if max_bricks is not None:
+            p_kw["max_bricks"] = max_bricks
+        p_kw["use_blueprint"] = bool(use_blueprint)
+        cfg = BrickGenConfig(n_parts=len(vocab["parts"]), n_colors=len(vocab["colors"]), **p_kw)
+    if use_reference:
+        cfg.use_reference = True
+    if use_size_head:
+        cfg.use_size_head = True
+    if use_skin_head:
+        cfg.use_skin_head = True
+    if volume_weighted_loss:
+        cfg.volume_weighted_loss = True
+    print(
+        f"Device: {dev} | Preset: {preset} | Blueprint3D={cfg.use_blueprint} | "
+        f"Reference={cfg.use_reference} | SizeHead={cfg.use_size_head} | VolLoss={cfg.volume_weighted_loss} | "
+        f"Config: {cfg.to_dict()}",
+        flush=True,
+    )
 
     mirror_table, mirror_ok = build_mirror_tables_from_vocab(vocab)
     color_lut = build_color_rgba_lut(vocab) if cfg.use_blueprint else None
+    _bboxes = np.asarray(vocab["part_bboxes"], dtype=np.float32)
+    part_volume = np.prod(np.maximum(_bboxes[:, 3:] - _bboxes[:, :3], 1.0), axis=1).astype(np.float32)
+    part_smooth = np.array([p in SMOOTH_PARTS for p in vocab["parts"]], dtype=bool)
     train_split = BrickCorpusSplit(
         corpus_dir / "train.npz",
         max_bricks=cfg.max_bricks,
@@ -483,12 +564,16 @@ def train(
         mirror_ok=mirror_ok,
         color_rgba_lut=color_lut,
         compute_blueprint=cfg.use_blueprint,
+        part_volume=part_volume,
+        part_smooth=part_smooth,
     )
     val_split = BrickCorpusSplit(
         corpus_dir / "val.npz",
         max_bricks=cfg.max_bricks,
         color_rgba_lut=color_lut,
         compute_blueprint=cfg.use_blueprint,
+        part_volume=part_volume,
+        part_smooth=part_smooth,
     )
     print(
         f"Loaded corpus: train={train_split.n_models:,} (by_src={ {k: len(v) for k, v in train_split.by_source.items()} }), "
@@ -500,6 +585,17 @@ def train(
     model = BrickGen(cfg).to(dev)
     n_params = sum(p.numel() for p in model.parameters())
     print(f"BrickGen parameters: {n_params:,}", flush=True)
+    if init_state is not None and not (out_dir / "ckpt.pt").exists():
+        own = model.state_dict()
+        transfer = {k: v for k, v in init_state.items() if k in own and own[k].shape == v.shape}
+        skipped = [k for k in init_state if k not in transfer]
+        model.load_state_dict(transfer, strict=False)
+        print(
+            f"Initialized weights from {init_checkpoint}: "
+            f"transferred {len(transfer)}/{len(init_state)} tensors, "
+            f"reinitialized {len(skipped)} (shape changed)",
+            flush=True,
+        )
 
     # Precision & A100/CUDA TensorCore setup
     amp_dtype = None
@@ -702,6 +798,11 @@ def main() -> None:
     ap.add_argument("--no-blueprint", action="store_true", help="Disable v3 3D blueprint conditioning (v2 mode)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--device", type=str, default=None)
+    ap.add_argument("--init", type=Path, default=None, help="Initialize weights from a pretrained BrickGen checkpoint")
+    ap.add_argument("--reference", action="store_true", help="Enable the reference-car brick-sequence encoder (denoising autoencoder)")
+    ap.add_argument("--size-head", action="store_true", help="Predict a structural part-size class that conditions the part head")
+    ap.add_argument("--volume-loss", action="store_true", help="Weight the part loss by part volume so 1x1 plates stop dominating")
+    ap.add_argument("--skin-head", action="store_true", help="Learn a shell/skin head (smooth exterior parts)")
     a = ap.parse_args()
     train(
         corpus_dir=a.corpus,
@@ -718,6 +819,11 @@ def main() -> None:
         use_blueprint=not a.no_blueprint,
         seed=a.seed,
         device=a.device,
+        init_checkpoint=a.init,
+        use_reference=a.reference,
+        use_size_head=a.size_head,
+        use_skin_head=a.skin_head,
+        volume_weighted_loss=a.volume_loss,
     )
 
 

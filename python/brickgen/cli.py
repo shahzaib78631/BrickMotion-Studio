@@ -10,6 +10,17 @@ def main() -> None:
             "usage: python -m brickgen <command> [args]\n\n"
             "commands:\n"
             "  build-corpus      extract BrickNet + OMR + MOC + BrickHeadz + BrickLayer MOCs + STB into v3 corpus\n"
+            "  part-catalog      index LDraw geometry and native attachment coverage\n"
+            "  part-knowledge    train from CAD builds or explain a part's observed uses\n"
+            "  part-search       find attached parts by multiview silhouette and depth\n"
+            "  affordance-compile search attached placements for a measured surface target\n"
+            "  sculptor-patch    fit checked LEGO patches to an aligned facial-region mesh\n"
+            "  sculptor          compile and certify an annotated mesh as a LEGO bust\n"
+            "  part-benchmark    reconstruct masked parts of a held-out model\n"
+            "  region-search     synthesize a local skin, carrier, and hidden mounts\n"
+            "  technique-atlas   learn and query connected construction techniques\n"
+            "  technique-compose attach learned assemblies and certify the result\n"
+            "  architect         BrickArchitect outside-in AI MOC system (text/image/mesh -> certified human-grade MOC)\n"
             "  train-blueprint   train Stage-1 BlueprintFlow3D (unbiased Rectified Flow Text -> 16^3x5 3D blueprint)\n"
             "  sample-blueprint  sample and preview 3D colored blueprints from Stage-1 checkpoint\n"
             "  train             train Stage-2 BrickGen v3 (3D Blueprint-Conditioned Brick Transformer)\n"
@@ -26,6 +37,28 @@ def main() -> None:
     cmd = sys.argv.pop(1)
     if cmd == "build-corpus":
         from .corpus import main as fn
+    elif cmd == "part-catalog":
+        from .part_catalog import main as fn
+    elif cmd == "part-knowledge":
+        from .part_knowledge import main as fn
+    elif cmd == "part-search":
+        from .part_search import main as fn
+    elif cmd == "affordance-compile":
+        from .affordance_compile import main as fn
+    elif cmd == "sculptor-patch":
+        from .sculptor_patch import main as fn
+    elif cmd == "sculptor":
+        from .sculptor import main as fn
+    elif cmd == "part-benchmark":
+        from .part_search_benchmark import main as fn
+    elif cmd == "region-search":
+        from .region_search import main as fn
+    elif cmd == "technique-atlas":
+        from .technique_atlas import main as fn
+    elif cmd == "technique-compose":
+        from .technique_compose import main as fn
+    elif cmd == "architect":
+        from moc_architect.__main__ import main as fn
     elif cmd == "train-blueprint":
         from .train_blueprint import main as fn
     elif cmd == "sample-blueprint":

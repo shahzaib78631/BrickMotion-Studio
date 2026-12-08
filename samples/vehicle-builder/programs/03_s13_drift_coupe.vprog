@@ -1,0 +1,26 @@
+# 03 — Boxy 90s JDM Drift Coupe (target archetype: Silvia S13)
+vehicle "Toge S13 Drift" (platform=speed_champ, mudguard=35789, wheel_face=18978b):
+    palette(primary=15, secondary=0, trim=72, structure=72, interior=0,
+            glass=40, head_lens=47, tail_lens=36, rim=72)
+
+    underbody(end=front, splitter=protruding, colour=primary)
+    underbody(end=rear,  splitter=flush, exhaust=dual_round, colour=primary, accent_colour=trim)
+
+    fascia(end=front, tier=low,  pattern=wide_grille_6_vents_1, recess=flush,
+           colour=secondary, flank_colour=primary, carrier_colour=secondary)
+    fascia(end=rear,  tier=low,  pattern=diffuser_4_lamps_2,    recess=flush,
+           colour=trim, flank_colour=primary, carrier_colour=trim)
+    fascia(end=rear,  tier=high, pattern=taillight_bar,         recess=flush,
+           colour=tail_lens, flank_colour=tail_lens, carrier_colour=secondary)
+
+    with mirror(plane=x=0, exceptions=[steering_wheel]):
+        fender_arch(end=front, profile=low_wedge,  shoulder=flush)
+        fender_arch(end=rear,  profile=boxy_flare, shoulder=flush)
+        side_body(sill=flush, door=flat_tile, intake=none,
+                  beltline=backed, wing_mirror=classic)
+
+    deck(zone=hood, height_plates=4, profile=flat_tile, livery=solid)
+    deck(zone=rear, height_plates=5, profile=flat_tile, livery=solid)
+    cockpit(drive=rhd, dash=auto, firewall_plates=5)
+    greenhouse(style=canopy_gt, roof_finish=tiled)
+    aero_wing(style=ducktail, colour=primary)

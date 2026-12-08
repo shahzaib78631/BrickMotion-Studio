@@ -1,0 +1,33 @@
+# 04 — Layer 2 Mid-Engine V10 Sideblade Supercar (target archetype: Audi R8)
+vehicle "V10 Sideblade GT" (platform=speed_champ, mudguard=35789, wheel_face=18979b):
+    palette(primary=15, secondary=71, trim=0, structure=72, interior=0,
+            glass=40, head_lens=47, tail_lens=36, rim=72)
+
+    # Layer 1: rolling underbody & deep-recessed Singleframe SNOT fascias
+    underbody(end=front, splitter=twin_prong, colour=trim, accent_colour=trim)
+    underbody(end=rear,  splitter=finned, exhaust=quad_round, colour=trim, accent_colour=secondary)
+
+    fascia(end=front, tier=low,  pattern=audi_singleframe_low, recess=tiered,
+           colour=trim, flank_colour=trim, carrier_colour=trim)
+    fascia(end=rear,  tier=low,  pattern=r8_rear_vents,        recess=flush,
+           colour=trim, flank_colour=secondary, carrier_colour=trim)
+    fascia(end=rear,  tier=high, pattern=taillight_bar,        recess=flush,
+           colour=trim, flank_colour=tail_lens, carrier_colour=trim)
+
+    # Layer 1 + Layer 2 bilateral bodywork, diagonal sideblade & C-pillar blade
+    with mirror(plane=x=0, exceptions=[steering_wheel]):
+        fender_arch(end=front, profile=low_wedge,     shoulder=flush)
+        fender_arch(end=rear,  profile=haunch_curved, shoulder=flush)
+        side_body(sill=contrast_trim, door=flat_tile, intake=mid_sideblade,
+                  beltline=backed, wing_mirror=aero, intake_colour=trim)
+        side_sculpt(style=r8_sideblade, shoulder_detail=sideblade_pillar,
+                    primary_colour=primary, trim_colour=trim)
+
+    deck(zone=hood, height_plates=4, profile=wedge_drop,    livery=solid)
+    deck(zone=rear, height_plates=5, profile=louvered_deck, livery=solid)
+    hood_sculpt(style=r8_sculpted, colour=primary, lamp_colour=head_lens)
+    fastback_tail(style=r8_v10_bay, colour=primary, secondary_colour=secondary, glass_colour=glass)
+    aero_detail(front_canards=wedge_canards, rear_diffuser=straked_4, colour=trim, accent_colour=primary)
+
+    cockpit(drive=lhd, dash=auto, firewall_plates=5)
+    greenhouse(style=canopy_low, roof_finish=tiled, pillar_colour=trim)

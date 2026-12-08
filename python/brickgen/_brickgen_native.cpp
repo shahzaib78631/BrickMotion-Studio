@@ -36,6 +36,8 @@
 #include "bm/ldraw/part_cache.h"
 #include "bm/math.h"
 #include "bm/model.h"
+#include "bm/plan/plan.h"
+#include "bm/plan/tolerances.h"
 #include "bm/stable/stability.h"
 
 namespace {
@@ -271,6 +273,21 @@ struct BgContext {
   }
 
   void worldReset() { placed.clear(); }
+
+  bm::Model worldModel() const {
+    bm::Model::Data data{{}, {}, {}, library, {}};
+    data.pieces.reserve(placed.size());
+    for (size_t i = 0; i < placed.size(); i++) {
+      bm::Piece piece;
+      piece.id = std::to_string(i);
+      piece.part = placed[i].part;
+      piece.color = placed[i].color;
+      piece.world = placed[i].pose;
+      piece.step = static_cast<int>(i);
+      data.pieces.push_back(std::move(piece));
+    }
+    return bm::Model(std::move(data));
+  }
 
   int worldAdd(const char* partName, int color, const double* mat16) {
     PlacedPiece pp;
@@ -719,18 +736,7 @@ int bg_world_check(void* ptr, BgCheck* out) {
     out->stands = 1;
     return 1;
   }
-  bm::Model::Data data{{}, {}, {}, ctx->library, {}};
-  data.pieces.reserve(ctx->placed.size());
-  for (size_t i = 0; i < ctx->placed.size(); i++) {
-    bm::Piece p;
-    p.id = std::to_string(i);
-    p.part = ctx->placed[i].part;
-    p.color = ctx->placed[i].color;
-    p.world = ctx->placed[i].pose;
-    p.step = static_cast<int>(i);
-    data.pieces.push_back(std::move(p));
-  }
-  bm::Model model(std::move(data));
+  const bm::Model model = ctx->worldModel();
   auto graph = bm::connect::buildGraph(model, ctx->db, &ctx->gears, &ctx->partCache);
   auto ov = bm::collide::findOverlaps(model, graph, ctx->partCache, ctx->shapeCache);
   auto st = bm::stable::check(model, graph, ctx->partCache);
@@ -748,9 +754,65 @@ int bg_world_check(void* ptr, BgCheck* out) {
   return 1;
 }
 
+// Find the last brick's way in with every earlier brick held at its final pose.
+const char* bg_world_last_insertion_json(void* ptr) {
+  auto* ctx = static_cast<BgContext*>(ptr);
+  if (!ctx || ctx->placed.size() < 2) return nullptr;
+  try {
+    const bm::Model model = ctx->worldModel();
+    const auto graph = bm::connect::buildGraph(model, ctx->db, &ctx->gears, &ctx->partCache);
+    const bm::collide::World world(model, ctx->partCache, ctx->shapeCache);
+    bm::plan::Context planning(model, graph, world);
+    const auto last = static_cast<uint32_t>(world.size() - 1);
+    for (uint32_t i = 0; i < world.size(); i++)
+      if (world.box(i).empty()) {
+        ctx->lastJson = R"({"ok":false,"reason":"missing_collision_geometry"})";
+        return ctx->lastJson.c_str();
+      }
+    if (planning.connectionsOf[last].empty()) {
+      ctx->lastJson = R"({"ok":false,"reason":"unjoined"})";
+      return ctx->lastJson.c_str();
+    }
+    std::vector<uint32_t> joinedTo;
+    for (uint32_t index : planning.connectionsOf[last]) {
+      const auto& connection = graph.connections[index];
+      joinedTo.push_back(connection.a == last ? connection.b : connection.a);
+    }
+    std::sort(joinedTo.begin(), joinedTo.end());
+    joinedTo.erase(std::unique(joinedTo.begin(), joinedTo.end()), joinedTo.end());
+    Box bounds;
+    for (uint32_t i = 0; i < last; i++) bounds.merge(world.box(i));
+    planning.floor = bounds.max.y;
+    if (world.box(last).max.y > planning.floor + bm::plan::kTravelTol) {
+      ctx->lastJson = nlohmann::json{{"ok", false}, {"reason", "below-fixed-floor"},
+                                    {"fixed_count", last}, {"joined_to", joinedTo}}.dump();
+      return ctx->lastJson.c_str();
+    }
+    bounds.merge(world.box(last));
+    const auto route = bm::plan::extract(planning, bm::plan::Unit{{last}}, nullptr, bounds);
+    nlohmann::json result{
+        {"ok", route.ok}, {"reason", bm::plan::name(route.why)}, {"fixed_count", last},
+        {"seat_travel_ldu", route.seatTravel}, {"blockers", route.stoppedBy}, {"joined_to", joinedTo},
+    };
+    if (route.blocker != UINT32_MAX) result["blocker"] = route.blocker;
+    if (route.ok) {
+      auto& path = result["offsets_to_seat_ldu"] = nlohmann::json::array();
+      for (auto step = route.path.rbegin(); step != route.path.rend(); ++step)
+        path.push_back({step->t.x, step->t.y, step->t.z});
+      result["insertion_direction"] = {-route.direction.x, -route.direction.y, -route.direction.z};
+    }
+    ctx->lastJson = result.dump();
+    return ctx->lastJson.c_str();
+  } catch (const std::exception& error) {
+    std::fprintf(stderr, "bg_world_last_insertion_json error: %s\n", error.what());
+    return nullptr;
+  }
+}
+
 // Load any LDraw/MPD/Studio .io file via libbmcore, extract pieces, exact graph edges,
 // per-piece world bboxes, submodel paths, and optional overlap & stability checks as JSON.
-const char* bg_load_model_json(void* ptr, const char* file_path, int check_overlaps, int check_stability) {
+static const char* loadModelJson(void* ptr, const char* file_path, int check_overlaps, int check_stability,
+                                 bool detailed) {
   auto* ctx = static_cast<BgContext*>(ptr);
   if (!ctx || !file_path) return nullptr;
   try {
@@ -783,6 +845,13 @@ const char* bg_load_model_json(void* ptr, const char* file_path, int check_overl
           {"bbox", {wb.min.x, wb.min.y, wb.min.z, wb.max.x, wb.max.y, wb.max.z}},
           {"local_bbox", {lb.min.x, lb.min.y, lb.min.z, lb.max.x, lb.max.y, lb.max.z}},
       });
+      if (detailed) {
+        auto& piece = pieces.back();
+        piece["id"] = p.id;
+        piece["body"] = graph.body[i];
+        piece["has_connectors"] = graph.hasConnectors[i] != 0;
+        piece["segment"] = graph.isSegment[i] != 0;
+      }
     }
     j["pieces"] = std::move(pieces);
 
@@ -791,6 +860,43 @@ const char* bg_load_model_json(void* ptr, const char* file_path, int check_overl
       edges.push_back({c.a, c.b, c.mates, c.grip});
     }
     j["edges"] = std::move(edges);
+
+    if (detailed) {
+      auto details = nlohmann::json::array();
+      for (const auto& c : graph.connections) {
+        auto contactZones = nlohmann::json::array();
+        for (uint32_t i = c.firstZone; i < c.firstZone + c.zoneCount; ++i) {
+          const auto& zone = graph.zones[i];
+          const auto& release = graph.releases[i];
+          const char* direction = "any";
+          switch (release.kind) {
+            case bm::connect::ReleaseKind::Along: direction = "along"; break;
+            case bm::connect::ReleaseKind::Either: direction = "either"; break;
+            case bm::connect::ReleaseKind::Across: direction = "across"; break;
+            case bm::connect::ReleaseKind::Any: break;
+          }
+          contactZones.push_back({
+              {"start", {zone.a.x, zone.a.y, zone.a.z}},
+              {"end", {zone.b.x, zone.b.y, zone.b.z}},
+              {"radius", zone.radius},
+              {"release", direction},
+              {"release_axis", {release.axis.x, release.axis.y, release.axis.z}},
+              {"release_travel", release.travel},
+              {"release_along_axis", release.orAlong},
+          });
+        }
+        details.push_back({
+            {"kind", bm::connect::name(c.joint.kind)},
+            {"source", bm::connect::name(c.found)},
+            {"point", {c.joint.point.x, c.joint.point.y, c.joint.point.z}},
+            {"axis", {c.joint.axis.x, c.joint.axis.y, c.joint.axis.z}},
+            {"friction", c.friction},
+            {"seats", c.seats},
+            {"contacts", std::move(contactZones)},
+        });
+      }
+      j["edge_details"] = std::move(details);
+    }
 
     if (check_overlaps) {
       auto ov = bm::collide::findOverlaps(model, graph, ctx->partCache, ctx->shapeCache);
@@ -810,6 +916,14 @@ const char* bg_load_model_json(void* ptr, const char* file_path, int check_overl
     ctx->lastJson = err.dump();
     return ctx->lastJson.c_str();
   }
+}
+
+const char* bg_load_model_json(void* ptr, const char* file_path, int check_overlaps, int check_stability) {
+  return loadModelJson(ptr, file_path, check_overlaps, check_stability, false);
+}
+
+const char* bg_load_model_detailed_json(void* ptr, const char* file_path, int check_overlaps, int check_stability) {
+  return loadModelJson(ptr, file_path, check_overlaps, check_stability, true);
 }
 
 // ── BrickMotion Forge v3: Analytic CarSdf, Isosurface Surfel Sampler, Diagnostics & Free Connectors ──

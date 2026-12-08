@@ -34,6 +34,7 @@ from .blueprint import (
     BP_G,
     FRONTIER_DIM,
     BlueprintProgressTracker,
+    bboxes_to_voxel_ranges,
     build_color_rgba_lut,
     compute_blueprint_scale,
     encode_scale_vec,
@@ -43,9 +44,11 @@ from .blueprint import (
     render_blueprint_preview,
 )
 from .clip_encoder import ClipEncoder
+from .corpus import base_mold_fallback, strip_stem
 from .geometry import (
     ROT24,
     canonicalize_poses,
+    connected_bottom_up_order,
     dequantize_abs,
     ldraw_bbox_to_yup,
     mirror_matrix_x,
@@ -71,6 +74,16 @@ BMSHOT = ROOT / "native/build/render/bmshot"
 CATALOG_PATH = ROOT / "public/data/catalog.json"
 SOURCE_MAP = {"any": 0, "bricknet": 1, "omr": 2, "moc": 3, "brickheadz": 4}
 SCALE_MAP = {"auto": 0, "tiny": 1, "small": 2, "medium": 3, "large": 4, "xl": 5}
+ZONE_PRIOR_PATH = ROOT / ".cache/brickgen/zone_part_prior.json"
+
+# Parts that read as a finished exterior surface (tiles, slopes, wedges, cheese slopes).
+SMOOTH_PARTS = {
+    "11477", "15068", "50950", "93273", "61678", "49307", "24201", "29119", "29120",
+    "80177", "80178", "5091", "5092", "35787", "25269", "24246", "22385",
+    "54200", "85984", "3040b", "3069b", "3070b", "2431", "63864", "6636", "3068b",
+    "87079", "2412b", "61409", "98138", "6141", "4073", "3062b", "15712", "60478",
+    "33909", "24299", "24307", "43722", "43723",
+}
 
 SYMMETRIC_PROMPT_RE = re.compile(
     r"\b(car|truck|vehicle|van|bus|jeep|racer|f1|formula|jet|plane|fighter|starfighter|spaceship|"
@@ -285,10 +298,89 @@ class BrickGenerator:
         else:
             self.part_conns = np.full(len(self.parts), 16, dtype=np.int32)
         self.colors: list[int] = [int(c) for c in self.vocab["colors"]]
+        self.color_to_tok: dict[int, int] = {c: i + 1 for i, c in enumerate(self.colors)}
         self.color_rgba_lut = build_color_rgba_lut(self.vocab)
         self.mirror_map = _discover_mirror_map(self.parts, self.vocab.get("mirror_map"))
         self.clip = ClipEncoder(device=self.dev, load_vision=load_vision)
         self.native = BrickGenNative(use_studio=use_studio)
+        self.part_size_prob = self._build_part_size_prior()
+        self.part_sculpt = np.array([p in SMOOTH_PARTS for p in self.parts], dtype=bool)
+        self.zone_prior = self._load_zone_prior()
+        self._zone_bias_cache: dict[str, np.ndarray] = {}
+
+    def _build_part_size_prior(self) -> np.ndarray:
+        """Per-part-token log-prior that favours structural parts over 1x1 filler plates."""
+        nb = self.part_bboxes
+        dims = np.maximum(nb[:, 3:] - nb[:, :3], 1.0)
+        vol = np.prod(dims, axis=1).astype(np.float64)
+        # Footprint (studs^2) separates "filler" 1x1 from structural plates/bricks.
+        footprint = np.maximum(dims[:, 0] / 20.0, 1e-3) * np.maximum(dims[:, 2] / 20.0, 1e-3)
+        is_tiny = (footprint <= 1.01) & (vol <= 9000.0)
+        size_score = np.sqrt(np.clip(vol, 1.0, None) / 6400.0)
+        prob = size_score.copy()
+        prob[is_tiny] = 0.10
+        prob = prob / prob.sum()
+        tok_prob = np.full(self.model.cfg.part_vocab, 1e-6, dtype=np.float64)
+        tok_prob[PART_OFFSET : PART_OFFSET + len(prob)] = prob
+        return tok_prob
+
+    @staticmethod
+    def _load_zone_prior() -> dict | None:
+        """Learned semantic-zone -> part distribution, built by `brickgen.zone_prior`."""
+        if not ZONE_PRIOR_PATH.exists():
+            return None
+        try:
+            return json.loads(ZONE_PRIOR_PATH.read_text())
+        except (OSError, ValueError):
+            return None
+
+    @staticmethod
+    def _zone_from_tracker(tracker: BlueprintProgressTracker | None) -> str | None:
+        """Which semantic zone does the unfinished part of the blueprint still need?"""
+        if tracker is None or len(tracker.coords) == 0:
+            return None
+        placed = tracker.placed_cnt > 0
+        rem = ~placed[tracker.coords[:, 0], tracker.coords[:, 1], tracker.coords[:, 2]]
+        pts = tracker.coords[rem]
+        if len(pts) == 0:
+            return None
+        cx, cy, cz = pts.mean(axis=0) / float(max(tracker.g - 1, 1))
+        if abs(cx - 0.5) > 0.30:
+            return "side_flanks"
+        if cy < 0.22:
+            return "diffuser_exhaust"
+        if cz < 0.22:
+            return "front_nose"
+        if cz < 0.45:
+            return "hood"
+        if cz < 0.72:
+            return "greenhouse_roof"
+        return "rear_deck"
+
+    def _zone_log_bias(self, zone: str | None) -> np.ndarray | None:
+        """Log-prior over part tokens for one semantic zone (cached)."""
+        if not zone or not self.zone_prior:
+            return None
+        if zone in self._zone_bias_cache:
+            return self._zone_bias_cache[zone]
+        table = self.zone_prior.get("zones", {}).get(zone)
+        if not table:
+            return None
+        n = len(self.parts)
+        prob = np.full(n, 1e-4, dtype=np.float64)
+        for part, value in table.items():
+            if part == "__total__":
+                continue
+            idx = self.part_to_tok.get(part)
+            if idx is not None:
+                prob[idx - PART_OFFSET] = max(float(value), 1e-6)
+        prob /= prob.sum()
+        bias = np.log(prob)
+        bias -= bias.mean()
+        out = np.zeros(self.model.cfg.part_vocab, dtype=np.float32)
+        out[PART_OFFSET : PART_OFFSET + n] = bias.astype(np.float32)
+        self._zone_bias_cache[zone] = out
+        return out
 
     def _ensure_vision_loaded(self) -> None:
         if self.clip.vision_model is None:
@@ -392,6 +484,58 @@ class BrickGenerator:
         grid, sv = rasterize_blueprint(wb_yup, cids, lut, scale_vec=sv, g=BP_G)
         return grid, sv, len(pieces)
 
+    @torch.no_grad()
+    def extract_reference_tokens(self, path: str | Path) -> tuple[torch.Tensor, torch.Tensor]:
+        """Encode any `.ldr`/`.mpd`/`.io` reference car into reference cross-attention tokens."""
+        if not getattr(self.model.cfg, "use_reference", False):
+            raise RuntimeError("This checkpoint has no reference encoder. Train with --reference.")
+        data = self.native.load_model(path, check_overlaps=False, check_stability=False)
+        if not data.get("ok") or data.get("n_pieces", 0) == 0:
+            raise RuntimeError(f"Could not load reference model: {path}")
+        pieces = data["pieces"]
+        n = len(pieces)
+        all_edges = [(int(e[0]), int(e[1]), float(e[3])) for e in data.get("edges", [])]
+        stems = [strip_stem(p["part"]) for p in pieces]
+        colors = [int(p["color"]) for p in pieces]
+        mats = np.array([p["matrix"] for p in pieces], dtype=np.float64).reshape(-1, 4, 4)
+        lb = np.array([p["local_bbox"] for p in pieces], dtype=np.float32)
+        cmats, wb_ld = canonicalize_poses(mats, lb, force_upright=True)
+        wb_yup = ldraw_bbox_to_yup(wb_ld)
+        pos_yup = np.stack([cmats[:, 0, 3], -cmats[:, 1, 3], cmats[:, 2, 3]], axis=-1)
+        order, _ = connected_bottom_up_order(n, all_edges, wb_yup, pos_yup)
+        order = order[: self.model.cfg.max_bricks]
+        if not order:
+            raise RuntimeError(f"Reference model has no connected brick sequence: {path}")
+
+        allowed = set(self.part_to_tok)
+        part_ids, color_ids = [], []
+        for i in order:
+            stem = stems[i]
+            tok = self.part_to_tok.get(stem)
+            if tok is None:
+                base = base_mold_fallback(stem, allowed)
+                tok = self.part_to_tok.get(base) if base else None
+            part_ids.append(tok if tok is not None else self.part_to_tok.get("3024", PART_OFFSET + 1))
+            color_ids.append(self.color_to_tok.get(colors[i], 1))
+
+        pos = pos_yup[order].astype(np.float32)
+        rot = cmats[order, :3, :3]
+        qax, qay, qaz = quantize_abs(pos)
+        dev = self.dev
+        ref_emb = self.model.embed_placed(
+            torch.tensor(part_ids, dtype=torch.long, device=dev).unsqueeze(0),
+            torch.tensor(color_ids, dtype=torch.long, device=dev).unsqueeze(0),
+            torch.tensor(nearest_rot24(rot).astype(np.int64), dtype=torch.long, device=dev).unsqueeze(0),
+            torch.from_numpy(qax).long().to(dev).unsqueeze(0),
+            torch.from_numpy(qay).long().to(dev).unsqueeze(0),
+            torch.from_numpy(qaz).long().to(dev).unsqueeze(0),
+            torch.from_numpy(pos).float().to(dev).unsqueeze(0),
+            torch.from_numpy(rotmat_to_6d(rot).astype(np.float32)).float().to(dev).unsqueeze(0),
+            torch.from_numpy(wb_yup[order].astype(np.float32)).float().to(dev).unsqueeze(0),
+        )
+        ref_mask = torch.ones((1, len(order)), dtype=torch.bool, device=dev)
+        return self.model.ref_encoder(ref_emb, ref_mask), ref_mask
+
     def _prepare_memory(
         self,
         prompt: str,
@@ -403,6 +547,8 @@ class BrickGenerator:
         bp_scale: np.ndarray | None = None,
         image_pool: np.ndarray | None = None,
         image_weight: float = 0.55,
+        ref_tokens: torch.Tensor | None = None,
+        ref_mask: torch.Tensor | None = None,
     ):
         ids_np, lens_np = self.clip.tokenize([prompt])
         L = max(int(lens_np[0]), 2)
@@ -418,6 +564,20 @@ class BrickGenerator:
         use_dual_cfg = has_bp and (cfg_scale > 1.0 + 1e-4 or cfg_shape > 1.0 + 1e-4)
         use_text_cfg = (not has_bp) and (cfg_scale > 1.0 + 1e-4)
 
+        def _ref_kw(n_slots: int, drop_uncond: bool) -> dict:
+            if ref_tokens is None:
+                return {}
+            rm = ref_mask.repeat(n_slots, 1) if ref_mask is not None else None
+            dr = None
+            if drop_uncond:
+                dr = torch.zeros(n_slots, dtype=torch.bool, device=self.dev)
+                dr[-1] = True
+            return {
+                "ref_tokens": ref_tokens.repeat(n_slots, 1, 1),
+                "ref_mask": rm,
+                "drop_ref_mask": dr,
+            }
+
         if use_dual_cfg:
             # Slot 0: text + blueprint | Slot 1: text only | Slot 2: unconditional
             bpg_t = torch.from_numpy(bp_grid).to(self.dev).unsqueeze(0).repeat(3, 1, 1, 1, 1)
@@ -432,6 +592,7 @@ class BrickGenerator:
                 bp_grid=bpg_t,
                 bp_scale=bps_t,
                 drop_bp_mask=torch.tensor([False, True, True], dtype=torch.bool, device=self.dev),
+                **_ref_kw(3, True),
             )
             mode = "dual_cfg"
         elif use_text_cfg:
@@ -442,13 +603,15 @@ class BrickGenerator:
                 torch.cat([src_t, torch.zeros_like(src_t)], dim=0),
                 torch.cat([scl_t, torch.zeros_like(scl_t)], dim=0),
                 drop_text_mask=torch.tensor([False, True], dtype=torch.bool, device=self.dev),
+                **_ref_kw(2, True),
             )
             mode = "text_cfg"
         else:
             bpg_t = torch.from_numpy(bp_grid).to(self.dev).unsqueeze(0) if has_bp else None
             bps_t = torch.from_numpy(encode_scale_vec(bp_scale)).to(self.dev).unsqueeze(0) if has_bp else None
             mem, mem_mask = self.model.build_memory(
-                text_pool, text_toks, text_mask, src_t, scl_t, bp_grid=bpg_t, bp_scale=bps_t
+                text_pool, text_toks, text_mask, src_t, scl_t, bp_grid=bpg_t, bp_scale=bps_t,
+                **_ref_kw(1, False),
             )
             mode = "single"
         return mem, mem_mask, mode, text_pool[0].float().cpu().numpy()
@@ -468,6 +631,16 @@ class BrickGenerator:
         bp_scale: np.ndarray | None = None,
         image_pool: np.ndarray | None = None,
         image_weight: float = 0.55,
+        ref_tokens: torch.Tensor | None = None,
+        ref_mask: torch.Tensor | None = None,
+        size_prior: float = 0.0,
+        zone_prior: float = 0.0,
+        surface_weight: float = 0.0,
+        stability_weight: float = 0.0,
+        skin_weight: float = 0.0,
+        length_target: int | None = None,
+        coverage_target: float = 0.92,
+        require_stand: bool = True,
         temp: float = 0.90,
         pose_temp: float = 0.70,
         top_k_parts: int = 18,
@@ -510,6 +683,8 @@ class BrickGenerator:
             bp_scale=bp_scale,
             image_pool=image_pool,
             image_weight=image_weight,
+            ref_tokens=ref_tokens,
+            ref_mask=ref_mask,
         )
         bsz = 3 if cfg_mode == "dual_cfg" else (2 if cfg_mode == "text_cfg" else 1)
         self.native.reset()
@@ -712,10 +887,44 @@ class BrickGenerator:
             h_cur = h_out[:, -1, :]
 
             part_logits = _cfg_blend(self.model.head_part(h_cur)).float().cpu().numpy()
+            if getattr(self.model.cfg, "use_size_head", False) and self.model.head_size is not None:
+                # Hierarchical decode: pick a structural size class, then a part within it.
+                size_logits = _cfg_blend(self.model.head_size(h_cur)).float().cpu().numpy()
+                size_cls = int(np.argmax(size_logits))
+                h_ps = h_cur + self.model.size_emb(
+                    torch.full((h_cur.shape[0],), size_cls, dtype=torch.long, device=self.dev)
+                )
+                part_logits = _cfg_blend(self.model.head_part_size(h_ps)).float().cpu().numpy()
+            if size_prior > 0.0:
+                # Structural prior: tiny 1x1 plates must earn their place.
+                part_logits = part_logits + size_prior * np.log(
+                    np.clip(self.part_size_prob, 1e-6, None)
+                )
+            if zone_prior > 0.0:
+                # Learned semantic-zone vocabulary: use what builders use in each zone.
+                zone = self._zone_from_tracker(tracker)
+                zone_bias = self._zone_log_bias(zone)
+                if zone_bias is not None:
+                    part_logits = part_logits + zone_prior * zone_bias
+            if skin_weight > 0.0 and getattr(self.model, "head_skin", None) is not None:
+                # Learned shell signal: when the model expects skin, prefer smooth parts.
+                sk = float(_cfg_blend(self.model.head_skin(h_cur).squeeze(-1)).float().cpu().numpy().reshape(-1)[0])
+                part_logits[PART_OFFSET:PART_OFFSET + len(self.part_sculpt)] += (
+                    skin_weight * sk * self.part_sculpt.astype(np.float32)
+                )
             part_logits[0] = -1e9
             part_logits[1] = -1e9
             if step_idx < min_parts:
                 part_logits[EOS_ID] = -1e9
+            elif length_target is not None:
+                # Reference-conditioned length: stop at the reference part count,
+                # or once the target 3D silhouette is essentially filled.
+                if tracker is not None and tracker.covered_fraction >= coverage_target:
+                    part_logits[EOS_ID] += 8.0
+                elif step_idx >= length_target:
+                    part_logits[EOS_ID] += 8.0
+                else:
+                    part_logits[EOS_ID] = -1e9
             elif tracker is not None and tracker.covered_fraction >= 0.85:
                 # Encourage crisp completion once the target 3D silhouette is filled
                 part_logits[EOS_ID] += 2.5 * (tracker.covered_fraction - 0.85) / 0.15
@@ -925,6 +1134,31 @@ class BrickGenerator:
                     gain, spill, col_sim = tracker.score_candidates(bb_yup_c, self.color_rgba_lut[c_tok])
                     s_bp = bp_score_weight * (2.5 * gain - 3.2 * spill + 1.0 * col_sim)
 
+                # Surface closure: sculpted parts belong on the visible shell, structure inside.
+                s_surf = np.zeros(len(mats_c), dtype=np.float32)
+                if tracker is not None and surface_weight > 0:
+                    g = tracker.g
+                    lo_v, hi_v = bboxes_to_voxel_ranges(bb_yup_c, tracker.cube_s, g)
+                    cxv = np.clip((lo_v[:, 0] + hi_v[:, 0]) // 2, 0, g - 1)
+                    cyv = np.clip((lo_v[:, 1] + hi_v[:, 1]) // 2, 0, g - 1)
+                    czv = np.clip((lo_v[:, 2] + hi_v[:, 2]) // 2, 0, g - 1)
+                    on_surface = tracker.surface[cxv, cyv, czv].astype(np.float32)
+                    sculpt = 1.0 if self.part_sculpt[p_idx] else -0.45
+                    s_surf = sculpt * on_surface
+
+                # Stability-aware decoding: avoid single-stud cantilevers and long overhangs.
+                s_stab = np.zeros(len(mats_c), dtype=np.float32)
+                if stability_weight > 0:
+                    s_stab -= 0.9 * (mates_c <= 1).astype(np.float32)
+                    if step_idx >= 4:
+                        cc = 0.5 * (bb_yup_c[:, :3] + bb_yup_c[:, 3:6])
+                        cur_c = 0.5 * (cur_lo + cur_hi)
+                        cur_span = np.maximum(cur_hi - cur_lo, 20.0)
+                        excess = np.maximum(
+                            np.abs(cc[:, [0, 2]] - cur_c[[0, 2]]) - 0.5 * cur_span[[0, 2]], 0.0
+                        )
+                        s_stab -= 1.2 * (excess.sum(axis=1) / max(float(cur_span.max()), 1.0))
+
                 total_score = (
                     1.0 * s_par
                     + 1.1 * s_rel
@@ -936,6 +1170,8 @@ class BrickGenerator:
                     + s_rep
                     + s_compact
                     + s_bp
+                    + surface_weight * s_surf
+                    + stability_weight * s_stab
                 )
                 best_m = _sample_from_logits(total_score, rng, temp=pose_temp, top_k=8, top_p=0.9)
 
@@ -952,6 +1188,18 @@ class BrickGenerator:
                 )
                 if use_sym and _try_mirror_pair(stem, c_tok, ldraw_col, mats_c[best_m]):
                     mirrored_pairs += 1
+                # Stability-aware decoding: every 32 bricks, drop genuinely unsupported ones.
+                if require_stand and len(stems_out) % 32 == 0:
+                    chk_mid = self.native.check()
+                    guard = 0
+                    while (
+                        chk_mid.unsupported
+                        and len(stems_out) > max(min_parts, 3)
+                        and guard < 8
+                    ):
+                        _pop_brick()
+                        chk_mid = self.native.check()
+                        guard += 1
                 placed_ok = True
                 break
 
@@ -960,8 +1208,44 @@ class BrickGenerator:
                 if rollbacks > max_rollbacks or len(stems_out) <= 1:
                     break
                 _pop_brick()
+                # Hard stand constraint: never continue from a floating prefix.
+                if require_stand and len(stems_out) > 1:
+                    for _ in range(4):
+                        if self.native.check().stands or len(stems_out) <= 1:
+                            break
+                        _pop_brick()
+                        rollbacks += 1
 
         chk = self.native.check()
+        # Hard stand constraint: if the finished assembly floats, ground it.
+        # A uniformly elevated build cannot be fixed by popping bricks, so translate
+        # the whole model down in exact plate increments (8 LDU) until it rests.
+        if require_stand and not chk.stands and len(stems_out) > 0:
+            all_bb = np.stack(seq_bbox, axis=0)
+            # Y-up bbox layout is [minx, min_yup(bottom), minz, maxx, max_yup(top), maxz].
+            ground_gap = float(all_bb[:, 1].min()) - 0.0
+            if ground_gap > 0.5:
+                steps = max(1, int(round(ground_gap / 8.0)))
+                shift_ldraw = steps * 8.0
+                for j in range(len(stems_out)):
+                    mats_out[j] = mats_out[j].copy()
+                    mats_out[j][1, 3] -= shift_ldraw
+                    seq_xyz[j] = seq_xyz[j] - np.array([0.0, shift_ldraw, 0.0], dtype=np.float32)
+                    seq_bbox[j] = seq_bbox[j] - np.array([0.0, shift_ldraw, 0.0, 0.0, shift_ldraw, 0.0], dtype=np.float32)
+                self.native.reset()
+                for st_j, col_j, mat_j in zip(stems_out, colors_out, mats_out):
+                    self.native.add(st_j, col_j, mat_j)
+                chk = self.native.check()
+                print(f"grounded: shifted {shift_ldraw:.0f} LDU ({steps} plates)", flush=True)
+            # Only trim when bricks actually float (unsupported), never for a mere
+            # tipping margin, and never below the requested minimum part count.
+            floor = max(3, min_parts)
+            if chk.unsupported and len(stems_out) > floor:
+                for _ in range(min(24, len(stems_out) - floor)):
+                    _pop_brick()
+                    chk = self.native.check()
+                    if chk.stands or not chk.unsupported:
+                        break
 
         # Stray single-mate outlier pruner: cleanly trims protruding 1-mate antennae/spurs while strictly preserving
         # overlaps==0, groups==1, stands==True, and blueprint IoU!
@@ -1057,6 +1341,16 @@ class BrickGenerator:
         bp_scale: np.ndarray | None = None,
         image_ref: str | Path | None = None,
         image_weight: float = 0.55,
+        ref_tokens: torch.Tensor | None = None,
+        ref_mask: torch.Tensor | None = None,
+        size_prior: float = 0.0,
+        zone_prior: float = 0.0,
+        surface_weight: float = 0.0,
+        stability_weight: float = 0.0,
+        skin_weight: float = 0.0,
+        length_target: int | None = None,
+        coverage_target: float = 0.92,
+        require_stand: bool = True,
         temp: float = 0.90,
         pose_temp: float = 0.70,
         symmetric: str = "auto",
@@ -1089,6 +1383,16 @@ class BrickGenerator:
                 bp_scale=bp_scale,
                 image_pool=img_vec,
                 image_weight=w_img,
+                ref_tokens=ref_tokens,
+                ref_mask=ref_mask,
+                size_prior=size_prior,
+                zone_prior=zone_prior,
+                surface_weight=surface_weight,
+                stability_weight=stability_weight,
+                skin_weight=skin_weight,
+                length_target=length_target,
+                coverage_target=coverage_target,
+                require_stand=require_stand,
                 temp=temp,
                 pose_temp=pose_temp,
                 symmetric=symmetric,
@@ -1144,6 +1448,7 @@ def main() -> None:
     ap.add_argument("--ckpt", type=Path, default=Path("/Users/mac/Projects/BrickMotion-Data/brickgen/brickgen_v3.pt"))
     ap.add_argument("--blueprint-ckpt", type=Path, default=None, help="Stage-1 BlueprintFlow3D checkpoint (blueprint.pt)")
     ap.add_argument("--blueprint-from", type=Path, default=None, help="Extract 3D blueprint directly from an existing .ldr/.mpd/.io")
+    ap.add_argument("--reference-from", type=Path, default=None, help="Encode a reference car's brick sequence (requires a --reference-trained checkpoint)")
     ap.add_argument("--blueprint-from-mesh", type=Path, default=None, help="Voxelize an external 3D mesh (.obj/.stl/.ply) into a 3D blueprint")
     ap.add_argument("--mesh-span-studs", type=float, default=12.0, help="Target longest span in studs for --blueprint-from-mesh")
     ap.add_argument("--mesh-up-axis", choices=["y", "z"], default="y", help="Up axis of external mesh (.obj/.stl/.ply)")
@@ -1162,6 +1467,13 @@ def main() -> None:
     ap.add_argument("--temp", type=float, default=0.90)
     ap.add_argument("--pose-temp", type=float, default=0.70)
     ap.add_argument("--symmetric", choices=["auto", "on", "off"], default="auto")
+    ap.add_argument("--size-prior", type=float, default=0.8, help="Strength of the structural part-size prior (0 = off, ~1.0 = strong)")
+    ap.add_argument("--zone-prior", type=float, default=0.4, help="Strength of the learned semantic-zone part vocabulary (0 = off, ~0.4 = strong)")
+    ap.add_argument("--surface", type=float, default=0.6, help="Surface-closure weight: sculpted parts on the visible shell (0 = off)")
+    ap.add_argument("--stability", type=float, default=0.6, help="Stability-aware decoding weight: penalise cantilevers/overhangs (0 = off)")
+    ap.add_argument("--skin", type=float, default=0.6, help="Learned shell/skin weight: prefer smooth exterior parts when the model expects skin (0 = off)")
+    ap.add_argument("--match-length", action="store_true", help="Stop at the reference car's part count / blueprint coverage")
+    ap.add_argument("--no-stand", action="store_true", help="Do not enforce the grounded-assembly constraint")
     ap.add_argument("--no-prune-outliers", action="store_true", help="Disable post-generation stray single-mate outlier pruner")
     ap.add_argument("--samples", type=int, default=6)
     ap.add_argument("--seed", type=int, default=0)
@@ -1184,6 +1496,17 @@ def main() -> None:
             flush=True,
         )
 
+    ref_tokens = ref_mask = None
+    use_ref = bool(getattr(gen.model.cfg, "use_reference", False))
+    ref_src = a.reference_from if a.reference_from is not None else (a.blueprint_from if use_ref else None)
+    length_target = None
+    if ref_src is not None:
+        ref_tokens, ref_mask = gen.extract_reference_tokens(ref_src)
+        print(f"Encoded reference car from {ref_src} ({ref_tokens.shape[1]} brick tokens)", flush=True)
+        if a.match_length:
+            length_target = int(ref_tokens.shape[1])
+            print(f"Reference-conditioned length target: {length_target} parts", flush=True)
+
     res = gen.generate(
         prompt=a.prompt,
         n_samples=a.samples,
@@ -1199,6 +1522,15 @@ def main() -> None:
         bp_scale=bp_scale,
         image_ref=a.image_ref,
         image_weight=a.image_weight,
+        ref_tokens=ref_tokens,
+        ref_mask=ref_mask,
+        size_prior=a.size_prior,
+        zone_prior=a.zone_prior,
+        surface_weight=a.surface,
+        stability_weight=a.stability,
+        skin_weight=a.skin,
+        length_target=length_target,
+        require_stand=not a.no_stand,
         temp=a.temp,
         pose_temp=a.pose_temp,
         symmetric=a.symmetric,

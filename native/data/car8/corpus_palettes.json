@@ -685,6 +685,18 @@
       "glass": 40
     },
     {
+      "id": "corpus_ute_racer",
+      "label": "Ute Racer",
+      "source": "MOC-100191_Apachaihapachai_Ute Racer.io",
+      "primary": 4,
+      "secondary": 25,
+      "accent": 70,
+      "trim": 0,
+      "interior": 19,
+      "rim": 0,
+      "glass": 40
+    },
+    {
       "id": "corpus_mclaren_f1_1",
       "label": "McLaren F1 (1)",
       "source": "MOC-101407_Apachaihapachai_McLaren F1 (1).io",
@@ -817,6 +829,18 @@
       "glass": 40
     },
     {
+      "id": "corpus_semitruck",
+      "label": "semitruck",
+      "source": "MOC-121477_1plaintext_semitruck.ldr",
+      "primary": 4,
+      "secondary": 70,
+      "accent": 30,
+      "trim": 0,
+      "interior": 19,
+      "rim": 0,
+      "glass": 40
+    },
+    {
       "id": "corpus_crawler_front_loader",
       "label": "Crawler Front Loader",
       "source": "MOC-123530_Apachaihapachai_Crawler Front Loader.io",
@@ -918,6 +942,18 @@
       "source": "MOC-138670_Apachaihapachai_Azure Monster Truck.io",
       "primary": 1,
       "secondary": 321,
+      "accent": 4,
+      "trim": 0,
+      "interior": 72,
+      "rim": 0,
+      "glass": 40
+    },
+    {
+      "id": "corpus_moc_141436_cyborg_samurai_8838_shock_cycle_redes",
+      "label": "MOC-141436 Cyborg-Samurai 8838 Shock Cycle redesign V2",
+      "source": "MOC-141436_Cyborg-Samurai_8838_Shock_Cycle_redesign_V2.io",
+      "primary": 14,
+      "secondary": 19,
       "accent": 4,
       "trim": 0,
       "interior": 72,
@@ -1030,6 +1066,18 @@
       "trim": 0,
       "interior": 72,
       "rim": 0,
+      "glass": 40
+    },
+    {
+      "id": "corpus_moc_154900_cyborg_samurai_9397_log_truck_modded_",
+      "label": "MOC-154900 Cyborg-Samurai 9397 log truck modded V3",
+      "source": "MOC-154900_Cyborg-Samurai_9397_log_truck_modded_V3.io",
+      "primary": 14,
+      "secondary": 4,
+      "accent": 19,
+      "trim": 0,
+      "interior": 72,
+      "rim": 71,
       "glass": 40
     },
     {
@@ -1189,6 +1237,18 @@
       "glass": 40
     },
     {
+      "id": "corpus_land_rover_wmik",
+      "label": "Land Rover WMIK",
+      "source": "MOC-177666_TheEvilCactus_Land_Rover_WMIK.io",
+      "primary": 72,
+      "secondary": 0,
+      "accent": 14,
+      "trim": 0,
+      "interior": 72,
+      "rim": 71,
+      "glass": 40
+    },
+    {
       "id": "corpus_cyberpunk_2077_porsche_turbo_convertible",
       "label": "Cyberpunk 2077 Porsche Turbo Convertible",
       "source": "MOC-179240_Linse_Cyberpunk_2077_Porsche_Turbo_Convertible.io",
@@ -1213,6 +1273,18 @@
       "glass": 40
     },
     {
+      "id": "corpus_jackal_mwmik",
+      "label": "Jackal MWMIK",
+      "source": "MOC-188552_TheEvilCactus_Jackal_MWMIK.io",
+      "primary": 19,
+      "secondary": 70,
+      "accent": 14,
+      "trim": 0,
+      "interior": 72,
+      "rim": 0,
+      "glass": 40
+    },
+    {
       "id": "corpus_moc_189975_porsche_911_gt3_rs_mod_1",
       "label": "MOC-189975 Porsche 911 GT3 RS MOD 1",
       "source": "MOC-189975_LOUIS444_MOC-189975_Porsche_911_GT3_RS_MOD_1.io",
@@ -1223,6 +1295,18 @@
       "interior": 19,
       "rim": 0,
       "glass": 40
+    },
+    {
+      "id": "corpus_panther_clv",
+      "label": "Panther CLV",
+      "source": "MOC-190351_TheEvilCactus_Panther_CLV.io",
+      "primary": 19,
+      "secondary": 0,
+      "accent": 14,
+      "trim": 0,
+      "interior": 72,
+      "rim": 0,
+      "glass": 47
     },
     {
       "id": "corpus_1968_mercury_cougar_8w",
@@ -1321,6 +1405,30 @@
       "glass": 47
     },
     {
+      "id": "corpus_42184_fwd_car",
+      "label": "42184 FWD car",
+      "source": "MOC-212742_Raptor9889_42184_FWD_car.io",
+      "primary": 4,
+      "secondary": 27,
+      "accent": 19,
+      "trim": 0,
+      "interior": 19,
+      "rim": 0,
+      "glass": 40
+    },
+    {
+      "id": "corpus_brabham_bt62",
+      "label": "Brabham BT62",
+      "source": "MOC-214813_AD_Brabham_BT62.io",
+      "primary": 4,
+      "secondary": 19,
+      "accent": 2,
+      "trim": 0,
+      "interior": 19,
+      "rim": 0,
+      "glass": 40
+    },
+    {
       "id": "corpus_austin_healey_3000_mk1_dark_blue_over_tan_v2",
       "label": "Austin Healey 3000 Mk1 dark blue over tan V2",
       "source": "MOC-214873_Linse_Austin_Healey_3000_Mk1_dark_blue_over_tan_V2.io",
@@ -1331,6 +1439,42 @@
       "interior": 19,
       "rim": 71,
       "glass": 47
+    },
+    {
+      "id": "corpus_mq_r_military_quad",
+      "label": "MQ-R Military Quad",
+      "source": "MOC-217150_TheEvilCactus_MQ-R_Military_Quad.io",
+      "primary": 2,
+      "secondary": 70,
+      "accent": 14,
+      "trim": 0,
+      "interior": 72,
+      "rim": 0,
+      "glass": 40
+    },
+    {
+      "id": "corpus_afv_25_ursa",
+      "label": "AFV-25 Ursa",
+      "source": "MOC-218140_TheEvilCactus_AFV-25_Ursa.io",
+      "primary": 2,
+      "secondary": 4,
+      "accent": 14,
+      "trim": 0,
+      "interior": 72,
+      "rim": 0,
+      "glass": 40
+    },
+    {
+      "id": "corpus_edtomaso_p72",
+      "label": "EDTOMASO P72",
+      "source": "MOC-218302_AD_EDTOMASO_P72.io",
+      "primary": 191,
+      "secondary": 484,
+      "accent": 4,
+      "trim": 0,
+      "interior": 72,
+      "rim": 0,
+      "glass": 40
     },
     {
       "id": "corpus_fiesta_rally_white",
@@ -1609,6 +1753,18 @@
       "glass": 40
     },
     {
+      "id": "corpus_moc_245624_aleks_f1",
+      "label": "MOC-245624  aleks  F1",
+      "source": "MOC-245624__aleks__F1.io",
+      "primary": 3,
+      "secondary": 85,
+      "accent": 191,
+      "trim": 0,
+      "interior": 72,
+      "rim": 0,
+      "glass": 40
+    },
+    {
       "id": "corpus_70s_station_wagon_8w_v2",
       "label": "70s Station Wagon 8w V2",
       "source": "MOC-246222_Linse_70s_Station_Wagon_8w_V2.io",
@@ -1630,6 +1786,18 @@
       "trim": 0,
       "interior": 19,
       "rim": 0,
+      "glass": 40
+    },
+    {
+      "id": "corpus_cho_013_the_big_cossie",
+      "label": "CHO-013 The Big Cossie",
+      "source": "MOC-249159_Derhaseausdemwald_CHO-013_The_Big_Cossie.io",
+      "primary": 4,
+      "secondary": 1,
+      "accent": 226,
+      "trim": 0,
+      "interior": 19,
+      "rim": 4,
       "glass": 40
     },
     {
@@ -1681,6 +1849,18 @@
       "glass": 40
     },
     {
+      "id": "corpus_moc_252975_aleks_off_road_truck",
+      "label": "MOC-252975  aleks  off-road truck",
+      "source": "MOC-252975__aleks__off-road_truck.io",
+      "primary": 321,
+      "secondary": 70,
+      "accent": 19,
+      "trim": 0,
+      "interior": 72,
+      "rim": 71,
+      "glass": 40
+    },
+    {
       "id": "corpus_tuned_1979_chevy_camaro_8w_v1",
       "label": "Tuned 1979 Chevy Camaro 8w V1",
       "source": "MOC-252979_Linse_Tuned_1979_Chevy_Camaro_8w_V1.io",
@@ -1691,6 +1871,18 @@
       "interior": 72,
       "rim": 0,
       "glass": 47
+    },
+    {
+      "id": "corpus_moc_253868_aleks_ah_6_little_bird",
+      "label": "MOC-253868  aleks  ah 6 little bird",
+      "source": "MOC-253868__aleks__ah_6_little_bird.io",
+      "primary": 4,
+      "secondary": 379,
+      "accent": 19,
+      "trim": 0,
+      "interior": 19,
+      "rim": 0,
+      "glass": 40
     },
     {
       "id": "corpus_audi_rs6_avant_dtm_8w_mod_v1",
@@ -1753,6 +1945,18 @@
       "glass": 40
     },
     {
+      "id": "corpus_moc_257047_aleks_harybdis",
+      "label": "MOC-257047  aleks  Harybdis",
+      "source": "MOC-257047__aleks__Harybdis.io",
+      "primary": 19,
+      "secondary": 2,
+      "accent": 14,
+      "trim": 0,
+      "interior": 72,
+      "rim": 0,
+      "glass": 40
+    },
+    {
       "id": "corpus_aston_martin_db9_8wide_v1",
       "label": "Aston Martin DB9 8wide V1",
       "source": "MOC-257523_Linse_Aston_Martin_DB9_8wide_V1.io",
@@ -1763,6 +1967,30 @@
       "interior": 72,
       "rim": 0,
       "glass": 47
+    },
+    {
+      "id": "corpus_moc_257671_aleks_scania_r_730",
+      "label": "MOC-257671  aleks  Scania R 730",
+      "source": "MOC-257671__aleks__Scania_R_730.io",
+      "primary": 19,
+      "secondary": 28,
+      "accent": 191,
+      "trim": 0,
+      "interior": 72,
+      "rim": 15,
+      "glass": 40
+    },
+    {
+      "id": "corpus_moc_257957_aleks_container_ship",
+      "label": "MOC-257957  aleks  container ship",
+      "source": "MOC-257957__aleks__container_ship.io",
+      "primary": 2,
+      "secondary": 4,
+      "accent": 25,
+      "trim": 0,
+      "interior": 72,
+      "rim": 0,
+      "glass": 40
     },
     {
       "id": "corpus_mustang_mach1_aka_eleanor_v1",
@@ -2005,6 +2233,18 @@
       "glass": 40
     },
     {
+      "id": "corpus_moc_269135_aleks_lav_25",
+      "label": "MOC-269135  aleks  Lav-25",
+      "source": "MOC-269135__aleks__Lav-25.io",
+      "primary": 4,
+      "secondary": 80,
+      "accent": 14,
+      "trim": 0,
+      "interior": 19,
+      "rim": 0,
+      "glass": 40
+    },
+    {
       "id": "corpus_lucid_air_sapphire_8w_mod_v1",
       "label": "Lucid Air Sapphire 8w MOD V1",
       "source": "MOC-269246_Linse_Lucid_Air_Sapphire_8w_MOD_V1.io",
@@ -2041,12 +2281,60 @@
       "glass": 40
     },
     {
+      "id": "corpus_cho_019_the_spear",
+      "label": "CHO-019 The Spear",
+      "source": "MOC-271015_Derhaseausdemwald_CHO-019_The_Spear.io",
+      "primary": 1,
+      "secondary": 19,
+      "accent": 135,
+      "trim": 0,
+      "interior": 72,
+      "rim": 71,
+      "glass": 40
+    },
+    {
       "id": "corpus_mizutani_shion_coyote_mod_v1",
       "label": "Mizutani Shion Coyote MOD V1",
       "source": "MOC-271046_Linse_Mizutani_Shion_Coyote_MOD_V1.io",
       "primary": 14,
       "secondary": 3,
       "accent": 4,
+      "trim": 0,
+      "interior": 72,
+      "rim": 71,
+      "glass": 40
+    },
+    {
+      "id": "corpus_cho_005_b_the_hunter",
+      "label": "CHO-005-B The Hunter",
+      "source": "MOC-271360_Derhaseausdemwald_CHO-005-B_The_Hunter.io",
+      "primary": 1,
+      "secondary": 70,
+      "accent": 191,
+      "trim": 0,
+      "interior": 72,
+      "rim": 71,
+      "glass": 47
+    },
+    {
+      "id": "corpus_cho_019_a_the_long_spear_rb",
+      "label": "CHO-019-A The Long Spear RB",
+      "source": "MOC-271559_Derhaseausdemwald_CHO-019-A_The_Long_Spear_RB.io",
+      "primary": 4,
+      "secondary": 135,
+      "accent": 14,
+      "trim": 0,
+      "interior": 19,
+      "rim": 0,
+      "glass": 40
+    },
+    {
+      "id": "corpus_cho_020_spear_x_rb",
+      "label": "CHO-020 Spear X RB",
+      "source": "MOC-271658_Derhaseausdemwald_CHO-020_Spear_X_RB.io",
+      "primary": 191,
+      "secondary": 19,
+      "accent": 135,
       "trim": 0,
       "interior": 72,
       "rim": 71,
@@ -2065,6 +2353,42 @@
       "glass": 40
     },
     {
+      "id": "corpus_cho_020_sharp_spear_x",
+      "label": "CHO-020 Sharp Spear X",
+      "source": "MOC-272745_Derhaseausdemwald_CHO-020_Sharp_Spear_X.io",
+      "primary": 135,
+      "secondary": 1,
+      "accent": 4,
+      "trim": 0,
+      "interior": 72,
+      "rim": 0,
+      "glass": 40
+    },
+    {
+      "id": "corpus_moc_272881_aleks_pseudograph_of_the_cougar_class",
+      "label": "MOC-272881  aleks  Pseudograph of the cougar class",
+      "source": "MOC-272881__aleks__Pseudograph_of_the_cougar_class.io",
+      "primary": 25,
+      "secondary": 14,
+      "accent": 4,
+      "trim": 0,
+      "interior": 72,
+      "rim": 0,
+      "glass": 40
+    },
+    {
+      "id": "corpus_cho_021_more_than_a_number_rb_st_1",
+      "label": "CHO-021 More Than A Number RB st (1)",
+      "source": "MOC-273373_Derhaseausdemwald_CHO-021_More_Than_A_Number_RB_st (1).io",
+      "primary": 4,
+      "secondary": 0,
+      "accent": 14,
+      "trim": 0,
+      "interior": 19,
+      "rim": 71,
+      "glass": 40
+    },
+    {
       "id": "corpus_bronco_heritage_8w_v1",
       "label": "Bronco Heritage 8w V1",
       "source": "MOC-273535_Linse_Bronco_Heritage_8w_V1.io",
@@ -2075,6 +2399,90 @@
       "interior": 19,
       "rim": 15,
       "glass": 47
+    },
+    {
+      "id": "corpus_moc_274463_aleks_bmw_e30_cup_car_rc",
+      "label": "MOC-274463  aleks  BMW E30 Cup Car RC",
+      "source": "MOC-274463__aleks__BMW_E30_Cup_Car_RC.io",
+      "primary": 70,
+      "secondary": 14,
+      "accent": 19,
+      "trim": 0,
+      "interior": 72,
+      "rim": 71,
+      "glass": 40
+    },
+    {
+      "id": "corpus_moc_275041_aleks_crawler",
+      "label": "MOC-275041  aleks  Crawler",
+      "source": "MOC-275041__aleks__Crawler.io",
+      "primary": 19,
+      "secondary": 14,
+      "accent": 14,
+      "trim": 0,
+      "interior": 72,
+      "rim": 0,
+      "glass": 47
+    },
+    {
+      "id": "corpus_cho_021_a_the_3_body_kit_rb",
+      "label": "CHO-021-A-The 3 Body Kit-RB",
+      "source": "MOC-275229_Derhaseausdemwald_CHO-021-A-The_3_Body_Kit-RB.io",
+      "primary": 226,
+      "secondary": 0,
+      "accent": 14,
+      "trim": 0,
+      "interior": 72,
+      "rim": 71,
+      "glass": 40
+    },
+    {
+      "id": "corpus_cho_021_c_joy_drive_rb",
+      "label": "CHO-021-C Joy Drive RB",
+      "source": "MOC-275947_Derhaseausdemwald_CHO-021-C_Joy_Drive_RB_.io",
+      "primary": 272,
+      "secondary": 0,
+      "accent": 14,
+      "trim": 0,
+      "interior": 19,
+      "rim": 71,
+      "glass": 40
+    },
+    {
+      "id": "corpus_cho_007_a_the_winner_rb",
+      "label": "CHO-007-A The Winner RB",
+      "source": "MOC-276082_Derhaseausdemwald_CHO-007-A_The_Winner_RB.io",
+      "primary": 4,
+      "secondary": 14,
+      "accent": 2,
+      "trim": 0,
+      "interior": 19,
+      "rim": 0,
+      "glass": 40
+    },
+    {
+      "id": "corpus_cho_022_the_fox_horse_rb_yw",
+      "label": "CHO-022 The Fox Horse-RB YW",
+      "source": "MOC-277040_Derhaseausdemwald_CHO-022_The_Fox_Horse-RB_YW.io",
+      "primary": 14,
+      "secondary": 1,
+      "accent": 191,
+      "trim": 0,
+      "interior": 72,
+      "rim": 0,
+      "glass": 40
+    },
+    {
+      "id": "corpus_cho_022_the_fox_horse_gb_rb",
+      "label": "CHO-022 The Fox Horse-GB RB",
+      "source": "MOC-277515_Derhaseausdemwald_CHO-022_The_Fox_Horse-GB_RB.io",
+      "primary": 4,
+      "secondary": 1,
+      "accent": 14,
+      "trim": 0,
+      "interior": 19,
+      "rim": 71,
+      "glass": 40
     },
     {
       "id": "corpus_bronco_radical_concept_v1",
@@ -2125,6 +2533,18 @@
       "glass": 40
     },
     {
+      "id": "corpus_cho_022_a_new_fox_horse_rb_dt",
+      "label": "CHO-022-A New Fox Horse RB DT",
+      "source": "MOC-280608_Derhaseausdemwald_CHO-022-A_New_Fox_Horse_RB_DT.io",
+      "primary": 272,
+      "secondary": 19,
+      "accent": 1,
+      "trim": 0,
+      "interior": 19,
+      "rim": 71,
+      "glass": 40
+    },
+    {
       "id": "corpus_camaro_z28_1975_dark_blue_v1_1",
       "label": "Camaro Z28 1975 dark blue V1 (1)",
       "source": "MOC-280727_Linse_Camaro_Z28_1975_dark_blue_V1 (1).io",
@@ -2134,6 +2554,18 @@
       "trim": 0,
       "interior": 19,
       "rim": 71,
+      "glass": 40
+    },
+    {
+      "id": "corpus_moc_282815_aleks_gt_tr_maral",
+      "label": "MOC-282815  aleks  GT-TR MARAL",
+      "source": "MOC-282815__aleks__GT-TR_MARAL.io",
+      "primary": 25,
+      "secondary": 19,
+      "accent": 1,
+      "trim": 0,
+      "interior": 72,
+      "rim": 0,
       "glass": 40
     },
     {
@@ -2158,6 +2590,18 @@
       "trim": 0,
       "interior": 19,
       "rim": 71,
+      "glass": 40
+    },
+    {
+      "id": "corpus_cho_024_racing_eleven_lime",
+      "label": "CHO-024-Racing Eleven Lime",
+      "source": "MOC-284593_Derhaseausdemwald_CHO-024-Racing_Eleven_Lime.io",
+      "primary": 27,
+      "secondary": 25,
+      "accent": 4,
+      "trim": 0,
+      "interior": 72,
+      "rim": 0,
       "glass": 40
     },
     {
@@ -2209,6 +2653,30 @@
       "glass": 47
     },
     {
+      "id": "corpus_moc_50156_cyborg_samurai_v10_muscle_car",
+      "label": "MOC-50156 Cyborg-Samurai v10 muscle car",
+      "source": "MOC-50156_Cyborg-Samurai_v10_muscle_car.io",
+      "primary": 80,
+      "secondary": 4,
+      "accent": 70,
+      "trim": 0,
+      "interior": 72,
+      "rim": 71,
+      "glass": 40
+    },
+    {
+      "id": "corpus_moc_50454_cyborg_samurai_dodge_charger_daytona_1",
+      "label": "MOC-50454 Cyborg-Samurai Dodge Charger Daytona 1969 v2 faster",
+      "source": "MOC-50454_Cyborg-Samurai_Dodge_Charger_Daytona_1969_v2_faster.io",
+      "primary": 321,
+      "secondary": 14,
+      "accent": 19,
+      "trim": 0,
+      "interior": 72,
+      "rim": 15,
+      "glass": 40
+    },
+    {
       "id": "corpus_emerald_hill_truck_v3_0",
       "label": "Emerald Hill Truck v3.0",
       "source": "MOC-57771_Apachaihapachai_Emerald Hill Truck v3.0.io",
@@ -2217,6 +2685,18 @@
       "accent": 14,
       "trim": 0,
       "interior": 72,
+      "rim": 0,
+      "glass": 40
+    },
+    {
+      "id": "corpus_moc_57878_cyborg_samurai_42041_1_race_truck_modi",
+      "label": "MOC-57878 Cyborg-Samurai 42041-1 - Race Truck modified",
+      "source": "MOC-57878_Cyborg-Samurai_42041-1_-_Race_Truck_modified.io",
+      "primary": 4,
+      "secondary": 14,
+      "accent": 19,
+      "trim": 0,
+      "interior": 19,
       "rim": 0,
       "glass": 40
     },
@@ -2431,18 +2911,6 @@
       "primary": 148,
       "secondary": 297,
       "accent": 70,
-      "trim": 0,
-      "interior": 72,
-      "rim": 0,
-      "glass": 40
-    },
-    {
-      "id": "corpus_flat_6_technic_moc",
-      "label": "flat-6 technic moc",
-      "source": "MOC-94868_Dusty369_flat-6_technic_moc.io",
-      "primary": 135,
-      "secondary": 1,
-      "accent": 4,
       "trim": 0,
       "interior": 72,
       "rim": 0,

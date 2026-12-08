@@ -1,0 +1,44 @@
+[
+  {
+    "topic": "repurposed-detail",
+    "name": "Forks as a kidney grille",
+    "parts": ["79741"],
+    "source": "https://www.bmw-m.com/en/topics/magazine-article-pool/lego-speed-champions-bmw-m3-e30-behind-the-scenes.html",
+    "evidence": "Will Thorogood describes using two forks for the BMW M3 E30 grille. The set inventory lists two black 79741 forks (https://v2.bricklink.com/en-us/catalog/set/77263-1/inventory). The example documents a visual role; the exact attachment must be checked in context."
+  },
+  {
+    "topic": "sideways",
+    "name": "Headlight brick turns the building direction",
+    "parts": ["4070"],
+    "source": "https://www.holgermatthes.de/bricks/en/lampenstein.php",
+    "evidence": "The top and recessed side studs provide two directions. Matthes shows several spans of sideways plates mounted between headlight bricks."
+  },
+  {
+    "topic": "sideways",
+    "name": "Brackets support sideways walls",
+    "parts": [],
+    "source": "https://holgermatthes.de/bricks/en/snot.php",
+    "evidence": "Matthes shows sideways sidewalls on his BR 101 locomotive and uses brackets with plates to construct a crane boom."
+  },
+  {
+    "topic": "offset",
+    "name": "Jumper establishes a half-stud shift",
+    "parts": ["3794a", "3794b", "15573"],
+    "source": "https://www.holgermatthes.de/bricks/en/offset.php",
+    "evidence": "The centered stud on this plate family positions a detail between standard stud centers. Matthes shows half-stud setbacks on successive roof layers of the Frauenkirche."
+  },
+  {
+    "topic": "inverted",
+    "name": "Opposed studs support inverted detail",
+    "parts": [],
+    "source": "https://holgermatthes.de/bricks/en/snot.php",
+    "evidence": "Matthes shows mounting elements upside down under a Technic plate and uses inverted construction for the windows on his Riviera Express dining car."
+  },
+  {
+    "topic": "connection-metadata",
+    "name": "Snap metadata follows inherited LDraw references",
+    "parts": [],
+    "source": "https://www.melkert.net/LDCad/tech/shadowLib",
+    "evidence": "The LDCad shadow library augments LDraw files with snap data. A shape or catalogue name alone does not establish its available connections."
+  }
+]
