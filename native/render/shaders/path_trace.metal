@@ -21,7 +21,8 @@ struct PtInstance {
   float4 ncol[3];  // normals: the cofactor columns, times the sign of the determinant
   uint structure;
   uint material;
-  uint2 pad;
+  uint piece;
+  uint pad;
 };
 struct PtMaterial {
   float4 base;     // linear rgb, alpha

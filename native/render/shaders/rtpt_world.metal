@@ -326,6 +326,11 @@ inline float3 wrSampleDiffuseIbl(float3 n, constant WrUniforms& u, texture2d<flo
   return wrSampleEnvMip(n, 5.0f, envMips) * u.sky.x;
 }
 
+inline bool wrTracedHdrDiffuse(constant WrUniforms& u) {
+  // Physical diffuse HDR mode, excluding clay and the studio rig even when an HDR is loaded.
+  return (u.flags.w & (2048u | 3u)) == 2048u;
+}
+
 // Closed-Form Energy-Conserving Spherical-Disk Studio Softbox Specular (zero softbox fireflies on Frame 1!).
 inline float wrDiskSpecAnalytical(float3 reflDir, float lobeRough, constant WrUniforms& u) {
   float a = max(lobeRough * lobeRough, 0.002f);
@@ -1414,7 +1419,7 @@ inline float3 wrShadeBounceHit(
     if (dot(skyDir, qng) > 0.0f) {
       WrHit h2 = wrTraceGi(q + qng * eps, skyDir, eps, u, scene, instances, geomMeshes, meshes, 0x01u);
       if (!h2.hit) {
-        indirectQ = wrSampleSky(skyDir, u, envTex, false, 3.0f);
+        indirectQ = wrSampleSky(skyDir, u, envTex, false, wrTracedHdrDiffuse(u) ? 0.0f : 3.0f);
       } else {
         float3 q2 = q + qng * eps + skyDir * h2.t;
         float3 qng2 = dot(h2.ng, skyDir) > 0.0f ? -h2.ng : h2.ng;
@@ -1626,7 +1631,7 @@ kernel void wrTraceFloor(
   diffOut.write(float4(lightsVis, skyVis, 1.0f, 1.0f), gid);
 }
 
-// PASS 4b-1: 100%-SIMD-Dense Checkerboard Control-Variate Half-Res GI -> Separated (bounceRgb, skyVis)!
+// PASS 4b-1: Checkerboard diffuse GI. HDR stores sky plus bounce in RGB; alpha holds geometric sky visibility.
 // Cold frame 0 traces full quarter-res; warm frames trace 100%-SIMD-dense alternating checkerboard (2x faster!).
 // Traces against 0x01u opaque architecture BVH (zero leaf-card divergence!) with zero-spill recursive SHaRC!
 kernel void wrTraceGiQuarter(
@@ -1685,7 +1690,10 @@ kernel void wrTraceGiQuarter(
                                                    : (((qid.x + qid.y + u.size.z) & 3u) == 0u));
 
   float3 bounceRgb = float3(0.0f);
+  float3 visibleSky = float3(0.0f);
   float skyVis = 0.0f;
+  const bool tracedHdr = wrTracedHdrDiffuse(u);
+  const bool showBounce = (u.flags.w & 64u) == 0u;
   // Metals need no diffuse bounce, but their sky visibility still drives specular occlusion in wrReModulate:
   // it used to be left at a 0.35 placeholder, a 3x too dark pre-filtered reflection on every rough metal.
   const bool diffuseNeeded = (metalness < 0.98f);
@@ -1699,12 +1707,15 @@ kernel void wrTraceGiQuarter(
         WrHit gh = wrTraceGi(p + ng * eps, giDir, eps, u, scene, instances, geomMeshes, meshes, 0x01u);
         if (!gh.hit) {
           skyVis += 1.0f;
-        } else if (diffuseNeeded) {
+          // The Lambertian cos(theta)/pi factor cancels the cosine hemisphere pdf.
+          if (tracedHdr) visibleSky += wrSampleSky(giDir, u, envMips, false);
+        } else if (diffuseNeeded && (!tracedHdr || showBounce)) {
           bounceRgb += wrShadeBounceHit(gh, p + ng * eps, giDir, u, scene, instances, geomMeshes, meshes, materials, sharcResolved, sharcAccum, envMips, rng, doCacheUpdate && (s == 0u), false);
         }
       }
     }
     float invS = 1.0f / float(giSamples);
+    visibleSky *= invS;
     bounceRgb = min(bounceRgb * invS, float3(8.0f));
     skyVis = saturate(skyVis * invS);
     if (doCacheUpdate && diffuseNeeded) {
@@ -1714,11 +1725,12 @@ kernel void wrTraceGiQuarter(
       bool clay = (u.flags.w & 1u) != 0u;
       float3 dirIrrad = studioRig ? float3(dirScalar)
                                   : ((clay ? float3(1.0f, 0.99f, 0.97f) : wrSunTint(u, float3(1.0f, 0.96f, 0.89f))) * dirScalar);
-      float3 iblIrrad = wrSampleDiffuseIbl(n, u, envMips) * skyVis;
+      float3 iblIrrad = tracedHdr ? visibleSky : wrSampleDiffuseIbl(n, u, envMips) * skyVis;
       wrSharcInsert(p, n, dirIrrad + iblIrrad + bounceRgb, u, sharcAccum);
     }
   }
-  giQuarterOut.write(float4(bounceRgb, skyVis), qid);
+  float3 diffuse = tracedHdr && u.params.w != 4u ? visibleSky + bounceRgb : bounceRgb;
+  giQuarterOut.write(float4(min(diffuse, float3(65504.0f)), skyVis), qid);
 }
 
 // PASS 4b-2a: Zero-RT Tight Crevice-Preserving Bilateral Upsample + Specular Sentinel Init (~0.35 ms!).
@@ -2384,6 +2396,12 @@ kernel void wrTraceGlass(
 // PASS 5: 2D-Morton L2-Coherent SVGF Temporal + Zero-gPosId Floor A-Trous
 // ============================================================================
 
+inline float wrDiffuseFilterLuma(float4 diffuse, bool tracedHdr) {
+  float luma = wrLum(diffuse.rgb);
+  // Keep the SVGF moments representable in half precision while accumulating linear radiance.
+  return tracedHdr ? log2(1.0f + luma) : luma + diffuse.a;
+}
+
 kernel void wrSvgfTemporal(
     constant WrUniforms& u [[buffer(0)]],
     device const WrSharcResolved* sharcResolved [[buffer(1)]],
@@ -2559,7 +2577,8 @@ kernel void wrSvgfTemporal(
   }
 
   // Primary-Hit Multi-LOD SHaRC Disocclusion Bridge: seeds smooth indirect GI on newly disoccluded corners!
-  if (!validHistory && u.flags.y != 0u && kind == 1u && wrUnpackMetal(posId.w) < 0.98f) {
+  const bool tracedHdr = wrTracedHdrDiffuse(u);
+  if (!tracedHdr && !validHistory && u.flags.y != 0u && kind == 1u && wrUnpackMetal(posId.w) < 0.98f) {
     float4 sharc = wrSharcQuery(p, n, u, sharcResolved);
     if (sharc.w > 0.5f) {
       float dirEst = diCur.r * saturate(diCur.a);
@@ -2590,7 +2609,7 @@ kernel void wrSvgfTemporal(
     floorMean = gSum / max(gW, 1e-5f);
   }
 
-  float dLum = (kind == 3u) ? (0.5f * (dCur.r + dCur.g)) : (wrLum(dCur.rgb) + dCur.a);
+  float dLum = (kind == 3u) ? (0.5f * (dCur.r + dCur.g)) : wrDiffuseFilterLuma(dCur, tracedHdr);
   float sLum = wrLum(sCur.rgb);
   float2 curDM = float2(dLum, dLum * dLum);
   float2 curSM = float2(sLum, sLum * sLum);
@@ -2804,7 +2823,8 @@ kernel void wrSvgfAtrous(
   float4 mom = momentsIn.read(gid);
   float diffVar = max(mom.y - mom.x * mom.x, 0.0f);
   float specVar = max(mom.w - mom.z * mom.z, 0.0f);
-  float dLumC = wrLum(dCenter.rgb) + dCenter.a;
+  const bool tracedHdr = wrTracedHdrDiffuse(u);
+  float dLumC = wrDiffuseFilterLuma(dCenter, tracedHdr);
   float sLumC = wrLum(sCenter.rgb);
   float sigmaPlane = max(0.012f * viewDist, 1e-3f);
   float sigmaWorld = max(0.08f * viewDist, diag * 0.01f);
@@ -2836,7 +2856,7 @@ kernel void wrSvgfAtrous(
       float wn44 = pow(nd, 44.0f);
 
       float4 dq = diffIn.read(uint2(qpx));
-      float wd = kw * wz * wn44 * exp(-abs(dLumC - (wrLum(dq.rgb) + dq.a)) / sigmaDiff);
+      float wd = kw * wz * wn44 * exp(-abs(dLumC - wrDiffuseFilterLuma(dq, tracedHdr)) / sigmaDiff);
       dSum += dq * wd; dW += wd;
 
       float2 vq = visIn.read(uint2(qpx)).rg;
@@ -2979,7 +2999,8 @@ kernel void wrSvgfAtrousDiff(
   float3 n = wrOctDecode(np.xy), ng = wrOctDecode(np.zw);
   float viewDist = max(length(p - u.eye.xyz), 1e-3f);
   float diag = max(length(u.sceneMax.xyz - u.sceneMin.xyz), 1e-3f);
-  float dLumC = wrLum(dCenter.rgb) + dCenter.a;
+  const bool tracedHdr = wrTracedHdrDiffuse(u);
+  float dLumC = wrDiffuseFilterLuma(dCenter, tracedHdr);
   float sigmaPlane = max(0.012f * viewDist * float(step), 1e-3f);
   float sigmaWorld = max(0.08f * viewDist * float(step), diag * 0.01f);
   float sigmaDiff = max(3.6f * sqrt(diffVar + 2e-3f) * coldBoost, 0.14f);
@@ -3015,7 +3036,7 @@ kernel void wrSvgfAtrousDiff(
         float kw = (dx == 0 || dy == 0) ? 0.125f : 0.0625f;
 
         float4 dq = diffIn.read(uint2(qpx));
-        float wd = kw * wz * wn44 * exp(-abs(dLumC - (wrLum(dq.rgb) + dq.a)) / sigmaDiff);
+        float wd = kw * wz * wn44 * exp(-abs(dLumC - wrDiffuseFilterLuma(dq, tracedHdr)) / sigmaDiff);
         dSum += dq * wd; dW += wd;
 
         if (filterVis) {
@@ -3054,7 +3075,7 @@ kernel void wrSvgfAtrousDiff(
     float3 qn = wrOctDecode(gNorm.read(uint2(qpx)).xy);
     float wn44 = pow(max(dot(n, qn), 0.0f), 44.0f);
     float4 dq = diffIn.read(uint2(qpx));
-    float wd = 0.175f * wz * wn44 * exp(-abs(dLumC - (wrLum(dq.rgb) + dq.a)) / sigmaDiff);
+    float wd = 0.175f * wz * wn44 * exp(-abs(dLumC - wrDiffuseFilterLuma(dq, tracedHdr)) / sigmaDiff);
     dSum += dq * wd; dW += wd;
     if (filterVis) {
       float2 vq = visIn.read(uint2(qpx)).rg;
@@ -3124,9 +3145,12 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
   float3 fb, diffAlbedo, specAlbedo;
   wrBrdfParams(base, rough, metal, coatP, nv, coat, fb, diffAlbedo, specAlbedo);
 
-  // 1. Smooth denoised indirect multi-bounce + ray-traced sky visibility!
+  // 1. Denoised diffuse transport and ray-traced sky visibility.
   float4 ind = diffFilt.read(at);
-  float3 bounceRgb = ((u.flags.w & 64u) != 0u) ? float3(0.0f) : max(ind.rgb, float3(0.0f));  // bit 6: bounce off
+  const bool tracedHdr = wrTracedHdrDiffuse(u);
+  const bool showBounce = (u.flags.w & 64u) == 0u;
+  float3 indirectRgb = max(ind.rgb, float3(0.0f));
+  float3 bounceRgb = (!tracedHdr && showBounce) ? indirectRgb : float3(0.0f);
   float skyVis = saturate(ind.a);
   const bool noReflections = (u.flags.w & 128u) != 0u;
 
@@ -3182,16 +3206,15 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
     }
   }
 
-  // 3. Zero-Variance Control-Variate Diffuse IBL * Jimenez Multi-Bounce RT Sky Visibility + Multi-Bounce SHaRC GI!
-  // BM_WR_ENV_FIS bit 4 (flags.w 2048): plain sky visibility and unscaled traced bounce, no look lifts.
+  // 3. Physical HDR integrates visible sky and surface bounce together. The other looks use scalar sky transfer.
   const bool plainDiffuse = (u.flags.w & 2048u) != 0u;
   float3 skyTransfer = (studioRig || clay || plainDiffuse) ? float3(skyVis)
                                            : wrMultiBounceAo(mix(skyVis, pow(skyVis, 0.72f), 0.55f), base);
-  float3 iblDiff = wrSampleDiffuseIbl(n, u, envMips) * skyTransfer;
+  float3 iblDiff = tracedHdr ? indirectRgb : wrSampleDiffuseIbl(n, u, envMips) * skyTransfer;
   if (u.params.w == 1u) return wrSampleDiffuseIbl(n, u, envMips);  // BM_WR_DEBUG_VIEW=1: diffuse IBL radiance
   if (u.params.w == 2u) return float3(skyVis);                    // BM_WR_DEBUG_VIEW=2: sky visibility
   if (u.params.w == 3u) return n * 0.5f + 0.5f;                   // BM_WR_DEBUG_VIEW=3: shading normal
-  if (u.params.w == 4u) return bounceRgb;                         // BM_WR_DEBUG_VIEW=4: traced diffuse bounce
+  if (u.params.w == 4u) return showBounce ? indirectRgb : float3(0.0f);  // BM_WR_DEBUG_VIEW=4: traced diffuse bounce
   float3 diffuseOut = diffIblAlbedo * (directDiff + iblDiff + bounceRgb * ((studioRig || clay || plainDiffuse) ? 1.0f : 1.35f));
 
   // 4. Specular: coat lobe + base lobe. Each is the pre-filtered IBL (with Lagarde specular occlusion) unless the

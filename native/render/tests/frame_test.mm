@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
+#include <string>
 #include <utility>
 #include "bmr/device.h"
 #include "bmr/image.h"
@@ -71,6 +73,21 @@ Shot shotOf(const std::string& ldrText, const FrameOptions& options, int w = 256
 Image shot(const std::string& ldrText, const FrameOptions& options, int w = 256, int h = 256) { return shotOf(ldrText, options, w, h).image; }
 
 double luminance(const uint8_t* p) { return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]; }
+
+struct ScopedEnvironment {
+  const char* name;
+  std::optional<std::string> previous;
+
+  ScopedEnvironment(const char* key, const char* value) : name(key) {
+    if (const char* current = std::getenv(name)) previous.emplace(current);
+    REQUIRE(setenv(name, value, 1) == 0);
+  }
+
+  ~ScopedEnvironment() {
+    if (previous) setenv(name, previous->c_str(), 1);
+    else unsetenv(name);
+  }
+};
 
 #define NEED_GPU() \
   if (!gpuAvailable()) SKIP("no Metal device")
@@ -646,6 +663,86 @@ TEST_CASE("real-time path tracing renders opaque, glass, and floor live across o
   rig.renderer->draw(rig.camera, rtpt);
   const uint32_t hit = rig.renderer->pick(px, py);
   REQUIRE(hit != UINT32_MAX);
+}
+
+TEST_CASE("real-time diffuse GI carries reflected color onto a neutral brick", "[gpu][frame][rtpt][rtpt_gi]") {
+  NEED_GPU();
+  constexpr int white = 0x2FFFFFF;
+  constexpr int gray = 0x2808080;
+  constexpr int red = 0x2E01010;
+  constexpr int size = 192;
+  constexpr int warmFrame = 24;
+
+  struct Bounce {
+    double red = 0, green = 0, blue = 0;
+    double redExcess() const { return red - (green + blue) * 0.5; }
+  };
+
+  auto render = [&](int wall, const char* split) {
+    const ScopedEnvironment bounceOnly{"BM_RTPT_SPLIT", split};
+    // A low white receiver faces a tall wall with a gap between them. The receiver's
+    // white top is visible from the front, and the wall can only tint it via a ray bounce.
+    const std::string text = piece("3001.dat", 0, 0, -20, white) + piece("3001.dat", 0, -24, 26, wall) +
+                             piece("3001.dat", 0, -48, 26, wall);
+    bmtest::GpuRig rig(text, size, size, 0, 0.75);
+    REQUIRE(rig.renderer);
+    rig.camera.orthoHalfHeight = 59;
+    rig.camera.eye.y += 15;
+    rig.camera.target.y += 15;
+
+    FrameOptions options = plain();
+    options.realtimePathTrace = true;
+    options.pathMaxSamples = warmFrame;
+    options.forceDetail = 0;
+    auto measure = [&](const Image& image) {
+      Bounce sum;
+      int samples = 0;
+      // These points stay inside the receiver's top face and clear of the stud.
+      for (int z = -12; z <= -4; z += 2) {
+        for (int x = -24; x <= 24; x += 2) {
+          const auto [px, py] = rig.pixel({double(x), 0, double(z)});
+          const uint8_t* p = image.at(px, py);
+          REQUIRE(p);
+          sum.red += p[0];
+          sum.green += p[1];
+          sum.blue += p[2];
+          samples++;
+        }
+      }
+      return Bounce{sum.red / samples, sum.green / samples, sum.blue / samples};
+    };
+
+    const FrameStats first = rig.renderer->draw(rig.camera, options);
+    REQUIRE(first.submitted);
+    REQUIRE(first.pathSamples == 1);
+    const Bounce cold = measure(rig.renderer->readback());
+    FrameStats settled;
+    for (int frame = 1; frame < warmFrame; frame++) settled = rig.renderer->draw(rig.camera, options);
+    REQUIRE(settled.submitted);
+    REQUIRE(settled.pathSamples == warmFrame);
+    return std::pair{cold, measure(rig.renderer->readback())};
+  };
+
+  // Split 5 shows indirect light, excluding direct lighting, visible sky and camera-facing gloss.
+  const auto [grayCold, grayWarm] = render(gray, "5");
+  const auto [redCold, redWarm] = render(red, "5");
+  INFO("red-wall chroma, cold/warm: " << redCold.redExcess() << "/" << redWarm.redExcess()
+       << ", gray-wall chroma: " << grayCold.redExcess() << "/" << grayWarm.redExcess());
+  for (auto [neutralBounce, redBounce] : {std::pair{grayCold, redCold}, {grayWarm, redWarm}}) {
+    REQUIRE(neutralBounce.red > 3.0);
+    REQUIRE(std::abs(neutralBounce.redExcess()) < 2.0);
+    REQUIRE(redBounce.redExcess() > neutralBounce.redExcess() + 5.0);
+  }
+
+  // Split 9 isolates the diffuse contribution from a second surface reached after the wall.
+  // It must be visible with an empty radiance cache and stay visible as the image converges.
+  const auto [deepCold, deepWarm] = render(red, "9");
+  INFO("second-surface red, cold/warm: " << deepCold.red << "/" << deepWarm.red
+       << ", chroma: " << deepCold.redExcess() << "/" << deepWarm.redExcess());
+  for (const Bounce bounce : {deepCold, deepWarm}) {
+    REQUIRE(bounce.red > 1.0);
+    REQUIRE(bounce.redExcess() > 0.5);
+  }
 }
 
 TEST_CASE("real-time path tracing eliminates phantom floor shadows in one frame when bricks hide or scrub", "[gpu][frame][rtpt]") {

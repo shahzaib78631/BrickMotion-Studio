@@ -678,8 +678,8 @@ bool WorldRenderer::Impl::buildPipelines(std::string& err) {
 }
 
 // BM_WR_ENV_FIS (HDR environments only; procedural sky and studio rig are unchanged): 1 = filtered importance sampled GGX/diffuse env mips (no clamps, roughness 1.0 mip),
-// +2 = also drop the warm below-horizon fill in the diffuse mip, +4 = plain sky visibility / unscaled bounce in
-// the final diffuse (no look lifts), +8 = split-sum DFG for the IBL specular albedo. Default 15; BM_WR_ENV_FIS=0 = the old 64-sample prefilter.
+// +2 = drop the warm below-horizon fill in the diffuse mip, +4 = trace visible HDR radiance and unscaled bounce,
+// +8 = split-sum DFG for IBL specular. Default 15; BM_WR_ENV_FIS=0 uses the legacy prefilter and diffuse transfer.
 static uint32_t envFisBits() {
   static const uint32_t bits = [] {
     const char* e = std::getenv("BM_WR_ENV_FIS");
@@ -1925,7 +1925,7 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
       if (profile) { [ce endEncoding]; submitStage("4a. Floor"); ce = [cmd computeCommandEncoder]; bindRayResources(ce); }
     }
 
-    // PASS 4b-1: 100%-SIMD-Dense Checkerboard Control-Variate Half-Res GI -> Separated (bounceRgb, skyVis)
+    // PASS 4b-1: Checkerboard diffuse transport and geometric sky visibility.
     {
       const NSUInteger qW = static_cast<NSUInteger>((traceW + 1) / 2);
       const NSUInteger qH = static_cast<NSUInteger>((traceH + 1) / 2);
@@ -2286,7 +2286,6 @@ bool WorldRenderer::loadEnvironmentHdr(const std::filesystem::path& hdrPath) {
   std::vector<uint16_t> rgba16;
   HdrSunInfo sun;
   if (!decodeRadianceHdr(hdrPath, w, h, rgba16, &sun)) return false;
-  impl_->hdrSun = sun;
   @autoreleasepool {
     id<MTLDevice> dev = impl_->device->device;
     MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float
@@ -2314,8 +2313,10 @@ bool WorldRenderer::loadEnvironmentHdr(const std::filesystem::path& hdrPath) {
     [cmd commit];
     [cmd waitUntilCompleted];
     impl_->envTex = tex;
+    impl_->hdrSun = sun;
     impl_->hasHdr = true;
     impl_->rebuildEnvMips(impl_->envSunDir);
+    impl_->sharcInitPending = true;
     impl_->hasHistory = false;
     impl_->stillFrames = 0;
   }

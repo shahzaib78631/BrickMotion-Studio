@@ -22,7 +22,7 @@ struct PartStructure {
 struct PtInstanceGpu {
   simd_float4 row[3];
   simd_float4 ncol[3];
-  uint32_t structure, material, pad[2];
+  uint32_t structure, material, piece, pad;
 };
 static_assert(sizeof(PtInstanceGpu) == 112);
 struct PtMaterialGpu {

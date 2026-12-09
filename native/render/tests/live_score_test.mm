@@ -7,6 +7,7 @@
 //   BM_LDRAW_DIR=$PWD/public/ldraw native/build/render/bmrender_tests "[live_score]" -s
 //   BM_LIVE_SCENES=calib:0,glass:180,nutcracker,10030   BM_LIVE_MOTION=1 (orbit clip)  BM_LIVE_HD=1 (1080p timings)
 //   BM_LIVE_LONG=1 (real-time path tracer to 4096 frames)  BM_LIVE_DENOISE=1 (PT 32/128 spp with and without OIDN)
+//   BM_LIVE_SEAMS=1 (truck wheel chassis, one orbit and stop, against the matched path-trace reference)
 //   nutcracker:seated  the finished model (last frame), with its own PT1024/PT64/mask rendered here
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -15,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -96,6 +98,68 @@ Timed drawFrames(Renderer& r, const Camera& cam, const FrameOptions& o, int fram
   return t;
 }
 
+struct ScopedSeamTraceScale {
+  std::optional<std::string> previous;
+
+  ScopedSeamTraceScale() {
+    if (const char* scale = std::getenv("BM_RTPT_SCALE")) previous.emplace(scale);
+    REQUIRE(setenv("BM_RTPT_SCALE", "0.70", 1) == 0);
+  }
+
+  ~ScopedSeamTraceScale() {
+    if (previous) setenv("BM_RTPT_SCALE", previous->c_str(), 1);
+    else unsetenv("BM_RTPT_SCALE");
+  }
+};
+
+double seamLuma(const Image& image, int x, int y) {
+  const uint8_t* pixel = image.at(x, y);
+  return 0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2];
+}
+
+void checkDarkChassisSeams(const std::string& frame, const Image& live, const Image& reference, const Image& mask) {
+  CAPTURE(frame);
+  REQUIRE_FALSE(live.empty());
+  REQUIRE_FALSE(reference.empty());
+  REQUIRE_FALSE(mask.empty());
+  REQUIRE(live.width == 960);
+  REQUIRE(live.height == 540);
+  REQUIRE(reference.width == live.width);
+  REQUIRE(reference.height == live.height);
+  REQUIRE(mask.width == live.width);
+  REQUIRE(mask.height == live.height);
+  int darkPixels = 0;
+  int brightDashes = 0;
+  double lumaBias = 0.0;
+  // Tractor chassis above the twin rear axles after the wheel camera turns 16 degrees.
+  for (int y = 219; y < 296; ++y) {
+    for (int x = 462; x < 630; ++x) {
+      double maxAlbedo = 0.0;
+      for (int dy = -2; dy <= 2; ++dy)
+        for (int dx = -2; dx <= 2; ++dx) maxAlbedo = std::max(maxAlbedo, seamLuma(mask, x + dx, y + dy));
+      const double ref = seamLuma(reference, x, y);
+      if (maxAlbedo >= 72.0 || ref >= 70.0) continue;
+      ++darkPixels;
+      const double value = seamLuma(live, x, y);
+      lumaBias += value - ref;
+      const double peak = value - std::max(seamLuma(live, x, y - 1), seamLuma(live, x, y + 1));
+      const double refPeak = ref - std::max(seamLuma(reference, x, y - 1), seamLuma(reference, x, y + 1));
+      if (value - ref > 12.0 && peak - std::max(refPeak, 0.0) > 8.0) ++brightDashes;
+    }
+  }
+  CAPTURE(darkPixels, brightDashes);
+  REQUIRE(darkPixels > 1000);
+  lumaBias /= darkPixels;
+  CAPTURE(lumaBias);
+  std::printf("[rtpt_seams] %s: %d bright dash pixels / %d dark chassis pixels, luma bias %.2f\n",
+              frame.c_str(), brightDashes, darkPixels, lumaBias);
+  if (frame == "move_f32" || frame == "stop_f1" || frame == "stop_f4" || frame == "stop_f16") {
+    const int dashLimit = frame == "move_f32" ? 9 : frame == "stop_f1" ? 11 : frame == "stop_f4" ? 13 : 16;
+    CHECK(brightDashes <= dashLimit);
+  }
+  CHECK(lumaBias > -7.0);
+}
+
 }  // namespace
 
 TEST_CASE("Live viewport modes against the path-trace reference", "[.][gpu][live_score]") {
@@ -108,7 +172,8 @@ TEST_CASE("Live viewport modes against the path-trace reference", "[.][gpu][live
   auto tracer = PathTracer::create(&err);
   REQUIRE(tracer);
 
-  const bool full1080 = std::getenv("BM_LIVE_1080") != nullptr;  // diagnostic: score at 1920x1080
+  const bool seams = std::getenv("BM_LIVE_SEAMS") != nullptr;
+  const bool full1080 = !seams && std::getenv("BM_LIVE_1080") != nullptr;  // diagnostic: score at 1920x1080
   const int w = full1080 ? 1920 : 960, h = full1080 ? 1080 : 540;
   const double aspect = double(w) / h;
   const fs::path repo = fs::path(BM_FIXTURES).parent_path().parent_path().parent_path();
@@ -125,7 +190,7 @@ TEST_CASE("Live viewport modes against the path-trace reference", "[.][gpu][live
   ldraw::PartCache low(library, ldraw::PartCache::defaultDirectory().parent_path() / "parts-low", lowOpts);
 
   const char* sceneEnv = std::getenv("BM_LIVE_SCENES");
-  for (const std::string& spec : splitList(sceneEnv ? sceneEnv : "calib:0,glass:180,nutcracker,10030", ',')) {
+  for (const std::string& spec : splitList(seams ? "truck:wheel" : sceneEnv ? sceneEnv : "calib:0,glass:180,nutcracker,10030", ',')) {
     const std::vector<std::string> parts = splitList(spec, ':');
     const std::string name = parts[0];
     fs::path modelPath;
@@ -134,6 +199,7 @@ TEST_CASE("Live viewport modes against the path-trace reference", "[.][gpu][live
     else if (name == "nutcracker") modelPath = repo / "dist/data/omr/40425-1/40425-1.mpd", frame = 962;
     else if (name == "10030") modelPath = repo / "dist/data/omr/10030-1/10030-1.mpd";
     else if (name == "truck") modelPath = repo / "samples/5590_-_whirl_n_wheel_super_truck.mpd";  // black studs close up
+    if (seams) REQUIRE(fs::exists(modelPath));
     if (modelPath.empty() || !fs::exists(modelPath)) {
       WARN("skipping " << spec);
       continue;
@@ -173,7 +239,7 @@ TEST_CASE("Live viewport modes against the path-trace reference", "[.][gpu][live
                             (std::getenv("BM_RTPT_GLASS_PENDEXACT") ? std::string("_pe") + std::getenv("BM_RTPT_GLASS_PENDEXACT") : std::string()) +
                             (std::getenv("BM_RTPT_GLASS_RR") ? std::string("_rr") + std::getenv("BM_RTPT_GLASS_RR") : std::string()) +
                             (std::getenv("BM_RTPT_GLASS_STILLSLOTS") ? std::string("_ss") + std::getenv("BM_RTPT_GLASS_STILLSLOTS") : std::string()) +
-                            (std::getenv("BM_LIVE_MOTION") ? std::string("_mv") : std::string()) +
+                            (seams ? std::string("_seams") : motion ? std::string("_mv") : std::string()) +
                             (std::getenv("BM_LIVE_RUNTAG") ? std::string("_") + std::getenv("BM_LIVE_RUNTAG") : std::string());
     if (splitEnv) setenv("BM_PT_SPLIT", splitEnv, 1), setenv("BM_RTPT_SPLIT", splitEnv, 1);
     const std::string tag = (calibLike ? "az" + (parts.size() > 1 ? parts[1] : std::string("0")) : seated ? "seated" : (name == "truck" && parts.size() > 1) ? parts[1] : "main") +
@@ -204,6 +270,53 @@ TEST_CASE("Live viewport modes against the path-trace reference", "[.][gpu][live
     { const bm::Vec3 e = orbit.eye(); std::printf("[live_score] eye %.3f,%.3f,%.3f target %.3f,%.3f,%.3f fov %.1f\n", e.x, e.y, e.z, orbit.target.x, orbit.target.y, orbit.target.z, orbit.fovY * 57.29578); }
     const fs::path dir = outRoot / (name + "_" + tag);
     fs::create_directories(dir);
+
+    if (seams) {
+      ScopedSeamTraceScale traceScale;
+      FrameOptions live;
+      live.edges = std::getenv("BM_LIVE_EDGES") != nullptr;
+      live.mapTrianglesPerFrame = 0;
+      live.realtimePathTrace = true;
+      if (std::getenv("BM_LIVE_FULLDETAIL")) live.forceDetail = 0;
+      live.pathMaxSamples = 256;
+      for (int i = 0; i < 64; ++i) REQUIRE(renderer->draw(cam, live).submitted);
+      double orbitGpuMs = 0.0;
+      for (int i = 0; i < 32; ++i) {
+        orbit.azimuth += 0.5 * M_PI / 180;
+        const FrameStats stats = renderer->draw(orbit.camera(aspect, renderer->scene().bounds), live);
+        REQUIRE(stats.submitted);
+        REQUIRE(stats.pathSamples == 1);
+        orbitGpuMs += stats.gpuMs > 0.0 ? stats.gpuMs : renderer->lastGpuMs();
+      }
+      const Camera stopCam = orbit.camera(aspect, renderer->scene().bounds);
+      std::vector<std::pair<std::string, Image>> captures;
+      captures.emplace_back("move_f32", renderer->readback());
+      int held = 0;
+      for (const int checkpoint : {1, 4, 5, 16, 64}) {
+        for (; held < checkpoint; ++held) REQUIRE(renderer->draw(stopCam, live).submitted);
+        captures.emplace_back("stop_f" + std::to_string(checkpoint), renderer->readback());
+      }
+
+      PathOptions po;
+      po.width = w;
+      po.height = h;
+      po.samples = 256;
+      po.seed = 0x50020;
+      const PathImage path = tracer->render(*pathScene, stopCam, po);
+      REQUIRE(savePath(path, dir / "move_f32_ref"));
+      const Image reference = toImage(path);
+      FrameOptions plain;
+      plain.edges = plain.shadows = plain.ambientOcclusion = plain.floor = false;
+      REQUIRE(renderer->draw(stopCam, plain).submitted);
+      const Image mask = renderer->readback();
+      REQUIRE(writePng(mask, dir / "move_f32_mask.png"));
+      for (const auto& [key, image] : captures) {
+        REQUIRE(writePng(image, dir / (key + ".png")));
+        checkDarkChassisSeams(key, image, reference, mask);
+      }
+      std::printf("[rtpt_seams] 32-frame orbit GPU average %.2f ms\n", orbitGpuMs / 32.0);
+      continue;
+    }
     const fs::path refDir = refRoot / (name + "_" + tag);
     std::printf("[live_score] %s %s %dx%d (reference %s)\n", name.c_str(), tag.c_str(), w, h,
                 fs::exists(refDir / "pt1024.h16") ? "cached" : "missing");

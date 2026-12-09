@@ -520,7 +520,8 @@ void PathScene::Impl::prepareInto(const Scene& scene, MeshLibrary& meshes, id<MT
       g.ncol[2] = simd_make_float4(simd_cross(c0, c1) * sign, 0);
       g.structure = tracedStructure[i];
       g.material = traced[i].material;
-      g.pad[0] = g.pad[1] = 0;
+      g.piece = traced[i].piece;
+      g.pad = 0;
 
       MTLAccelerationStructureInstanceDescriptor d{};
       for (int c = 0; c < 4; c++) d.transformationMatrix.columns[c] = MTLPackedFloat3Make(m[c], m[4 + c], m[8 + c]);

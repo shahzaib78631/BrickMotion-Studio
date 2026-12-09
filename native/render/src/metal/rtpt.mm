@@ -1,5 +1,5 @@
 // Real-Time Path Tracing (RTPT): Adaptive Control-Variate Direct Studio Lighting +
-// SHaRC World-Space Radiance Cache + Separate Dual-Lobe Bounded-VNDF Clearcoat/Glossy RT +
+// Piece-Keyed World-Space Radiance Cache + Separate Dual-Lobe Bounded-VNDF Clearcoat/Glossy RT +
 // Full-Res Contact-Sharp Floor Shadow Catcher + Deterministic-Fresnel 16-Bounce Glass RT +
 // Demodulated SVGF 5-Tap A-Trous + SRAM Halton TAA / Unbiased Progressive Convergence.
 #import "metal/impl.h"
@@ -78,8 +78,10 @@ struct RtptPrevPoseGpu {
 };
 
 struct RtptSharcAccumGpu {
-  uint32_t key, radR, radG, radB, count, pad0, pad1, pad2;
+  uint32_t key, radR, radG, radB, count;
+  float cellX, cellY, cellZ;
 };
+static_assert(sizeof(RtptSharcAccumGpu) == 32);
 
 struct RtptSharcResolvedGpu {
   simd_float4 radSamples;
@@ -1584,7 +1586,6 @@ FrameStats Renderer::Impl::drawRealtimePathTraced(const Camera& camera, const Fr
     // Pass 5a: Tile-Compacted Separated SVGF Temporal (runs ONLY on opaque/glass shadeTiles, skipping ~80% sky/floor!)
     [ce setComputePipelineState:pipelines.rtptSvgfTemporal];
     [ce setBytes:&ru length:sizeof(ru) atIndex:0];
-    [ce setBuffer:rtptSharcResolved offset:0 atIndex:1];
     [ce setBuffer:rtptSurfResolved offset:0 atIndex:2];
     [ce setBuffer:rtptFloorTiles offset:0 atIndex:3];
     [ce setTexture:rtptPosId[cur] atIndex:0];

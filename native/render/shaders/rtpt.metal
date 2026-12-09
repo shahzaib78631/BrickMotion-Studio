@@ -1,15 +1,10 @@
-// Real-Time Path Tracing (RTPT v3): Adaptive Control-Variate Direct Studio Lighting +
-// Fine SHaRC World-Space Radiance Cache + 2nd-Bounce Cavity Transport +
-// Separate Deterministic Dual-Lobe Bounded-VNDF Clearcoat/Glossy RT +
-// Full-Res Contact-Sharp Floor Shadow Catcher + Deterministic-Fresnel 16-Bounce Glass RT +
-// Roughness-Aware SVGF 5-Tap A-Trous + SRAM Halton TAA / Unbiased Progressive Convergence.
-//
-// Solves the exact studio light-transport equation of path_trace.metal (EyeSight BUILD_FL
-// 4x 45-deg disk lights, white world, dual-lobe ABS plastic/metal/rubber BRDF, IOR 1.49
-// Beer-Lambert glass, shadow-catching floor) live at interactive viewport frame rates.
+// Real-time studio path tracing for BrickMotion's viewport and movie renderer.
+// The opaque diffuse pass uses piece-keyed irradiance and bounded continuation paths.
+// Gloss, dielectric glass, and the floor shadow catcher have dedicated passes.
 
 constant uint kRtptSharcCap = 262144u;
 constant uint kRtptSharcMask = 262143u;
+constant uint kRtptSharcTombstone = 1u;
 constant float kRtptSharcScale = 1024.0f;
 constant uint kRtptSurfCap = 262144u;
 constant uint kRtptSurfMask = 262143u;
@@ -65,7 +60,7 @@ struct RtptSharcAccum {
   atomic_uint radG;
   atomic_uint radB;
   atomic_uint count;
-  uint pad0, pad1, pad2;
+  float cellX, cellY, cellZ;  // written by the key's claimant and read only by the resolve pass
 };
 
 struct RtptSharcResolved {
@@ -355,16 +350,17 @@ inline float3 rtptSampleGgxVndf(float3 n, float3 v, float roughness, float u1, f
   return l;
 }
 
-// Shared physically energy-conserving LEGO ABS/metal/rubber dual-lobe BRDF decomposition
-// (exact 1:1 equation parity with path_trace.metal:291-307 EyeSight Principled ABS).
+// Shared ABS, metal, and rubber dual-lobe BRDF for tracing and remodulation.
 inline void rtptBrdfParams(float3 base, float roughness, float metalness, float clearcoat, float nv, float nvGeom,
                            thread float& outCoat, thread float3& outFb, thread float3& outDiffAlbedo,
                            thread float3& outSpecAlbedo, thread float& outCoatRough, thread float& outBaseRough) {
-  (void)nvGeom;
+  // The raster mesh's narrow normal fillets can face sideways on a front-facing triangle.
+  // Bound their dielectric Fresnel the same way as the matched raster plastic shader.
+  float nvFresnel = metalness < 0.15f ? max(nv, nvGeom * 0.85f) : nv;
   outCoatRough = 0.03f;
   outBaseRough = roughness;
-  outCoat = clearcoat * ptSchlick(0.04f, nv);
-  outFb = ptSchlick3(mix(float3(0.0337f), base, metalness), nv);
+  outCoat = clearcoat * ptSchlick(0.04f, nvFresnel);
+  outFb = ptSchlick3(mix(float3(0.0337f), base, metalness), nvFresnel);
   outSpecAlbedo = float3(outCoat) + (1.0f - outCoat) * outFb;
   outDiffAlbedo = (1.0f - outCoat) * base * (1.0f - metalness) * (1.0f - outFb);
 }
@@ -744,6 +740,7 @@ inline PtHit rtptTraceMask(float3 origin, float3 dir, uint rayMask, constant Rtp
   out.ns = length(ns) > 0.0f ? normalize(ns) : out.ng;
   out.material = in.material;
   out.color = a.color;
+  out.inst = in.piece;
   return out;
 }
 
@@ -786,6 +783,7 @@ inline PtHit rtptTraceGlassBounded(float3 origin, float3 dir, uint rayMask, cons
   out.ns = length(ns) > 0.0f ? normalize(ns) : out.ng;
   out.material = in.material;
   out.color = a.color;
+  out.inst = in.piece;
   return out;
 }
 #endif
@@ -840,6 +838,7 @@ inline PtHit rtptGlassFetch(float3 dir, RtptGlassCandidate raw,
   out.ns = length(ns) > 0.0f ? normalize(ns) : out.ng;
   out.material = in.material;
   out.color = a.color;
+  out.inst = in.piece;
   return out;
 }
 #endif
@@ -978,32 +977,41 @@ inline float3 rtptDrawDiskUniform(constant RtptUniforms& u, thread PtRng& rng) {
 inline float3 rtptSecondaryDirect(float3 q, float3 qn, float3 qng, constant RtptUniforms& u,
                                   metal::raytracing::instance_acceleration_structure scene,
                                   device const PtInstance* instances, device const PtMesh* meshes,
-                                  device const PtMaterial* materials, thread PtRng& rng) {
-  if (u.rig.w < 0.5f) return float3(0.0f);
-  float w[4];
+                                  device const PtMaterial* materials, thread PtRng& rng, bool includeSky = false) {
+  float w[4] = {0.0f, 0.0f, 0.0f, 0.0f};
   float sumW = 0.0f;
-  for (int i = 0; i < 4; i++) {
-    w[i] = u.lights[i].w * rtptDiskLight(dot(qn, u.lights[i].xyz), u.rig.y);
-    sumW += w[i];
+  if (u.rig.w >= 0.5f) {
+    for (int i = 0; i < 4; i++) {
+      w[i] = u.lights[i].w * rtptDiskLight(dot(qn, u.lights[i].xyz), u.rig.y);
+      sumW += w[i];
+    }
   }
-  if (sumW <= 1e-6f) return float3(0.0f);
-  float pick = rng.next() * sumW;
-  int idx = 0;
-  while (idx < 3 && pick >= w[idx]) {
-    pick -= w[idx];
-    idx++;
+  // The projected disk weights are pi times each disk's unoccluded contribution.
+  // Include the uniform sky on the same scale for a one-ray estimate of both sources.
+  float skyW = includeSky ? kPtPi * u.rig.x : 0.0f;
+  float totalW = sumW + skyW;
+  if (totalW <= 1e-6f) return float3(0.0f);
+  float pick = rng.next() * totalW;
+  float3 dir;
+  float sample;
+  if (includeSky && pick >= sumW) {
+    dir = ptCosine(qn, rng.next(), rng.next());
+    sample = totalW / kPtPi;
+  } else {
+    int idx = 0;
+    while (idx < 3 && pick >= w[idx]) {
+      pick -= w[idx];
+      idx++;
+    }
+    dir = ptAround(u.lights[idx].xyz, 1.0f - rng.next() * (1.0f - u.rig.z), 2.0f * kPtPi * rng.next());
+    float nl = dot(qn, dir);
+    if (nl <= 0.0f) return float3(0.0f);
+    float coneScale = 2.0f * (1.0f - u.rig.z) / max(kPtPi * u.rig.y, 1e-6f);
+    sample = u.lights[idx].w * nl * coneScale * totalW / max(w[idx], 1e-6f);
   }
-  float3 l = ptAround(u.lights[idx].xyz, 1.0f - rng.next() * (1.0f - u.rig.z), 2.0f * kPtPi * rng.next());
-  float nl = dot(qn, l);
-  if (nl <= 0.0f || dot(qng, l) <= 0.0f) return float3(0.0f);
-  float vis = rtptShadowFast(q + qng * kPtEps, l, u, scene, instances, meshes, materials);
-  if (vis <= 0.0f) return float3(0.0f);
-  float coneScale = 2.0f * (1.0f - u.rig.z) / max(kPtPi * u.rig.y, 1e-6f);
-  float sampleE = u.lights[idx].w * nl * coneScale;
-  // Exact importance weight: (sampleE / (w[idx] / sumW)) * (1/pi) cancels cleanly to sampleE * (sumW / w[idx]) / pi?
-  // Note: w[idx] = lights[idx].w * diskLight, while E[sampleE] = lights[idx].w * diskLight / pi = w[idx] / pi!
-  // So pPick = w[idx] / sumW -> sampleE / pPick = sampleE * sumW / w[idx], whose expectation is sumW / pi!
-  return float3(vis * sampleE * (sumW / max(w[idx], 1e-6f)));
+  if (dot(qng, dir) <= 0.0f) return float3(0.0f);
+  float vis = rtptShadowFast(q + qng * kPtEps, dir, u, scene, instances, meshes, materials);
+  return float3(vis * sample);
 }
 
 // Zero-vertex-fetch glass-transmitting studio shadow for opaque bricks seen BEHIND glass:
@@ -1100,76 +1108,99 @@ inline uint rtptSharcLod(float3 p, float3 eye, float baseCell) {
   return uint(clamp(int(floor(log2(max(dist / refDist, 1.0f)))), 0, 5));
 }
 
-inline void rtptSharcHashDomain(float3 p, float3 n, uint lod, uint domain, float baseCell, thread uint& slot0, thread uint& tag) {
+inline void rtptSharcHashDomain(uint piece, float3 p, float3 n, float3 ng, uint lod, uint domain, float baseCell,
+                                thread uint& slot0, thread uint& tag) {
   float cellSize = baseCell * float(1u << lod);
   int3 cell = int3(floor(p / cellSize));
   int3 nb = clamp(int3(round(n * 1.5f)) + int3(2), int3(0), int3(4));
   uint nCode = uint(nb.x * 25 + nb.y * 5 + nb.z);
+  int3 gb = int3(round(ng * 1.5f));
+  uint gCode = uint((gb.x + 2) * 25 + (gb.y + 2) * 5 + gb.z + 2);
+  uint surface = ptHash(piece ^ (gCode * 0xA511E9B3u));
 
   uint h1 = ptHash(as_type<uint>(cell.x) * 73856093u ^
                    as_type<uint>(cell.y) * 19349663u ^
                    as_type<uint>(cell.z) * 83492791u ^
-                   (nCode * 2654435761u) ^ (lod * 1597334677u) ^ (domain * 0x9E3779B9u));
+                   (nCode * 2654435761u) ^ (lod * 1597334677u) ^ (domain * 0x9E3779B9u) ^ surface);
   uint h2 = ptHash(as_type<uint>(cell.x) * 2971215073u ^
                    as_type<uint>(cell.y) * 480752697u ^
                    as_type<uint>(cell.z) * 1369778189u ^
-                   ((nCode + 7u) * 374761393u) ^ ((lod + 13u) * 668265263u) ^ (domain * 0x85EBCA6Bu));
+                   ((nCode + 7u) * 374761393u) ^ ((lod + 13u) * 668265263u) ^ (domain * 0x85EBCA6Bu) ^
+                   (surface * 0xD1B54A35u));
   slot0 = h1 & kRtptSharcMask;
-  tag = h2 | 1u;
+  tag = h2 | 2u;  // 0 is empty, 1 is an expired entry that keeps its probe chain intact
 }
 
-inline void rtptSharcInsertLodDomain(float3 p, float3 n, float3 irrad, uint lod, uint domain, float baseCell,
-                                     device RtptSharcAccum* accum) {
+inline uint rtptSharcClaimSlot(uint slot0, uint tag, float3 p, float cellSize, device RtptSharcAccum* accum) {
+  // Resolve is the only writer that expires keys. During insertion, vacant slots can only become occupied.
+  // Search past tombstones for an existing key before claiming the first vacancy.
+  for (uint attempt = 0u; attempt < 8u; attempt++) {
+    uint vacant = kRtptSharcCap;
+    uint vacantKey = 0u;
+    for (uint probe = 0u; probe < 8u; probe++) {
+      uint slot = (slot0 + probe) & kRtptSharcMask;
+      uint key = atomic_load_explicit(&accum[slot].key, memory_order_relaxed);
+      if (key == tag) return slot;
+      if (key <= kRtptSharcTombstone && vacant == kRtptSharcCap) {
+        vacant = slot;
+        vacantKey = key;
+      }
+      if (key == 0u) break;
+    }
+    if (vacant == kRtptSharcCap) break;
+    if (atomic_compare_exchange_weak_explicit(&accum[vacant].key, &vacantKey, tag, memory_order_relaxed, memory_order_relaxed)) {
+      float3 center = (floor(p / cellSize) + 0.5f) * cellSize;
+      accum[vacant].cellX = center.x;
+      accum[vacant].cellY = center.y;
+      accum[vacant].cellZ = center.z;
+      return vacant;
+    }
+    if (vacantKey == tag) return vacant;
+  }
+  return kRtptSharcCap;
+}
+
+inline void rtptSharcInsertLodDomain(uint piece, float3 p, float3 n, float3 ng, float3 irrad, uint lod,
+                                     uint domain, float baseCell, device RtptSharcAccum* accum) {
   uint slot0, tag;
-  rtptSharcHashDomain(p, n, lod, domain, baseCell, slot0, tag);
+  rtptSharcHashDomain(piece, p, n, ng, lod, domain, baseCell, slot0, tag);
+  uint slot = rtptSharcClaimSlot(slot0, tag, p, baseCell * float(1u << lod), accum);
+  if (slot == kRtptSharcCap) return;
   float3 clamped = clamp(irrad, float3(0.0f), float3(16.0f));
   uint rQ = uint(clamped.r * kRtptSharcScale + 0.5f);
   uint gQ = uint(clamped.g * kRtptSharcScale + 0.5f);
   uint bQ = uint(clamped.b * kRtptSharcScale + 0.5f);
-  for (uint probe = 0u; probe < 8u; probe++) {
-    uint slot = (slot0 + probe) & kRtptSharcMask;
-    uint cur = atomic_load_explicit(&accum[slot].key, memory_order_relaxed);
-    if (cur == 0u) {
-      atomic_compare_exchange_weak_explicit(&accum[slot].key, &cur, tag, memory_order_relaxed, memory_order_relaxed);
-    }
-    if (cur == tag || cur == 0u) {
-      if (atomic_load_explicit(&accum[slot].key, memory_order_relaxed) == tag) {
-        atomic_fetch_add_explicit(&accum[slot].radR, rQ, memory_order_relaxed);
-        atomic_fetch_add_explicit(&accum[slot].radG, gQ, memory_order_relaxed);
-        atomic_fetch_add_explicit(&accum[slot].radB, bQ, memory_order_relaxed);
-        atomic_fetch_add_explicit(&accum[slot].count, 1u, memory_order_relaxed);
-        return;
-      }
-    }
-  }
+  atomic_fetch_add_explicit(&accum[slot].radR, rQ, memory_order_relaxed);
+  atomic_fetch_add_explicit(&accum[slot].radG, gQ, memory_order_relaxed);
+  atomic_fetch_add_explicit(&accum[slot].radB, bQ, memory_order_relaxed);
+  atomic_fetch_add_explicit(&accum[slot].count, 1u, memory_order_relaxed);
 }
 
-inline void rtptSharcInsert(float3 p, float3 n, float3 irrad, constant RtptUniforms& u,
+inline void rtptSharcInsert(uint piece, float3 p, float3 n, float3 ng, float3 irrad, constant RtptUniforms& u,
                             device RtptSharcAccum* accum) {
   uint lod = rtptSharcLod(p, u.eye.xyz, u.sceneMin.w);
-  rtptSharcInsertLodDomain(p, n, irrad, lod, 0u, u.sceneMin.w, accum);
-  // Populate coarser fallback LOD simultaneously so newly disoccluded orbit/reflection hits have 99% cache hit rate!
+  rtptSharcInsertLodDomain(piece, p, n, ng, irrad, lod, 0u, u.sceneMin.w, accum);
   if (lod < 5u) {
-    rtptSharcInsertLodDomain(p, n, irrad, lod + 1u, 0u, u.sceneMin.w, accum);
+    rtptSharcInsertLodDomain(piece, p, n, ng, irrad, lod + 1u, 0u, u.sceneMin.w, accum);
   }
 }
 
 // Disjoint Dual-Domain SHaRC (domain = 1u) strictly for opaque bricks seen BEHIND glass (water baseplates,
 // window interiors, studs inside hollow glass bricks): 100% isolated from sunlit exterior domain=0 cells!
-inline void rtptSharcInsertBehindGlass(float3 p, float3 n, float3 irrad, constant RtptUniforms& u,
+inline void rtptSharcInsertBehindGlass(uint piece, float3 p, float3 n, float3 ng, float3 irrad, constant RtptUniforms& u,
                                        device RtptSharcAccum* accum) {
   float fineCell = clamp(u.sceneMin.w * 0.45f, 1.5f, 3.0f);
   uint lod = rtptSharcLod(p, u.eye.xyz, fineCell);
-  rtptSharcInsertLodDomain(p, n, irrad, lod, 1u, fineCell, accum);
+  rtptSharcInsertLodDomain(piece, p, n, ng, irrad, lod, 1u, fineCell, accum);
   if (lod < 5u) {
-    rtptSharcInsertLodDomain(p, n, irrad, lod + 1u, 1u, fineCell, accum);
+    rtptSharcInsertLodDomain(piece, p, n, ng, irrad, lod + 1u, 1u, fineCell, accum);
   }
 }
 
-inline float4 rtptSharcQueryLodDomain(float3 p, float3 n, uint lod, uint domain, float baseCell,
+inline float4 rtptSharcQueryLodDomain(uint piece, float3 p, float3 n, float3 ng, uint lod, uint domain, float baseCell,
                                       device const RtptSharcResolved* resolved) {
   uint slot0, tag;
-  rtptSharcHashDomain(p, n, lod, domain, baseCell, slot0, tag);
+  rtptSharcHashDomain(piece, p, n, ng, lod, domain, baseCell, slot0, tag);
   for (uint probe = 0u; probe < 8u; probe++) {
     uint slot = (slot0 + probe) & kRtptSharcMask;
     uint k = resolved[slot].keyAge.x;
@@ -1182,23 +1213,21 @@ inline float4 rtptSharcQueryLodDomain(float3 p, float3 n, uint lod, uint domain,
   return float4(0.0f);
 }
 
-inline float4 rtptSharcQuery(float3 p, float3 n, constant RtptUniforms& u,
-                             device const RtptSharcResolved* resolved) {
+inline float4 rtptSharcQuery(uint piece, float3 p, float3 n, float3 ng, constant RtptUniforms& u,
+                             device const RtptSharcResolved* resolved, float maxCell = INFINITY) {
+  if ((u.outSize.w & (128u | 8192u)) != 0u || rtptInMovedInfluence(p, u)) return float4(0.0f);
   uint lod = rtptSharcLod(p, u.eye.xyz, u.sceneMin.w);
-  float4 r = rtptSharcQueryLodDomain(p, n, lod, 0u, u.sceneMin.w, resolved);
-  if (r.w > 0.5f) return r;
-  if (lod < 5u) {
-    r = rtptSharcQueryLodDomain(p, n, lod + 1u, 0u, u.sceneMin.w, resolved);
+  for (uint level = lod; level <= min(lod + 2u, 5u); level++) {
+    if (level > lod && u.sceneMin.w * float(1u << level) > maxCell) break;
+    float4 r = rtptSharcQueryLodDomain(piece, p, n, ng, level, 0u, u.sceneMin.w, resolved);
     if (r.w > 0.5f) return r;
-  }
-  if (lod + 1u < 5u) {
-    return rtptSharcQueryLodDomain(p, n, lod + 2u, 0u, u.sceneMin.w, resolved);
   }
   return float4(0.0f);
 }
 
-inline float4 rtptSharcQueryBehindGlass(float3 p, float3 n, float2 jitter2, constant RtptUniforms& u,
+inline float4 rtptSharcQueryBehindGlass(uint piece, float3 p, float3 n, float3 ng, float2 jitter2, constant RtptUniforms& u,
                                         device const RtptSharcResolved* resolved) {
+  if ((u.outSize.w & (128u | 8192u)) != 0u || rtptInMovedInfluence(p, u)) return float4(0.0f);
   float fineCell = clamp(u.sceneMin.w * 0.45f, 1.5f, 3.0f);
   uint lod = rtptSharcLod(p, u.eye.xyz, fineCell);
   // Tangent-plane stochastic cell jitter dissolves axis-aligned SHaRC cell boundaries behind close-up glass!
@@ -1206,10 +1235,10 @@ inline float4 rtptSharcQueryBehindGlass(float3 p, float3 n, float2 jitter2, cons
   float3 t1 = normalize(abs(n.y) < 0.9f ? cross(n, float3(0.0f, 1.0f, 0.0f)) : cross(n, float3(1.0f, 0.0f, 0.0f)));
   float3 t2 = cross(n, t1);
   float3 pj = p + (t1 * (jitter2.x - 0.5f) + t2 * (jitter2.y - 0.5f)) * (cellSize * 0.85f);
-  float4 r = rtptSharcQueryLodDomain(pj, n, lod, 1u, fineCell, resolved);
+  float4 r = rtptSharcQueryLodDomain(piece, pj, n, ng, lod, 1u, fineCell, resolved);
   if (r.w > 0.5f) return r;
   if (lod < 5u) {
-    return rtptSharcQueryLodDomain(pj, n, lod + 1u, 1u, fineCell, resolved);
+    return rtptSharcQueryLodDomain(piece, pj, n, ng, lod + 1u, 1u, fineCell, resolved);
   }
   return float4(0.0f);
 }
@@ -1221,18 +1250,23 @@ kernel void rtptSharcResolve(
     uint gid [[thread_position_in_grid]]) {
   if (gid >= kRtptSharcCap) return;
   uint key = atomic_load_explicit(&accum[gid].key, memory_order_relaxed);
-  if (key == 0u) return;
+  if (key <= kRtptSharcTombstone) return;
 
   uint count = atomic_load_explicit(&accum[gid].count, memory_order_relaxed);
-  RtptSharcResolved cur = resolved[gid];
   float decay = u.sceneMax.w;
+  bool relight = (u.outSize.w & 128u) != 0u;
+  if (u.flags.z != 0u && !relight) {
+    const float3 center = float3(accum[gid].cellX, accum[gid].cellY, accum[gid].cellZ);
+    relight = rtptInMovedInfluence(center, u);
+  }
   if (count > 0u) {
+    RtptSharcResolved cur = resolved[gid];
     count = atomic_exchange_explicit(&accum[gid].count, 0u, memory_order_relaxed);
     uint rQ = atomic_exchange_explicit(&accum[gid].radR, 0u, memory_order_relaxed);
     uint gQ = atomic_exchange_explicit(&accum[gid].radG, 0u, memory_order_relaxed);
     uint bQ = atomic_exchange_explicit(&accum[gid].radB, 0u, memory_order_relaxed);
     float3 sampleRad = float3(float(rQ), float(gQ), float(bQ)) / (kRtptSharcScale * max(float(count), 1.0f));
-    if (cur.keyAge.x == key && cur.radSamples.w > 0.5f) {
+    if (!relight && cur.keyAge.x == key && cur.radSamples.w > 0.5f) {
       float oldW = cur.radSamples.w * decay;
       float maxW = u.size.w > 1u ? 64.0f : 24.0f;
       float newW = min(oldW + float(count), maxW);
@@ -1244,18 +1278,15 @@ kernel void rtptSharcResolve(
       cur.keyAge = uint4(key, 0u, 0u, 0u);
     }
     resolved[gid] = cur;
-  } else if (cur.keyAge.x != 0u) {
-    uint age = cur.keyAge.y + 1u;
-    bool fullDyn = ((u.outSize.w & 16u) != 0u);
-    bool envChanged = (u.flags.z != 0u) || ((u.outSize.w & 128u) != 0u);
-    if ((envChanged && age > 48u) || (fullDyn && age > 8u)) {
+  } else {
+    uint age = resolved[gid].keyAge.y + 1u;
+    if (relight || age > 96u || (u.flags.z != 0u && age > 48u)) {
       resolved[gid].radSamples = float4(0.0f);
-      resolved[gid].keyAge = uint4(0u);
-      atomic_store_explicit(&accum[gid].key, 0u, memory_order_relaxed);
+      resolved[gid].keyAge = uint4(kRtptSharcTombstone, 0u, 0u, 0u);
+      atomic_store_explicit(&accum[gid].key, kRtptSharcTombstone, memory_order_relaxed);
     } else {
-      cur.radSamples.w *= decay;
-      cur.keyAge.y = min(age, 60000u);
-      resolved[gid] = cur;
+      if (decay < 1.0f) resolved[gid].radSamples.w *= decay;
+      resolved[gid].keyAge.y = age;
     }
   }
 }
@@ -1442,6 +1473,9 @@ kernel void rtptSurfCacheResolve(
     cur.visStats.y = 0.0h;
   }
 
+  // The GI value includes illumination from the studio disks, so a turning rig invalidates
+  // old samples even when the receiving surface itself remains stationary.
+  bool relightGi = giReset || (u.outSize.w & 128u) != 0u;
   if (giCnt > 0u) {
     uint rQ = atomic_exchange_explicit(&accum[gid].bR, 0u, memory_order_relaxed);
     uint gQ = atomic_exchange_explicit(&accum[gid].bG, 0u, memory_order_relaxed);
@@ -1449,7 +1483,7 @@ kernel void rtptSurfCacheResolve(
     uint sQ = atomic_exchange_explicit(&accum[gid].skyQ, 0u, memory_order_relaxed);
     float invDen = 1.0f / (kRtptSurfScale * float(giCnt));
     float4 sampleGi = float4(float3(float(rQ), float(gQ), float(bQ)) * invDen, saturate(float(sQ) * invDen));
-    float oldW = (sameKey && !giReset) ? float(cur.visStats.z) : 0.0f;
+    float oldW = (sameKey && !relightGi) ? float(cur.visStats.z) : 0.0f;
     if (oldW > 0.5f) {
       float newW = min(oldW + float(giCnt), 64.0f);
       float a = clamp(float(giCnt) / max(oldW + float(giCnt), 1.0f), 1.0f / 64.0f, 1.0f);
@@ -1459,7 +1493,7 @@ kernel void rtptSurfCacheResolve(
       cur.giRgbSky = sampleGi;
       cur.visStats.z = half(min(float(giCnt), 8.0f));
     }
-  } else if (giReset) {
+  } else if (relightGi) {
     cur.visStats.z = 0.0h;
   }
 
@@ -1972,10 +2006,71 @@ kernel void rtptDirectPass(
 // PASS 4a, 4b, 4c: Specialized High-Occupancy Ray Tracing Kernels
 // ============================================================================
 
-// The glossy reflection off an opaque piece at q seen from v, drawn as the reference path tracer draws it: one GGX
-// direction from the coat (by the coat's Fresnel share) or the base, weighted as there. Where it leaves the model it
-// sees the white world and the disks' lobe-averaged light (about the mirror direction); where it meets a piece, that
-// piece's cached matt light; glass, the world behind it. Expected value: the plastic's glossy share of the incoming light.
+inline float3 rtptBounceNormal(PtHit hit, float3 ng, float3 towardPrevious) {
+  float3 n = dot(hit.ns, ng) < 0.0f ? -hit.ns : hit.ns;
+  return dot(n, towardPrevious) > 0.0f ? n : ng;
+}
+
+inline float3 rtptBounceDiffuse(PtHit hit, PtMaterial material, float nv, bool clayMode) {
+  float3 base = clayMode ? float3(0.56f, 0.58f, 0.60f) : (hit.color != 0u ? ptLinear(hit.color) : material.base.rgb);
+  float metalness = clayMode ? 0.0f : material.surface.y;
+  float coat = (clayMode ? 0.10f : material.surface.z) * ptSchlick(0.04f, nv);
+  float3 fresnel = ptSchlick3(mix(float3(0.0337f), base, metalness), nv);
+  return (1.0f - coat) * base * (1.0f - metalness) * (1.0f - fresnel);
+}
+
+// A short or grazing incoming segment cannot safely use progressively coarser cache levels.
+// Allow the finest available level for the same piece and face to keep contact rays affordable.
+inline float rtptBounceCacheFootprint(PtHit hit, float3 ng, float3 towardPrevious) {
+  return 0.5f * hit.t * sqrt(saturate(dot(ng, towardPrevious)));
+}
+
+struct RtptDiffuseTail {
+  float3 sky;
+  float3 surface;
+};
+
+inline RtptDiffuseTail rtptTraceDiffuseTail(
+    float3 q, float3 n, float3 ng, bool clayMode, bool useCache, constant RtptUniforms& u,
+    metal::raytracing::instance_acceleration_structure scene,
+    device const PtInstance* instances, device const PtMesh* meshes, device const PtMaterial* materials,
+    device const RtptSharcResolved* resolved, thread PtRng& rng) {
+  RtptDiffuseTail tail{float3(0.0f), float3(0.0f)};
+  float3 dir = ptCosine(n, rng.next(), rng.next());
+  if (dot(dir, ng) <= 0.0f) return tail;
+
+  float3 origin = q + ng * kPtEps;
+  PtHit hit = rtptTrace(origin, dir, u, scene, instances, meshes);
+  if (!hit.hit) {
+    tail.sky = float3(u.rig.x);
+    return tail;
+  }
+  PtMaterial m = materials[hit.material];
+  if (m.surface.w >= 0.5f) {
+    // Deep glass and placeholder transport uses the thin-wall visibility approximation.
+    tail.surface = rtptShadowThroughGlass(origin, dir, u, scene, instances, materials) * u.rig.x;
+    return tail;
+  }
+
+  q = origin + dir * hit.t;
+  ng = dot(hit.ng, dir) > 0.0f ? -hit.ng : hit.ng;
+  n = rtptBounceNormal(hit, ng, -dir);
+  float3 albedo = rtptBounceDiffuse(hit, m, max(dot(n, -dir), 1e-4f), clayMode);
+  if (all(albedo <= 0.0f)) return tail;
+
+  float4 cached = useCache ? rtptSharcQuery(hit.inst, q, n, ng, u, resolved, rtptBounceCacheFootprint(hit, ng, -dir))
+                           : float4(0.0f);
+  float3 irradiance = cached.rgb;
+  if (cached.w <= 0.5f) {
+    // Even a cold cell carries its local disk and sky lighting, with one visibility ray.
+    irradiance = rtptSecondaryDirect(q, n, ng, u, scene, instances, meshes, materials, rng, true);
+  }
+  tail.surface = albedo * irradiance;
+  return tail;
+}
+
+// Sample a coat or base lobe at the bounce. Rays see the lobe-averaged disks and sky on escape,
+// and the receiving brick's diffuse lighting on a hit.
 inline float3 rtptGlossAtHit(float3 q, float3 qn, float3 qng, float3 v, float coat, float3 fb, float roughness, bool clayMode,
                              constant RtptUniforms& u, metal::raytracing::instance_acceleration_structure scene,
                              device const PtInstance* instances, device const PtMesh* meshes,
@@ -2009,18 +2104,10 @@ inline float3 rtptGlossAtHit(float3 q, float3 qn, float3 qng, float3 v, float co
     } else {
       const float3 qs = q + qng * kPtEps + dirS * hs.t;
       const float3 qngS = dot(hs.ng, dirS) > 0.0f ? -hs.ng : hs.ng;
-      float3 qnS = hs.ns;
-      if (dot(qnS, qngS) < 0.0f) qnS = -qnS;
-      if (dot(qnS, -dirS) <= 0.0f) qnS = qngS;
-      const float4 cS = rtptSharcQuery(qs, qnS, u, sharcResolved);
-      if (cS.w > 0.5f) {
-        const float3 bS = clayMode ? float3(0.56f, 0.58f, 0.60f) : (hs.color != 0u ? ptLinear(hs.color) : ms.base.rgb);
-        const float metS = clayMode ? 0.0f : ms.surface.y;
-        const float nvS = max(dot(qnS, -dirS), 1e-4f);
-        const float coatS = (clayMode ? 0.10f : ms.surface.z) * ptSchlick(0.04f, nvS);
-        const float3 fbS = ptSchlick3(mix(float3(0.0337f), bS, metS), nvS);
-        ls = (1.0f - coatS) * bS * (1.0f - metS) * (1.0f - fbS) * cS.rgb;
-      }
+      const float3 qnS = rtptBounceNormal(hs, qngS, -dirS);
+      const float4 cS = rtptSharcQuery(hs.inst, qs, qnS, qngS, u, sharcResolved);
+      if (cS.w > 0.5f)
+        ls = rtptBounceDiffuse(hs, ms, max(dot(qnS, -dirS), 1e-4f), clayMode) * cS.rgb;
     }
   }
   const float3 lobeScale = coatLobe
@@ -2044,71 +2131,35 @@ inline float3 rtptShadeBounceHit(
   float metalness = clayMode ? 0.0f : m.surface.y;
   float clearcoat = clayMode ? 0.10f : m.surface.z;
   float3 qng = dot(h.ng, rayDir) > 0.0f ? -h.ng : h.ng;
-  float3 qn = h.ns;
-  if (dot(qn, qng) < 0.0f) qn = -qn;
-  if (dot(qn, -rayDir) <= 0.0f) qn = qng;
-
   float3 v = -rayDir;
+  float3 qn = rtptBounceNormal(h, qng, v);
   float nv = max(dot(qn, v), 1e-4f);
   float coat = clearcoat * ptSchlick(0.04f, nv);
   float3 fb = ptSchlick3(mix(float3(0.0337f), base, metalness), nv);
-  float3 matt = base * (1.0f - metalness) * (1.0f - fb);
-  float3 diffAlbedo = (1.0f - coat) * matt;
+  float3 diffAlbedo = (1.0f - coat) * base * (1.0f - metalness) * (1.0f - fb);
 
-  float4 cached = rtptSharcQuery(q, qn, u, sharcResolved);
-  float3 totalIrradQ;
-  // Stochastic 8% SHaRC refresh propagates 2nd/3rd/infinite multi-bounce light into deep cavities at low cost!
-  bool refreshCache = updateColdCache && (rng.next() < 0.08f);
-  const uint splitQ = (u.outSize.w >> 9u) & 15u;  // diagnostic split 8/9: the matt bounce's world and piece shares
-  float3 skyPartQ = float3(0.0f), surfPartQ = float3(0.0f);
-  if (cached.w > 0.5f && !refreshCache && (u.outSize.w & 8192u) == 0u && splitQ != 8u && splitQ != 9u) {  // 8192: diagnostic, the cache bypassed at the bounce
-    totalIrradQ = cached.rgb;
-  } else {
-    // True infinite-bounce NVIDIA SHaRC recursion on cold/8%-refresh cells:
-    // Traces 1 cosine ray: misses -> exact u.rig.x open sky; hits another brick -> queries warm SHaRC at q2
-    // for true multi-bounce white-on-white & wooden-interior radiosity while keeping black cavities truly 0.0!
-    float3 directQ = rtptSecondaryDirect(q, qn, qng, u, scene, instances, meshes, materials, rng);
-    float3 indirectQ = float3(0.0f);
-    float3 skyDir = ptCosine(qn, rng.next(), rng.next());
-    if (dot(skyDir, qng) > 0.0f) {
-      PtHit h2 = rtptTrace(q + qng * kPtEps, skyDir, u, scene, instances, meshes);
-      if (!h2.hit) {
-        indirectQ = float3(u.rig.x);
-        skyPartQ = indirectQ;
-      } else {
-        PtMaterial m2 = materials[h2.material];
-        if (m2.surface.w < 0.5f) {
-          float3 q2 = q + qng * kPtEps + skyDir * h2.t;
-          float3 qng2 = dot(h2.ng, skyDir) > 0.0f ? -h2.ng : h2.ng;
-          float3 qn2 = h2.ns;
-          if (dot(qn2, qng2) < 0.0f) qn2 = -qn2;
-          if (dot(qn2, -skyDir) <= 0.0f) qn2 = qng2;
-          float4 c2 = rtptSharcQuery(q2, qn2, u, sharcResolved);
-          if (c2.w > 0.5f) {
-            float3 b2 = clayMode ? float3(0.56f, 0.58f, 0.60f) : (h2.color != 0u ? ptLinear(h2.color) : m2.base.rgb);
-            float met2 = clayMode ? 0.0f : m2.surface.y;
-            float coat2 = (clayMode ? 0.10f : m2.surface.z) * ptSchlick(0.04f, max(dot(qn2, -skyDir), 1e-4f));
-            float3 fb2 = ptSchlick3(mix(float3(0.0337f), b2, met2), max(dot(qn2, -skyDir), 1e-4f));
-            float3 dAlb2 = (1.0f - coat2) * b2 * (1.0f - met2) * (1.0f - fb2);
-            indirectQ = dAlb2 * c2.rgb;
-            surfPartQ = indirectQ;
-          }
-        } else if (m2.surface.w < 1.5f) {
-          // Glass at q2: the white world through it (was 0). Lamps not counted here: a cosine ray meeting a small
-          // disk is a rare, bright sample.
-          indirectQ = rtptShadowThroughGlass(q + qng * kPtEps, skyDir, u, scene, instances, materials) * float3(u.rig.x);
-          surfPartQ = indirectQ;
-        } else if (m2.surface.w > 1.5f) {
-          indirectQ = float3(u.rig.x * (1.0f - m2.base.a));
-        }
-      }
+  const uint splitQ = (u.outSize.w >> 9u) & 15u;
+  float3 outRad = float3(0.0f);
+  if (any(diffAlbedo > 0.0f)) {
+    bool splitTail = splitQ == 8u || splitQ == 9u;
+    float4 cached = splitTail ? float4(0.0f)
+                              : rtptSharcQuery(h.inst, q, qn, qng, u, sharcResolved,
+                                               rtptBounceCacheFootprint(h, qng, v));
+    // Refresh a fraction of records with explicit lighting at the next surface to anchor the cache.
+    bool refresh = updateColdCache && cached.w > 0.5f && rng.next() < 0.08f;
+    float3 totalIrrad = cached.rgb;
+    if (cached.w <= 0.5f || refresh) {
+      float3 direct = rtptSecondaryDirect(q, qn, qng, u, scene, instances, meshes, materials, rng);
+      RtptDiffuseTail tail = rtptTraceDiffuseTail(q, qn, qng, clayMode, !refresh, u, scene, instances, meshes,
+                                                 materials, sharcResolved, rng);
+      totalIrrad = direct + tail.sky + tail.surface;
+      if (updateColdCache && !rtptInMovedInfluence(q, u))
+        rtptSharcInsert(h.inst, q, qn, qng, totalIrrad, u, sharcAccum);
+      if (specPart && splitQ == 8u) *specPart += diffAlbedo * tail.sky;
+      if (specPart && splitQ == 9u) *specPart += diffAlbedo * tail.surface;
     }
-    totalIrradQ = directQ + indirectQ;
-    if (updateColdCache) rtptSharcInsert(q, qn, totalIrradQ, u, sharcAccum);
+    outRad = diffAlbedo * totalIrrad;
   }
-  float3 outRad = diffAlbedo * totalIrradQ;
-  if (specPart && splitQ == 8u) *specPart += diffAlbedo * skyPartQ;
-  if (specPart && splitQ == 9u) *specPart += diffAlbedo * surfPartQ;
 
   // The glossy reflection at the bounce (rtptGlossAtHit). It was the white world scaled by a guess at openness,
   // irradiance / (world + 0.65), squared: 27-37% dark lit, 70% dark with the lights off.
@@ -2120,7 +2171,7 @@ inline float3 rtptShadeBounceHit(
         : rtptGlossAtHit(q, qn, qng, v, coat, fb, roughness, clayMode, u, scene, instances, meshes, materials, sharcResolved, rng) /
               max(glossKeep, 1e-3f);
     outRad += specOut;
-    if (specPart && (splitQ == 6u || splitQ == 7u)) *specPart += specOut;  // diagnostic split 6/7
+    if (specPart && (splitQ == 0u || splitQ == 6u || splitQ == 7u)) *specPart += specOut;  // diagnostic split 6/7
   }
   return outRad;
 }
@@ -3231,7 +3282,8 @@ kernel void rtptTraceGiQuarter(
   bool doCacheUpdate = instantGi || (((qid.x + qid.y + u.size.z) & 1u) == 0u);
 
   float3 bounceRgb = float3(0.0f);
-  float3 bounceSpec = float3(0.0f);  // diagnostic split 6/7: the glossy share at the bounce
+  float3 bounceOpaque = float3(0.0f);
+  float3 bounceSpec = float3(0.0f);  // glossy share, or the selected diagnostic split
   float skyVis = 0.0f;
   if (metalness < 0.98f) {
     for (uint s = 0u; s < giSamples; s++) {
@@ -3246,17 +3298,19 @@ kernel void rtptTraceGiQuarter(
         } else {
           PtMaterial gm = materials[gh.material];
           if (gm.surface.w < 0.5f) {
-            bounceRgb += rtptShadeBounceHit(gh, p + ng * eps, giDir, u, scene, instances, meshes, materials, sharcResolved, sharcAccum, rng, doCacheUpdate && (s == 0u), &bounceSpec);
+            bounceOpaque += rtptShadeBounceHit(gh, p + ng * eps, giDir, u, scene, instances, meshes, materials, sharcResolved, sharcAccum, rng, doCacheUpdate && (s == 0u), &bounceSpec);
           } else if (gm.surface.w < 1.5f) {
             bounceRgb += rtptTraceThroughGlass(gh, p + ng * eps, giDir, true, u, scene, instances, meshes, materials, sharcResolved, sharcAccum, rng);
           } else {
-            skyVis += saturate(1.0f - gm.base.a);
+            float3 after = p + ng * eps + giDir * (gh.t + kPtEps);
+            skyVis += (1.0f - gm.base.a) * rtptShadowFastMask(after, giDir, giMask, u.sceneMin.xyz, u.sceneMax.xyz,
+                                                             u, scene, instances, meshes, materials);
           }
         }
       }
     }
     float invS = 1.0f / float(giSamples);
-    bounceRgb = min(bounceRgb * invS, float3(12.0f));
+    bounceRgb = min((bounceRgb + bounceOpaque) * invS, float3(12.0f));
     skyVis = saturate(skyVis * invS);
     const uint splitGi = (u.outSize.w >> 9u) & 15u;
     const float3 bounceOut = (splitGi == 6u || splitGi == 8u || splitGi == 9u) ? bounceSpec * invS : (splitGi == 7u ? max(bounceRgb - bounceSpec * invS, float3(0.0f)) : bounceRgb);
@@ -3264,10 +3318,12 @@ kernel void rtptTraceGiQuarter(
       rtptSurfInsertGiLod(piece, p, n, 0u, bounceOut, skyVis, topoBounce, u.floorCentre.w, surfAccum);
       rtptSurfInsertGiLod(piece, p, n, 1u, bounceOut, skyVis, topoBounce, u.floorCentre.w, surfAccum);
     }
-    if (doCacheUpdate) {
+    // A camera-visible sample can bootstrap secondary hits, but the diffuse cache excludes glossy
+    // paths and the separate refracted-glass estimate to match its secondary-path training.
+    if (splitGi == 0u && doCacheUpdate && !rtptInMovedInfluence(p, u)) {
       float4 di = diIn.read(gid);
-      float dirIrrad = di.r * saturate(di.g);
-      rtptSharcInsert(p, n, float3(dirIrrad) + float3(u.rig.x) * skyVis + bounceRgb, u, sharcAccum);
+      float3 opaqueDiffuse = max(bounceOpaque - bounceSpec, float3(0.0f)) * invS;
+      rtptSharcInsert(piece, p, n, ng, float3(di.r * saturate(di.g) + u.rig.x * skyVis) + opaqueDiffuse, u, sharcAccum);
     }
     bounceRgb = bounceOut;
   }
@@ -3423,7 +3479,7 @@ kernel void rtptTraceSpec(
   float2 rSpec = rtptR2(u.size.z * 3u + 2u, gid);
 
   float nv = max(dot(n, v), 1e-4f);
-  float nvGeom = max(dot(ng, v), 1e-4f);
+  float nvGeom = (u.outSize.w & 256u) != 0u ? nv : max(dot(ng, v), 1e-4f);
   bool isSolidPlastic = (metalness < 0.05f) && (clearcoat > 0.10f) && (roughness < 0.30f);
   float coat, coatRough, baseRough;
   float3 fb, diffAlbedoUnused, specAlbedoRaw;
@@ -3667,8 +3723,9 @@ kernel void rtptTraceGlass(
 
     // Pending behind-glass / cold-reflection SHaRC accumulation state (flushed when cosine bounce terminates).
     bool sharcWritePending = false;
-    uint sharcWriteDomain = 0u;
+    uint sharcWriteDomain = 0u, sharcWritePiece = 0u;
     float3 sharcWritePos = float3(0.0f), sharcWriteNorm = float3(0.0f), sharcWriteDirect = float3(0.0f);
+    float3 sharcWriteGeomNorm = float3(0.0f);
     float4 sharcWriteCached = float4(0.0f);
     float3 sharcWriteDiffW = float3(0.0f), sharcWriteSpecW = float3(0.0f), sharcWriteReflDir = float3(0.0f);
     float sharcWriteRough = 0.1f;
@@ -3969,10 +4026,10 @@ kernel void rtptTraceGlass(
             // 2nd-bounce opaque hit: prefer isolated behind-glass SHaRC (domain=1u) inside enclosed cockpits/cabins
             // so exterior sunlight on thin walls never leaks inside, falling back to exterior SHaRC or glass-aware direct!
             float4 c2 = (sharcWriteDomain == 1u)
-                            ? rtptSharcQueryBehindGlass(hp, n, float2(0.5f), u, sharcResolved)
+                            ? rtptSharcQueryBehindGlass(h.inst, hp, n, ng, float2(0.5f), u, sharcResolved)
                             : float4(0.0f);
             GSTAT(14);
-            if (c2.w <= 0.5f) c2 = rtptSharcQuery(hp, n, u, sharcResolved);
+            if (c2.w <= 0.5f) c2 = rtptSharcQuery(h.inst, hp, n, ng, u, sharcResolved);
             if (c2.w <= 0.5f) GSTAT(13);
             float3 irrad2 = (c2.w > 0.5f)
                                 ? c2.rgb
@@ -3999,8 +4056,8 @@ kernel void rtptTraceGlass(
 #endif
             float2 sharcJit = float2(rng.next(), rng.next());
             float4 cached = (domain == 1u)
-                                ? rtptSharcQueryBehindGlass(hp, n, sharcJit, u, sharcResolved)
-                                : rtptSharcQuery(hp, n, u, sharcResolved);
+                                ? rtptSharcQueryBehindGlass(h.inst, hp, n, ng, sharcJit, u, sharcResolved)
+                                : rtptSharcQuery(h.inst, hp, n, ng, u, sharcResolved);
             GSTAT(14);
             if (exactStillBehindGlass && cached.w > 4.0f) cached.w = 4.0f;
             bool warmCell = !exactStillBehindGlass && ((u.outSize.w >> 9u) & 15u) != 12u &&  // split 12 traces every hit
@@ -4060,8 +4117,10 @@ kernel void rtptTraceGlass(
                 sharcWritePending = true;
                 sharcWriteCached = cached;
                 sharcWriteDomain = domain;
+                sharcWritePiece = h.inst;
                 sharcWritePos = hp;
                 sharcWriteNorm = n;
+                sharcWriteGeomNorm = ng;
                 sharcWriteDirect = directH;
                 sharcWriteDiffW = throughput * diffAlbedo;
                 sharcWriteSpecW = float3(0.0f);  // the glossy share is traced above
@@ -4076,9 +4135,7 @@ kernel void rtptTraceGlass(
                 bounceReflected = false;
                 rayBounce = 0u;
               } else {
-                // Step budget exhausted: still insert directH and shade cleanly without dark flicker.
-                if (domain == 1u) rtptSharcInsertBehindGlass(hp, n, directH, u, sharcAccum);
-                else rtptSharcInsert(hp, n, directH, u, sharcAccum);
+                // The step budget ran out before sampling the diffuse tail.
                 bool useCache = !(movieFrame && domain == 1u) && (cached.w > 0.5f);
                 float3 fallbackIrrad = useCache ? mix(cached.rgb, directH, 1.0f / (cached.w + 1.0f)) : directH;
                 radiance += throughput * diffAlbedo * fallbackIrrad;
@@ -4123,10 +4180,8 @@ kernel void rtptTraceGlass(
       if (rayDone) {
         if (sharcWritePending) {
           float3 diffIrrad = sharcWriteDirect + bounceResult;
-          if (sharcWriteDomain == 1u) {
-            rtptSharcInsertBehindGlass(sharcWritePos, sharcWriteNorm, diffIrrad, u, sharcAccum);
-          } else {
-            rtptSharcInsert(sharcWritePos, sharcWriteNorm, diffIrrad, u, sharcAccum);
+          if (sharcWriteDomain == 1u && !rtptInMovedInfluence(sharcWritePos, u)) {
+            rtptSharcInsertBehindGlass(sharcWritePiece, sharcWritePos, sharcWriteNorm, sharcWriteGeomNorm, diffIrrad, u, sharcAccum);
           }
           bool useCacheD = !(movieFrame && sharcWriteDomain == 1u) && (sharcWriteCached.w > 0.5f) && ((u.outSize.w & 8192u) == 0u);
           float3 displayIrrad = useCacheD
@@ -4220,7 +4275,6 @@ kernel void rtptTraceGlass(
 
 kernel void rtptSvgfTemporal(
     constant RtptUniforms& u [[buffer(0)]],
-    device const RtptSharcResolved* sharcResolved [[buffer(1)]],
     device const RtptSurfResolved* surfResolved [[buffer(2)]],
     device const uint* shadeTiles [[buffer(3)]],
     texture2d<float, access::read> gPosId [[texture(0)]],
@@ -4419,8 +4473,8 @@ kernel void rtptSvgfTemporal(
   }
 
   // Stage 4 Pillar 1: Piece-Keyed World-Space Settled Surface Cache Disocclusion & Orbit Bridge!
-  // On disocclusions (!validHistory): instant warm (bounceRgb, skyVis) with ZERO cross-brick bleed -> falls back to SHaRC on miss.
-  // During camera orbits (!camStill): gently anchors fresh noisy quarter-res GI to converged world-space truth!
+  // On disocclusions (!validHistory), seed only from a cache that stores bounce RGB and sky separately.
+  // During camera orbits, blend fresh quarter-res GI with accumulated surface samples.
   float surfSeedHLen = 1.0f;
   if (kind == 1u && !dynPixel && rtptUnpackMetal(posId.w) < 0.98f && (!validHistory || (!camStill && !still))) {
     float surfGiW = 0.0f;
@@ -4430,15 +4484,6 @@ kernel void rtptSvgfTemporal(
         float wSeed = clamp(surfGiW / (surfGiW + 2.5f), 0.45f, 0.85f);
         dCur = float4(mix(dCur.rgb, surfGi.rgb, wSeed), mix(dCur.a, surfGi.a, wSeed));
         surfSeedHLen = clamp(surfGiW * 0.4f, 1.5f, 5.0f);
-      } else {
-        float4 sharc = rtptSharcQuery(p, n, u, sharcResolved);
-        if (sharc.w > 0.5f) {
-          float dirEst = diCur.r * saturate(diCur.g);
-          float3 sharcInd = max(sharc.rgb - float3(dirEst), float3(0.0f));
-          float skyEst = saturate(min(sharcInd.r, min(sharcInd.g, sharcInd.b)) / max(u.rig.x, 1e-4f));
-          float3 bEst = max(sharcInd - float3(u.rig.x * skyEst), float3(0.0f));
-          dCur = float4(mix(dCur.rgb, bEst, 0.55f), mix(dCur.a, skyEst, 0.55f));
-        }
       }
     } else if (surfGiW >= 6.0f) {
       float wAnchor = 0.30f * saturate((surfGiW - 4.0f) / 16.0f);
@@ -5302,7 +5347,7 @@ inline float3 rtptReModulate(uint2 at, constant RtptUniforms& u,
   float clearcoat = rtptUnpackCoat(posId.w);
   float3 v = normalize(u.eye.xyz - p);
   float nv = max(dot(n, v), 1e-4f);
-  float nvGeom = max(dot(ng, v), 1e-4f);
+  float nvGeom = (u.outSize.w & 256u) != 0u ? nv : max(dot(ng, v), 1e-4f);
   float coat, coatRoughUnused, baseRoughUnused;
   float3 fb, diffAlbedo, specAlbedo;
   rtptBrdfParams(base, roughness, metalness, clearcoat, nv, nvGeom, coat, fb, diffAlbedo, specAlbedo, coatRoughUnused, baseRoughUnused);
@@ -5376,7 +5421,7 @@ inline bool rtptMsaaHomogeneous(uint2 s0, uint2 s1, uint2 s2, uint2 s3) {
   return true;
 }
 
-// Deferred Analytic Sub-Sample BRDF + 4-Softbox Studio Re-Modulation for 4x MSAA geometric/normal/decal edges:
+// Deferred sub-sample BRDF for 4x MSAA geometric, normal, and decal edges.
 // Re-evaluates exact per-subsample surface normal `nS`, 3D world position `pS`, and printed decal color `srS`
 // against normal- & plane-matched demodulated ray-traced lighting (`visFilt`, `diffFilt`, `specFilt`).
 inline float3 rtptShadeMsaaOpaqueSubsample(
@@ -5478,40 +5523,17 @@ inline float3 rtptShadeMsaaOpaqueSubsample(
     }
   }
   float directIrrad = sumES * visEst;
-  float3 totalDiff = float3(directIrrad) + float3(u.rig.x) * skyVis + bounceRgb;
-
-  float3 specRadS;
-  if (foundSamePiece && bestSpec.a < 0.0f) {
-    float a2 = max(roughness * roughness, 2e-3f);
-    a2 *= a2;
-    float g1 = ptSmithG1(nv, a2);
-    specRadS = rtptRoughSpecEstimate(u, skyVis, directIrrad, bounceRgb) * g1;
-  } else {
-    float3 reflS = reflect(-v, nS);
-    float nlS = max(dot(nS, reflS), 0.0f);
-    float occFactor = (bestSpec.a >= 0.0f && bestSpec.a < 16.0f) ? saturate(bestSpec.a / 16.0f) : 1.0f;
-    float envSpecS = u.rig.x * mix(0.22f, 1.0f, skyVis * occFactor) + rtptLum(bounceRgb) * 0.50f;
-    float3 analyticSpec;
-    if (abs(baseRough - coatRough) <= 0.08f) {
-      float baseMean = (1.0f - coat) * ptMean(fb);
-      float effRough = (coat * coatRough + baseMean * baseRough) / max(coat + baseMean, 1e-4f);
-      float a = max(effRough * effRough, 2e-3f);
-      float g1S = nlS > 0.0f ? ptSmithG1(nlS, a * a) : 0.0f;
-      float diskSpecS = rtptDiskSpecAnalytical(reflS, effRough, u) * visEst * occFactor;
-      analyticSpec = float3(g1S * (envSpecS + diskSpecS));
-    } else {
-      float aC = max(coatRough * coatRough, 2e-3f);
-      float aB = max(baseRough * baseRough, 2e-3f);
-      float g1C = nlS > 0.0f ? ptSmithG1(nlS, aC * aC) : 0.0f;
-      float g1B = nlS > 0.0f ? ptSmithG1(nlS, aB * aB) : 0.0f;
-      float dC = rtptDiskSpecAnalytical(reflS, coatRough, u) * visEst * occFactor;
-      float dB = rtptDiskSpecAnalytical(reflS, baseRough, u) * visEst * occFactor;
-      float3 specSum = float3(coat * g1C * (envSpecS + dC)) + (1.0f - coat) * fb * (g1B * (envSpecS + dB));
-      analyticSpec = specSum / max(specAlbedo, float3(1e-4f));
-    }
-    specRadS = (bestSpec.a >= 0.0f)
-                   ? mix(analyticSpec, max(bestSpec.rgb, float3(0.0f)), smoothstep(0.95f, 0.997f, bestNd))
-                   : analyticSpec;
+  // Diffuse shadow visibility cannot establish whether a sharp reflection can see a disk.
+  // A subpixel bevel can use the traced reflection of a similar normal on the same brick.
+  // Otherwise use the low-frequency ambient term until the lobe is traced on a later sample.
+  bool untracedRough = foundSamePiece && bestSpec.a < 0.0f &&
+                      roughness > 0.48f && clearcoat <= 0.12f && metalness < 0.15f;
+  float a = max(roughness * roughness, 2e-3f);
+  float3 specRadS = rtptRoughSpecEstimate(u, skyVis, untracedRough ? directIrrad : 0.0f, bounceRgb) *
+                    ptSmithG1(nv, a * a);
+  if (bestSpec.a >= 0.0f) {
+    float agreement = smoothstep(0.97f, 0.999f, bestNd);
+    specRadS = mix(specRadS, max(bestSpec.rgb, float3(0.0f)), agreement);
   }
   return max(rtptSplitCompose(u, diffAlbedo, specAlbedo, directIrrad, skyVis, bounceRgb, specRadS), float3(0.0f));
 }
