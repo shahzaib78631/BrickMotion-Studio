@@ -666,6 +666,7 @@ constexpr double kReadoutSeconds = 0.25;
   bmr::WorldFrameOptions o = [self frameOptions];
   o.renderScale = 1.0f;
   o.maxSamples = std::max(1, samples);
+  o.converge = true;
   w.resize(width, height);
   w.resetHistory();
   for (int i = 0; i < o.maxSamples + 4; i++) {

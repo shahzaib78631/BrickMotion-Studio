@@ -6,6 +6,7 @@
 
 constant uint kWrSharcCap = 262144u;
 constant uint kWrSharcMask = 262143u;
+constant uint kWrSharcTombstone = 2u;  // Live keys are odd, and zero is a never-used slot.
 constant float kWrSharcScale = 1024.0f;
 constant float kWrPi = 3.14159265f;
 
@@ -49,11 +50,11 @@ struct WrMaterialGpu {
   texture2d<float> alphaTex;
   texture2d<float> coatTex;  // clearcoat factor mask (R); white when absent
   float4 baseColor;    // linear rgb + alpha
-  float4 emissive;     // linear HDR rgb + unused
+  float4 emissive;     // linear HDR rgb, w: mean roughness (MR texture folded in) for texture-free shading
   float4 pbr;          // x: metallic, y: roughness, z: clearcoat, w: clearcoatRoughness
   float4 glass;        // x: transmission, y: ior, z: normalScale, w: alphaCutoff
   float4 attenuation;  // rgb: Beer-Lambert sigma_a per world unit, w: as_type<float>(flags)
-  float4 meanAlbedo;   // rgb: precomputed linear mean albedo (zero-stall GI), w: unused
+  float4 meanAlbedo;   // rgb: precomputed linear mean albedo (zero-stall GI), w: mean metalness (MR texture folded in)
   float4 uvScale;      // xy: normalUvScale, zw: albedoUvScale (KHR_texture_transform)
   float4 sheen;        // rgb: KHR_materials_sheen sheenColor (0 = no sheen), w: sheenRoughness
 };
@@ -139,9 +140,17 @@ inline float2 wrR2(uint sampleIdx, uint2 pixel) {
   return fract(shift + float2(fract(n * 0.7548776662466927f), fract(n * 0.5698402909980532f)));
 }
 
-inline float wrRayOffset(float3 p, constant WrUniforms& u) {
-  float diag = max(length(u.sceneMax.xyz - u.sceneMin.xyz), 1e-3f);
-  return max(diag * 1.2e-5f, 0.0004f * length(p - u.eye.xyz));
+inline float wrRayOffset(float3 p, float travel = 0.0f) {
+  // Cover float rounding in the world position and in origin + direction * distance.
+  // The ray starts on the offset side of the surface, so use tMin = 0 to keep nearby blockers.
+  float3 a = abs(p);
+  float magnitude = max(travel, max(a.x, max(a.y, a.z)));
+  return max(1e-7f, magnitude * 9.53674316e-7f);  // eight float epsilons
+}
+
+inline float3 wrSpawnRay(float3 p, float3 ng, float3 dir, float travel = 0.0f) {
+  float eps = wrRayOffset(p, travel);
+  return p + ng * (dot(ng, dir) >= 0.0f ? eps : -eps);
 }
 
 // ============================================================================
@@ -441,14 +450,16 @@ inline float wrGgxSpecTerm(float3 n, float3 v, float3 l, float roughness) {
   return min((D * G) / max(4.0f * nv, 1e-4f), 28.0f);
 }
 
-// Share of the specular lobe taken from the ray-traced reflection (specFilt) rather than the pre-filtered IBL.
-// One definition for the tile classifier, wrTraceSpec and wrReModulate: > 0 exactly where the old hard cut traced
-// (rough < 0.14, or metal > 0.55 and rough < 0.34, or clearcoat > 0.35), fading to 0 at those edges instead of
-// switching, so textured roughness/metalness near a cut no longer shows two estimators side by side.
-inline float wrSpecTraceWeight(float effRough, float metalness, float clearcoat) {
+// All three users share the same weight so a textured material fades between traced and filtered reflections.
+inline float wrSpecTraceWeight(float effRough, float metalness, float clearcoat, bool tracedHdr, bool exportAll = false) {
   if (clearcoat > 0.35f) return 1.0f;
-  float wDiel = 1.0f - smoothstep(0.08f, 0.14f, effRough);
-  float wMetal = (1.0f - smoothstep(0.26f, 0.34f, effRough)) * smoothstep(0.55f, 0.70f, metalness);
+  // Export (converge mode) traces dielectric lobes up to roughness 0.5: the pre-filtered sky with specular
+  // occlusion read 0.66-0.87 of Cycles on rough floors and walls, which see the room, not the sky.
+  float wDiel = exportAll ? 1.0f - smoothstep(0.45f, 0.55f, effRough) : 1.0f - smoothstep(0.08f, 0.14f, effRough);
+  // Reflections carry nearly all the light on metals. Trace intermediate roughness under HDR so
+  // those pixels can see occluding geometry and lit surfaces in the direction of their GGX lobe.
+  float roughMetal = tracedHdr ? smoothstep(0.50f, 0.60f, effRough) : smoothstep(0.26f, 0.34f, effRough);
+  float wMetal = (1.0f - roughMetal) * smoothstep(0.55f, 0.70f, metalness);
   return max(wDiel, wMetal);
 }
 
@@ -462,6 +473,8 @@ inline float3 wrLayeredSpecIbl(float3 r, float roughness, float coatRough, float
 inline float wrSpecOcclusion(float nv, float ao, float roughness) {
   return saturate(pow(nv + ao, exp2(-16.0f * roughness - 1.0f)) - 1.0f + ao);
 }
+
+// wrDfgLookup and its tables live in common.metal (shared with brick.metal).
 
 // KHR_materials_sheen: directional albedo E(nv, r) of the Charlie sheen lobe (Neubelt visibility), integrated offline.
 // Rows r = {0.05, 0.125, 0.25, ..., 1}; columns nv = {0.02, 0.125, 0.25, ..., 1}. Entries clamped to <= 1 (the raw
@@ -539,8 +552,20 @@ inline float wrSampleAlpha(device const WrMaterialGpu& m, float2 uv, float lod) 
   constexpr sampler s(coord::normalized, filter::linear, mip_filter::linear, address::repeat);
   uint flags = as_type<uint>(m.attenuation.w);
   if ((flags & 256u) != 0u) return m.alphaTex.sample(s, uv, level(lod)).r;
-  if ((flags & 16u) != 0u) return m.albedoTex.sample(s, uv, level(lod)).a * m.baseColor.a;
+  if ((flags & 16u) != 0u) return m.albedoTex.sample(s, uv * m.uvScale.zw, level(lod)).a * m.baseColor.a;
   return m.baseColor.a;
+}
+
+inline bool wrRasterAlphaPass(device const WrMaterialGpu& m, float2 uv) {
+  uint flags = as_type<uint>(m.attenuation.w);
+  if ((flags & 1u) == 0u) return true;
+  constexpr sampler s(coord::normalized, filter::linear, mip_filter::linear, address::repeat);
+  float a = m.baseColor.a;
+  // Full-resolution alpha: mip averaging pushes thin cutouts (chains, leaf tips) below the cutoff, so they
+  // vanish at distance. The per-frame jitter resolves the edge over frames instead.
+  if ((flags & 256u) != 0u) a = m.alphaTex.sample(s, uv, level(0.0f)).r;
+  else if ((flags & 16u) != 0u) a *= m.albedoTex.sample(s, uv * m.uvScale.zw, level(0.0f)).a;
+  return a >= m.glass.w;
 }
 
 inline void wrEvalMaterial(device const WrMaterialGpu& m, float2 uv, float lod, bool clay,
@@ -604,11 +629,44 @@ struct WrGbufFragOut {
 };
 
 inline float2 wrComputeMotion(float4 curClip, float4 prevClip) {
+  // Metal clips depth to [0,w]. A point outside the old depth range has no history.
+  if (prevClip.w <= 0.0f || prevClip.z < 0.0f || prevClip.z > prevClip.w) return float2(2.0f);
   float2 curNdc = curClip.xy / max(curClip.w, 1e-6f);
   float2 prevNdc = prevClip.xy / max(prevClip.w, 1e-6f);
   float2 curUv = float2(curNdc.x * 0.5f + 0.5f, 0.5f - curNdc.y * 0.5f);
   float2 prevUv = float2(prevNdc.x * 0.5f + 0.5f, 0.5f - prevNdc.y * 0.5f);
   return prevUv - curUv;
+}
+
+// G-buffer history is stored on the previous frame's jittered trace grid.
+inline float2 wrPrevTraceUv(uint2 pixel, float2 motion, constant WrUniforms& u) {
+  float2 jitterDelta = (u.size.w > 1u) ? float2(0.0f) : u.jitter.zw - u.jitter.xy;
+  return (float2(pixel) + 0.5f + jitterDelta) / float2(u.size.xy) + motion;
+}
+
+inline float wrSurfaceFootprint(float3 p, constant WrUniforms& u) {
+  float halfHeight = u.up.w > 0.0f ? u.up.w : u.eye.w * max(dot(p - u.eye.xyz, u.forward.xyz), u.forward.w);
+  float magnitude = max(abs(p.x), max(abs(p.y), abs(p.z)));
+  return max(2.0f * halfHeight / float(u.size.y), magnitude * 1e-6f);
+}
+
+inline bool wrSameOpaqueSurface(float4 p, float3 n, float3 ng, float4 q, float4 qNorm, float footprint) {
+  if (wrUnpackMat(p.w) != wrUnpackMat(q.w) || dot(n, wrOctDecode(qNorm.xy)) < 0.88f) return false;
+  float3 qng = wrOctDecode(qNorm.zw);
+  float3 delta = q.xyz - p.xyz;
+  return dot(ng, qng) > 0.8f && max(abs(dot(delta, ng)), abs(dot(delta, qng))) < footprint;
+}
+
+// The caller first checks the surface kind. Glass can deform between frames.
+inline bool wrSameHistorySurface(uint kind, float4 p, float3 n, float3 ng, float4 q, float4 qNorm,
+                                 float footprint, float viewDist) {
+  if (kind == 1u || kind == 4u) return wrSameOpaqueSurface(p, n, ng, q, qNorm, footprint);
+  float dist = length(q.xyz - p.xyz);
+  if (kind == 2u) {
+    float minDot = (dist < 0.025f * viewDist) ? 0.72f : 0.86f;
+    return wrUnpackMat(q.w) == wrUnpackMat(p.w) && dist <= 0.06f * viewDist && dot(n, wrOctDecode(qNorm.xy)) >= minDot;
+  }
+  return kind == 3u && dist <= 0.08f * viewDist;
 }
 
 vertex WrGbufVertOut wrGbufVertex(
@@ -647,19 +705,13 @@ fragment WrGbufFragOut wrGbufOpaqueFragment(
     const device WrMaterialGpu* materials [[buffer(2)]]) {
   device const WrMaterialGpu& m = materials[in.matId];
   uint mFlags = as_type<uint>(m.attenuation.w);
+  float3 ngRaw = cross(dfdx(in.world), dfdy(in.world));
 
-  // Hardware alpha-cutout for foliage, ivy, chains, fences!
-  if ((mFlags & 1u) != 0u) {
-    constexpr sampler s(coord::normalized, filter::linear, mip_filter::linear, address::repeat);
-    float a = ((mFlags & 256u) != 0u) ? m.alphaTex.sample(s, in.uv).r
-                                      : (((mFlags & 16u) != 0u) ? m.albedoTex.sample(s, in.uv).a * m.baseColor.a : m.baseColor.a);
-    if (a < m.glass.w) discard_fragment();
-  }
+  if (!wrRasterAlphaPass(m, in.uv)) discard_fragment();
 
   float3 v = normalize(u.eye.xyz - in.world);
   float3 n = normalize(float3(in.normal));
-  float3 ngRaw = cross(dfdx(in.world), dfdy(in.world));
-  float3 ng = dot(ngRaw, ngRaw) > 1e-12f ? normalize(ngRaw) : n;
+  float3 ng = dot(ngRaw, ngRaw) > 1e-30f ? normalize(ngRaw) : n;
   if (dot(ng, v) < 0.0f) ng = -ng;
   if (!frontFacing && (mFlags & 4u) != 0u) n = -n;
   if (dot(n, ng) < 0.0f) n = -n;
@@ -743,7 +795,8 @@ fragment WrGbufFragOut wrGbufGlassFragment(
   float3 v = normalize(u.eye.xyz - in.world);
   float3 n = normalize(float3(in.normal));
   float3 ngRaw = cross(dfdx(in.world), dfdy(in.world));
-  float3 ng = dot(ngRaw, ngRaw) > 1e-12f ? normalize(ngRaw) : n;
+  if (!wrRasterAlphaPass(m, in.uv)) discard_fragment();
+  float3 ng = dot(ngRaw, ngRaw) > 1e-30f ? normalize(ngRaw) : n;
   if (dot(ng, v) < 0.0f) ng = -ng;
   if (dot(n, ng) < 0.0f) n = -n;
   float2 motion = float2(0.0f);
@@ -817,128 +870,105 @@ struct WrHit {
   uint material;
 };
 
-inline WrHit wrFetchHit(
-    float3 dir, float dist, uint instId, uint geomId, uint primId, float2 bc,
-    device const WrInstanceGpu* instances, device const uint* geomMeshes, device const WrMeshGpu* meshes) {
+struct WrRayCandidate {
+  bool hit;
+  float t;
+  uint instance, mesh, primitive, material;
+  float2 bc;
+};
+
+inline WrHit wrFetchHit(float3 dir, WrRayCandidate hit, device const WrInstanceGpu* instances,
+                       device const WrMeshGpu* meshes) {
   WrHit out;
-  const device WrInstanceGpu& inst = instances[instId];
-  const uint meshIdx = geomMeshes[inst.meshIndex + geomId];
-  const device WrMeshGpu& mesh = meshes[meshIdx];
-  const uint i0 = mesh.indices[primId * 3u + 0u];
-  const uint i1 = mesh.indices[primId * 3u + 1u];
-  const uint i2 = mesh.indices[primId * 3u + 2u];
-  const device WrVertex& a = mesh.vertices[i0];
-  const device WrVertex& b = mesh.vertices[i1];
-  const device WrVertex& c = mesh.vertices[i2];
-  float w0 = 1.0f - bc.x - bc.y;
+  out.hit = hit.hit;
+  if (!hit.hit) return out;
+  const device WrInstanceGpu& inst = instances[hit.instance];
+  const device WrMeshGpu& mesh = meshes[hit.mesh];
+  const uint tri = hit.primitive * 3u;
+  const device WrVertex& a = mesh.vertices[mesh.indices[tri]];
+  const device WrVertex& b = mesh.vertices[mesh.indices[tri + 1u]];
+  const device WrVertex& c = mesh.vertices[mesh.indices[tri + 2u]];
+  const float2 bc = hit.bc;
+  const float w0 = 1.0f - bc.x - bc.y;
   float3 n = float3(a.n) * w0 + float3(b.n) * bc.x + float3(c.n) * bc.y;
   float3 g = cross(float3(b.p) - float3(a.p), float3(c.p) - float3(a.p));
   float3 ns = inst.ncol0.xyz * n.x + inst.ncol1.xyz * n.y + inst.ncol2.xyz * n.z;
   float3 ng = inst.ncol0.xyz * g.x + inst.ncol1.xyz * g.y + inst.ncol2.xyz * g.z;
-  out.hit = true;
-  out.t = dist;
-  out.ng = dot(ng, ng) > 1e-12f ? normalize(ng) : -dir;
+  out.t = hit.t;
+  out.ng = dot(ng, ng) > 1e-30f ? normalize(ng) : -dir;
   out.ns = dot(ns, ns) > 1e-12f ? normalize(ns) : out.ng;
   out.uv = float2(a.uv) * w0 + float2(b.uv) * bc.x + float2(c.uv) * bc.y;
-  out.material = mesh.material;
+  out.material = hit.material;
   return out;
 }
 
-// Zero-branch single-intersect trace for smooth diffuse GI bounces (eliminates alpha-test register spill!).
-inline WrHit wrTraceGi(float3 origin, float3 dir, float tMinInit, constant WrUniforms& u,
-                       metal::raytracing::instance_acceleration_structure scene,
-                       device const WrInstanceGpu* instances, device const uint* geomMeshes,
-                       device const WrMeshGpu* meshes, uint mask = 0x03u) {
-  WrHit out;
-  out.hit = false;
-  if (u.flags.x == 0u) return out;
-  metal::raytracing::intersector<metal::raytracing::triangle_data, metal::raytracing::instancing> isect;
-  isect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
-  isect.force_opacity(metal::raytracing::forced_opacity::opaque);
-  metal::raytracing::ray r(origin, dir, tMinInit, INFINITY);
-  auto res = isect.intersect(r, scene, mask);
-  if (res.type != metal::raytracing::intersection_type::triangle) return out;
-  return wrFetchHit(dir, res.distance, res.instance_id, res.geometry_id, res.primitive_id, res.triangle_barycentric_coord, instances, geomMeshes, meshes);
+using WrAlphaQuery = metal::raytracing::intersection_query<metal::raytracing::triangle_data, metal::raytracing::instancing>;
+
+inline bool wrCutoutPass(const device WrMeshGpu& mesh, uint primitive, float2 bc,
+                         device const WrMaterialGpu* materials) {
+  if ((mesh.flags & 1u) == 0u) return true;
+  const device WrMaterialGpu& m = materials[mesh.material];
+  const uint tri = primitive * 3u;
+  const float2 uv = float2(mesh.vertices[mesh.indices[tri]].uv) * (1.0f - bc.x - bc.y) +
+                    float2(mesh.vertices[mesh.indices[tri + 1u]].uv) * bc.x +
+                    float2(mesh.vertices[mesh.indices[tri + 2u]].uv) * bc.y;
+  return wrSampleAlpha(m, uv, 1.0f) >= m.glass.w;
 }
 
-
-#if BM_RTPT_GLASS_DEFER
-inline RtptGlassCandidate wrGlassIntersect(
-    float3 origin, float3 dir, float tMinInit, constant WrUniforms& u,
-    metal::raytracing::instance_acceleration_structure scene,
-    device const WrInstanceGpu* instances, device const uint* geomMeshes,
-    device const WrMeshGpu* meshes, uint mask) {
-  RtptGlassCandidate raw;
-  raw.hit = false; raw.t = 0.0f; raw.instance = raw.geometry = raw.primitive = raw.material = 0u; raw.bc = float2(0.0f);
-  if (u.flags.x == 0u) return raw;
-  metal::raytracing::intersector<metal::raytracing::triangle_data, metal::raytracing::instancing> isect;
-  isect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
-  isect.force_opacity(metal::raytracing::forced_opacity::opaque);
-  metal::raytracing::ray r(origin, dir, tMinInit, INFINITY);
-  auto res = isect.intersect(r, scene, mask);
-  if (res.type != metal::raytracing::intersection_type::triangle) return raw;
-  raw.hit = true; raw.t = res.distance; raw.instance = res.instance_id;
-  raw.geometry = res.geometry_id; raw.primitive = res.primitive_id; raw.bc = res.triangle_barycentric_coord;
-  raw.material = meshes[geomMeshes[instances[raw.instance].meshIndex + raw.geometry]].material;
-  return raw;
-}
-// Alpha holes require UVs, not normals. Preserve wrFetchHit's interpolation verbatim.
-inline float2 wrGlassFetchUv(RtptGlassCandidate raw,
-                              device const WrInstanceGpu* instances, device const uint* geomMeshes,
-                              device const WrMeshGpu* meshes) {
-  const device WrInstanceGpu& inst = instances[raw.instance];
-  const device WrMeshGpu& mesh = meshes[geomMeshes[inst.meshIndex + raw.geometry]];
-  const device WrVertex& a = mesh.vertices[mesh.indices[raw.primitive * 3u + 0u]];
-  const device WrVertex& b = mesh.vertices[mesh.indices[raw.primitive * 3u + 1u]];
-  const device WrVertex& c = mesh.vertices[mesh.indices[raw.primitive * 3u + 2u]];
-  const float2 bc = raw.bc;
-  float w0 = 1.0f - bc.x - bc.y;
-  return float2(a.uv) * w0 + float2(b.uv) * bc.x + float2(c.uv) * bc.y;
-}
-#endif
-
-// Fast single-pass closest-hit trace over Unified Multi-Geometry BLASes (zero TLAS overlap!).
-inline WrHit wrTrace(float3 origin, float3 dir, float tMinInit, constant WrUniforms& u,
-                     metal::raytracing::instance_acceleration_structure scene,
-                     device const WrInstanceGpu* instances, device const uint* geomMeshes,
-                     device const WrMeshGpu* meshes, device const WrMaterialGpu* materials, uint mask = 0xFFu) {
-  WrHit out;
-  out.hit = false;
-  if (u.flags.x == 0u) return out;
-  metal::raytracing::intersector<metal::raytracing::triangle_data, metal::raytracing::instancing> isect;
-  isect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
-  isect.force_opacity(metal::raytracing::forced_opacity::opaque);
-
-  metal::raytracing::ray r(origin, dir, tMinInit, INFINITY);
-  auto res = isect.intersect(r, scene, mask);
-  if (res.type != metal::raytracing::intersection_type::triangle) return out;
-
-  const device WrInstanceGpu& inst = instances[res.instance_id];
-  const uint meshIdx = geomMeshes[inst.meshIndex + res.geometry_id];
-  const device WrMeshGpu& mesh = meshes[meshIdx];
-  if ((mesh.flags & 1u) != 0u) {
-    const uint i0 = mesh.indices[res.primitive_id * 3u + 0u];
-    const uint i1 = mesh.indices[res.primitive_id * 3u + 1u];
-    const uint i2 = mesh.indices[res.primitive_id * 3u + 2u];
-    const float2 bc = res.triangle_barycentric_coord;
-    float2 uv = float2(mesh.vertices[i0].uv) * (1.0f - bc.x - bc.y) +
-                float2(mesh.vertices[i1].uv) * bc.x + float2(mesh.vertices[i2].uv) * bc.y;
-    device const WrMaterialGpu& m = materials[mesh.material];
-    if (wrSampleAlpha(m, uv, 2.0f) < m.glass.w) {
-      metal::raytracing::ray r2(origin, dir, res.distance + max(tMinInit, res.distance * 1e-4f), INFINITY);
-      auto res2 = isect.intersect(r2, scene, mask & ~2u);
-      if (res2.type != metal::raytracing::intersection_type::triangle) return out;
-      return wrFetchHit(dir, res2.distance, res2.instance_id, res2.geometry_id, res2.primitive_id, res2.triangle_barycentric_coord, instances, geomMeshes, meshes);
-    }
+// The BLAS marks cutout geometry non-opaque. Hardware handles the other triangles.
+inline void wrTestCutoutCandidates(thread WrAlphaQuery& query, device const WrInstanceGpu* instances,
+                                  device const uint* geomMeshes, device const WrMeshGpu* meshes,
+                                  device const WrMaterialGpu* materials) {
+  while (query.next()) {
+    const device WrInstanceGpu& inst = instances[query.get_candidate_instance_id()];
+    const device WrMeshGpu& mesh = meshes[geomMeshes[inst.meshIndex + query.get_candidate_geometry_id()]];
+    if (wrCutoutPass(mesh, query.get_candidate_primitive_id(), query.get_candidate_triangle_barycentric_coord(), materials))
+      query.commit_triangle_intersection();
   }
-  return wrFetchHit(dir, res.distance, res.instance_id, res.geometry_id, res.primitive_id, res.triangle_barycentric_coord, instances, geomMeshes, meshes);
 }
 
-// Ultra-fast split-mask hardware any-hit shadow ray over Unified Multi-Geometry BLASes!
+inline WrRayCandidate wrClosestHit(float3 origin, float3 dir, float tMin, constant WrUniforms& u,
+                                   metal::raytracing::instance_acceleration_structure scene,
+                                   device const WrInstanceGpu* instances, device const uint* geomMeshes,
+                                   device const WrMeshGpu* meshes, device const WrMaterialGpu* materials, uint mask) {
+  if (u.flags.x == 0u) return {};
+  metal::raytracing::intersector<metal::raytracing::triangle_data, metal::raytracing::instancing> isect;
+  isect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
+  isect.force_opacity(metal::raytracing::forced_opacity::opaque);
+  metal::raytracing::ray ray(origin, dir, tMin, INFINITY);
+  auto h = isect.intersect(ray, scene, mask);
+  if (h.type != metal::raytracing::intersection_type::triangle) return {};
+  const uint mesh = geomMeshes[instances[h.instance_id].meshIndex + h.geometry_id];
+  if (wrCutoutPass(meshes[mesh], h.primitive_id, h.triangle_barycentric_coord, materials))
+    return {true, h.distance, h.instance_id, mesh, h.primitive_id, meshes[mesh].material, h.triangle_barycentric_coord};
+
+  // Only a revealed hole needs programmable traversal. Keep the original ray interval so
+  // other triangles at the same distance and immediately beyond the hole remain candidates.
+  metal::raytracing::intersection_params params;
+  params.assume_geometry_type(metal::raytracing::geometry_type::triangle);
+  WrAlphaQuery query(ray, scene, mask, params);
+  wrTestCutoutCandidates(query, instances, geomMeshes, meshes, materials);
+  if (query.get_committed_intersection_type() != metal::raytracing::intersection_type::triangle) return {};
+  const uint instance = query.get_committed_instance_id();
+  const uint nextMesh = geomMeshes[instances[instance].meshIndex + query.get_committed_geometry_id()];
+  return {true, query.get_committed_distance(), instance, nextMesh, query.get_committed_primitive_id(),
+          meshes[nextMesh].material, query.get_committed_triangle_barycentric_coord()};
+}
+
+inline WrHit wrTraceGiCutout(float3 origin, float3 dir, float tMin, constant WrUniforms& u,
+                             metal::raytracing::instance_acceleration_structure scene,
+                             device const WrInstanceGpu* instances, device const uint* geomMeshes,
+                             device const WrMeshGpu* meshes, device const WrMaterialGpu* materials,
+                             uint mask = 0x03u) {
+  const WrRayCandidate hit = wrClosestHit(origin, dir, tMin, u, scene, instances, geomMeshes, meshes, materials, mask);
+  return wrFetchHit(dir, hit, instances, meshes);
+}
+
+// Keep opaque any-hit visibility on the hardware fast path.
 inline float wrShadow(float3 origin, float3 dir, float tMinInit, constant WrUniforms& u,
                       metal::raytracing::instance_acceleration_structure scene,
                       device const WrInstanceGpu* instances, device const uint* geomMeshes,
-                      device const WrMeshGpu* meshes, device const WrMaterialGpu* materials, bool testAlphaCutout = true) {
+                      device const WrMeshGpu* meshes, device const WrMaterialGpu* materials) {
   if (u.flags.x == 0u || (u.flags.w & 256u) != 0u) return 1.0f;  // no scene, or shadows off
   RtptCoreVisibilityIntersector anyIsect;
   anyIsect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
@@ -948,94 +978,113 @@ inline float wrShadow(float3 origin, float3 dir, float tMinInit, constant WrUnif
   auto resO = anyIsect.intersect(rOpaque, scene, 0x01u);
   if (resO.type == metal::raytracing::intersection_type::triangle) return 0.0f;
 
-  if (!testAlphaCutout || u.flags.z == 0u) return 1.0f;
+  if (u.flags.z == 0u) return 1.0f;
 
-  metal::raytracing::intersector<metal::raytracing::triangle_data, metal::raytracing::instancing> alphaIsect;
-  alphaIsect.assume_geometry_type(metal::raytracing::geometry_type::triangle);
-  alphaIsect.force_opacity(metal::raytracing::forced_opacity::opaque);
-  float tMin = tMinInit;
-  int maxIter = (u.size.w > 1u || u.flags.y == 0u) ? 3 : 2;
-  for (int iter = 0; iter < maxIter; iter++) {
-    metal::raytracing::ray r(origin, dir, tMin, INFINITY);
-    auto res = alphaIsect.intersect(r, scene, 0x02u);
-    if (res.type != metal::raytracing::intersection_type::triangle) return 1.0f;
-    const device WrInstanceGpu& inst = instances[res.instance_id];
-    const uint meshIdx = geomMeshes[inst.meshIndex + res.geometry_id];
-    const device WrMeshGpu& mesh = meshes[meshIdx];
-    const uint i0 = mesh.indices[res.primitive_id * 3u + 0u];
-    const uint i1 = mesh.indices[res.primitive_id * 3u + 1u];
-    const uint i2 = mesh.indices[res.primitive_id * 3u + 2u];
-    const float2 bc = res.triangle_barycentric_coord;
-    float2 uv = float2(mesh.vertices[i0].uv) * (1.0f - bc.x - bc.y) +
-                float2(mesh.vertices[i1].uv) * bc.x + float2(mesh.vertices[i2].uv) * bc.y;
-    device const WrMaterialGpu& m = materials[mesh.material];
-    if (wrSampleAlpha(m, uv, 1.0f) >= m.glass.w) return 0.0f;
-    tMin = res.distance + max(tMinInit, res.distance * 2e-4f);
-  }
-  return 1.0f;
+  metal::raytracing::intersection_params params;
+  params.assume_geometry_type(metal::raytracing::geometry_type::triangle);
+  params.accept_any_intersection(true);
+  WrAlphaQuery query(rOpaque, scene, 0x02u, params);
+  wrTestCutoutCandidates(query, instances, geomMeshes, meshes, materials);
+  return query.get_committed_intersection_type() == metal::raytracing::intersection_type::triangle ? 0.0f : 1.0f;
 }
 
 // ============================================================================
-// Multi-LOD + Dual-Domain SHaRC Radiance Cache (domain 0: exterior, domain 1: behind-glass!)
+// Surface irradiance cache (domain 0: exterior, domain 1: behind glass).
 // ============================================================================
 
-inline uint wrSharcLod(float3 p, float3 eye, float baseCell) {
-  float dist = length(p - eye);
-  float refDist = max(baseCell * 32.0f, 1.0f);
-  return uint(clamp(int(floor(log2(max(dist / refDist, 1.0f)))), 0, 5));
+// Cache level by distance to the camera (GI-1.0 style): far cells are 2^lod times larger, so a cell covers a
+// similar number of pixels at any depth and distant surfaces get enough samples per cell. Level 0 runs to
+// 32 base cells from the eye. Each sample is inserted at its level and the next coarser one; a query falls
+// back to the coarser level when its own cell is empty.
+inline uint wrSharcLod(float3 p, constant WrUniforms& u) {
+  float refDist = max(u.sceneMin.w * 32.0f, 1e-3f);
+  return uint(clamp(int(floor(log2(max(length(p - u.eye.xyz) / refDist, 1.0f)))), 0, 4));
 }
 
-inline void wrSharcHashDomain(float3 p, float3 n, uint lod, uint domain, float baseCell, thread uint& slot0, thread uint& tag) {
-  float cellSize = baseCell * float(1u << lod);
-  int3 cell = int3(floor(p / max(cellSize, 1e-4f)));
+inline float wrSharcCellSize(float3 p, constant WrUniforms& u) {
+  return u.sceneMin.w * float(1u << wrSharcLod(p, u));
+}
+
+inline void wrSharcHash(float3 p, float3 n, float3 ng, uint material, uint domain,
+                       constant WrUniforms& u, thread uint& slot0, thread uint& tag, uint lod = 0u) {
+  float cellSize = (domain == 1u) ? max(u.sceneMin.w * 0.5f, 0.008f) : u.sceneMin.w * float(1u << lod);
+  float3 grid = (p - u.sceneMin.xyz) / max(cellSize, 1e-4f);
+  int3 cell = int3(floor(grid));
   int3 nb = clamp(int3(round(n * 1.5f)) + int3(2), int3(0), int3(4));
   uint nCode = uint(nb.x * 25 + nb.y * 5 + nb.z);
+  // Subdivide in the direction through the surface. Nearby parallel faces can share the voxel
+  // and normal bin while having different visibility. Keep the resolution fixed as the camera moves.
+  uint plane = as_type<uint>(int(round(dot(grid - (float3(cell) + 0.5f), ng) * 8.0f)));
   uint h1 = ptHash(as_type<uint>(cell.x) * 73856093u ^ as_type<uint>(cell.y) * 19349663u ^
-                   as_type<uint>(cell.z) * 83492791u ^ (nCode * 2654435761u) ^ (lod * 1597334677u) ^ (domain * 0x9E3779B9u));
+                   as_type<uint>(cell.z) * 83492791u ^ (nCode * 2654435761u) ^ (plane * 1597334677u) ^
+                   (material * 2246822519u) ^ (domain * 0x9E3779B9u) ^ ((lod + 1u) * 0x27D4EB2Fu));
   uint h2 = ptHash(as_type<uint>(cell.x) * 2971215073u ^ as_type<uint>(cell.y) * 480752697u ^
-                   as_type<uint>(cell.z) * 1369778189u ^ ((nCode + 7u) * 374761393u) ^ ((lod + 13u) * 668265263u) ^ (domain * 0x85EBCA6Bu));
+                   as_type<uint>(cell.z) * 1369778189u ^ ((nCode + 7u) * 374761393u) ^
+                   ((plane + 13u) * 668265263u) ^ (material * 3266489917u) ^ (domain * 0x85EBCA6Bu) ^
+                   ((lod + 5u) * 0x165667B1u));
   slot0 = h1 & kWrSharcMask;
   tag = h2 | 1u;
 }
 
-inline void wrSharcInsertLodDomain(float3 p, float3 n, float3 irrad, uint lod, uint domain, float baseCell, device WrSharcAccum* accum) {
+inline void wrSharcInsertLevel(float3 p, float3 n, float3 ng, uint material, float3 irrad,
+                               constant WrUniforms& u, device WrSharcAccum* accum, uint domain, uint lod) {
   uint slot0, tag;
-  wrSharcHashDomain(p, n, lod, domain, baseCell, slot0, tag);
+  wrSharcHash(p, n, ng, material, domain, u, slot0, tag, lod);
   float3 cl = clamp(irrad, float3(0.0f), float3(32.0f));
-  uint rQ = uint(cl.r * kWrSharcScale + 0.5f);
-  uint gQ = uint(cl.g * kWrSharcScale + 0.5f);
-  uint bQ = uint(cl.b * kWrSharcScale + 0.5f);
-  for (uint probe = 0u; probe < 8u; probe++) {
-    uint slot = (slot0 + probe) & kWrSharcMask;
-    uint cur = atomic_load_explicit(&accum[slot].key, memory_order_relaxed);
-    if (cur == 0u) atomic_compare_exchange_weak_explicit(&accum[slot].key, &cur, tag, memory_order_relaxed, memory_order_relaxed);
-    if (cur == tag || cur == 0u) {
-      if (atomic_load_explicit(&accum[slot].key, memory_order_relaxed) == tag) {
-        atomic_fetch_add_explicit(&accum[slot].radR, rQ, memory_order_relaxed);
-        atomic_fetch_add_explicit(&accum[slot].radG, gQ, memory_order_relaxed);
-        atomic_fetch_add_explicit(&accum[slot].radB, bQ, memory_order_relaxed);
-        atomic_fetch_add_explicit(&accum[slot].count, 1u, memory_order_relaxed);
-        return;
+  // Stochastic rounding: round-to-nearest at 1/1024 turned every sample below 0.0005 into 0, so a dim interior
+  // (Sponza gallery under an HDR sky, irradiance ~1e-3) cached ~10% of its light. A dither from the sample's own
+  // bits keeps E[q] = x * scale exactly at any brightness; threads writing one cell differ in p, so they decorrelate.
+  uint hd = ptHash(as_type<uint>(p.x) ^ ptHash(as_type<uint>(p.y) ^ ptHash(as_type<uint>(p.z) ^ as_type<uint>(cl.g) ^ u.size.z)));
+  float3 dz = float3(float(hd & 1023u), float((hd >> 10) & 1023u), float((hd >> 20) & 1023u)) * (1.0f / 1024.0f)
+            + (0.5f / 1024.0f);
+  uint rQ = uint(cl.r * kWrSharcScale + dz.x);
+  uint gQ = uint(cl.g * kWrSharcScale + dz.y);
+  uint bQ = uint(cl.b * kWrSharcScale + dz.z);
+  for (uint attempt = 0u; attempt < 3u; attempt++) {
+    uint reusable = kWrSharcCap;
+    uint expected = 0u;
+    uint slot = kWrSharcCap;
+    for (uint probe = 0u; probe < 8u; probe++) {
+      uint candidate = (slot0 + probe) & kWrSharcMask;
+      uint key = atomic_load_explicit(&accum[candidate].key, memory_order_relaxed);
+      if (key == tag) {
+        slot = candidate;
+        break;
       }
+      if (reusable == kWrSharcCap && (key == 0u || key == kWrSharcTombstone)) {
+        reusable = candidate;
+        expected = key;
+      }
+      if (key == 0u) break;
     }
+    if (slot == kWrSharcCap) {
+      if (reusable == kWrSharcCap) return;
+      // Search past deleted slots before claiming one so an existing key stays a single entry.
+      // A conflicting writer can change the first reusable slot. Rescan before trying another.
+      if (!atomic_compare_exchange_weak_explicit(&accum[reusable].key, &expected, tag,
+                                                 memory_order_relaxed, memory_order_relaxed) && expected != tag) continue;
+      slot = reusable;
+    }
+    atomic_fetch_add_explicit(&accum[slot].radR, rQ, memory_order_relaxed);
+    atomic_fetch_add_explicit(&accum[slot].radG, gQ, memory_order_relaxed);
+    atomic_fetch_add_explicit(&accum[slot].radB, bQ, memory_order_relaxed);
+    atomic_fetch_add_explicit(&accum[slot].count, 1u, memory_order_relaxed);
+    return;
   }
 }
 
-inline void wrSharcInsert(float3 p, float3 n, float3 irrad, constant WrUniforms& u, device WrSharcAccum* accum) {
-  uint lod = wrSharcLod(p, u.eye.xyz, u.sceneMin.w);
-  wrSharcInsertLodDomain(p, n, irrad, lod, 0u, u.sceneMin.w, accum);
-  if (lod < 5u) wrSharcInsertLodDomain(p, n, irrad, lod + 1u, 0u, u.sceneMin.w, accum);
+inline void wrSharcInsert(float3 p, float3 n, float3 ng, uint material, float3 irrad,
+                          constant WrUniforms& u, device WrSharcAccum* accum, uint domain = 0u) {
+  if (domain != 0u) { wrSharcInsertLevel(p, n, ng, material, irrad, u, accum, domain, 0u); return; }
+  uint lod = wrSharcLod(p, u);
+  wrSharcInsertLevel(p, n, ng, material, irrad, u, accum, 0u, lod);
+  wrSharcInsertLevel(p, n, ng, material, irrad, u, accum, 0u, lod + 1u);
 }
 
-inline void wrSharcInsertBehindGlass(float3 p, float3 n, float3 irrad, constant WrUniforms& u, device WrSharcAccum* accum) {
-  float fineCell = max(u.sceneMin.w * 0.5f, 0.008f);
-  uint lod = wrSharcLod(p, u.eye.xyz, fineCell);
-  wrSharcInsertLodDomain(p, n, irrad, lod, 1u, fineCell, accum);
-}
-
-inline float4 wrSharcQueryLodDomain(float3 p, float3 n, uint lod, uint domain, float baseCell, device const WrSharcResolved* resolved) {
+inline float4 wrSharcQueryLevel(float3 p, float3 n, float3 ng, uint material,
+                                constant WrUniforms& u, device const WrSharcResolved* resolved, uint domain, uint lod) {
   uint slot0, tag;
-  wrSharcHashDomain(p, n, lod, domain, baseCell, slot0, tag);
+  wrSharcHash(p, n, ng, material, domain, u, slot0, tag, lod);
   for (uint probe = 0u; probe < 8u; probe++) {
     uint slot = (slot0 + probe) & kWrSharcMask;
     uint k = resolved[slot].keyAge.x;
@@ -1048,22 +1097,12 @@ inline float4 wrSharcQueryLodDomain(float3 p, float3 n, uint lod, uint domain, f
   return float4(0.0f);
 }
 
-inline float4 wrSharcQuery(float3 p, float3 n, constant WrUniforms& u, device const WrSharcResolved* resolved) {
-  uint lod = wrSharcLod(p, u.eye.xyz, u.sceneMin.w);
-  float4 r = wrSharcQueryLodDomain(p, n, lod, 0u, u.sceneMin.w, resolved);
-  if (r.w > 0.5f) return r;
-  if (lod < 5u) {
-    r = wrSharcQueryLodDomain(p, n, lod + 1u, 0u, u.sceneMin.w, resolved);
-    if (r.w > 0.5f) return r;
-  }
-  if (lod + 1u < 5u) return wrSharcQueryLodDomain(p, n, lod + 2u, 0u, u.sceneMin.w, resolved);
-  return float4(0.0f);
-}
-
-inline float4 wrSharcQueryBehindGlass(float3 p, float3 n, constant WrUniforms& u, device const WrSharcResolved* resolved) {
-  float fineCell = max(u.sceneMin.w * 0.5f, 0.008f);
-  uint lod = wrSharcLod(p, u.eye.xyz, fineCell);
-  return wrSharcQueryLodDomain(p, n, lod, 1u, fineCell, resolved);
+inline float4 wrSharcQuery(float3 p, float3 n, float3 ng, uint material,
+                           constant WrUniforms& u, device const WrSharcResolved* resolved, uint domain = 0u) {
+  if (domain != 0u) return wrSharcQueryLevel(p, n, ng, material, u, resolved, domain, 0u);
+  uint lod = wrSharcLod(p, u);
+  float4 c = wrSharcQueryLevel(p, n, ng, material, u, resolved, 0u, lod);
+  return c.w > 0.5f ? c : wrSharcQueryLevel(p, n, ng, material, u, resolved, 0u, lod + 1u);
 }
 
 kernel void wrSharcResolve(
@@ -1073,7 +1112,7 @@ kernel void wrSharcResolve(
     uint gid [[thread_position_in_grid]]) {
   if (gid >= kWrSharcCap) return;
   uint key = atomic_load_explicit(&accum[gid].key, memory_order_relaxed);
-  if (key == 0u) return;
+  if ((key & 1u) == 0u) return;
   uint count = atomic_load_explicit(&accum[gid].count, memory_order_relaxed);
   WrSharcResolved cur = resolved[gid];
   float decay = u.sceneMax.w;
@@ -1100,8 +1139,8 @@ kernel void wrSharcResolve(
     uint age = cur.keyAge.y + 1u;
     if (age > 48u) {
       resolved[gid].radSamples = float4(0.0f);
-      resolved[gid].keyAge = uint4(0u);
-      atomic_store_explicit(&accum[gid].key, 0u, memory_order_relaxed);
+      resolved[gid].keyAge = uint4(kWrSharcTombstone, 0u, 0u, 0u);
+      atomic_store_explicit(&accum[gid].key, kWrSharcTombstone, memory_order_relaxed);
     } else {
       cur.radSamples.w *= decay;
       cur.keyAge.y = age;
@@ -1121,11 +1160,11 @@ inline float3 wrSecondaryDirect(float3 q, float3 qn, float3 qng, float eps, cons
   bool studioRig = (u.flags.w & 2u) != 0u;
   bool clay = (u.flags.w & 1u) != 0u;
   if (!studioRig) {
+    if (u.sun.w <= 0.0f) return float3(0.0f);
     float3 l = ptAround(u.sun.xyz, 1.0f - rng.next() * (1.0f - u.sky.y), 2.0f * kWrPi * rng.next());
     float nl = dot(qn, l);
     if (nl <= 0.0f || dot(qng, l) <= 0.0f) return float3(0.0f);
-    // Secondary bounce shadow rays use pure opaque hardware any-hit (zero divergence, 10x faster!).
-    float vis = wrShadow(q + qng * eps, l, eps, u, scene, instances, geomMeshes, meshes, materials, false);
+    float vis = wrShadow(q + qng * eps, l, 0.0f, u, scene, instances, geomMeshes, meshes, materials);
     float sunPow = clay ? min(u.sun.w, 4.2f) : u.sun.w;
     float3 sunCol = clay ? float3(1.0f, 0.99f, 0.97f) : wrSunTint(u, float3(1.0f, 0.96f, 0.89f));
     return sunCol * (vis * sunPow * nl / kWrPi);
@@ -1142,7 +1181,7 @@ inline float3 wrSecondaryDirect(float3 q, float3 qn, float3 qng, float eps, cons
   bool validL = false;
   float3 l = rtptSampleDiskAboveHorizon(u.studioLights[idx].xyz, qn, qng, u.sky.y, rng.next(), rng.next(), validL);
   if (!validL) return float3(0.0f);
-  float vis = wrShadow(q + qng * eps, l, eps, u, scene, instances, geomMeshes, meshes, materials, false);
+  float vis = wrShadow(q + qng * eps, l, 0.0f, u, scene, instances, geomMeshes, meshes, materials);
   // Exact singularity-free analytical disk irradiance estimator: w[i] already integrates max(n.l,0) over disk_i!
   return float3(vis * sumW / kWrPi);
 }
@@ -1183,7 +1222,7 @@ kernel void wrDirectPass(
     float r = gMat.read(gid).a;
     float m = wrUnpackMetal(posId.w);
     float c = wrUnpackCoat(posId.w);
-    if (wrSpecTraceWeight(r, m, c) > 0.0f) bit |= 8u;
+    if (wrSpecTraceWeight(r, m, c, wrTracedHdrDiffuse(u), u.outSize.w != 0u) > 0.0f) bit |= 8u;
   }
 #if BM_RTPT_GLASS_PACK
   rtptGlassAppend(inBounds && rtptGlassEligible(kind, true), gid, glassTiles, tileIndirect);
@@ -1215,31 +1254,31 @@ kernel void wrDirectPass(
 
   if (!inBounds || kind != 1u) return;
 
+  bool studioRig = (u.flags.w & 2u) != 0u;
+  if (!studioRig && u.sun.w <= 0.0f) {
+    diOut.write(float4(0.0f, 1.0f, 1.0f, 1.0f), gid);
+    return;
+  }
+
   float3 p = posId.xyz;
   float4 nPacked = gNorm.read(gid);
   float3 n = wrOctDecode(nPacked.xy);
   float3 ng = wrOctDecode(nPacked.zw);
-  float viewDist = max(length(p - u.eye.xyz), 1e-3f);
-  float eps = wrRayOffset(p, u);
-  bool studioRig = (u.flags.w & 2u) != 0u;
-
+  float eps = wrRayOffset(p);
   float alpha = 0.0f;
   float prevVisLen = 0.0f;
   bool hasValidAlpha = false;
   if (u.flags.y != 0u) {
-    float2 mv = gMotion.read(gid).xy;
-    float2 prevUv = (float2(gid) + 0.5f) / float2(u.size.xy) + mv;
+    float2 prevUv = wrPrevTraceUv(gid, gMotion.read(gid).xy, u);
     if (all(prevUv >= 0.0f) && all(prevUv < 1.0f)) {
       uint2 prevPx = uint2(clamp(int2(prevUv * float2(u.size.xy)), int2(0), int2(u.size.xy) - 1));
       float4 pPosId = prevPosId.read(prevPx);
-      if (wrUnpackKind(pPosId.w) == 1u) {
-        float3 pn = wrOctDecode(prevNorm.read(prevPx).xy);
-        if (dot(n, pn) > 0.90f && abs(dot(pPosId.xyz - p, ng)) < 0.025f * viewDist) {
-          float4 pDi = diffHistPrev.read(prevPx);  // Now bound to diTex[prev] (decoupled from indirect GI!)
-          alpha = saturate(pDi.a);
-          prevVisLen = pDi.b;
-          hasValidAlpha = true;
-        }
+      if (wrUnpackKind(pPosId.w) == 1u &&
+          wrSameOpaqueSurface(posId, n, ng, pPosId, prevNorm.read(prevPx), wrSurfaceFootprint(p, u))) {
+        float4 pDi = diffHistPrev.read(prevPx);  // Bound to diTex[prev].
+        alpha = saturate(pDi.a);
+        prevVisLen = pDi.b;
+        hasValidAlpha = true;
       }
     }
   }
@@ -1265,7 +1304,7 @@ kernel void wrDirectPass(
       float u2 = (numRays > 1u) ? fract(rD.y + float(s) * 0.5f) : rD.y;
       float3 lDir = ptAround(u.sun.xyz, 1.0f - u1 * (1.0f - u.sky.y), 2.0f * kWrPi * u2);
       if (dot(ng, lDir) > 0.0f) {
-        visSum += wrShadow(rayOrigin, lDir, eps, u, scene, instances, geomMeshes, meshes, materials, true);
+        visSum += wrShadow(rayOrigin, lDir, 0.0f, u, scene, instances, geomMeshes, meshes, materials);
       }
     }
     float rawVis = visSum / float(numRays);
@@ -1337,7 +1376,7 @@ kernel void wrDirectPass(
       }
     }
     if (traceThis) {
-      float vis = wrShadow(rayOrigin, lDir, eps, u, scene, instances, geomMeshes, meshes, materials, true);
+      float vis = wrShadow(rayOrigin, lDir, 0.0f, u, scene, instances, geomMeshes, meshes, materials);
       if (studioCold) {
         visNum += rayW * vis;
         weightDen += rayW;
@@ -1390,8 +1429,8 @@ inline float3 wrShadeBounceHit(
   } else {
     base = m.meanAlbedo.rgb;
     emissive = m.emissive.rgb;
-    roughness = m.pbr.y;
-    metalness = m.pbr.x;
+    roughness = m.emissive.w;
+    metalness = m.meanAlbedo.w;
     clearcoat = m.pbr.z;
   }
 
@@ -1400,9 +1439,9 @@ inline float3 wrShadeBounceHit(
   float3 fb, diffAlbedo, specAlbedo;
   wrBrdfParams(base, roughness, metalness, clearcoat, nv, coat, fb, diffAlbedo, specAlbedo);
 
-  float4 cached = wrSharcQuery(q, qn, u, sharcResolved);
+  float4 cached = wrSharcQuery(q, qn, qng, h.material, u, sharcResolved);
   float3 totalIrradQ;
-  float eps = wrRayOffset(q, u);
+  float eps = wrRayOffset(q, h.t);
   bool studioRig = (u.flags.w & 2u) != 0u;
   // Adaptive SHaRC warmup: 16% refresh on first 10 frames for fast deep-corridor convergence (Sponza), 5% steady-state!
   float refreshProb = (u.size.z < 10u) ? 0.16f : 0.05f;
@@ -1410,14 +1449,12 @@ inline float3 wrShadeBounceHit(
   if (cached.w > 0.5f && !refresh) {
     totalIrradQ = cached.rgb;
   } else {
-    // True infinite-bounce NVIDIA SHaRC recursion on cold/refresh cells:
-    // Traces 1 cosine ray on opaque BVH (0x01u): misses -> exact sky IBL; hits q2 -> warm SHaRC multi-bounce!
-    // On cold outdoor HDRI cells (c2 miss), falls back to damped diffuse IBL so Frame-1 Sponza corridors aren't crushed!
+    // Refresh irradiance with a cosine-weighted ray. Hits use cached lighting where available.
     float3 directQ = wrSecondaryDirect(q, qn, qng, eps, u, scene, instances, geomMeshes, meshes, materials, rng);
     float3 indirectQ = float3(0.0f);
     float3 skyDir = ptCosine(qn, rng.next(), rng.next());
     if (dot(skyDir, qng) > 0.0f) {
-      WrHit h2 = wrTraceGi(q + qng * eps, skyDir, eps, u, scene, instances, geomMeshes, meshes, 0x01u);
+      WrHit h2 = wrTraceGiCutout(q + qng * eps, skyDir, 0.0f, u, scene, instances, geomMeshes, meshes, materials);
       if (!h2.hit) {
         indirectQ = wrSampleSky(skyDir, u, envTex, false, wrTracedHdrDiffuse(u) ? 0.0f : 3.0f);
       } else {
@@ -1428,23 +1465,45 @@ inline float3 wrShadeBounceHit(
         device const WrMaterialGpu& m2 = materials[h2.material];
         float3 em2 = clay ? float3(0.0f) : m2.emissive.rgb;
         float3 b2 = clay ? float3(0.62f, 0.61f, 0.60f) : m2.meanAlbedo.rgb;
-        float met2 = clay ? 0.0f : m2.pbr.x;
+        float met2 = clay ? 0.0f : m2.meanAlbedo.w;
         float coat2;
         float3 fb2, dAlb2, sAlb2;
-        wrBrdfParams(b2, clay ? 0.76f : m2.pbr.y, met2, clay ? 0.0f : m2.pbr.z, max(dot(qn2, -skyDir), 1e-4f), coat2, fb2, dAlb2, sAlb2);
-        float4 c2 = wrSharcQuery(q2, qn2, u, sharcResolved);
+        wrBrdfParams(b2, clay ? 0.76f : m2.emissive.w, met2, clay ? 0.0f : m2.pbr.z, max(dot(qn2, -skyDir), 1e-4f), coat2, fb2, dAlb2, sAlb2);
+        float4 c2 = wrSharcQuery(q2, qn2, qng2, h2.material, u, sharcResolved);
         if (c2.w > 0.5f) {
           indirectQ = em2 + dAlb2 * c2.rgb;
         } else if (!studioRig) {
-          // Cold outdoor architectural fallback (offscreen/unvisited 3rd-bounce wall): smooth ambient bounce without washing crevices!
-          indirectQ = em2 + dAlb2 * wrSampleDiffuseIbl(qn2, u, envTex) * (clay ? 0.35f : 0.48f);
+          // Cold cell: trace its light instead of guessing. The old guess (0.48 x unoccluded sky irradiance) assumed
+          // q2 sees open sky; in a closed interior that is ~200x too bright (Sponza gallery under a uniform sky), and
+          // the cache fed it back to itself for hundreds of frames (bounce 11x Cycles at frame 4, 1.3x at 256).
+          // Sun shadow ray + one cosine ray: sky on a miss, the cache (or emission only) on a hit. Cold path only.
+          float eps2 = wrRayOffset(q2, h2.t);
+          float3 e2 = wrSecondaryDirect(q2, qn2, qng2, eps2, u, scene, instances, geomMeshes, meshes, materials, rng);
+          float3 d3 = ptCosine(qn2, rng.next(), rng.next());
+          if (dot(d3, qng2) > 0.0f) {
+            WrHit h3 = wrTraceGiCutout(q2 + qng2 * eps2, d3, 0.0f, u, scene, instances, geomMeshes, meshes, materials);
+            if (!h3.hit) {
+              e2 += wrSampleSky(d3, u, envTex, false, wrTracedHdrDiffuse(u) ? 0.0f : 3.0f);
+            } else {
+              float3 q3 = q2 + qng2 * eps2 + d3 * h3.t;
+              float3 qng3 = dot(h3.ng, d3) > 0.0f ? -h3.ng : h3.ng;
+              float3 qn3 = dot(h3.ns, qng3) < 0.0f ? -h3.ns : h3.ns;
+              if (dot(qn3, -d3) <= 0.0f) qn3 = qng3;
+              device const WrMaterialGpu& m3 = materials[h3.material];
+              float4 c3 = wrSharcQuery(q3, qn3, qng3, h3.material, u, sharcResolved);
+              if (!clay) e2 += m3.emissive.rgb;
+              if (c3.w > 0.5f) e2 += (clay ? float3(0.62f, 0.61f, 0.60f) : m3.meanAlbedo.rgb * (1.0f - m3.meanAlbedo.w)) * c3.rgb;
+            }
+          }
+          if (updateColdCache) wrSharcInsert(q2, qn2, qng2, h2.material, e2, u, sharcAccum);
+          indirectQ = em2 + dAlb2 * e2;
         } else {
           indirectQ = em2;
         }
       }
     }
     totalIrradQ = directQ + indirectQ;
-    if (updateColdCache) wrSharcInsert(q, qn, totalIrradQ, u, sharcAccum);
+    if (updateColdCache) wrSharcInsert(q, qn, qng, h.material, totalIrradQ, u, sharcAccum);
   }
 
   float3 outRad = diffAlbedo * totalIrradQ;
@@ -1453,8 +1512,15 @@ inline float3 wrShadeBounceHit(
     float a2 = max(roughness * roughness, 2e-3f);
     a2 *= a2;
     float g1 = ptSmithG1(max(dot(qn, r), 1e-4f), a2);
-    float visProxy = saturate(wrLum(totalIrradQ) / max(u.sky.x + 1.0f, 1e-4f));
-    outRad += specAlbedo * g1 * wrSampleSpecIbl(r, roughness, u, envTex) * visProxy;
+    // Rough bounce lobes use the hemisphere average. The directional IBL contributes only below
+    // the blend's roughness endpoint, so skip its texture fetch for rough surfaces.
+    float3 specIn = totalIrradQ;
+    if (roughness < 0.5f) {
+      float visProxy = saturate(wrLum(totalIrradQ) / max(u.sky.x + 1.0f, 1e-4f));
+      float wSurround = smoothstep(0.15f, 0.5f, roughness);
+      specIn = mix(wrSampleSpecIbl(r, roughness, u, envTex) * visProxy, totalIrradQ, wSurround);
+    }
+    outRad += specAlbedo * g1 * specIn;
   }
   // Sheen at the bounce: same layering as wrReModulate, lit by the cached irradiance (so red cloth bleeds red).
   float3 sc = clay ? float3(0.0f) : m.sheen.rgb;
@@ -1488,7 +1554,7 @@ kernel void wrTraceFloor(
 
   float3 p = posId.xyz;
   float3 up = float3(0.0f, 1.0f, 0.0f);
-  float eps = wrRayOffset(p, u);
+  float eps = wrRayOffset(p);
 
   float3 bmin = u.sceneMin.xyz, bmax = u.sceneMax.xyz;
   bool studioRig = (u.flags.w & 2u) != 0u;
@@ -1506,8 +1572,7 @@ kernel void wrTraceFloor(
   float2 prevFloor = float2(1.0f);
   bool hasReproj = false;
   if (u.flags.y != 0u) {
-    float2 mv = gMotion.read(gid).xy;
-    float2 prevUv = (float2(gid) + 0.5f) / float2(u.size.xy) + mv;
+    float2 prevUv = wrPrevTraceUv(gid, gMotion.read(gid).xy, u);
     if (all(prevUv >= 0.0f) && all(prevUv < 1.0f)) {
       uint2 prevPx = uint2(clamp(int2(prevUv * float2(u.size.xy)), int2(0), int2(u.size.xy) - 1));
       float4 pPosId = prevPosId.read(prevPx);
@@ -1602,7 +1667,7 @@ kernel void wrTraceFloor(
     if (activeRay) {
       // Floor shadow catcher uses fast opaque BVH when studioRig is on, full alpha-mask shadow on outdoor foliage!
       float vis = rtptRayHitsBox(origin, rDir, bmin, bmax)
-                      ? wrShadow(origin, rDir, eps, u, scene, instances, geomMeshes, meshes, materials, !studioRig)
+                      ? wrShadow(origin, rDir, 0.0f, u, scene, instances, geomMeshes, meshes, materials)
                       : 1.0f;
       if (isSky) {
         skySum += vis;
@@ -1631,10 +1696,44 @@ kernel void wrTraceFloor(
   diffOut.write(float4(lightsVis, skyVis, 1.0f, 1.0f), gid);
 }
 
-// PASS 4b-1: Checkerboard diffuse GI. HDR stores sky plus bounce in RGB; alpha holds geometric sky visibility.
-// Cold frame 0 traces full quarter-res; warm frames trace 100%-SIMD-dense alternating checkerboard (2x faster!).
-// Traces against 0x01u opaque architecture BVH (zero leaf-card divergence!) with zero-spill recursive SHaRC!
-kernel void wrTraceGiQuarter(
+// The checkerboard and the 2x2 subpixel offset together visit every primary pixel in eight frames.
+inline uint wrGiCheckerPhase(uint frame) {
+  return (frame ^ (frame >> 2u)) & 1u;
+}
+
+// Distribute four hemisphere strata across each 2x2 block. Each pixel visits all
+// four in four frames. Scrambling per block keeps the pattern off silhouettes.
+inline float2 wrMovingGiSample(uint2 pixel, uint frame) {
+  uint2 block = pixel >> 1u;
+  uint scramble = ptHash(block.x ^ ptHash(block.y) ^ ptHash(frame >> 2u));
+  uint lane = (pixel.x & 1u) | ((pixel.y & 1u) << 1u);
+  uint stratum = (lane ^ scramble ^ frame) & 3u;
+  return (float2(stratum & 1u, stratum >> 1u) + wrR2(frame, pixel)) * 0.5f;
+}
+
+// Adaptive moving rays: up to kWrAdaptiveGiRays on unsettled pixels (history shorter than kWrAdaptiveGiSettledLen
+// or relative variance above kWrAdaptiveGiRelVar), half that at moderate variance, else one.
+// Mode bits for ReSTIR GI on the moving view: 8192 run it, 16384 last frame's temporal reservoirs are valid.
+constant uint kWrModeRestir = 8192u;
+constant uint kWrModeRestirPrev = 16384u;
+constant float kWrRestirMaxM = 20.0f;        // temporal history cap, in candidates
+constant uint kWrRestirSpatialTaps = 5u;
+constant float kWrRestirRadius = 24.0f;       // pixels
+constant float kWrRestirMaxLum = 16.0f;       // firefly clamp on one pixel's estimate
+
+#ifndef BM_WR_ADAPTIVE_RAYS
+#define BM_WR_ADAPTIVE_RAYS 2u
+#endif
+#ifndef BM_WR_ADAPTIVE_RELVAR
+#define BM_WR_ADAPTIVE_RELVAR 0.5f
+#endif
+constant uint kWrAdaptiveGiRays = BM_WR_ADAPTIVE_RAYS;
+constant float kWrAdaptiveGiSettledLen = 6.0f;
+constant float kWrAdaptiveGiRelVar = BM_WR_ADAPTIVE_RELVAR;
+
+// PASS 4b-1: diffuse GI. Moving frames write trace-resolution lighting directly.
+// Once still, the rotating checkerboard amortizes the same estimator over time.
+kernel void wrTraceGi(
     constant WrUniforms& u [[buffer(0)]],
     metal::raytracing::instance_acceleration_structure scene [[buffer(1)]],
     device const WrInstanceGpu* instances [[buffer(2)]],
@@ -1643,94 +1742,162 @@ kernel void wrTraceGiQuarter(
     device const WrSharcResolved* sharcResolved [[buffer(5)]],
     device WrSharcAccum* sharcAccum [[buffer(6)]],
     device const uint* geomMeshes [[buffer(7)]],
-#if BM_RTPT_CORE_GI
     device const uint* giOpaqueTiles [[buffer(8)]],
+#if BM_RTPT_CORE_GI
     device const uint* giDispatch [[buffer(9)]],
 #endif
     texture2d<float, access::read> gPosId [[texture(0)]],
     texture2d<float, access::read> gNorm [[texture(1)]],
     texture2d<float, access::read> diIn [[texture(2)]],
     texture2d<float, access::sample> envMips [[texture(3)]],
-    texture2d<float, access::write> giQuarterOut [[texture(4)]],
+    texture2d<float, access::write> diffuseOut [[texture(4)]],
+    texture2d<float, access::write> skyOut [[texture(5)]],
+    texture2d<float, access::read_write> rawAcc [[texture(6)]],  // converge mode: per-pixel sum of raw GI, a = count
+    texture2d<float, access::write> specOut [[texture(7)]],
+    texture2d<float, access::read> gMotion [[texture(8)]],
+    texture2d<float, access::read> momentsPrev [[texture(9)]],  // last frame's diffuse moments (adaptive rays)
+    texture2d<float, access::read> hLenPrev [[texture(10)]],
+    texture2d<float, access::write> rsCandPos [[texture(11)]],  // ReSTIR GI candidate: xyz hit point (or dir), w kind
+    texture2d<float, access::write> rsCandAux [[texture(12)]],  // xy oct normal at the hit, z W, w M
+    texture2d<float, access::write> rsCandL [[texture(13)]],    // rgb radiance leaving the hit toward the pixel
     uint2 tid [[thread_position_in_grid]],
     uint2 lid [[thread_position_in_threadgroup]],
     uint2 tgid [[threadgroup_position_in_grid]]) {
-  uint2 qSize = (u.size.xy + 1u) >> 1u;
+  const bool fullGi = u.size.w <= 1u;
+  uint2 gid, dst;
+  if (fullGi) {
+    uint tile = giOpaqueTiles[tgid.x];
+    gid = uint2(tile & 0xFFFFu, tile >> 16u) * 8u + lid;
+    if (any(gid >= u.size.xy)) return;
+    dst = gid;
+  } else {
+    uint phase = wrGiCheckerPhase(u.size.z);
 #if BM_RTPT_CORE_GI
-  uint lane = lid.y * 8u + lid.x;
-  uint tileIndex = rtptCoreGiTileIndex(tgid.x, lane, u.flags.y != 0u);
-  if (tileIndex >= giDispatch[4]) return;
-  RtptCoreGiLane work = rtptCoreGiLane(tgid.x, lane, giOpaqueTiles[tileIndex], u.flags.y != 0u, u.size.z);
-  uint2 qid = uint2(work.qx, work.qy);
+    uint lane = lid.y * 8u + lid.x;
+    uint tileIndex = rtptCoreGiTileIndex(tgid.x, lane, true);
+    if (tileIndex >= giDispatch[4]) return;
+    RtptCoreGiLane work = rtptCoreGiLane(tgid.x, lane, giOpaqueTiles[tileIndex], true, phase);
+    dst = uint2(work.qx, work.qy);
 #else
-  uint2 qid = (u.flags.y != 0u) ? uint2(tid.x * 2u + ((tid.y ^ u.size.z) & 1u), tid.y) : tid;
+    dst = uint2(tid.x * 2u + ((tid.y ^ phase) & 1u), tid.y);
 #endif
-  if (qid.x >= qSize.x || qid.y >= qSize.y) return;
-
-  uint2 phaseOff = uint2(u.size.z & 1u, (u.size.z >> 1u) & 1u);
-  uint2 gid = min(qid * 2u + phaseOff, u.size.xy - 1u);
+    if (any(dst >= ((u.size.xy + 1u) >> 1u))) return;
+    uint2 phaseOff = uint2(u.size.z & 1u, (u.size.z >> 1u) & 1u);
+    gid = min(dst * 2u + phaseOff, u.size.xy - 1u);
+  }
   float4 posId = gPosId.read(gid);
   if (wrUnpackKind(posId.w) != 1u) {
-    giQuarterOut.write(float4(0.0f, 0.0f, 0.0f, -1.0f), qid);
+    // In full resolution the floor pass owns these pixels in diffuseOut.
+    if (!fullGi) {
+      diffuseOut.write(float4(0.0f, 0.0f, 0.0f, -1.0f), dst);
+      skyOut.write(float4(0.0f), dst);
+    }
     return;
   }
+  if (fullGi) specOut.write(float4(0.0f, 0.0f, 0.0f, -1.0f), gid);
 
   float3 p = posId.xyz;
   float4 nPacked = gNorm.read(gid);
   float3 n = wrOctDecode(nPacked.xy);
   float3 ng = wrOctDecode(nPacked.zw);
   float metalness = wrUnpackMetal(posId.w);
-  float eps = wrRayOffset(p, u);
+  float eps = wrRayOffset(p);
 
   PtRng rng;
   rng.s = ptHash(ptHash(gid.x * 1973u + gid.y * 9277u) ^ (u.size.z * 26699u + 911u));
-  bool coldGi = (u.flags.y == 0u);
-  uint giSamples = coldGi ? 4u : 1u;
-  bool doCacheUpdate = coldGi || ((u.size.z < 10u) ? (((qid.x + qid.y + u.size.z) & 1u) == 0u)
-                                                   : (((qid.x + qid.y + u.size.z) & 3u) == 0u));
+  uint cacheUpdateMask = (u.size.z < 10u) ? 1u : 3u;
+  // Keep the cache insertion rate per screen area as the sampling density changes.
+  if (fullGi) cacheUpdateMask = (u.flags.y == 0u) ? 3u : (cacheUpdateMask << 3u) | 7u;
+  bool doCacheUpdate = (ptHash(rng.s ^ 0x9E3779B9u) & cacheUpdateMask) == 0u;
 
   float3 bounceRgb = float3(0.0f);
   float3 visibleSky = float3(0.0f);
   float skyVis = 0.0f;
   const bool tracedHdr = wrTracedHdrDiffuse(u);
   const bool showBounce = (u.flags.w & 64u) == 0u;
-  // Metals need no diffuse bounce, but their sky visibility still drives specular occlusion in wrReModulate:
-  // it used to be left at a 0.35 placeholder, a 3x too dark pre-filtered reflection on every rough metal.
-  const bool diffuseNeeded = (metalness < 0.98f);
-  {
-    for (uint s = 0u; s < giSamples; s++) {
-      float2 rGi = wrR2(u.size.z * 4u + s, qid);
-      float u1 = (giSamples > 1u) ? ((float(s) + rGi.x) / float(giSamples)) : rGi.x;
-      float u2 = (giSamples > 1u) ? fract(rGi.y + float(s) / float(giSamples)) : rGi.y;
-      float3 giDir = ptCosine(n, u1, u2);
-      if (dot(giDir, ng) > 0.0f) {
-        WrHit gh = wrTraceGi(p + ng * eps, giDir, eps, u, scene, instances, geomMeshes, meshes, 0x01u);
-        if (!gh.hit) {
-          skyVis += 1.0f;
-          // The Lambertian cos(theta)/pi factor cancels the cosine hemisphere pdf.
-          if (tracedHdr) visibleSky += wrSampleSky(giDir, u, envMips, false);
-        } else if (diffuseNeeded && (!tracedHdr || showBounce)) {
-          bounceRgb += wrShadeBounceHit(gh, p + ng * eps, giDir, u, scene, instances, geomMeshes, meshes, materials, sharcResolved, sharcAccum, envMips, rng, doCacheUpdate && (s == 0u), false);
-        }
+  // Physical HDR also uses this incoming light as a reflection fallback for broad metallic lobes.
+  const bool sampleSurroundings = tracedHdr || metalness < 0.98f;
+  // Variance-driven ray count (EA GIBS): while moving, a pixel whose history is short or whose light is still noisy
+  // traces extra rays; a settled pixel traces one. Read from last frame's history at the reprojected position.
+  uint nRays = 1u;
+  if (fullGi && kWrAdaptiveGiRays > 1u) {
+    nRays = kWrAdaptiveGiRays;
+    if (u.flags.y != 0u) {
+      float2 prevUv = wrPrevTraceUv(gid, gMotion.read(gid).xy, u);
+      if (all(prevUv >= 0.0f) && all(prevUv < 1.0f)) {
+        uint2 pp = min(uint2(prevUv * float2(u.size.xy)), u.size.xy - 1u);
+        float hl = hLenPrev.read(pp).x;
+        float2 m = momentsPrev.read(pp).xy;
+        float relVar = max(m.y - m.x * m.x, 0.0f) / max(m.x * m.x, 1e-6f);
+        if (hl >= kWrAdaptiveGiSettledLen && relVar < kWrAdaptiveGiRelVar) nRays = 1u;
+        else if (hl >= kWrAdaptiveGiSettledLen && relVar < 4.0f * kWrAdaptiveGiRelVar) nRays = max(kWrAdaptiveGiRays / 2u, 1u);
       }
     }
-    float invS = 1.0f / float(giSamples);
-    visibleSky *= invS;
-    bounceRgb = min(bounceRgb * invS, float3(8.0f));
-    skyVis = saturate(skyVis * invS);
-    if (doCacheUpdate && diffuseNeeded) {
-      float4 di = diIn.read(gid);
-      float dirScalar = di.r * saturate(di.a);
-      bool studioRig = (u.flags.w & 2u) != 0u;
-      bool clay = (u.flags.w & 1u) != 0u;
-      float3 dirIrrad = studioRig ? float3(dirScalar)
-                                  : ((clay ? float3(1.0f, 0.99f, 0.97f) : wrSunTint(u, float3(1.0f, 0.96f, 0.89f))) * dirScalar);
-      float3 iblIrrad = tracedHdr ? visibleSky : wrSampleDiffuseIbl(n, u, envMips) * skyVis;
-      wrSharcInsert(p, n, dirIrrad + iblIrrad + bounceRgb, u, sharcAccum);
+  }
+  const bool restir = fullGi && tracedHdr && (u.flags.w & kWrModeRestir) != 0u;
+  // A candidate that leaves below the surface still counts (M = 1) with zero contribution: dropping it would skew
+  // every reservoir toward the rays that found light.
+  float4 cPos = float4(0.0f, 0.0f, 0.0f, -1.0f), cAux = float4(0.0f, 0.0f, 0.0f, 1.0f), cL = float4(0.0f);
+  for (uint r = 0u; r < nRays; r++) {
+    float2 rGi = fullGi ? wrMovingGiSample(gid, u.size.z) : wrR2(u.size.z * 4u, dst);
+    if (r > 0u) rGi = fract(rGi + float2(rng.next(), rng.next()));
+    float3 giDir = ptCosine(n, rGi.x, rGi.y);
+    if (dot(giDir, ng) <= 0.0f) continue;
+    WrHit gh = wrTraceGiCutout(p + ng * eps, giDir, 0.0f, u, scene, instances, geomMeshes, meshes, materials);
+    float3 Ls = float3(0.0f);
+    if (!gh.hit) {
+      skyVis += 1.0f;
+      if (tracedHdr) { Ls = wrSampleSky(giDir, u, envMips, false); visibleSky += Ls; }
+    } else if (sampleSurroundings && (!tracedHdr || showBounce)) {
+      Ls = min(wrShadeBounceHit(gh, p + ng * eps, giDir, u, scene, instances, geomMeshes, meshes,
+                                materials, sharcResolved, sharcAccum, envMips, rng, doCacheUpdate && r == 0u, false), float3(8.0f));
+      bounceRgb += Ls;
+    }
+    if (restir && r == 0u) {
+      // One candidate: W = 1 / cosine pdf (solid angle), M = 1.
+      float cosT = max(dot(n, giDir), 1e-4f);
+      if (!gh.hit) {
+        cPos = float4(giDir, 1.0f);
+      } else {
+        float3 hng = dot(gh.ng, giDir) > 0.0f ? -gh.ng : gh.ng;
+        cPos = float4(p + ng * eps + giDir * gh.t, 0.0f);
+        cAux.xy = wrOctEncode(hng);
+      }
+      cAux.z = kPtPi / cosT;
+      cAux.w = 1.0f;
+      cL = float4(Ls, 0.0f);
     }
   }
+  if (restir) {
+    rsCandPos.write(cPos, gid);
+    rsCandAux.write(cAux, gid);
+    rsCandL.write(cL, gid);
+  }
+  {
+    float inv = 1.0f / float(nRays);
+    skyVis *= inv; visibleSky *= inv; bounceRgb *= inv;
+  }
+  if (doCacheUpdate && sampleSurroundings) {
+    float4 di = diIn.read(gid);
+    float dirScalar = di.r * saturate(di.a);
+    bool studioRig = (u.flags.w & 2u) != 0u;
+    bool clay = (u.flags.w & 1u) != 0u;
+    float3 dirIrrad = studioRig ? float3(dirScalar)
+                                : ((clay ? float3(1.0f, 0.99f, 0.97f) : wrSunTint(u, float3(1.0f, 0.96f, 0.89f))) * dirScalar);
+    float3 iblIrrad = tracedHdr ? visibleSky : wrSampleDiffuseIbl(n, u, envMips) * skyVis;
+    wrSharcInsert(p, n, ng, wrUnpackMat(posId.w), dirIrrad + iblIrrad + bounceRgb, u, sharcAccum);
+  }
   float3 diffuse = tracedHdr && u.params.w != 4u ? visibleSky + bounceRgb : bounceRgb;
-  giQuarterOut.write(float4(min(diffuse, float3(65504.0f)), skyVis), qid);
+  diffuseOut.write(float4(min(diffuse, float3(65504.0f)), skyVis), dst);
+  // Converge mode (export): every traced pixel also adds its own unfiltered sample to a per-pixel running sum.
+  // Shading fades the filtered GI into this mean, so a long still render ends on unfiltered light. Samples are
+  // weighted by frame number: the first frames run while the cache is still filling, so a closed room starts
+  // dark, and equal weights would keep that warm-up in the mean for hundreds of frames.
+  if (u.outSize.w != 0u && u.size.w > 1u) {
+    float w = float(u.size.w);
+    rawAcc.write(rawAcc.read(gid) + float4(diffuse * w, w), gid);
+  }
+  skyOut.write(float4(tracedHdr && u.params.w != 4u ? min(visibleSky, float3(65504.0f)) : float3(0.0f), 0.0f), dst);
 }
 
 // PASS 4b-2a: Zero-RT Tight Crevice-Preserving Bilateral Upsample + Specular Sentinel Init (~0.35 ms!).
@@ -1742,6 +1909,8 @@ kernel void wrUpsampleGi(
     texture2d<float, access::read> giQuarterIn [[texture(2)]],
     texture2d<float, access::write> diffOut [[texture(3)]],
     texture2d<float, access::write> specOut [[texture(4)]],
+    texture2d<float, access::read> giSkyQIn [[texture(5)]],
+    texture2d<float, access::write> skyOut [[texture(6)]],
     uint2 lid [[thread_position_in_threadgroup]],
     uint2 tgid [[threadgroup_position_in_grid]]) {
   uint packedTile = opaqueTiles[tgid.x];
@@ -1756,65 +1925,68 @@ kernel void wrUpsampleGi(
   float4 nPacked = gNorm.read(gid);
   float3 n = wrOctDecode(nPacked.xy);
   float3 ng = wrOctDecode(nPacked.zw);
-  float metalness = wrUnpackMetal(posId.w);
-  float viewDist = max(length(p - u.eye.xyz), 1e-3f);
+  float footprint = max(wrSurfaceFootprint(p, u), 1e-5f);
 
   float3 bounceRgb = float3(0.0f);
-  float skyVis = 0.35f;
+  float skyVis = wrTracedHdrDiffuse(u) ? 0.0f : 0.35f;
+  float3 skyRgb = float3(0.0f);
   {
     int2 qSize = int2((u.size.xy + 1u) >> 1u);
     int2 qCenter = int2(gid >> 1u);
     uint2 phaseOff = uint2(u.size.z & 1u, (u.size.z >> 1u) & 1u);
     bool checker = (u.flags.y != 0u);
-    float3 bSum = float3(0.0f);
+    float3 bSum = float3(0.0f), kSum = float3(0.0f), bestSky = float3(0.0f);
     float sSum = 0.0f;
     float wSum = 0.0f;
     float4 bestTap = float4(0.0f, 0.0f, 0.0f, 0.35f);
     float bestScore = -1.0f;
-    float sigmaPlane = max(0.015f * viewDist, 1e-3f);
+    float sigmaPlane = 1.5f * footprint;
     for (int dy = -1; dy <= 1; dy++) {
       for (int dx = -1; dx <= 1; dx++) {
         int2 qpx = qCenter + int2(dx, dy);
         if (qpx.x < 0 || qpx.y < 0 || qpx.x >= qSize.x || qpx.y >= qSize.y) continue;
-        if (checker && (((uint(qpx.x) ^ uint(qpx.y) ^ u.size.z) & 1u) != 0u)) continue;
-#if BM_RTPT_CORE_GI
+        if (checker && (((uint(qpx.x) ^ uint(qpx.y) ^ wrGiCheckerPhase(u.size.z)) & 1u) != 0u)) continue;
         uint2 srcGid = min(uint2(qpx) * 2u + phaseOff, u.size.xy - 1u);
         float4 sPos = gPosId.read(srcGid);
-        if (wrUnpackKind(sPos.w) != 1u) continue; // never sample stale GI from skipped tiles
+        if (wrUnpackKind(sPos.w) != 1u) continue;
         float4 giTap = giQuarterIn.read(uint2(qpx));
         if (giTap.a < -0.5f) continue;
-#else
-        float4 giTap = giQuarterIn.read(uint2(qpx));
-        if (giTap.a < -0.5f) continue;
-        uint2 srcGid = min(uint2(qpx) * 2u + phaseOff, u.size.xy - 1u);
-        float4 sPos = gPosId.read(srcGid);
-#endif
-        float3 sn = wrOctDecode(gNorm.read(srcGid).xy);
+        float4 snPacked = gNorm.read(srcGid);
+        float3 sn = wrOctDecode(snPacked.xy);
+        float3 sng = wrOctDecode(snPacked.zw);
+        float geoDot = dot(ng, sng);
+        float3 delta = sPos.xyz - p;
+        float pDist = max(abs(dot(delta, ng)), abs(dot(delta, sng)));
+        if (geoDot <= 0.65f || pDist >= 3.0f * sigmaPlane) continue;
         float dxp = float(int(srcGid.x) - int(gid.x));
         float dyp = float(int(srcGid.y) - int(gid.y));
         float nd = max(dot(n, sn), 0.0f);
-        float pDist = abs(dot(sPos.xyz - p, ng));
         float ws = exp(-0.18f * (dxp * dxp + dyp * dyp));
-        float wn = pow(nd, 28.0f);
+        float wn = pow(nd, 28.0f) * pow(geoDot, 8.0f);
         float wz = exp(-pDist / sigmaPlane);
-        float wm = (wrUnpackMat(sPos.w) == matId) ? 1.0f : 0.45f;
+        float wm = (wrUnpackMat(sPos.w) == matId) ? 1.0f : 0.2f;
         float w = ws * wn * wz * wm;
+        float3 skyTap = giSkyQIn.read(uint2(qpx)).rgb;
         bSum += giTap.rgb * w;
+        kSum += skyTap * w;
         sSum += giTap.a * w;
         wSum += w;
-        float score = nd * exp(-pDist / max(0.08f * viewDist, 1e-2f)) * wm;
-        if (score > bestScore && nd > 0.35f) { bestScore = score; bestTap = giTap; }
+        float score = nd * geoDot * wz * wm * ws;
+        if (score > bestScore && nd > 0.35f) { bestScore = score; bestTap = giTap; bestSky = skyTap; }
       }
     }
     if (wSum > 1e-4f) {
       bounceRgb = bSum / wSum;
+      skyRgb = kSum / wSum;
       skyVis = saturate(sSum / wSum);
     } else if (bestScore > 0.0f) {
       bounceRgb = bestTap.rgb;
+      skyRgb = bestSky;
       skyVis = saturate(bestTap.a);
     }
   }
   diffOut.write(float4(bounceRgb, skyVis), gid);
+  skyOut.write(float4(skyRgb, 0.0f), gid);
   specOut.write(float4(0.0f, 0.0f, 0.0f, -1.0f), gid);
 }
 
@@ -1846,7 +2018,8 @@ kernel void wrTraceSpec(
   float roughness = gMat.read(gid).a;
   float metalness = wrUnpackMetal(posId.w);
   float clearcoat = wrUnpackCoat(posId.w);
-  if (!(wrSpecTraceWeight(roughness, metalness, clearcoat) > 0.0f)) return;
+  const bool tracedHdr = wrTracedHdrDiffuse(u);
+  if (!(wrSpecTraceWeight(roughness, metalness, clearcoat, tracedHdr, u.outSize.w != 0u) > 0.0f)) return;
   // Clear coat (> 0.35): specFilt holds the coat lobe (dielectric layer at clearcoatRoughness); the base lobe under it
   // is shaded from the pre-filtered IBL in wrReModulate. Otherwise specFilt holds the base lobe.
   const bool coatLobe = (clearcoat > 0.35f);
@@ -1857,7 +2030,7 @@ kernel void wrTraceSpec(
   float3 n = wrOctDecode(nPacked.xy);
   float3 ng = wrOctDecode(nPacked.zw);
   float3 v = normalize(u.eye.xyz - p);
-  float eps = wrRayOffset(p, u);
+  float eps = wrRayOffset(p);
   float diag = max(length(u.sceneMax.xyz - u.sceneMin.xyz), 1e-3f);
 
   PtRng rng;
@@ -1872,10 +2045,15 @@ kernel void wrTraceSpec(
     float gW = 0.0f;
     float3 reflDir = wrSampleGgxVndf(n, v, effRough, rs.x, rs.y, gW);
     if (gW > 0.0f && dot(reflDir, ng) > 0.0f) {
-      WrHit rh = wrTraceGi(p + ng * eps, reflDir, eps, u, scene, instances, geomMeshes, meshes, 0xFFu);
+      WrHit rh = wrTraceGiCutout(p + ng * eps, reflDir, 0.0f, u, scene, instances, geomMeshes, meshes, materials, 0x07u);
       if (!rh.hit) {
-        float3 evalR = normalize(mix(reflect(-v, n), reflDir, saturate(effRough * 2.5f)));
-        demodSpec += gW * wrSampleSpecIbl(evalR, effRough, u, envMips);
+        if (tracedHdr) {
+          // GGX already samples the lobe. Read radiance in the direction that passed the visibility test.
+          demodSpec += gW * wrSampleSky(reflDir, u, envMips, false);
+        } else {
+          float3 evalR = normalize(mix(reflect(-v, n), reflDir, saturate(effRough * 2.5f)));
+          demodSpec += gW * wrSampleSpecIbl(evalR, effRough, u, envMips);
+        }
       } else {
         hitDist = min(hitDist, clamp(rh.t, diag * 1e-3f, diag * 2.0f));
         device const WrMaterialGpu& hm0 = materials[rh.material];
@@ -1894,7 +2072,7 @@ kernel void wrTraceSpec(
           bool haveHit = true;
           for (uint step = 0u; step < 12u; step++) {
             if (!haveHit) {
-              curH = wrTraceGi(rOrg, rDir, eps * 0.35f, u, scene, instances, geomMeshes, meshes, 0xFFu);
+              curH = wrTraceGiCutout(rOrg, rDir, 0.0f, u, scene, instances, geomMeshes, meshes, materials, 0x07u);
               if (curH.hit && any(rAbs > 0.0f)) rThr *= exp(-rAbs * curH.t);
             }
             haveHit = false;
@@ -1906,10 +2084,6 @@ kernel void wrTraceSpec(
             float3 hp = rOrg + rDir * curH.t;
             device const WrMaterialGpu& m = materials[curH.material];
             uint mf = as_type<uint>(m.attenuation.w);
-            if ((mf & 1u) != 0u && wrSampleAlpha(m, curH.uv, 1.5f) < m.glass.w) {
-              rOrg = hp + rDir * (eps * 0.35f);
-              continue;
-            }
             if ((mf & 1024u) != 0u) {
               bool thinG = (mf & 2048u) != 0u;
               bool entering = dot(rDir, curH.ng) < 0.0f;
@@ -1930,10 +2104,8 @@ kernel void wrTraceSpec(
                   rIorCur = entering ? mIor : 1.0f;
                   rAbs = entering ? m.attenuation.rgb : float3(0.0f);
                 }
-                rOrg = hp - gn * (eps * 0.35f);
               } else if (f >= 0.999f || rng.next() < f) {
                 rDir = reflect(rDir, gn);
-                rOrg = hp + gn * (eps * 0.35f);
               } else {
                 if (!thinG) {
                   float3 td = refract(rDir, gn, eta);
@@ -1941,15 +2113,12 @@ kernel void wrTraceSpec(
                     rDir = normalize(td);
                     rIorCur = entering ? mIor : 1.0f;
                     rAbs = entering ? m.attenuation.rgb : float3(0.0f);
-                    rOrg = hp - gn * (eps * 0.35f);
                   } else {
                     rDir = reflect(rDir, gn);
-                    rOrg = hp + gn * (eps * 0.35f);
                   }
-                } else {
-                  rOrg = hp - gn * (eps * 0.35f);
                 }
               }
+              rOrg = wrSpawnRay(hp, curH.ng, rDir, curH.t);
               if (step == 11u) {
                 rRad += rThr * (rStudio ? u.background.rgb * 0.85f : wrSampleSky(rDir, u, envMips, false, 2.0f) * 0.85f);
               }
@@ -1957,10 +2126,10 @@ kernel void wrTraceSpec(
               float3 qng = dot(curH.ng, rDir) > 0.0f ? -curH.ng : curH.ng;
               float3 qn = dot(curH.ns, qng) < 0.0f ? -curH.ns : curH.ns;
               if (dot(qn, -rDir) <= 0.0f) qn = qng;
-              float4 c = wrSharcQuery(hp, qn, u, sharcResolved);
+              float4 c = wrSharcQuery(hp, qn, qng, curH.material, u, sharcResolved);
               float3 irrad = (c.w > 0.5f) ? c.rgb : wrSampleDiffuseIbl(qn, u, envMips);
               float3 base = m.meanAlbedo.rgb;
-              rRad += rThr * (m.emissive.rgb + base * (1.0f - m.pbr.x) * irrad);
+              rRad += rThr * (m.emissive.rgb + base * (1.0f - m.meanAlbedo.w) * irrad);
               break;
             }
           }
@@ -2026,7 +2195,6 @@ kernel void wrTraceGlass(
   float4 np0 = gNorm.read(gid);
   float3 gN0 = wrOctDecode(np0.xy);
   float3 gNg0 = wrOctDecode(np0.zw);
-  float eps = wrRayOffset(gPos.xyz, u) * 0.25f;
   bool studioRig = (u.flags.w & 2u) != 0u;
   bool floorOn = (u.flags.w & 4u) != 0u;
   bool clay = (u.flags.w & 1u) != 0u;
@@ -2060,8 +2228,9 @@ kernel void wrTraceGlass(
     float pendWeight = 0.0f;
 
     bool sharcWritePending = false;
-    uint sharcWriteDomain = 0u;
-    float3 sharcWritePos = float3(0.0f), sharcWriteNorm = float3(0.0f), sharcWriteDirect = float3(0.0f);
+    uint sharcWriteDomain = 0u, sharcWriteMaterial = 0u;
+    float3 sharcWritePos = float3(0.0f), sharcWriteNorm = float3(0.0f);
+    float3 sharcWriteGeomNorm = float3(0.0f), sharcWriteDirect = float3(0.0f);
     float3 sharcWriteDiffW = float3(0.0f), sharcWriteSpecW = float3(0.0f), sharcWriteReflDir = float3(0.0f);
     float sharcWriteRough = 0.25f;
 
@@ -2078,7 +2247,7 @@ kernel void wrTraceGlass(
 
       if (f < 0.999f) {
         float3 rDir = reflect(dir, gn);
-        float3 rOrigin = hp + gng * eps;
+        float3 rOrigin = wrSpawnRay(hp, gng, rDir);
         if (!rtptRayHitsBox(rOrigin, rDir, u.sceneMin.xyz, u.sceneMax.xyz)) {
           float rtf = (floorOn && rDir.y < -1e-6f) ? (u.background.w - rOrigin.y) / rDir.y : -1.0f;
           float3 reflCol = (rtf > 1e-3f && studioRig)
@@ -2105,22 +2274,22 @@ kernel void wrTraceGlass(
             absorb = sigmaA;
           }
         }
-        origin = hp - gng * eps;
+        origin = wrSpawnRay(hp, gng, dir);
       } else {
         dir = reflect(dir, gn);
-        origin = hp + gng * eps;
+        origin = wrSpawnRay(hp, gng, dir);
         passedOnly = false;
         isReflRay = true;
       }
     }
 
     for (uint step = 0u; step < maxSteps; step++) {
-      uint traceMask = startThinGlass ? (isReflRay ? 0x01u : 0x05u) : 0xFFu;
+      uint traceMask = startThinGlass ? (isReflRay ? 0x03u : 0x07u) : 0x07u;
 #if BM_RTPT_GLASS_DEFER
-      const RtptGlassCandidate rawHit = wrGlassIntersect(origin, dir, eps, u, scene, instances, geomMeshes, meshes, traceMask);
+      const WrRayCandidate rawHit = wrClosestHit(origin, dir, 0.0f, u, scene, instances, geomMeshes, meshes, materials, traceMask);
       WrHit h; h.hit = rawHit.hit; h.t = rawHit.t; h.material = rawHit.material;
 #else
-      WrHit h = wrTraceGi(origin, dir, eps, u, scene, instances, geomMeshes, meshes, traceMask);
+      WrHit h = wrTraceGiCutout(origin, dir, 0.0f, u, scene, instances, geomMeshes, meshes, materials, traceMask);
 #endif
       if (h.hit && any(absorb > 0.0f)) throughput *= exp(-absorb * h.t);
 
@@ -2147,15 +2316,7 @@ kernel void wrTraceGlass(
         device const WrMaterialGpu& m = materials[h.material];
         uint mFlags = as_type<uint>(m.attenuation.w);
 #if BM_RTPT_GLASS_DEFER
-        if ((mFlags & 1u) != 0u) h.uv = wrGlassFetchUv(rawHit, instances, geomMeshes, meshes);
-#endif
-        if ((mFlags & 1u) != 0u && wrSampleAlpha(m, h.uv, 1.5f) < m.glass.w) {
-          origin = hp + dir * eps;
-          continue;
-        }
-#if BM_RTPT_GLASS_DEFER
-        h = wrFetchHit(dir, rawHit.t, rawHit.instance, rawHit.geometry, rawHit.primitive, rawHit.bc,
-                       instances, geomMeshes, meshes);
+        h = wrFetchHit(dir, rawHit, instances, meshes);
 #endif
         if ((mFlags & 1024u) != 0u) {
           bool thinGlass = (mFlags & 2048u) != 0u;
@@ -2196,7 +2357,6 @@ kernel void wrTraceGlass(
             passedGlassAfterBounce = true;
             if (f >= 0.999f && !thinGlass) {
               dir = reflect(dir, gn);
-              origin = hp + gn * eps;
             } else {
               throughput *= (1.0f - f);
               if (!thinGlass) {
@@ -2204,18 +2364,13 @@ kernel void wrTraceGlass(
                 if (dot(td, td) > 1e-6f) {
                   dir = normalize(td);
                   didTransmit = true;
-                  origin = hp - gn * eps;
                 } else {
                   dir = reflect(dir, gn);
-                  origin = hp + gn * eps;
                 }
-              } else {
-                origin = hp - gn * eps;
               }
             }
           } else if (f >= 0.999f || rng.next() < f) {
             dir = reflect(dir, gn);
-            origin = hp + gn * eps;
             passedOnly = false;
           } else {
             if (!thinGlass) {
@@ -2223,16 +2378,13 @@ kernel void wrTraceGlass(
               if (dot(td, td) > 1e-6f) {
                 dir = normalize(td);
                 didTransmit = true;
-                origin = hp - gn * eps;
               } else {
                 dir = reflect(dir, gn);
-                origin = hp + gn * eps;
                 passedOnly = false;
               }
-            } else {
-              origin = hp - gn * eps;
             }
           }
+          origin = wrSpawnRay(hp, h.ng, dir, h.t);
           if (didTransmit && !thinGlass) {
             if (entering) {
               if (stackTop < 3) {
@@ -2272,8 +2424,8 @@ kernel void wrTraceGlass(
           } else {
             base = clay ? float3(0.62f, 0.61f, 0.60f) : m.meanAlbedo.rgb;
             emissive = clay ? float3(0.0f) : m.emissive.rgb;
-            roughness = clay ? 0.76f : m.pbr.y;
-            metalness = clay ? 0.0f : m.pbr.x;
+            roughness = clay ? 0.76f : m.emissive.w;
+            metalness = clay ? 0.0f : m.meanAlbedo.w;
             clearcoat = clay ? 0.0f : m.pbr.z;
           }
           float nv = max(dot(qn, -dir), 1e-4f);
@@ -2282,18 +2434,17 @@ kernel void wrTraceGlass(
           wrBrdfParams(base, roughness, metalness, clearcoat, nv, coat, fb, diffAlbedo, specAlbedo);
           const float coatRough = wrCoatRoughness(m);
 
+          uint domain = isReflRay ? 0u : 1u;
           if (bounced) {
-            float4 c2 = wrSharcQuery(hp, qn, u, sharcResolved);
+            float4 c2 = wrSharcQuery(hp, qn, qng, h.material, u, sharcResolved, domain);
             float3 irrad2 = (c2.w > 0.5f)
                                 ? c2.rgb
-                                : (wrSecondaryDirect(hp, qn, qng, eps, u, scene, instances, geomMeshes, meshes, materials, rng) +
+                                : (wrSecondaryDirect(hp, qn, qng, wrRayOffset(hp, h.t), u, scene, instances, geomMeshes, meshes, materials, rng) +
                                    wrSampleDiffuseIbl(qn, u, envTex) * 0.15f);
             bounceResult = throughput * (emissive + diffAlbedo * irrad2);
             rayDone = true;
           } else {
-            uint domain = isReflRay ? 0u : 1u;
-            float4 cached = (domain == 1u) ? wrSharcQueryBehindGlass(hp, qn, u, sharcResolved)
-                                           : wrSharcQuery(hp, qn, u, sharcResolved);
+            float4 cached = wrSharcQuery(hp, qn, qng, h.material, u, sharcResolved, domain);
             bool refresh = (rng.next() < (domain == 1u ? 0.12f : 0.06f));
             if (metalness >= 0.98f) {
               float3 r = reflect(dir, qn);
@@ -2307,21 +2458,23 @@ kernel void wrTraceGlass(
               radiance += throughput * (emissive + diffAlbedo * diffIrrad + specRad);
               rayDone = true;
             } else {
-              float3 directH = wrSecondaryDirect(hp, qn, qng, eps, u, scene, instances, geomMeshes, meshes, materials, rng);
+              float3 directH = wrSecondaryDirect(hp, qn, qng, wrRayOffset(hp, h.t), u, scene, instances, geomMeshes, meshes, materials, rng);
               radiance += throughput * (emissive + diffAlbedo * directH);
               float bnG = rtptBlueNoise(gid, u.size.z + gs);
               float3 giDir = ptCosine(qn, fract(rng.next() + bnG), fract(rng.next() + bnG * 0.618034f));
               if (dot(giDir, qng) > 0.0f && (step + 2u < maxSteps)) {
                 sharcWritePending = true;
                 sharcWriteDomain = domain;
+                sharcWriteMaterial = h.material;
                 sharcWritePos = hp;
                 sharcWriteNorm = qn;
+                sharcWriteGeomNorm = qng;
                 sharcWriteDirect = directH;
                 sharcWriteDiffW = throughput * diffAlbedo;
                 sharcWriteSpecW = throughput * specAlbedo;
                 sharcWriteReflDir = reflect(dir, qn);
                 sharcWriteRough = roughness;
-                origin = hp + qng * eps;
+                origin = wrSpawnRay(hp, qng, giDir, h.t);
                 dir = giDir;
                 throughput = float3(1.0f);
                 absorb = float3(0.0f);
@@ -2329,8 +2482,7 @@ kernel void wrTraceGlass(
                 passedGlassAfterBounce = false;
                 rayBounce = 0u;
               } else {
-                if (domain == 1u) wrSharcInsertBehindGlass(hp, qn, directH, u, sharcAccum);
-                else wrSharcInsert(hp, qn, directH, u, sharcAccum);
+                wrSharcInsert(hp, qn, qng, h.material, directH, u, sharcAccum, domain);
                 rayDone = true;
               }
             }
@@ -2358,8 +2510,8 @@ kernel void wrTraceGlass(
       if (rayDone) {
         if (sharcWritePending) {
           float3 diffIrrad = sharcWriteDirect + bounceResult;
-          if (sharcWriteDomain == 1u) wrSharcInsertBehindGlass(sharcWritePos, sharcWriteNorm, diffIrrad, u, sharcAccum);
-          else wrSharcInsert(sharcWritePos, sharcWriteNorm, diffIrrad, u, sharcAccum);
+          wrSharcInsert(sharcWritePos, sharcWriteNorm, sharcWriteGeomNorm, sharcWriteMaterial,
+                        diffIrrad, u, sharcAccum, sharcWriteDomain);
           float visProxy = saturate(wrLum(diffIrrad) / max(u.sky.x + 1.0f, 1e-4f));
           float3 specRad = wrSampleSpecIbl(sharcWriteReflDir, sharcWriteRough, u, envTex) * visProxy;
           radiance += sharcWriteDiffW * bounceResult + sharcWriteSpecW * specRad;
@@ -2402,6 +2554,190 @@ inline float wrDiffuseFilterLuma(float4 diffuse, bool tracedHdr) {
   return tracedHdr ? log2(1.0f + luma) : luma + diffuse.a;
 }
 
+inline float wrDiffuseFilterSigma(float luma, float variance, float historyLength, bool tracedHdr) {
+  float coldBoost = (historyLength < 6.0f) ? 2.0f : 1.0f;
+  if (!tracedHdr) return max(3.6f * sqrt(variance + 2e-3f) * coldBoost, 0.14f);
+  // Traced HDR: no luminance edge-stop. One-sample bounce light has a long bright tail, so any weight that
+  // drops neighbours by brightness difference drops that tail and darkens the mean, more as the variance
+  // estimate shrinks over frames (Sponza gallery bounce slid 0.95 -> 0.81 of Cycles from frame 128 to 512 with
+  // the cache off, 0.92 flat without it). The normal and plane tests still keep the filter on one surface.
+  (void)luma;
+  return INFINITY;
+}
+
+// ---- ReSTIR GI (Ouyang et al. 2021) on the moving view ----
+// A reservoir keeps one bounce sample (a hit point with its normal and outgoing radiance, or a sky direction), its
+// unbiased contribution weight W and candidate count M. Target function: luminance(L) * cos at the receiving pixel.
+struct WrRsSample {
+  float4 pos;  // xyz point (or direction when w == 1), w: 0 hit, 1 sky, -1 none
+  float2 nOct;
+  float3 L;
+};
+
+inline float wrRsTarget(WrRsSample y, float3 p, float3 n, thread float3& dir, thread float& dist) {
+  if (y.pos.w < -0.5f) { dir = n; dist = 0.0f; return 0.0f; }
+  if (y.pos.w > 0.5f) { dir = y.pos.xyz; dist = INFINITY; }
+  else { float3 d = y.pos.xyz - p; dist = length(d); dir = d / max(dist, 1e-6f); }
+  return wrLum(y.L) * max(dot(n, dir), 0.0f);
+}
+
+// Solid-angle Jacobian for moving a hit sample from the pixel that found it (pa) to pixel pb.
+inline float wrRsJacobian(WrRsSample y, float3 pa, float3 pb) {
+  if (y.pos.w > 0.5f) return 1.0f;
+  float3 ny = wrOctDecode(y.nOct);
+  float3 da = pa - y.pos.xyz, db = pb - y.pos.xyz;
+  float la2 = max(dot(da, da), 1e-8f), lb2 = max(dot(db, db), 1e-8f);
+  float ca = abs(dot(ny, da)) * rsqrt(la2), cb = abs(dot(ny, db)) * rsqrt(lb2);
+  if (ca < 1e-4f) return 0.0f;
+  return (cb * la2) / (ca * lb2);
+}
+
+inline WrRsSample wrRsLoad(texture2d<float, access::read> tPos, texture2d<float, access::read> tAux,
+                           texture2d<float, access::read> tL, uint2 at, thread float& W, thread float& M) {
+  WrRsSample y;
+  y.pos = tPos.read(at);
+  float4 aux = tAux.read(at);
+  y.nOct = aux.xy;
+  y.L = tL.read(at).rgb;
+  W = aux.z;
+  M = aux.w;
+  if (!(W >= 0.0f) || !isfinite(W)) { W = 0.0f; M = 0.0f; y.pos.w = -1.0f; }
+  return y;
+}
+
+kernel void wrRestirTemporal(
+    constant WrUniforms& u [[buffer(0)]],
+    texture2d<float, access::read> gPosId [[texture(0)]],
+    texture2d<float, access::read> gNorm [[texture(1)]],
+    texture2d<float, access::read> gMotion [[texture(2)]],
+    texture2d<float, access::read> prevPosId [[texture(3)]],
+    texture2d<float, access::read> prevNorm [[texture(4)]],
+    texture2d<float, access::read> cPos [[texture(5)]],
+    texture2d<float, access::read> cAux [[texture(6)]],
+    texture2d<float, access::read> cL [[texture(7)]],
+    texture2d<float, access::read> pPos [[texture(8)]],
+    texture2d<float, access::read> pAux [[texture(9)]],
+    texture2d<float, access::read> pL [[texture(10)]],
+    texture2d<float, access::write> oPos [[texture(11)]],
+    texture2d<float, access::write> oAux [[texture(12)]],
+    texture2d<float, access::write> oL [[texture(13)]],
+    uint2 gid [[thread_position_in_grid]]) {
+  if (any(gid >= u.size.xy)) return;
+  float4 posId = gPosId.read(gid);
+  if (wrUnpackKind(posId.w) != 1u) { oPos.write(float4(0.0f, 0.0f, 0.0f, -1.0f), gid); oAux.write(float4(0.0f), gid); return; }
+  float3 p = posId.xyz;
+  float4 nPacked = gNorm.read(gid);
+  float3 n = wrOctDecode(nPacked.xy), ng = wrOctDecode(nPacked.zw);
+  PtRng rng;
+  rng.s = ptHash(ptHash(gid.x * 3109u + gid.y * 6151u) ^ (u.size.z * 7841u + 53u));
+
+  float Wc, Mc;
+  WrRsSample y = wrRsLoad(cPos, cAux, cL, gid, Wc, Mc);
+  float3 dir; float dist;
+  float pY = wrRsTarget(y, p, n, dir, dist);
+  float wSum = pY * Wc * Mc;
+  float M = Mc;
+
+  if ((u.flags.w & kWrModeRestirPrev) != 0u && u.flags.y != 0u) {
+    float2 prevUv = wrPrevTraceUv(gid, gMotion.read(gid).xy, u);
+    if (all(prevUv >= 0.0f) && all(prevUv < 1.0f)) {
+      uint2 pp = min(uint2(prevUv * float2(u.size.xy)), u.size.xy - 1u);
+      float footprint = max(wrSurfaceFootprint(p, u), 1e-5f);
+      if (wrSameOpaqueSurface(posId, n, ng, prevPosId.read(pp), prevNorm.read(pp), 4.0f * footprint)) {
+        float Wp, Mp;
+        WrRsSample yp = wrRsLoad(pPos, pAux, pL, pp, Wp, Mp);
+        Mp = min(Mp, kWrRestirMaxM * max(Mc, 1.0f));
+        float3 dp; float lp;
+        float pP = wrRsTarget(yp, p, n, dp, lp);
+        float wP = pP * Wp * Mp;
+        wSum += wP;
+        M += Mp;
+        if (wSum > 0.0f && rng.next() * wSum < wP) { y = yp; pY = pP; }
+      }
+    }
+  }
+  float W = (pY > 0.0f && M > 0.0f) ? wSum / (M * pY) : 0.0f;
+  oPos.write(y.pos, gid);
+  oAux.write(float4(y.nOct, W, M), gid);
+  oL.write(float4(y.L, 0.0f), gid);
+}
+
+// Spatial reuse from nearby pixels on the same surface, then one visibility ray for a borrowed sample. Writes the
+// pixel's diffuse estimate (sky + bounce, the same quantity the trace wrote) into diffRaw / skyRaw for the denoiser.
+kernel void wrRestirSpatial(
+    constant WrUniforms& u [[buffer(0)]],
+    metal::raytracing::instance_acceleration_structure scene [[buffer(1)]],
+    device const WrInstanceGpu* instances [[buffer(2)]],
+    device const WrMeshGpu* meshes [[buffer(3)]],
+    device const WrMaterialGpu* materials [[buffer(4)]],
+    device const uint* geomMeshes [[buffer(7)]],
+    texture2d<float, access::read> gPosId [[texture(0)]],
+    texture2d<float, access::read> gNorm [[texture(1)]],
+    texture2d<float, access::read> tPos [[texture(2)]],
+    texture2d<float, access::read> tAux [[texture(3)]],
+    texture2d<float, access::read> tL [[texture(4)]],
+    texture2d<float, access::read_write> diffRaw [[texture(5)]],
+    texture2d<float, access::write> skyRaw [[texture(6)]],
+    uint2 gid [[thread_position_in_grid]]) {
+  if (any(gid >= u.size.xy)) return;
+  float4 posId = gPosId.read(gid);
+  if (wrUnpackKind(posId.w) != 1u) return;
+  float3 p = posId.xyz;
+  float4 nPacked = gNorm.read(gid);
+  float3 n = wrOctDecode(nPacked.xy), ng = wrOctDecode(nPacked.zw);
+  float viewDist = max(length(p - u.eye.xyz), 1e-3f);
+  PtRng rng;
+  rng.s = ptHash(ptHash(gid.x * 9157u + gid.y * 2741u) ^ (u.size.z * 4271u + 977u));
+
+  float W0, M0;
+  WrRsSample y = wrRsLoad(tPos, tAux, tL, gid, W0, M0);
+  float3 dir; float dist;
+  float pY = wrRsTarget(y, p, n, dir, dist);
+  float wSum = pY * W0 * M0;
+  float M = M0;
+  bool borrowed = false;
+
+  for (uint k = 0u; k < kWrRestirSpatialTaps; k++) {
+    float ang = rng.next() * 6.2831853f;
+    float rad = kWrRestirRadius * sqrt(max(rng.next(), 0.05f));
+    int2 q = int2(gid) + int2(round(float2(cos(ang), sin(ang)) * rad));
+    if (q.x < 0 || q.y < 0 || q.x >= int(u.size.x) || q.y >= int(u.size.y)) continue;
+    float4 qPos = gPosId.read(uint2(q));
+    if (wrUnpackKind(qPos.w) != 1u) continue;
+    float4 qN = gNorm.read(uint2(q));
+    float3 qn = wrOctDecode(qN.xy);
+    if (dot(qn, n) < 0.9f) continue;
+    if (abs(dot(qPos.xyz - p, ng)) > 0.03f * viewDist) continue;
+    float Wq, Mq;
+    WrRsSample yq = wrRsLoad(tPos, tAux, tL, uint2(q), Wq, Mq);
+    if (Mq <= 0.0f) continue;
+    // A neighbour whose sample carries no light still adds its candidates to M (as zero contribution).
+    float j = (Wq > 0.0f) ? wrRsJacobian(yq, qPos.xyz, p) : 0.0f;
+    if (j > 10.0f) continue;
+    float3 dq; float lq;
+    float pQ = wrRsTarget(yq, p, n, dq, lq);
+    if (dot(dq, ng) <= 0.0f) pQ = 0.0f;
+    float wQ = pQ * Wq * Mq * j;
+    wSum += wQ;
+    M += Mq;
+    if (wSum > 0.0f && rng.next() * wSum < wQ) { y = yq; pY = pQ; dir = dq; dist = lq; borrowed = true; }
+  }
+  float W = (pY > 0.0f && M > 0.0f) ? wSum / (M * pY) : 0.0f;
+
+  if (borrowed && W > 0.0f) {
+    float eps = wrRayOffset(p);
+    WrHit h = wrTraceGiCutout(p + ng * eps, dir, 0.0f, u, scene, instances, geomMeshes, meshes, materials);
+    bool visible = (y.pos.w > 0.5f) ? !h.hit : (!h.hit || h.t >= dist * 0.97f - eps);
+    if (!visible) W = 0.0f;
+  }
+  float3 est = y.L * max(dot(n, dir), 0.0f) * W * (1.0f / kPtPi);
+  float lum = wrLum(est);
+  if (lum > kWrRestirMaxLum) est *= kWrRestirMaxLum / lum;
+  float4 raw = diffRaw.read(gid);
+  diffRaw.write(float4(est, raw.a), gid);
+  skyRaw.write(float4(y.pos.w > 0.5f ? est : float3(0.0f), 0.0f), gid);
+}
+
 kernel void wrSvgfTemporal(
     constant WrUniforms& u [[buffer(0)]],
     device const WrSharcResolved* sharcResolved [[buffer(1)]],
@@ -2422,11 +2758,18 @@ kernel void wrSvgfTemporal(
     texture2d<float, access::write> hLenOut [[texture(14)]],
     texture2d<float, access::read> diIn [[texture(15)]],
     texture2d<float, access::write> visOut [[texture(16)]],
+    texture2d<float, access::read> skyRaw [[texture(17)]],      // visible-sky part of diffRaw (traced HDR)
+    texture2d<float, access::read> skyHistPrev [[texture(18)]],
+    texture2d<float, access::write> skyHistOut [[texture(19)]],
+    texture2d<float, access::write> rawAccOut [[texture(20)]],
     uint2 gid [[thread_position_in_grid]]) {
+  // The raw GI sum restarts whenever the camera or scene moves.
+  if (u.outSize.w != 0u && u.size.w <= 1u && gid.x < u.size.x && gid.y < u.size.y) rawAccOut.write(float4(0.0f), gid);
   if (gid.x >= u.size.x || gid.y >= u.size.y) return;
   float4 posId = gPosId.read(gid);
   uint kind = wrUnpackKind(posId.w);
   if (kind == 0u || kind == 4u) {
+    skyHistOut.write(float4(0.0f), gid);
     diffHistOut.write(float4(0.0f, 0.0f, 0.0f, -2.0f), gid);
     visOut.write(float4(1.0f, 0.0f, 0.0f, 0.0f), gid);
     return;
@@ -2437,6 +2780,7 @@ kernel void wrSvgfTemporal(
   float3 n = wrOctDecode(nPacked.xy);
   float3 ng = wrOctDecode(nPacked.zw);
   float viewDist = max(length(p - u.eye.xyz), 1e-3f);
+  float footprint = wrSurfaceFootprint(p, u);
   float4 dCur = (kind == 1u || kind == 3u) ? diffRaw.read(gid) : float4(0.0f, 0.0f, 0.0f, -2.0f);
   float4 sCur = (kind == 1u || kind == 2u) ? specRaw.read(gid) : float4(0.0f);
   bool still = (u.size.w > 1u);
@@ -2454,7 +2798,6 @@ kernel void wrSvgfTemporal(
       // Cold Frame 1: measure true 3x3 geometric-edge-stopped shadow penumbra variance so deep recessed
       // white cavities smooth seamlessly at 1 SPP while razor-sharp creases stay crisp (0.00 ms on warm frames!).
       float vM1 = visEst, vM2 = visEst * visEst, vCnt = 1.0f;
-      float sigmaP = max(0.025f * viewDist, 1e-3f);
       for (int dy = -1; dy <= 1; dy++) {
         for (int dx = -1; dx <= 1; dx++) {
           if (dx == 0 && dy == 0) continue;
@@ -2462,8 +2805,7 @@ kernel void wrSvgfTemporal(
           if (qpx.x < 0 || qpx.y < 0 || qpx.x >= int(u.size.x) || qpx.y >= int(u.size.y)) continue;
           float4 qPos = gPosId.read(uint2(qpx));
           if (wrUnpackKind(qPos.w) != 1u) continue;
-          float3 qn = wrOctDecode(gNorm.read(uint2(qpx)).xy);
-          if (dot(n, qn) < 0.88f || abs(dot(qPos.xyz - p, ng)) > sigmaP) continue;
+          if (!wrSameOpaqueSurface(posId, n, ng, qPos, gNorm.read(uint2(qpx)), footprint)) continue;
           float qv = saturate(diIn.read(uint2(qpx)).a);
           vM1 += qv; vM2 += qv * qv; vCnt += 1.0f;
         }
@@ -2506,11 +2848,12 @@ kernel void wrSvgfTemporal(
 
   bool validHistory = false;
   float4 dPrev = float4(0.0f), sPrev = float4(0.0f), mPrev = float4(0.0f);
+  float3 kPrev = float3(0.0f);
+  float3 kCur = (kind == 1u) ? skyRaw.read(gid).rgb : float3(0.0f);
   float2 prevHLen = float2(0.0f);
 
   if (u.flags.y != 0u) {
-    float2 mv = gMotion.read(gid).xy;
-    float2 prevUv = (float2(gid) + 0.5f) / float2(u.size.xy) + mv;
+    float2 prevUv = wrPrevTraceUv(gid, gMotion.read(gid).xy, u);
     if (all(prevUv >= 0.0f) && all(prevUv < 1.0f)) {
       float2 prevF = prevUv * float2(u.size.xy) - 0.5f;
       int2 base = int2(floor(prevF));
@@ -2520,23 +2863,10 @@ kernel void wrSvgfTemporal(
         int2 tap = clamp(base + int2(k & 1, k >> 1), int2(0), int2(u.size.xy) - 1);
         float4 tPosId = prevPosId.read(uint2(tap));
         if (wrUnpackKind(tPosId.w) != kind) continue;
-        if (kind == 1u) {
-          float3 tn = wrOctDecode(prevNorm.read(uint2(tap)).xy);
-          if (dot(n, tn) < 0.88f) continue;
-          if (abs(dot(tPosId.xyz - p, ng)) > 0.04f * viewDist) continue;
-        } else if (kind == 2u) {
-          // Curved bubbles & moving fluid surfaces tolerate slightly wider normal deltas when
-          // world positions match along per-vertex motion vectors!
-          float3 tn = wrOctDecode(prevNorm.read(uint2(tap)).xy);
-          float posErr = length(tPosId.xyz - p);
-          float normMin = (posErr < 0.025f * viewDist) ? 0.72f : 0.86f;
-          if (dot(n, tn) < normMin) continue;
-          if (posErr > 0.06f * viewDist) continue;
-        } else if (kind == 3u) {
-          if (length(tPosId.xyz - p) > 0.08f * viewDist) continue;
-        }
+        if (!wrSameHistorySurface(kind, posId, n, ng, tPosId, prevNorm.read(uint2(tap)), footprint, viewDist)) continue;
         float bw = ((k & 1) ? f.x : (1.0f - f.x)) * ((k >> 1) ? f.y : (1.0f - f.y));
         dPrev += diffHistPrev.read(uint2(tap)) * bw;
+        kPrev += skyHistPrev.read(uint2(tap)).rgb * bw;
         sPrev += specHistPrev.read(uint2(tap)) * bw;
         mPrev += momentsPrev.read(uint2(tap)) * bw;
         prevHLen += hLenPrev.read(uint2(tap)).xy * bw;
@@ -2544,7 +2874,9 @@ kernel void wrSvgfTemporal(
       }
       if (wSum > 0.05f) {
         float invW = 1.0f / wSum;
-        dPrev *= invW; sPrev *= invW; mPrev *= invW; prevHLen *= invW;
+        dPrev *= invW; sPrev *= invW; mPrev *= invW; kPrev *= invW;
+        // During motion only the surviving fraction of the footprint carries history.
+        if (still) prevHLen *= invW;
         validHistory = true;
       }
     }
@@ -2557,18 +2889,16 @@ kernel void wrSvgfTemporal(
       float4 prevVirtClip = u.prevViewProj * float4(pVirt, 1.0f);
       if (prevVirtClip.w > 1e-4f) {
         float2 vNdc = prevVirtClip.xy / prevVirtClip.w;
-        float2 vUv = float2(vNdc.x * 0.5f + 0.5f, 0.5f - vNdc.y * 0.5f);
+        float2 vUv = float2(vNdc.x * 0.5f + 0.5f, 0.5f - vNdc.y * 0.5f) + u.jitter.zw / float2(u.size.xy);
         if (all(vUv >= 0.0f) && all(vUv < 1.0f)) {
           uint2 vPx = uint2(clamp(int2(vUv * float2(u.size.xy)), int2(0), int2(u.size.xy) - 1));
           float4 vPos = prevPosId.read(vPx);
-          if (wrUnpackKind(vPos.w) == 1u) {
-            float3 vn = wrOctDecode(prevNorm.read(vPx).xy);
-            if (dot(n, vn) > 0.92f && abs(dot(vPos.xyz - p, ng)) < 0.05f * viewDist) {
-              float4 sv = specHistPrev.read(vPx);
-              if (sv.a >= 0.0f) {
-                sPrev = sv;
-                if (!validHistory) prevHLen.y = min(hLenPrev.read(vPx).y, 8.0f);
-              }
+          if (wrUnpackKind(vPos.w) == 1u &&
+              wrSameOpaqueSurface(posId, n, ng, vPos, prevNorm.read(vPx), footprint)) {
+            float4 sv = specHistPrev.read(vPx);
+            if (sv.a >= 0.0f) {
+              sPrev = sv;
+              if (!validHistory) prevHLen.y = min(hLenPrev.read(vPx).y, 8.0f);
             }
           }
         }
@@ -2576,10 +2906,10 @@ kernel void wrSvgfTemporal(
     }
   }
 
-  // Primary-Hit Multi-LOD SHaRC Disocclusion Bridge: seeds smooth indirect GI on newly disoccluded corners!
+  // Seed indirect GI from the primary surface cache on newly visible pixels.
   const bool tracedHdr = wrTracedHdrDiffuse(u);
   if (!tracedHdr && !validHistory && u.flags.y != 0u && kind == 1u && wrUnpackMetal(posId.w) < 0.98f) {
-    float4 sharc = wrSharcQuery(p, n, u, sharcResolved);
+    float4 sharc = wrSharcQuery(p, n, ng, wrUnpackMat(posId.w), u, sharcResolved);
     if (sharc.w > 0.5f) {
       float dirEst = diCur.r * saturate(diCur.a);
       float3 sharcInd = max(sharc.rgb - float3(dirEst), float3(0.0f));
@@ -2615,6 +2945,7 @@ kernel void wrSvgfTemporal(
   float2 curSM = float2(sLum, sLum * sLum);
 
   float4 dOut = (kind == 3u && !validHistory) ? float4(floorMean, dCur.b, -1.0f) : dCur;
+  float3 kOut = kCur;
   float4 sOut = sCur;
   float4 mOut = float4(curDM, curSM);
   float2 hLen = float2(1.0f, 1.0f);
@@ -2630,6 +2961,7 @@ kernel void wrSvgfTemporal(
         float aD = 1.0f / hLen.x, aS = 1.0f / hLen.y;
         dOut = (kind == 3u) ? float4(mix(dPrev.rg, dCur.rg, aD), max(dPrev.b, dCur.b), -1.0f)
                             : float4(mix(dPrev.rgb, dCur.rgb, aD), mix(dPrev.a, dCur.a, aD));
+        kOut = mix(kPrev, kCur, aD);
         sOut = (sCur.a < -0.5f)
                    ? float4(0.0f, 0.0f, 0.0f, -1.0f)
                    : float4((sPrev.a >= 0.0f ? mix(sPrev.rgb, sCur.rgb, aS) : sCur.rgb),
@@ -2646,6 +2978,7 @@ kernel void wrSvgfTemporal(
         float aD = max(1.0f / hLen.x, 0.10f);
         dOut = (kind == 3u) ? float4(mix(dPrev.rg, dCur.rg, aD), max(dPrev.b * 0.9f, dCur.b), -1.0f)
                             : float4(mix(dPrev.rgb, dCur.rgb, aD), mix(dPrev.a, dCur.a, aD));
+        kOut = mix(kPrev, kCur, aD);
         mOut.xy = mix(mPrev.xy, curDM, aD);
       }
       if (kind == 1u || kind == 2u) {
@@ -2703,6 +3036,7 @@ kernel void wrSvgfTemporal(
   else if (kind != 1u) dOut = float4(0.0f, 0.0f, 0.0f, -2.0f);
 
   diffHistOut.write(dOut, gid);
+  skyHistOut.write(float4(kind == 1u ? kOut : float3(0.0f), 0.0f), gid);
   specHistOut.write(sOut, gid);
   momentsOut.write(mOut, gid);
   hLenOut.write(float4(hLen, 0.0f, 0.0f), gid);
@@ -2779,7 +3113,6 @@ kernel void wrSvgfAtrous(
 
   float4 dCenter = diffIn.read(gid);
   float2 hLen = max(hLenIn.read(gid).xy, float2(1.0f));
-  float coldBoost = (hLen.x < 6.0f) ? 2.0f : 1.0f;
   float stillF = float(max(u.size.w, 1u));
   float filterScaleD = (u.size.w > 1u) ? saturate(14.0f / stillF) : 1.0f;
 
@@ -2826,9 +3159,9 @@ kernel void wrSvgfAtrous(
   const bool tracedHdr = wrTracedHdrDiffuse(u);
   float dLumC = wrDiffuseFilterLuma(dCenter, tracedHdr);
   float sLumC = wrLum(sCenter.rgb);
-  float sigmaPlane = max(0.012f * viewDist, 1e-3f);
+  float sigmaPlane = wrSurfaceFootprint(p, u) * 0.6f;
   float sigmaWorld = max(0.08f * viewDist, diag * 0.01f);
-  float sigmaDiff = max(3.6f * sqrt(diffVar + 2e-3f) * coldBoost, 0.14f);
+  float sigmaDiff = wrDiffuseFilterSigma(dLumC, diffVar, hLen.x, tracedHdr);
   float visCold = (hLen.x < 3.0f) ? 1.8f : 1.0f;
   float sigmaVis = max(3.0f * sqrt(vCenter.g + 0.012f) * visCold, 0.14f);
   float hitScale = saturate((sCenter.a - diag * 0.01f) / max(diag * 0.06f, 1e-2f));
@@ -2850,7 +3183,9 @@ kernel void wrSvgfAtrous(
       if (wrUnpackKind(qp.w) != 1u) continue;
       float3 dPos = qp.xyz - p;
       float wz = exp(-abs(dot(dPos, ng)) / sigmaPlane - length(dPos) / sigmaWorld);
-      float3 qn = wrOctDecode(gNorm.read(uint2(qpx)).xy);
+      float4 qNorm = gNorm.read(uint2(qpx));
+      if (dot(wrOctDecode(qNorm.zw), ng) < 0.8f) continue;
+      float3 qn = wrOctDecode(qNorm.xy);
       float nd = max(dot(n, qn), 0.0f);
       float kw = (dx == 0 || dy == 0) ? 0.125f : 0.0625f;
       float wn44 = pow(nd, 44.0f);
@@ -2863,7 +3198,7 @@ kernel void wrSvgfAtrous(
       float wv = kw * wz * wn44 * exp(-abs(vCenter.r - vq.r) / sigmaVis);
       vSum += vq.r * wv; vvSum += vq.g * wv * wv; vW += wv;
 
-      if (filterSpec) {
+      if (filterSpec && wrUnpackMat(qp.w) == wrUnpackMat(posId.w)) {
         float4 sq = specIn.read(uint2(qpx));
         if (sq.a >= 0.0f) {
           float ws = kw * wz * pow(nd, mix(140.0f, 64.0f, hitScale)) * exp(-abs(sLumC - wrLum(sq.rgb)) / sigmaSpec);
@@ -2946,7 +3281,6 @@ kernel void wrSvgfAtrousDiff(
 
   float4 mom = momentsIn.read(gid);
   float diffVar = max(mom.y - mom.x * mom.x, 0.0f);
-  float coldBoost = (hLen.x < 6.0f) ? 2.0f : 1.0f;
   const int2 crossOffs[4] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1)};
   const int2 diagOffs[4] = {int2(1, 1), int2(-1, 1), int2(1, -1), int2(-1, -1)};
 
@@ -3001,9 +3335,10 @@ kernel void wrSvgfAtrousDiff(
   float diag = max(length(u.sceneMax.xyz - u.sceneMin.xyz), 1e-3f);
   const bool tracedHdr = wrTracedHdrDiffuse(u);
   float dLumC = wrDiffuseFilterLuma(dCenter, tracedHdr);
-  float sigmaPlane = max(0.012f * viewDist * float(step), 1e-3f);
+  // Widen the filter along the surface, while keeping the plane threshold fixed at each step.
+  float sigmaPlane = wrSurfaceFootprint(p, u) * 0.6f;
   float sigmaWorld = max(0.08f * viewDist * float(step), diag * 0.01f);
-  float sigmaDiff = max(3.6f * sqrt(diffVar + 2e-3f) * coldBoost, 0.14f);
+  float sigmaDiff = wrDiffuseFilterSigma(dLumC, diffVar, hLen.x, tracedHdr);
 
   float2 vCenter = visIn.read(gid).rg;
   bool filterVis = (vCenter.g > 0.008f) || (hLen.x < 3.0f) || (vCenter.r > 0.015f && vCenter.r < 0.985f);
@@ -3030,7 +3365,9 @@ kernel void wrSvgfAtrousDiff(
         if (wrUnpackKind(qp.w) != 1u) continue;
         float3 dPos = qp.xyz - p;
         float wz = exp(-abs(dot(dPos, ng)) / sigmaPlane - length(dPos) / sigmaWorld);
-        float3 qn = wrOctDecode(gNorm.read(uint2(qpx)).xy);
+        float4 qNorm = gNorm.read(uint2(qpx));
+        if (dot(wrOctDecode(qNorm.zw), ng) < 0.8f) continue;
+        float3 qn = wrOctDecode(qNorm.xy);
         float nd = max(dot(n, qn), 0.0f);
         float wn44 = pow(nd, 44.0f);
         float kw = (dx == 0 || dy == 0) ? 0.125f : 0.0625f;
@@ -3045,7 +3382,7 @@ kernel void wrSvgfAtrousDiff(
           vSum += vq.r * wv; vvSum += vq.g * wv * wv; vW += wv;
         }
 
-        if (filterSpec && (dx == 0 || dy == 0)) {
+        if (filterSpec && (dx == 0 || dy == 0) && wrUnpackMat(qp.w) == wrUnpackMat(posId.w)) {
           float4 sq = specIn.read(uint2(qpx));
           if (sq.a >= 0.0f) {
             float ws = 0.16f * wz * pow(nd, mix(150.0f, 72.0f, hitScale)) * exp(-abs(sLumC - wrLum(sq.rgb)) / sigmaSpec);
@@ -3072,7 +3409,9 @@ kernel void wrSvgfAtrousDiff(
     if (wrUnpackKind(qp.w) != 1u) continue;
     float3 dPos = qp.xyz - p;
     float wz = exp(-abs(dot(dPos, ng)) / sigmaPlane - length(dPos) / sigmaWorld);
-    float3 qn = wrOctDecode(gNorm.read(uint2(qpx)).xy);
+    float4 qNorm = gNorm.read(uint2(qpx));
+    if (dot(wrOctDecode(qNorm.zw), ng) < 0.8f) continue;
+    float3 qn = wrOctDecode(qNorm.xy);
     float wn44 = pow(max(dot(n, qn), 0.0f), 44.0f);
     float4 dq = diffIn.read(uint2(qpx));
     float wd = 0.175f * wz * wn44 * exp(-abs(dLumC - wrDiffuseFilterLuma(dq, tracedHdr)) / sigmaDiff);
@@ -3102,7 +3441,10 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
                            texture2d<float, access::sample> envMips,
                            texture2d<float, access::read> diIn,
                            texture2d<float, access::read> visFilt,
-                           device const WrMaterialGpu* materials) {
+                           device const WrMaterialGpu* materials,
+                           texture2d<float, access::read> diffHist,
+                           texture2d<float, access::read> skyHist,
+                           texture2d<float, access::read> rawAcc) {
   float4 posId = gPosId.read(at);
   uint kind = wrUnpackKind(posId.w);
   bool clay = (u.flags.w & 1u) != 0u;
@@ -3150,6 +3492,15 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
   const bool tracedHdr = wrTracedHdrDiffuse(u);
   const bool showBounce = (u.flags.w & 64u) == 0u;
   float3 indirectRgb = max(ind.rgb, float3(0.0f));
+  if (u.outSize.w != 0u && u.size.w > 1u) {
+    // Progressive denoising: weight the pixel's own raw mean by its sample count, so the result converges to it.
+    float4 raw = rawAcc.read(at);
+    // With weights t the sum of weights over n samples taken up to frame T is about n * T / 2.
+    float samples = 2.0f * raw.a / float(u.size.w);
+    // Half weight at 32 own samples (about 256 frames): before that the filtered estimate has far less noise,
+    // after it the per-pixel mean takes over and removes what the filter moved across edges.
+    if (raw.a > 0.0f) indirectRgb = mix(indirectRgb, max(raw.rgb / raw.a, float3(0.0f)), samples / (samples + 32.0f));
+  }
   float3 bounceRgb = (!tracedHdr && showBounce) ? indirectRgb : float3(0.0f);
   float skyVis = saturate(ind.a);
   const bool noReflections = (u.flags.w & 128u) != 0u;
@@ -3166,14 +3517,14 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
   float coatIbl = coatP * (0.04f + (max(1.0f - 0.08f, 0.04f) - 0.04f) * f5);
   float3 fbIbl = F0 + (max(float3(1.0f - rough), F0) - F0) * f5;
   if ((u.flags.w & 4096u) != 0u) {
-    // BM_WR_ENV_FIS bit 8: split-sum DFG (Karis 2014 analytic fit) with multiple-scattering energy compensation
+    // BM_WR_ENV_FIS bit 8: split-sum DFG (tabulated, wrDfgLookup) with multiple-scattering energy compensation
     // (Fdez-Aguera 2019). Schlick alone made rough dielectric IBL specular ~3x Cycles on a white quad.
-    const float4 c0 = float4(-1.0f, -0.0275f, -0.572f, 0.022f), c1 = float4(1.0f, 0.0425f, 1.04f, -0.04f);
-    float4 rr = rough * c0 + c1;
-    float a004 = min(rr.x * rr.x, exp2(-9.28f * nv)) * rr.x + rr.y;
-    float2 ab = float2(-1.04f, 1.04f) * a004 + rr.zw;
-    float eSs = max(ab.x + ab.y, 1e-3f);
-    fbIbl = (F0 * ab.x + ab.y) * (1.0f + F0 * (1.0f / eSs - 1.0f));
+    // Tabulated exact albedo: Schlick for metals, the dielectric Fresnel for the rest, then multiple-scattering
+    // energy compensation (Fdez-Aguera 2019) with the lobe's own F=1 albedo.
+    float3 dfg = wrDfgLookup(rough, nv);
+    float eSs = max(dfg.x + dfg.y, 1e-3f);
+    float3 fSs = mix(float3(dfg.z), F0 * dfg.x + dfg.y, metal);
+    fbIbl = fSs * (1.0f + F0 * (1.0f / eSs - 1.0f));
   }
   float3 baseIblAlbedo = (1.0f - coatIbl) * fbIbl;
   float3 specIblAlbedo = min(float3(coatIbl) + baseIblAlbedo, float3(1.0f));
@@ -3227,15 +3578,36 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
     if (!noReflections) {
       float3 rDir = reflect(-v, n);
       float specAo = saturate(skyVis * 1.15f + wrLum(bounceRgb) * 0.30f);
+      float3 specSkyTransfer = float3(1.0f);
+      float3 bounceOnly = bounceRgb;
+      if (tracedHdr) {
+        float3 totalHistory = max(diffHist.read(at).rgb, float3(0.0f));
+        float3 skyHistory = max(skyHist.read(at).rgb, float3(0.0f));
+        float3 skyShare = saturate(skyHistory / max(totalHistory, float3(1e-6f)));
+        float3 visibleSky = indirectRgb * skyShare;
+        bounceOnly = indirectRgb - visibleSky;
+        // An opening can reveal dim sky while hiding the bright part in the prefiltered reflection.
+        // Bound the visibility of that lookup by the radiance that actually reached this surface.
+        float3 unoccludedSky = wrSampleDiffuseIbl(n, u, envMips);
+        specSkyTransfer = saturate(visibleSky / max(unoccludedSky, float3(1e-6f)));
+        if (u.params.w == 9u) return 1.0f - skyShare;
+        if (u.params.w == 10u) return saturate(1.0f - unoccludedSky * skyVis / max(indirectRgb, float3(1e-6f)));
+      }
       // With BM_WR_ENV_FIS the lookup uses the lobe's dominant direction (Lagarde & de Rousiers 2014): a rough
       // lobe leans from the mirror direction toward the normal, so a rough sphere's far side is not lit from behind.
       const bool fisEnv = (u.flags.w & 1024u) != 0u;
       float aB = rough * rough, aC = coatRough * coatRough;
       float3 rBase = fisEnv ? normalize(mix(n, rDir, (1.0f - aB) * (sqrt(1.0f - aB) + aB))) : rDir;
       float3 rCoat = fisEnv ? normalize(mix(n, rDir, (1.0f - aC) * (sqrt(1.0f - aC) + aC))) : rDir;
-      baseInd = wrSampleSpecIbl(rBase, rough, u, envMips) * wrSpecOcclusion(nv, specAo, rough);
-      if (coatP > 1e-3f) coatInd = wrSampleSpecIbl(rCoat, coatRough, u, envMips) * wrSpecOcclusion(nv, specAo, coatRough);
-      float wTrace = wrSpecTraceWeight(rough, metal, coatP);
+      // Use the conditional mean of the traced surface bounce over directions hidden from sky.
+      float3 surroundL = bounceOnly / max(1.0f - skyVis, 0.05f);
+      baseInd = wrSampleSpecIbl(rBase, rough, u, envMips) * min(specSkyTransfer, float3(wrSpecOcclusion(nv, specAo, rough)))
+                + surroundL * (1.0f - wrSpecOcclusion(nv, skyVis, rough));
+      if (coatP > 1e-3f) {
+        coatInd = wrSampleSpecIbl(rCoat, coatRough, u, envMips) * min(specSkyTransfer, float3(wrSpecOcclusion(nv, specAo, coatRough)))
+                  + surroundL * (1.0f - wrSpecOcclusion(nv, skyVis, coatRough));
+      }
+      float wTrace = wrSpecTraceWeight(rough, metal, coatP, tracedHdr, u.outSize.w != 0u);
       if (sp.a >= 0.0f && wTrace > 0.0f) {
         float3 traced = max(sp.rgb, float3(0.0f));
         if (coatP > 0.35f) coatInd = traced;
@@ -3254,6 +3626,15 @@ inline float3 wrReModulate(uint2 at, constant WrUniforms& u,
       specOutCol = coatIbl * (directSpecCoat + coatInd) + baseIblAlbedo * (directSpecBase + baseInd);
     }
   }
+  // BM_WR_DEBUG_VIEW 5..8 split the shaded pixel for reference comparisons (Cycles DiffDir/DiffInd/Gloss passes):
+  // 5 diffuse lighting without colour (sun + visible sky + bounce), 6 specular radiance, 7 diffuse albedo, 8 sun only.
+  if (u.params.w == 5u) return directDiff + iblDiff + bounceRgb * ((studioRig || clay || plainDiffuse) ? 1.0f : 1.35f);
+  if (u.params.w == 6u) return specOutCol;
+  // 11 specular albedo (Fresnel-weighted reflectance), 12 incoming light of the base lobe (Cycles GlossyColor / light).
+  if (u.params.w == 11u) return coatIbl + baseIblAlbedo;
+  if (u.params.w == 12u) return specOutCol / max(coatIbl + baseIblAlbedo, float3(1e-4f));
+  if (u.params.w == 7u) return diffIblAlbedo;
+  if (u.params.w == 8u) return directDiff;
   // 5. KHR_materials_sheen: a Charlie lobe over the base (energy-conserving layering: base * (1 - max(sc) * E)).
   //    Lit by the sun/studio lights directly and by the same diffuse irradiance the base sees.
   if (!clay) {
@@ -3290,20 +3671,102 @@ kernel void wrReModulateTrace(
     texture2d<float, access::write> colorOut [[texture(6)]],
     texture2d<float, access::read> diIn [[texture(7)]],
     texture2d<float, access::read> visFilt [[texture(8)]],
+    texture2d<float, access::read> diffHist [[texture(9)]],
+    texture2d<float, access::read> skyHist [[texture(10)]],
+    texture2d<float, access::read> rawAcc [[texture(11)]],
     device const WrMaterialGpu* materials [[buffer(1)]],
     uint2 gid [[thread_position_in_grid]]) {
   if (gid.x >= u.size.x || gid.y >= u.size.y) return;
   uint kind = wrUnpackKind(gPosId.read(gid).w);
-  float3 rgb = wrReModulate(gid, u, gPosId, gNorm, gMat, diffFilt, specFilt, envMips, diIn, visFilt, materials);
+  float3 rgb = wrReModulate(gid, u, gPosId, gNorm, gMat, diffFilt, specFilt, envMips, diIn, visFilt, materials, diffHist, skyHist, rawAcc);
   colorOut.write(float4(max(rgb, float3(0.0f)), float(kind)), gid);
+}
+
+// MetalFX denoiser guides (live view, BM_WR_MFX=1): world-space normal, diffuse and specular albedo, roughness.
+// Background and emitter pixels get albedo 1, so the denoiser passes their colour through.
+kernel void wrMfxGuides(
+    constant WrUniforms& u [[buffer(0)]],
+    texture2d<float, access::read> gPosId [[texture(0)]],
+    texture2d<float, access::read> gNorm [[texture(1)]],
+    texture2d<float, access::read> gMat [[texture(2)]],
+    texture2d<float, access::write> normalOut [[texture(3)]],
+    texture2d<float, access::write> diffAlbOut [[texture(4)]],
+    texture2d<float, access::write> specAlbOut [[texture(5)]],
+    texture2d<float, access::write> roughOut [[texture(6)]],
+    uint2 gid [[thread_position_in_grid]]) {
+  if (gid.x >= u.size.x || gid.y >= u.size.y) return;
+  float4 posId = gPosId.read(gid);
+  uint kind = wrUnpackKind(posId.w);
+  if (kind != 1u) {
+    normalOut.write(float4(0.0f, 0.0f, 1.0f, 0.0f), gid);
+    diffAlbOut.write(float4(1.0f), gid);
+    specAlbOut.write(float4(0.0f), gid);
+    roughOut.write(float4(1.0f), gid);
+    return;
+  }
+  float3 n = wrOctDecode(gNorm.read(gid).xy);
+  float4 mv = gMat.read(gid);
+  float3 base = mv.rgb * mv.rgb;
+  float rough = mv.a;
+  float3 v = normalize(u.eye.xyz - posId.xyz);
+  float nv = max(dot(n, v), 1e-4f);
+  float coat;
+  float3 fb, diffAlbedo, specAlbedo;
+  wrBrdfParams(base, rough, wrUnpackMetal(posId.w), wrUnpackCoat(posId.w), nv, coat, fb, diffAlbedo, specAlbedo);
+  normalOut.write(float4(n, 0.0f), gid);
+  diffAlbOut.write(float4(max(diffAlbedo, float3(0.02f)), 1.0f), gid);
+  specAlbOut.write(float4(specAlbedo, 1.0f), gid);
+  roughOut.write(float4(rough), gid);
+}
+
+// The display history is on an unjittered grid. Check each bilinear color tap
+// against the surface stored on the previous frame's jittered trace grid.
+inline float4 wrGatherDisplayHistory(float2 prevUv, uint2 center, constant WrUniforms& u,
+                                     texture2d<float, access::read> taaPrev,
+                                     texture2d<float, access::read> gPosId, texture2d<float, access::read> gNorm,
+                                     texture2d<float, access::read> prevPosId, texture2d<float, access::read> prevNorm) {
+  if (!all(prevUv >= 0.0f) || !all(prevUv < 1.0f)) return float4(0.0f);
+  float4 p = gPosId.read(center);
+  uint kind = wrUnpackKind(p.w);
+  if (kind == 0u) return float4(0.0f);  // Sky has no G-buffer motion vector.
+  float4 norm = gNorm.read(center);
+  float3 n = wrOctDecode(norm.xy), ng = wrOctDecode(norm.zw);
+  float footprint = wrSurfaceFootprint(p.xyz, u);
+  float viewDist = max(length(p.xyz - u.eye.xyz), 1e-3f);
+  float2 pos = prevUv * float2(u.outSize.xy) - 0.5f;
+  int2 base = int2(floor(pos));
+  float2 f = fract(pos);
+  float2 traceScale = float2(u.size.xy) / float2(u.outSize.xy);
+  float3 sum = float3(0.0f);
+  float weight = 0.0f;
+  for (int k = 0; k < 4; ++k) {
+    int2 offset = int2(k & 1, k >> 1);
+    int2 tap = base + offset;
+    if (any(tap < 0) || any(tap >= int2(u.outSize.xy))) continue;
+    float w = (offset.x ? f.x : 1.0f - f.x) * (offset.y ? f.y : 1.0f - f.y);
+    if (w <= 0.0f) continue;
+    int2 traceTap = int2(floor((float2(tap) + 0.5f) * traceScale + u.jitter.zw));
+    if (any(traceTap < 0) || any(traceTap >= int2(u.size.xy))) continue;
+    uint2 q = uint2(traceTap);
+    float4 oldPos = prevPosId.read(q);
+    if (wrUnpackKind(oldPos.w) != kind ||
+        !wrSameHistorySurface(kind, p, n, ng, oldPos, prevNorm.read(q), footprint, viewDist)) continue;
+    sum += taaPrev.read(uint2(tap)).rgb * w;
+    weight += w;
+  }
+  return float4(sum / max(weight, 1e-6f), weight);
 }
 
 kernel void wrResolveTaau(
     constant WrUniforms& u [[buffer(0)]],
     texture2d<float, access::sample> colorTrace [[texture(0)]],
     texture2d<float, access::read> gMotion [[texture(1)]],
-    texture2d<float, access::sample> taaPrev [[texture(2)]],
+    texture2d<float, access::read> taaPrev [[texture(2)]],
     texture2d<float, access::write> taaOut [[texture(3)]],
+    texture2d<float, access::read> gPosId [[texture(4)]],
+    texture2d<float, access::read> gNorm [[texture(5)]],
+    texture2d<float, access::read> prevPosId [[texture(6)]],
+    texture2d<float, access::read> prevNorm [[texture(7)]],
     uint2 gid [[thread_position_in_grid]]) {
   if (gid.x >= u.outSize.x || gid.y >= u.outSize.y) return;
 
@@ -3340,14 +3803,16 @@ kernel void wrResolveTaau(
       uint n = min(u.size.w, max(u.params.x, 64u));
       uint kind = uint(round(tap.a));
       float alpha = (kind == 2u) ? (1.0f / float(n)) : (n <= 12u ? (2.0f / float(n + 1u)) : (1.0f / float(n - 5u)));
+      // Converge mode: alpha 2 / (n + 1) weights frame t by t, so the frames before the cache has filled fade out.
+      if (u.outSize.w != 0u) alpha = 2.0f / float(n + 1u);
       taaOut.write(float4(mix(prev, cur, alpha), 1.0f), gid);
       return;
     }
     float2 outUv = (float2(gid) + 0.5f) / outSizeF;
     float2 prevUv = outUv + gMotion.read(gid).xy;
+    float4 history = wrGatherDisplayHistory(prevUv, gid, u, taaPrev, gPosId, gNorm, prevPosId, prevNorm);
     float3 out = cur;
-    if (all(prevUv >= 0.0f) && all(prevUv < 1.0f)) {
-      float3 prev = rtptSampleCatmullRom5(taaPrev, prevUv, outSizeF);
+    if (history.a > 0.0f) {
       float3 m1 = float3(0.0f), m2 = float3(0.0f);
       for (int dy = -1; dy <= 1; dy++) {
         for (int dx = -1; dx <= 1; dx++) {
@@ -3357,8 +3822,8 @@ kernel void wrResolveTaau(
         }
       }
       float3 mean = m1 * (1.0f / 9.0f), sd = sqrt(max(m2 * (1.0f / 9.0f) - mean * mean, float3(0.0f)));
-      float3 prevY = clamp(rtptRgbToYCoCg(prev), mean - sd * 1.25f, mean + sd * 1.25f);
-      out = max(mix(rtptYCoCgToRgb(prevY), cur, 0.20f), float3(0.0f));
+      float3 prevY = clamp(rtptRgbToYCoCg(history.rgb), mean - sd * 1.25f, mean + sd * 1.25f);
+      out = max(mix(cur, rtptYCoCgToRgb(prevY), 0.80f * history.a), float3(0.0f));
     }
     taaOut.write(float4(out, 1.0f), gid);
     return;
@@ -3402,8 +3867,6 @@ kernel void wrResolveTaau(
   float3 cMin = nearTap.rgb, cMax = nearTap.rgb;
   float3 y0 = rtptRgbToYCoCg(nearTap.rgb);
   float3 m1 = y0, m2 = y0 * y0;
-  float2 bestMv = gMotion.read(uint2(tNear)).xy;
-  float bestMvL2 = dot(bestMv, bestMv);
   bool studioBg = ((u.flags.w & 2u) != 0u);
   bool allStudioSky = studioBg && (uint(round(nearTap.a)) == 0u);
   const int2 cOffs[4] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1)};
@@ -3415,9 +3878,6 @@ kernel void wrResolveTaau(
     cMin = min(cMin, c); cMax = max(cMax, c);
     float3 y = rtptRgbToYCoCg(c);
     m1 += y; m2 += y * y;
-    float2 mv = gMotion.read(uint2(tidx)).xy;
-    float l2 = dot(mv, mv);
-    if (l2 > bestMvL2) { bestMvL2 = l2; bestMv = mv; }
   }
   if (allStudioSky) {
     taaOut.write(float4(u.background.rgb, 1.0f), gid);
@@ -3428,14 +3888,14 @@ kernel void wrResolveTaau(
   float3 cur = mix(curCR, nearTap.rgb, onCenter * 0.70f);
   if (u.flags.y == 0u) { taaOut.write(float4(max(cur, float3(0.0f)), 0.02f), gid); return; }
   float3 out = cur;
-  float2 prevUv = outUv + bestMv;
-  if (all(prevUv >= 0.0f) && all(prevUv < 1.0f)) {
-    float3 prev = rtptSampleCatmullRom5(taaPrev, prevUv, outSizeF);
+  float2 prevUv = outUv + gMotion.read(uint2(tNear)).xy;
+  float4 history = wrGatherDisplayHistory(prevUv, uint2(tNear), u, taaPrev, gPosId, gNorm, prevPosId, prevNorm);
+  if (history.a > 0.0f) {
     float3 mean = m1 * 0.20f, sd = sqrt(max(m2 * 0.20f - mean * mean, float3(0.0f)));
-    float3 prevY = clamp(rtptRgbToYCoCg(prev), mean - sd * 1.25f, mean + sd * 1.25f);
-    out = max(mix(rtptYCoCgToRgb(prevY), cur, mix(0.09f, 0.24f, onCenter)), float3(0.0f));
+    float3 prevY = clamp(rtptRgbToYCoCg(history.rgb), mean - sd * 1.25f, mean + sd * 1.25f);
+    out = max(mix(cur, rtptYCoCgToRgb(prevY), mix(0.91f, 0.76f, onCenter) * history.a), float3(0.0f));
   }
-  taaOut.write(float4(out, 0.5f), gid);
+  taaOut.write(float4(out, mix(0.02f, 0.5f, history.a)), gid);
 }
 
 // Narkowicz 2015 fit of the ACES RRT+ODT.

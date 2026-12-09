@@ -127,6 +127,9 @@ struct WorldFrameOptions {
   float exposure = 1.24f;
   float background[3] = {0.96f, 0.96f, 0.96f};
   int maxSamples = 64;
+  /// Export: fade the filtered lighting into each pixel's own unfiltered running mean while the view is still,
+  /// so a long render converges to the path-traced answer instead of the denoiser's.
+  bool converge = false;
 
   /// Tone curve applied after exposure.
   enum class Curve : int { Neutral = 0, Aces = 1, Standard = 2 };

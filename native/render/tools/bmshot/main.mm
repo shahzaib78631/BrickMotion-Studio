@@ -114,6 +114,7 @@ int main(int argc, char** argv) {
   bool stats = false;
   int benchFrames = 0;
   int rtptFrames = 0;
+  bool worldSamplesSet = false, noConverge = false;
   std::vector<uint32_t> select;
   for (size_t i = 1; i < args.size(); i++) {
     const int shared = bmtools::parseShotOption(shot, args, i);
@@ -126,12 +127,13 @@ int main(int argc, char** argv) {
     };
     if (a == "--save-model") saveModel = value();
     else if (a == "--no-edges") options.edges = false;
-    else if (a == "--no-shadows") options.shadows = false;
+    else if (a == "--no-shadows") { options.shadows = false; worldOpt.shadows = false; }
     else if (a == "--no-ao") options.ambientOcclusion = false;
     else if (a == "--no-floor") { options.floor = false; worldOpt.floor = false; worldFloorExplicit = true; }
     else if (a == "--floor") { options.floor = true; worldOpt.floor = true; worldFloorExplicit = true; }
     else if (a == "--no-cull") options.cull = false;
     else if (a == "--raytraced-glass") options.refractiveGlass = true;
+    else if (a == "--movie-frame") options.exportOneSpp = true;  // the path tracer's movie-export mode
     else if (a == "--ssgi") options.screenSpaceGi = true;
     else if (a == "--hybrid-rt") options.hybridRt = true;
     else if (a == "--studio") options.studioLook = true;
@@ -146,7 +148,9 @@ int main(int argc, char** argv) {
     else if (a == "--sun-intensity") { worldOpt.sunIntensity = std::strtof(value().c_str(), nullptr); }
     else if (a == "--sky-intensity") { worldOpt.skyIntensity = std::strtof(value().c_str(), nullptr); }
     else if (a == "--exposure") { worldOpt.exposure = std::strtof(value().c_str(), nullptr); }
-    else if (a == "--world-samples") { worldOpt.maxSamples = std::max(1, std::atoi(value().c_str())); }
+    else if (a == "--world-samples") { worldOpt.maxSamples = std::max(1, std::atoi(value().c_str())); worldSamplesSet = true; }
+    else if (a == "--no-converge") noConverge = true;
+    else if (a == "--render-scale") worldOpt.renderScale = std::clamp(static_cast<float>(std::atof(value().c_str())), 0.25f, 1.0f);
     else if (a == "--curve") {
       const std::string c = value();
       if (c == "neutral") worldOpt.curve = bmr::WorldFrameOptions::Curve::Neutral;
@@ -304,6 +308,8 @@ int main(int argc, char** argv) {
         std::snprintf(buf, sizeof buf, "{\"p50\":%.3f,\"p95\":%.3f,\"max\":%.3f}", s.p50, s.p95, s.max);
         return std::string(buf);
       };
+      // --bench with --out: also save the last (moving) frame, to judge the picture in motion.
+      if (!out.empty()) bmr::writePng(wr->readback(), out);
       const Spread gs = spread(gpu);
       const double fps = gs.p50 > 0.01 ? 1000.0 / gs.p50 : 0.0;
       std::printf("{\"world\":true,\"size\":\"%dx%d\",\"triangles\":%llu,\"meshes\":%u,\"textures\":%u,\"loadMs\":%.1f,\"frames\":%d,\"fps\":%.1f,\"cpuMs\":%s,\"gpuMs\":%s,\"frameMs\":%s,\"drawCalls\":%u}\n",
@@ -313,6 +319,10 @@ int main(int argc, char** argv) {
     }
 
     const int draws = rtptFrames > 0 ? rtptFrames : 24;
+    // A still render of many frames is an export: average every frame (not the last 64) and let the
+    // lighting converge to its unfiltered per-pixel mean.
+    if (rtptFrames > 0 && !worldSamplesSet) worldOpt.maxSamples = std::max(worldOpt.maxSamples, rtptFrames);
+    if (rtptFrames >= 128 && !noConverge) worldOpt.converge = true;
     bmr::FrameStats s;
     const auto tRender0 = std::chrono::steady_clock::now();
     for (int d = 0; d < draws; d++) s = wr->draw(cam, worldOpt);

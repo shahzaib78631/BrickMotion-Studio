@@ -51,20 +51,6 @@ struct WorldGiUniforms {
 };
 static_assert(sizeof(WorldGiUniforms) == 32);
 
-// Must match RtptMediumDesc / RtptFluidVolumeDesc in shaders/rtpt.metal.
-struct RtptMediumDesc {
-  simd_float4 iorAbs;  // x: ior, yzw: Beer-Lambert absorption per LDU (<0 in y = per-triangle tint)
-  simd_uint4  flags;   // x: priority (higher wins in overlaps; e.g. Glass=2, Water=1, Air=0)
-};
-static_assert(sizeof(RtptMediumDesc) == 32);
-
-struct RtptFluidVolumeDesc {
-  simd_float4 boundsMin;  // xyz: world AABB min
-  simd_float4 boundsMax;  // xyz: world AABB max, w: voxelSize
-  simd_uint4  flags;      // x: enabled (0/1), y: mediumId (1..15)
-};
-static_assert(sizeof(RtptFluidVolumeDesc) == 48);
-
 // How much of each light (index) the floor sees through each of 48 azimuths (each the middle
 // of a 30-degree sector, as the floor's 12 directions, turned by quarters, are) and 16
 // elevation bins (floor_light.metal); must match FloorBins there.
@@ -309,9 +295,6 @@ struct Renderer::Impl {
   std::shared_ptr<RtptCoreFrameLog> rtptCoreLog;
   id<MTLBuffer> rtptTileIndirect = nil, rtptTileIndirectZero = nil;
   id<MTLBuffer> rtptGlassTiles = nil, rtptOpaqueTiles = nil, rtptFloorTiles = nil, rtptSpecTiles = nil;
-  id<MTLBuffer> rtptGlassMediums = nil;
-  id<MTLTexture> rtptFluidSdf = nil, rtptFluidSdfFallback = nil;
-  RtptFluidVolumeDesc rtptFluidVolume{};
   id<MTLBuffer> rtptPoses[3] = {nil, nil, nil};
   std::vector<uint8_t> rtptPrevVisible;
   uint32_t rtptPoseCapacity = 0;

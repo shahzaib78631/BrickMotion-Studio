@@ -4,6 +4,7 @@
 // Radiance .hdr skyboxes, 2D-Morton SVGF, direct-hit Halton TAAU, and ACES filmic tone mapping.
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
+#import <MetalFX/MetalFX.h>
 #include <simd/simd.h>
 
 #include "bmr/world_renderer.h"
@@ -232,7 +233,8 @@ struct HdrSunInfo {
 // 78% of the map's energy). Find a compact blob far brighter than its surroundings, move its energy above the
 // surrounding level into an analytic sun (direction, RGB irradiance, angular radius), and leave the rest in the map.
 // Energy is conserved exactly. Large soft sources (lightroom_14b's window, peak 54) are left alone.
-// BM_WR_DEBUG_VIEW: 1 diffuse IBL radiance, 2 sky visibility, 3 shading normal (diagnostics; 0 = off).
+// BM_WR_DEBUG_VIEW: 1 diffuse IBL radiance, 2 sky visibility, 3 shading normal, 4 traced bounce, 5 diffuse lighting,
+// 6 specular, 7 diffuse albedo, 8 sun diffuse, 9 bounce share (exact), 10 bounce share (old estimate) (diagnostics; 0 = off).
 static uint32_t debugViewMode() {
   static const uint32_t m = [] {
     const char* e = std::getenv("BM_WR_DEBUG_VIEW");
@@ -494,8 +496,15 @@ struct WorldRenderer::Impl {
 
   // Pipelines
   id<MTLRenderPipelineState> gbufOpaque = nil, gbufGlass = nil, gbufFloor = nil, present = nil;
-  id<MTLComputePipelineState> prefilterEnv = nil, sharcResolve = nil, directPass = nil, traceFloor = nil, traceGiQuarter = nil, upsampleGi = nil, traceSpec = nil, traceGlass = nil;
+  id<MTLComputePipelineState> prefilterEnv = nil, sharcResolve = nil, directPass = nil, traceFloor = nil, traceGi = nil, upsampleGi = nil, traceSpec = nil, traceGlass = nil;
+  id<MTLComputePipelineState> restirTemporal = nil, restirSpatial = nil;
   id<MTLComputePipelineState> svgfTemporal = nil, svgfAtrous = nil, svgfAtrousDiff = nil, reModulate = nil, resolveTaau = nil;
+  // Live view, opt-in (BM_WR_MFX=1, macOS 26): MetalFX temporal denoised scaler in place of the a-trous filter and TAA.
+  // It takes the unfiltered frame and the guides below; export (converge mode) never uses it.
+  id<MTLComputePipelineState> mfxGuides = nil;
+  id mfxScaler = nil;  // id<MTLFXTemporalDenoisedScaler>
+  id<MTLTexture> mfxNormal = nil, mfxDiffAlb = nil, mfxSpecAlb = nil, mfxRough = nil, mfxOut = nil;
+  bool mfxReset = true;
   id<MTLDepthStencilState> depthWrite = nil, depthNone = nil;
   // Cinematic layer (opt-in; allocated on first use).
   id<MTLComputePipelineState> cineFog = nil, cineShaftMask = nil, cineShaftBlur = nil, cineBloomDown = nil, cineBloomUp = nil,
@@ -549,8 +558,16 @@ struct WorldRenderer::Impl {
   id<MTLTexture> gPosId[2] = {nil, nil}, gNorm[2] = {nil, nil};
   id<MTLTexture> gMat = nil, gMotion = nil;
   id<MTLTexture> diTex[2] = {nil, nil}, giQuarter = nil, diffRaw = nil, specRaw = nil;
+  // Visible-sky part of the traced diffuse, carried apart from the bounce (quarter, upsampled, temporal history) so
+  // shading can split the filtered indirect exactly instead of assuming the visible sky is of average brightness.
+  id<MTLTexture> giSkyQ = nil, skyRaw = nil, skyHist[2] = {nil, nil};
+  id<MTLTexture> rawAcc = nil;  // converge mode: per-pixel sum of unfiltered GI (rgb) and its sample count (a)
   id<MTLTexture> diffHist[2] = {nil, nil}, specHist[2] = {nil, nil};
   id<MTLTexture> moments[2] = {nil, nil}, hLen[2] = {nil, nil};
+  // ReSTIR GI reservoirs (moving view): candidate, and temporal reservoirs ping-ponged across frames.
+  id<MTLTexture> rsCandPos = nil, rsCandAux = nil, rsCandL = nil;
+  id<MTLTexture> rsPos[2] = {nil, nil}, rsAux[2] = {nil, nil}, rsL[2] = {nil, nil};
+  bool restirPrevValid = false;
   id<MTLTexture> diffPing = nil, specPing = nil, diffPong = nil;
   id<MTLTexture> visPing = nil, visPong = nil;
   id<MTLTexture> colorTrace = nil;
@@ -648,14 +665,17 @@ bool WorldRenderer::Impl::buildPipelines(std::string& err) {
   sharcResolve = makeCompute(@"wrSharcResolve");
   directPass = makeCompute(@"wrDirectPass");
   traceFloor = makeCompute(@"wrTraceFloor");
-  traceGiQuarter = makeCompute(@"wrTraceGiQuarter");
+  traceGi = makeCompute(@"wrTraceGi");
   upsampleGi = makeCompute(@"wrUpsampleGi");
   traceSpec = makeCompute(@"wrTraceSpec");
   traceGlass = makeCompute(@"wrTraceGlass");
   svgfTemporal = makeCompute(@"wrSvgfTemporal");
+  restirTemporal = makeCompute(@"wrRestirTemporal");
+  restirSpatial = makeCompute(@"wrRestirSpatial");
   svgfAtrous = makeCompute(@"wrSvgfAtrous");
   svgfAtrousDiff = makeCompute(@"wrSvgfAtrousDiff");
   reModulate = makeCompute(@"wrReModulateTrace");
+  mfxGuides = makeCompute(@"wrMfxGuides");
   resolveTaau = makeCompute(@"wrResolveTaau");
   cineFog = makeCompute(@"wrCineFog");
   cineShaftMask = makeCompute(@"wrCineShaftMask");
@@ -673,7 +693,7 @@ bool WorldRenderer::Impl::buildPipelines(std::string& err) {
   depthNone = [dev newDepthStencilStateWithDescriptor:ds];
 
   return gbufOpaque && gbufGlass && gbufFloor && present && prefilterEnv && sharcResolve && directPass && traceFloor &&
-         traceGiQuarter && upsampleGi && traceSpec && traceGlass && svgfTemporal && svgfAtrous && svgfAtrousDiff && reModulate &&
+         traceGi && upsampleGi && traceSpec && traceGlass && svgfTemporal && svgfAtrous && svgfAtrousDiff && reModulate &&
          resolveTaau && depthWrite && depthNone;
 }
 
@@ -809,7 +829,7 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
 
     const bool isGlass = (m.transmission > 0.12f);
     if (isGlass) hasGlass = true;
-    const bool isMask = (m.alphaMode == WorldAlphaMode::Mask) && !isGlass;
+    const bool isMask = m.alphaMode == WorldAlphaMode::Mask;
     if (isMask) hasAlphaMask = true;
 
     // Exact Beer-Lambert attenuation sigma_a = -ln(attenuationColor) / attenuationDistance (KHR_materials_volume).
@@ -845,7 +865,23 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
       mG *= td.meanRgb[1];
       mB *= td.meanRgb[2];
     }
-    gm.meanAlbedo = simd_make_float4(mR, mG, mB, 1.0f);
+    // Texture-free bounce shading needs the material's average metalness and roughness too, not the bare factors:
+    // glTF puts the real values in the MR texture and leaves metallicFactor at 1, so 24 of Sponza's 25 materials
+    // bounced as pure metal (no diffuse light) and indirect light in its gallery came out at ~25% of Cycles.
+    float meanMetal = std::clamp(m.metallic, 0.0f, 1.0f);
+    float meanRough = std::clamp(m.roughness, 0.04f, 0.98f);
+    if (hasMr && m.mrTex >= 0 && static_cast<size_t>(m.mrTex) < asset.textures.size()) {
+      const auto& td = asset.textures[m.mrTex];
+      if (m.mrIsObjSpecular) {  // same heuristic as wrEvalMaterial, applied to the texture mean
+        const float specLum = 0.2126f * td.meanRgb[0] + 0.7152f * td.meanRgb[1] + 0.0722f * td.meanRgb[2];
+        meanRough = std::clamp(1.0f - specLum * 0.65f, 0.22f, 0.94f);
+      } else {  // glTF 2.0: G = roughness, B = metallic
+        meanRough = std::clamp(meanRough * td.meanRgb[1], 0.04f, 0.98f);
+        meanMetal = std::clamp(meanMetal * td.meanRgb[2], 0.0f, 1.0f);
+      }
+    }
+    gm.meanAlbedo = simd_make_float4(mR, mG, mB, meanMetal);
+    gm.emissive.w = meanRough;
     gm.uvScale = simd_make_float4(m.normalUvScale[0], m.normalUvScale[1], m.albedoUvScale[0], m.albedoUvScale[1]);
     gm.sheen = simd_make_float4(std::max(m.sheenColor[0], 0.0f), std::max(m.sheenColor[1], 0.0f), std::max(m.sheenColor[2], 0.0f),
                                 std::clamp(m.sheenRoughness, 0.0f, 1.0f));
@@ -855,7 +891,8 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
     WrMaterialGpuHost def{};
     def.albedoTex = def.normalTex = def.mrTex = def.emissiveTex = def.alphaTex = def.coatTex = texHandle(dummyWhite);
     def.baseColor = simd_make_float4(0.75f, 0.75f, 0.75f, 1.0f);
-    def.meanAlbedo = simd_make_float4(0.75f, 0.75f, 0.75f, 1.0f);
+    def.meanAlbedo = simd_make_float4(0.75f, 0.75f, 0.75f, 0.0f);  // w: mean metalness
+    def.emissive = simd_make_float4(0.0f, 0.0f, 0.0f, 0.5f);        // w: mean roughness
     def.uvScale = simd_make_float4(1.0f, 1.0f, 1.0f, 1.0f);
     def.pbr = simd_make_float4(0.0f, 0.5f, 0.0f, 0.05f);
     def.glass = simd_make_float4(0.0f, 1.5f, 1.0f, 0.5f);
@@ -978,7 +1015,7 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
     geom.indexBuffer = gm.indices;
     geom.indexType = MTLIndexTypeUInt32;
     geom.triangleCount = gm.indexCount / 3;
-    geom.opaque = YES;
+    geom.opaque = (meshMatFlags[gMesh] & 1u) == 0u;
     return geom;
   };
 
@@ -1047,7 +1084,6 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
     td.transformationMatrix.columns[1] = MTLPackedFloat3Make(0, 1, 0);
     td.transformationMatrix.columns[2] = MTLPackedFloat3Make(0, 0, 1);
     td.transformationMatrix.columns[3] = MTLPackedFloat3Make(0, 0, 0);
-    td.options = MTLAccelerationStructureInstanceOptionOpaque;
     td.mask = bucketMasks[b];
     td.intersectionFunctionTableOffset = 0;
     td.accelerationStructureIndex = blasIdx;
@@ -1116,7 +1152,6 @@ bool WorldRenderer::Impl::uploadScene(const WorldAsset& asset, std::string& err)
       td.transformationMatrix.columns[1] = MTLPackedFloat3Make(rti.model1.x, rti.model1.y, rti.model1.z);
       td.transformationMatrix.columns[2] = MTLPackedFloat3Make(rti.model2.x, rti.model2.y, rti.model2.z);
       td.transformationMatrix.columns[3] = MTLPackedFloat3Make(rti.model3.x, rti.model3.y, rti.model3.z);
-      td.options = MTLAccelerationStructureInstanceOptionOpaque;
       td.mask = (mFlags & 1024u) ? 0x04u : ((mFlags & 1u) ? 0x02u : 0x01u);
       td.intersectionFunctionTableOffset = 0;
       td.accelerationStructureIndex = meshToDynBlas[gMesh];
@@ -1276,7 +1311,7 @@ bool WorldRenderer::Impl::updateDynamicMesh(uint32_t assetMeshIdx, const std::ve
     geom.indexBuffer = m.indices;
     geom.indexType = MTLIndexTypeUInt32;
     geom.triangleCount = m.indexCount / 3;
-    geom.opaque = YES;
+    geom.opaque = (meshMatFlags[meshId] & 1u) == 0u;
     return geom;
   };
 
@@ -1345,7 +1380,6 @@ bool WorldRenderer::Impl::updateDynamicMesh(uint32_t assetMeshIdx, const std::ve
     td.transformationMatrix.columns[1] = MTLPackedFloat3Make(0, 1, 0);
     td.transformationMatrix.columns[2] = MTLPackedFloat3Make(0, 0, 1);
     td.transformationMatrix.columns[3] = MTLPackedFloat3Make(0, 0, 0);
-    td.options = MTLAccelerationStructureInstanceOptionOpaque;
     td.mask = (mFlags & 1024u) ? 0x04u : ((mFlags & 1u) ? 0x02u : 0x01u);
     td.intersectionFunctionTableOffset = 0;
     td.accelerationStructureIndex = gm.dynamicBlasIdx;
@@ -1449,21 +1483,33 @@ void WorldRenderer::Impl::ensureTargets(int w, int h, int tw, int th) {
   const MTLTextureUsage rwUsage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
 
   finalTex = mkTex(w, h, MTLPixelFormatBGRA8Unorm_sRGB, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead, MTLStorageModeShared);
-  gDepth = mkTex(tw, th, MTLPixelFormatDepth32Float, MTLTextureUsageRenderTarget);
+  gDepth = mkTex(tw, th, MTLPixelFormatDepth32Float, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
   for (int i = 0; i < 2; i++) {
     gPosId[i] = mkTex(tw, th, MTLPixelFormatRGBA32Float, gbufUsage);
     gNorm[i] = mkTex(tw, th, MTLPixelFormatRGBA16Float, gbufUsage);
     diTex[i] = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
     diffHist[i] = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
+    skyHist[i] = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
     specHist[i] = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
     moments[i] = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
     hLen[i] = mkTex(tw, th, MTLPixelFormatRG16Float, rwUsage);
-    taa[i] = mkTex(w, h, MTLPixelFormatRGBA16Float, rwUsage);
+    rsPos[i] = mkTex(tw, th, MTLPixelFormatRGBA32Float, rwUsage);
+    rsAux[i] = mkTex(tw, th, MTLPixelFormatRGBA32Float, rwUsage);
+    rsL[i] = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
+    // fp32: a still export averages hundreds of frames, and at 1/N half precision rounds each new frame away.
+    taa[i] = mkTex(w, h, MTLPixelFormatRGBA32Float, rwUsage);
   }
   gMat = mkTex(tw, th, MTLPixelFormatRGBA16Float, gbufUsage);
   gMotion = mkTex(tw, th, MTLPixelFormatRG16Float, gbufUsage);
   giQuarter = mkTex((tw + 1) / 2, (th + 1) / 2, MTLPixelFormatRGBA16Float, rwUsage);
+  giSkyQ = mkTex((tw + 1) / 2, (th + 1) / 2, MTLPixelFormatRGBA16Float, rwUsage);
+  skyRaw = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
+  rawAcc = mkTex(tw, th, MTLPixelFormatRGBA32Float, rwUsage);
   diffRaw = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
+  rsCandPos = mkTex(tw, th, MTLPixelFormatRGBA32Float, rwUsage);
+  rsCandAux = mkTex(tw, th, MTLPixelFormatRGBA32Float, rwUsage);
+  rsCandL = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
+  restirPrevValid = false;
   specRaw = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
   diffPing = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
   specPing = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
@@ -1471,6 +1517,37 @@ void WorldRenderer::Impl::ensureTargets(int w, int h, int tw, int th) {
   visPing = mkTex(tw, th, MTLPixelFormatRG16Float, rwUsage);
   visPong = mkTex(tw, th, MTLPixelFormatRG16Float, rwUsage);
   colorTrace = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
+  mfxScaler = nil;
+  if (const char* e = std::getenv("BM_WR_MFX"); e && std::atoi(e) != 0) {
+    if (@available(macOS 26.0, *)) {
+      MTLFXTemporalDenoisedScalerDescriptor* sd = [[MTLFXTemporalDenoisedScalerDescriptor alloc] init];
+      sd.colorTextureFormat = MTLPixelFormatRGBA16Float;
+      sd.outputTextureFormat = MTLPixelFormatRGBA16Float;
+      sd.depthTextureFormat = MTLPixelFormatDepth32Float;
+      sd.motionTextureFormat = MTLPixelFormatRG16Float;
+      sd.diffuseAlbedoTextureFormat = MTLPixelFormatRGBA16Float;
+      sd.specularAlbedoTextureFormat = MTLPixelFormatRGBA16Float;
+      sd.normalTextureFormat = MTLPixelFormatRGBA16Float;
+      sd.roughnessTextureFormat = MTLPixelFormatR16Float;
+      sd.autoExposureEnabled = YES;
+      sd.inputWidth = static_cast<NSUInteger>(tw);
+      sd.inputHeight = static_cast<NSUInteger>(th);
+      sd.outputWidth = static_cast<NSUInteger>(w);
+      sd.outputHeight = static_cast<NSUInteger>(h);
+      id<MTLFXTemporalDenoisedScaler> sc = [sd newTemporalDenoisedScalerWithDevice:dev];
+      if (sc) {
+        mfxScaler = sc;
+        mfxNormal = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
+        mfxDiffAlb = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
+        mfxSpecAlb = mkTex(tw, th, MTLPixelFormatRGBA16Float, rwUsage);
+        mfxRough = mkTex(tw, th, MTLPixelFormatR16Float, rwUsage);
+        mfxOut = mkTex(w, h, MTLPixelFormatRGBA16Float, sc.outputTextureUsage | rwUsage | MTLTextureUsageRenderTarget);
+        mfxReset = true;
+      } else {
+        std::fprintf(stderr, "world-rtpt: MetalFX denoised scaler unavailable for %dx%d -> %dx%d\n", tw, th, w, h);
+      }
+    }
+  }
 
   const NSUInteger tilesX = static_cast<NSUInteger>((tw + 7) / 8);
   const NSUInteger tilesY = static_cast<NSUInteger>((th + 7) / 8);
@@ -1710,14 +1787,21 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
                             (options.shadows ? 0u : 256u) | (options.relief ? 0u : 512u) |
                             ((hasHdr && (envFisBits() & 1u)) ? 1024u : 0u) | ((hasHdr && (envFisBits() & 4u)) ? 2048u : 0u) |
                             ((hasHdr && (envFisBits() & 8u)) ? 4096u : 0u);
-  u.flags = simd_make_uint4(tlas != nil ? 1u : 0u, hasHistory ? 1u : 0u, hasAlphaMask ? 1u : 0u, modeBits);
+  // ReSTIR GI on the moving view (BM_WR_RESTIR=1). Needs last frame's reservoirs to have been written too.
+  static const bool restirOn = [] { const char* e = std::getenv("BM_WR_RESTIR"); return e && std::atoi(e) != 0; }();
+  const bool restirNow = restirOn && stillFrames <= 1u && restirTemporal && restirSpatial;
+  const uint32_t restirBits = restirNow ? (8192u | ((restirPrevValid && hasHistory) ? 16384u : 0u)) : 0u;
+  restirPrevValid = restirNow;
+  u.flags = simd_make_uint4(tlas != nil ? 1u : 0u, hasHistory ? 1u : 0u, hasAlphaMask ? 1u : 0u, modeBits | restirBits);
   u.params = simd_make_uint4(static_cast<uint32_t>(std::max(1, options.maxSamples)), 1u, static_cast<uint32_t>(hostInstances.size()), debugViewMode());
-  u.outSize = simd_make_uint4(static_cast<uint32_t>(width), static_cast<uint32_t>(height), taauActive ? 1u : 0u, 0u);
+  u.outSize = simd_make_uint4(static_cast<uint32_t>(width), static_cast<uint32_t>(height), taauActive ? 1u : 0u,
+                              options.converge ? 1u : 0u);
   u.grade = simd_make_float4(options.contrast, options.saturation, static_cast<float>(static_cast<int>(options.curve)), 0.0f);
 
   // Cinematic layer: lengths scale with the scene diagonal, so one setting suits any asset size.
   const WorldFrameOptions::Cinematic& cin = options.cinematic;
   const bool cineFogOn = cin.fog && cineFog != nil;
+  const bool mfxOn = mfxScaler != nil && !options.converge;
   const bool cineShaftsOn = cin.shafts && cineShaftMask != nil && cineShaftBlur != nil && cineComposite != nil;
   const bool cineBloomOn = cin.bloom && cineBloomDown != nil && cineBloomUp != nil && cineComposite != nil;
   WrCineGpu cine{};
@@ -1794,7 +1878,7 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     rp.depthAttachment.texture = gDepth;
     rp.depthAttachment.loadAction = MTLLoadActionClear;
     rp.depthAttachment.clearDepth = 0.0;
-    rp.depthAttachment.storeAction = MTLStoreActionDontCare;
+    rp.depthAttachment.storeAction = mfxOn ? MTLStoreActionStore : MTLStoreActionDontCare;
 
     id<MTLRenderCommandEncoder> re = [cmd renderCommandEncoderWithDescriptor:rp];
     [re setDepthStencilState:depthWrite];
@@ -1925,12 +2009,10 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
       if (profile) { [ce endEncoding]; submitStage("4a. Floor"); ce = [cmd computeCommandEncoder]; bindRayResources(ce); }
     }
 
-    // PASS 4b-1: Checkerboard diffuse transport and geometric sky visibility.
+    // PASS 4b-1: trace each opaque pixel during motion, then amortize the still view over eight frames.
+    const bool fullGi = stillFrames <= 1u;
     {
-      const NSUInteger qW = static_cast<NSUInteger>((traceW + 1) / 2);
-      const NSUInteger qH = static_cast<NSUInteger>((traceH + 1) / 2);
-      const NSUInteger dispW = hasHistory ? ((qW + 1) / 2) : qW;
-      [ce setComputePipelineState:traceGiQuarter];
+      [ce setComputePipelineState:traceGi];
       [ce setBytes:&u length:sizeof(u) atIndex:0];
       [ce setAccelerationStructure:tlas atBufferIndex:1];
       [ce setBuffer:rtInstanceTable offset:0 atIndex:2];
@@ -1939,31 +2021,83 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
       [ce setBuffer:sharcResolved offset:0 atIndex:5];
       [ce setBuffer:sharcAccum offset:0 atIndex:6];
       [ce setBuffer:rtGeomMeshes offset:0 atIndex:7];
+      [ce setBuffer:opaqueTiles offset:0 atIndex:8];
+      if (rtptCoreConfig().gi) [ce setBuffer:tileIndirect offset:0 atIndex:9];
       [ce setTexture:gPosId[cur] atIndex:0];
       [ce setTexture:gNorm[cur] atIndex:1];
       [ce setTexture:diTex[cur] atIndex:2];
       [ce setTexture:envMips atIndex:3];
-      [ce setTexture:giQuarter atIndex:4];
-      if (rtptCoreConfig().gi) {
-        [ce setBuffer:opaqueTiles offset:0 atIndex:8];
-        [ce setBuffer:tileIndirect offset:0 atIndex:9];
+      [ce setTexture:(fullGi ? diffRaw : giQuarter) atIndex:4];
+      [ce setTexture:(fullGi ? skyRaw : giSkyQ) atIndex:5];
+      [ce setTexture:rawAcc atIndex:6];
+      [ce setTexture:specRaw atIndex:7];
+      [ce setTexture:gMotion atIndex:8];
+      [ce setTexture:moments[prev] atIndex:9];
+      [ce setTexture:hLen[prev] atIndex:10];
+      [ce setTexture:rsCandPos atIndex:11];
+      [ce setTexture:rsCandAux atIndex:12];
+      [ce setTexture:rsCandL atIndex:13];
+      if (fullGi) {
+        [ce dispatchThreadgroupsWithIndirectBuffer:tileIndirect indirectBufferOffset:16 threadsPerThreadgroup:tg];
+      } else if (rtptCoreConfig().gi) {
         [ce dispatchThreadgroupsWithIndirectBuffer:tileIndirect indirectBufferOffset:64 threadsPerThreadgroup:tg];
       } else {
-      [ce dispatchThreads:MTLSizeMake(dispW, qH, 1) threadsPerThreadgroup:tg];
+        [ce dispatchThreads:MTLSizeMake((giQuarter.width + 1) / 2, giQuarter.height, 1) threadsPerThreadgroup:tg];
       }
-      if (profile) { [ce endEncoding]; submitStage("4b1. GIQuarter"); ce = [cmd computeCommandEncoder]; bindRayResources(ce); }
+      if (profile) { [ce endEncoding]; submitStage("4b1. GI"); ce = [cmd computeCommandEncoder]; bindRayResources(ce); }
     }
 
-    // PASS 4b-2a: Zero-RT Tight Crevice-Preserving Bilateral Upsample + Specular Sentinel Init
-    [ce setComputePipelineState:upsampleGi];
-    [ce setBytes:&u length:sizeof(u) atIndex:0];
-    [ce setBuffer:opaqueTiles offset:0 atIndex:1];
-    [ce setTexture:gPosId[cur] atIndex:0];
-    [ce setTexture:gNorm[cur] atIndex:1];
-    [ce setTexture:giQuarter atIndex:2];
-    [ce setTexture:diffRaw atIndex:3];
-    [ce setTexture:specRaw atIndex:4];
-    [ce dispatchThreadgroupsWithIndirectBuffer:tileIndirect indirectBufferOffset:16 threadsPerThreadgroup:tg];
+    if (!fullGi) {
+      [ce setComputePipelineState:upsampleGi];
+      [ce setBytes:&u length:sizeof(u) atIndex:0];
+      [ce setBuffer:opaqueTiles offset:0 atIndex:1];
+      [ce setTexture:gPosId[cur] atIndex:0];
+      [ce setTexture:gNorm[cur] atIndex:1];
+      [ce setTexture:giQuarter atIndex:2];
+      [ce setTexture:diffRaw atIndex:3];
+      [ce setTexture:specRaw atIndex:4];
+      [ce setTexture:giSkyQ atIndex:5];
+      [ce setTexture:skyRaw atIndex:6];
+      [ce dispatchThreadgroupsWithIndirectBuffer:tileIndirect indirectBufferOffset:16 threadsPerThreadgroup:tg];
+    }
+
+    // PASS 4b-1r: ReSTIR GI temporal then spatial reuse (moving view only; replaces the raw 1-ray GI in diffRaw).
+    if ((u.flags.w & 8192u) != 0u && fullGi) {
+      const MTLSize full = MTLSizeMake(traceW, traceH, 1);
+      [ce setComputePipelineState:restirTemporal];
+      [ce setBytes:&u length:sizeof(u) atIndex:0];
+      [ce setTexture:gPosId[cur] atIndex:0];
+      [ce setTexture:gNorm[cur] atIndex:1];
+      [ce setTexture:gMotion atIndex:2];
+      [ce setTexture:gPosId[prev] atIndex:3];
+      [ce setTexture:gNorm[prev] atIndex:4];
+      [ce setTexture:rsCandPos atIndex:5];
+      [ce setTexture:rsCandAux atIndex:6];
+      [ce setTexture:rsCandL atIndex:7];
+      [ce setTexture:rsPos[prev] atIndex:8];
+      [ce setTexture:rsAux[prev] atIndex:9];
+      [ce setTexture:rsL[prev] atIndex:10];
+      [ce setTexture:rsPos[cur] atIndex:11];
+      [ce setTexture:rsAux[cur] atIndex:12];
+      [ce setTexture:rsL[cur] atIndex:13];
+      [ce dispatchThreads:full threadsPerThreadgroup:tg];
+      [ce setComputePipelineState:restirSpatial];
+      [ce setBytes:&u length:sizeof(u) atIndex:0];
+      [ce setAccelerationStructure:tlas atBufferIndex:1];
+      [ce setBuffer:rtInstanceTable offset:0 atIndex:2];
+      [ce setBuffer:meshTable offset:0 atIndex:3];
+      [ce setBuffer:materialTable offset:0 atIndex:4];
+      [ce setBuffer:rtGeomMeshes offset:0 atIndex:7];
+      [ce setTexture:gPosId[cur] atIndex:0];
+      [ce setTexture:gNorm[cur] atIndex:1];
+      [ce setTexture:rsPos[cur] atIndex:2];
+      [ce setTexture:rsAux[cur] atIndex:3];
+      [ce setTexture:rsL[cur] atIndex:4];
+      [ce setTexture:diffRaw atIndex:5];
+      [ce setTexture:skyRaw atIndex:6];
+      [ce dispatchThreads:full threadsPerThreadgroup:tg];
+      if (profile) { [ce endEncoding]; submitStage("4b1r. ReSTIR"); ce = [cmd computeCommandEncoder]; bindRayResources(ce); }
+    }
 
     // PASS 4b-2b: Indirect Tile-Compacted Mirror / Clearcoat / Polished-Metal RT Specular (with hitDist!)
     if (!options.clay) {
@@ -2029,10 +2163,17 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     [ce setTexture:hLen[cur] atIndex:14];
     [ce setTexture:diTex[cur] atIndex:15];
     [ce setTexture:visPong atIndex:16];
+    [ce setTexture:skyRaw atIndex:17];
+    [ce setTexture:skyHist[prev] atIndex:18];
+    [ce setTexture:skyHist[cur] atIndex:19];
+    [ce setTexture:rawAcc atIndex:20];
     [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
     if (profile) { [ce endEncoding]; submitStage("5a. Temporal"); ce = [cmd computeCommandEncoder]; }
 
     // PASS 5b: Unified Joint Edge-Stopping A-Trous: Indirect GI + Direct Shadow Vis + Hit-Distance Specular (steps 1,2,4,8)!
+    // Skipped under MetalFX, which denoises the unfiltered frame itself.
+    id<MTLTexture> diffuseForShading = diffRaw, specForShading = specRaw, visForShading = visPong;
+    if (!mfxOn) {
     [ce setComputePipelineState:svgfAtrous];
     [ce setBytes:&u length:sizeof(u) atIndex:0];
     [ce setTexture:gPosId[cur] atIndex:0];
@@ -2047,7 +2188,17 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     [ce setTexture:visPong atIndex:9];
     [ce setTexture:visPing atIndex:10];
     [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
+    diffuseForShading = diffPing;
+    specForShading = specPing;
+    visForShading = visPing;
 
+    // Moving frames run all four filter passes: with up to 2 GI rays per pixel this measured the least blotch for the
+    // cost (Sponza slow pan 1.43 -> 0.89 for +2.8 ms at 1080p). BM_WR_ATROUS_MOVING sets the extra passes (0-3).
+    static const int atrousMoving = [] {
+      const char* e = std::getenv("BM_WR_ATROUS_MOVING");
+      return e ? std::clamp(std::atoi(e), 0, 3) : 3;
+    }();
+    const int atrousExtra = (stillFrames <= 1u) ? atrousMoving : 3;
     const uint32_t steps[3] = {2u, 4u, 8u};
     id<MTLTexture> inT[3] = {diffPing, diffPong, diffPing};
     id<MTLTexture> outT[3] = {diffPong, diffPing, diffPong};
@@ -2058,7 +2209,7 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     [ce setTexture:gNorm[cur] atIndex:1];
     [ce setTexture:moments[cur] atIndex:3];
     [ce setTexture:hLen[cur] atIndex:4];
-    for (int p = 0; p < 3; p++) {
+    for (int p = 0; p < atrousExtra; p++) {
       WrUniformsGpu upass = u;
       upass.params.y = steps[p] | (static_cast<uint32_t>(p) << 16u);
       [ce setBytes:&upass length:sizeof(upass) atIndex:0];
@@ -2069,8 +2220,12 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
       [ce setTexture:specPing atIndex:8];
       [ce setTexture:specRaw atIndex:9];
       [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
+      diffuseForShading = outT[p];
+      visForShading = visOutT[p];
+      specForShading = specRaw;  // Written by the first extra pass.
     }
     if (profile) { [ce endEncoding]; submitStage("5b. Atrous"); ce = [cmd computeCommandEncoder]; }
+    }
 
     // PASS 6a: Re-Modulate Trace Color (uses 4-pass Shadow A-Trous visPong & 2-pass Specular specRaw!)
     [ce setComputePipelineState:reModulate];
@@ -2079,12 +2234,15 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     [ce setTexture:gPosId[cur] atIndex:0];
     [ce setTexture:gNorm[cur] atIndex:1];
     [ce setTexture:gMat atIndex:2];
-    [ce setTexture:diffPong atIndex:3];
-    [ce setTexture:specRaw atIndex:4];
+    [ce setTexture:diffuseForShading atIndex:3];
+    [ce setTexture:specForShading atIndex:4];
     [ce setTexture:envMips atIndex:5];
     [ce setTexture:colorTrace atIndex:6];
     [ce setTexture:diTex[cur] atIndex:7];
-    [ce setTexture:visPong atIndex:8];
+    [ce setTexture:visForShading atIndex:8];
+    [ce setTexture:diffHist[cur] atIndex:9];
+    [ce setTexture:skyHist[cur] atIndex:10];
+    [ce setTexture:rawAcc atIndex:11];
     [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
 
     // PASS 6a+: Cinematic height fog at trace resolution, into its own texture so TAA resolves it.
@@ -2101,6 +2259,43 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
       if (profile) { [ce endEncoding]; submitStage("6x. Cine fog"); ce = [cmd computeCommandEncoder]; }
     }
 
+    if (mfxOn) {
+      // MetalFX guides: decoded normal, diffuse and specular albedo, roughness.
+      [ce setComputePipelineState:mfxGuides];
+      [ce setBytes:&u length:sizeof(u) atIndex:0];
+      [ce setTexture:gPosId[cur] atIndex:0];
+      [ce setTexture:gNorm[cur] atIndex:1];
+      [ce setTexture:gMat atIndex:2];
+      [ce setTexture:mfxNormal atIndex:3];
+      [ce setTexture:mfxDiffAlb atIndex:4];
+      [ce setTexture:mfxSpecAlb atIndex:5];
+      [ce setTexture:mfxRough atIndex:6];
+      [ce dispatchThreads:traceGrid threadsPerThreadgroup:tg];
+      [ce endEncoding];
+      if (@available(macOS 26.0, *)) {
+        id<MTLFXTemporalDenoisedScaler> sc = mfxScaler;
+        sc.colorTexture = cineFogOn ? cineFogTex : colorTrace;
+        sc.depthTexture = gDepth;
+        sc.motionTexture = gMotion;
+        sc.diffuseAlbedoTexture = mfxDiffAlb;
+        sc.specularAlbedoTexture = mfxSpecAlb;
+        sc.normalTexture = mfxNormal;
+        sc.roughnessTexture = mfxRough;
+        sc.outputTexture = mfxOut;
+        // gMotion is the uv offset to the previous frame (prevUv = uv + motion), y down: pixels = uv * size.
+        sc.motionVectorScaleX = static_cast<float>(traceW);
+        sc.motionVectorScaleY = static_cast<float>(traceH);
+        // Each pixel is sampled at its centre minus (jx, jy) (see wrReModulate's sky ray).
+        const float sgn = std::getenv("BM_WR_MFX_JSIGN") ? -1.0f : 1.0f;
+        sc.jitterOffsetX = sgn * jx;
+        sc.jitterOffsetY = sgn * jy;
+        sc.worldToViewMatrix = simdMat(view);
+        sc.viewToClipMatrix = simdMat(proj);
+        sc.shouldResetHistory = mfxReset || !hasHistory;
+        mfxReset = false;
+        [sc encodeToCommandBuffer:cmd];
+      }
+    } else {
     // PASS 6b: Direct-Hit Sub-Pixel Halton TAAU Resolve
     [ce setComputePipelineState:resolveTaau];
     [ce setBytes:&u length:sizeof(u) atIndex:0];
@@ -2108,14 +2303,19 @@ FrameStats WorldRenderer::Impl::drawFrame(const Camera& cameraIn, const WorldFra
     [ce setTexture:gMotion atIndex:1];
     [ce setTexture:taa[prev] atIndex:2];
     [ce setTexture:taa[cur] atIndex:3];
+    [ce setTexture:gPosId[cur] atIndex:4];
+    [ce setTexture:gNorm[cur] atIndex:5];
+    [ce setTexture:gPosId[prev] atIndex:6];
+    [ce setTexture:gNorm[prev] atIndex:7];
     [ce dispatchThreads:outGrid threadsPerThreadgroup:tg];
     [ce endEncoding];
+    }
   }
   submitStage("6a. TAAU");
 
   // PASS 6b+: Cinematic sun shafts and bloom at display resolution, into post textures. TAA history (taa[cur]) is
   // never written, so the effects do not feed back into accumulation.
-  id<MTLTexture> presentSrc = taa[cur];
+  id<MTLTexture> presentSrc = mfxOn ? mfxOut : taa[cur];
   if (cineShaftsOn || cineBloomOn) {
     int postIdx = 0;
     const MTLSize outGridC = MTLSizeMake(static_cast<NSUInteger>(width), static_cast<NSUInteger>(height), 1);
