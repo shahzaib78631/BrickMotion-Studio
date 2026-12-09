@@ -103,15 +103,23 @@ All sheets are rendered the same way: six views, the same lighting and a neutral
 - **Kill rule:** if fewer than 5 of 60 pass, the data can't teach this bar at this size, so we stop and pick a bigger band or another source before going on.
 
 ### E1: sub-assembly vocabulary (2–3 days)
+*Amended 2026-12-09, before any E1 result. The first version's coverage passed trivially: stacked plate pairs alone would cover 60% of a voxel fill.*
+
 - **Mining:**
-  - Source: all 67k BrickNet models plus the OMR sets, using their **true joint graphs** (not our connector data, which under-joins them).
-  - What is mined: rigid connected subgraphs of 2–8 parts, made canonical by part id + relative pose, with colour ignored.
+  - Source: BrickNet sft only, using its **true joint graphs**. OMR has no joint graph, so it is not mined.
+  - Excluded: the 41 E0 good-set models (`good_set.json`); exact duplicate builds, counted once; and any row of 8+ parts whose part multiset is at least 80% contained in a held-out model, or contains one.
+  - What is mined: connected subgraphs of 2–8 parts, made canonical by part + relative pose, with colour ignored.
+    - Symmetric parts are folded: a part turned by one of its own symmetries is the same move.
+    - Pairs joined only by hinge or ball joints are not edges.
   - Kept: units that occur in at least 20 different models.
-- **Measure:**
-  - Coverage of the good set (excluded from mining) by the top 2,000 units, i.e. the share of parts that belong to some unit of 2 or more parts.
-  - A contact sheet of the top 100 units for the owner: do they read as builder "moves" (headlight, grille, wheel arch, wing tip)?
-- **Pass:** coverage of at least 60% **and** the owner agrees that most of the top 100 look like purposeful moves.
-- **Kill rule:** coverage under 35% means sub-assemblies aren't the right unit at this size; we fall back to single-part surface fit and say so.
+- **Vocabulary order:** units ranked by support × size. "Top N" means the first N.
+- **Measure:** each good-set model is tiled with **non-overlapping** unit instances found by pose matching. Larger units go first, then higher support.
+  - **Coverage** is the share of the model's parts inside tiles of **3 or more parts**.
+  - Also reported: the curves for tiles of 2+, 3+ and 4+ parts, at vocabulary sizes of 500, 1,000, 2,000 and 5,000, and the share of coverage from stock assemblies (minifig, wheel + tyre) and from basic-only units (made only of plain bricks and plates).
+  - A contact sheet of the top 100 units of 3+ parts for the owner: do they read as builder "moves"?
+- **Pass:** coverage (3+ tiles, top 2,000) of at least 60%, **and** the owner agrees that most of the top 100 look like purposeful moves.
+- **Kill rule:** coverage under 35%.
+- **Matcher check, before reporting:** on BrickNet mining models, the pose matcher must find the same instances the graph miner counted.
 
 ### E2: is the fit score meaningful? (2 days)
 - **Steps:**
