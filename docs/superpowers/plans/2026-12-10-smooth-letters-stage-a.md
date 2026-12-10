@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-10-smooth-letters-self-training-design.md`
 
+**Search type (planner's call under spec §12):** annealing with network proposals, not MCTS or beam. The value head is trained and used as the annealer's tie-break and early-stop signal (stop a run when the predicted final score is 0.5 sd below the best so far after half the budget), and is reported in the metrics.
+
 ## Global Constraints
 
 - New code only in `python/brickfit/letters/`. Tests go in `python/tests/brickfit/letters/`, run from `python/` with `.venv/bin/python -m pytest`.
@@ -103,7 +105,7 @@
     - 41769a: base, not rect.
   - `test_rotation_quarter_turns`: 3023 r = 1 is 2×1. 25269's footprint at r = 0..3 gives 4 distinct arrays whose union over a 2×2 arrangement is a disc.
   - `test_mirror_twins`: 41769a ↔ 41770a, 43722a ↔ 43723a.
-  - `test_filter_rule`: no vocab part has "Pattern" or "Sticker" in the title; all are 8 LDU tall (vertex y-span); 3069b, 3020 and 25269 are in the vocab; 3001 (a brick) is not.
+  - `test_filter_rule`: no vocab part has "Pattern" or "Sticker" in the title; all have a body 8 LDU tall (vertex y-span with stud primitives excluded, so studded plates count too); 3069b, 3020 and 25269 are in the vocab; 3001 (a brick) is not.
 - [ ] **Step 2: Run them to verify they fail.**
 - [ ] **Step 3: Implement.**
   - Footprint: project the part's triangles (type 3/4 expanded recursively) onto XZ, and rasterise them at 8 px/stud with Pillow.
@@ -111,7 +113,9 @@
   - Usage counts: scan `BrickMotion-Data/bricknet/models/*.ldr` and `BrickMotion-Data/omr/models/**` once with `brickfit.ldraw.read_model`, caching the result to `<DATA>/part_uses.json`.
   - Layer: `top` when it has 0 studs and a title starting with Tile, otherwise `base`.
 - [ ] **Step 4: Run the tests to verify they pass.**
-- [ ] **Step 5: Run `build_vocab` and save it.** Print the count and the IDs. Expected: 30–60 parts. If the count is outside that range, report it rather than editing the rule silently.
+- [ ] **Step 5: Run `build_vocab` and save it.** Print the count and the IDs. Expected: 30–60 parts.
+  - Assert that the facet and curve tiles are present: 35787, 27263, 22385, 25269, 27925, 27507, 24246 and 1748. A 2026-12-10 check found 91–1,712 uses each. 5091/5092 are expected to drop out, since they appear in only 1 model.
+  - If the count or a missing part breaks the expectation, report it rather than editing the rule silently.
 - [ ] **Step 6: Commit** with message `feat(letters): parts vocabulary from LDraw geometry`.
 
 ### Task 3: Build model, legality and LDraw export
@@ -210,7 +214,11 @@
 - [ ] **Step 2: Run them to verify they fail.**
 - [ ] **Step 3: Implement.** Keep `search_score` incremental where it is cheap. Profile one 600 s run on a "S" target and record the iterations per second in the commit message.
 - [ ] **Step 4: Run the tests to verify they pass.**
-- [ ] **Step 5: Commit** with message `feat(letters): annealing search, optimiser and stepped control`.
+- [ ] **Step 5: Feasibility gate (STOP if it fails).** Run `optimiser_build` on "S" and "O" in a training font at 16 studs (600 s each), and `stepped_build` on both.
+  - Record the iterations per second, whether each build is legal, its exposed studs and its terms, and render all four with the Task 6 `render_build`. If that isn't written yet, write a quick bmshot top view.
+  - Pass: both optimiser builds are legal with 0 exposed studs, they look faceted rather than stepped, and they beat stepped on `smooth`.
+  - If it fails, fix the search (moves, cooling, initialising from a seeded cover) before any owner marking. Report the result with the renders.
+- [ ] **Step 6: Commit** with message `feat(letters): annealing search, optimiser and stepped control`.
 
 ### Task 6: Renders, blind marking pages and score calibration (owner gate)
 
@@ -289,7 +297,7 @@
   - `ai_build(net, target, vocab, W, seed, budget_s=60) -> Build | None`: `greedy`, then `anneal(init=greedy build, proposal=NetProposal)` for the remaining time.
   - CLI `python -m brickfit.letters.loop --out <DATA>/cycles --cycles N [--resume]`. Each cycle:
     1. Makes 256 targets: 70% train-split capitals, lowercase and digits (Task 1 skips multi-component glyphs), and 30% blobs.
-    2. Searches each target with 20 s of `anneal`, using an 8-process pool. Cycle 0 uses `UniformProposal`; later cycles use `ai_build`-style greedy init + `NetProposal`.
+    2. Searches each target with 20 s of `anneal`, using an 8-process pool. Workers run `NetProposal` on **CPU** (`torch.set_num_threads(1)`), loading `net.pt` once per worker. MPS is used only for training in the main process. Cycle 0 uses `UniformProposal`; later cycles use `ai_build`-style greedy init + `NetProposal`.
     3. Keeps the legal results in a replay buffer of the last 3 cycles.
     4. Trains.
     5. Saves `cycles/NNN/{net.pt, metrics.json, preview.png}`.
