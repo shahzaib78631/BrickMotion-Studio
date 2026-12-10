@@ -391,8 +391,15 @@ struct Viewport::Impl {
     const double k = std::clamp((at - end) / 0.6, 0.0, 1.0);
     return hero.degrees * kPi / 180 * u * k * k * (3 - 2 * k);
   }
+  /// The finished model's box where the Build seats it. From each piece's rest box, not the scene's
+  /// bounds: those only grow as pieces are moved, so after an edit their centre is off the model
+  /// and the Hero would turn it about a point beside it.
   bm::Box finishedBox() const {
-    return renderer->scene().bounds.transformed(authoredTimeline.sceneTransform * authoredTimeline.seatTransform);
+    bm::Box rest;
+    for (const bm::Box& box : restBoxes())
+      if (!box.empty()) rest.merge(box);
+    if (rest.empty()) rest = renderer->scene().bounds;
+    return rest.transformed(authoredTimeline.sceneTransform * authoredTimeline.seatTransform);
   }
   /// The finished model turned as the Hero has it, about its own upright axis: what a camera
   /// orbiting the other way would see.

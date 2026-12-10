@@ -173,6 +173,8 @@ pub struct ViewportWidget {
     generation: Option<u64>,
     /// The last viewport rectangle in egui points.
     pub(crate) last_rect: Option<Rect>,
+    /// Where the pointer last was over the view (pixels from its top left): a paste lands there.
+    pub(crate) last_pointer: Option<bm::Vec2>,
     /// Set for one frame when an overlay owns the primary button (no pick, orbit or gizmo).
     pub block_primary: bool,
     /// True while Smart Joints' 3D rotation ring is open and owns the Rotate gizmo.
@@ -442,6 +444,9 @@ impl ViewportWidget {
 
         // Handle live placement (new library part or mouse-dragged existing piece).
         // The flight path / joint overlay took the press when `block_primary` was set.
+        if let Some(pos) = hover_pos.filter(|p| rect.contains(*p)) {
+            self.last_pointer = Some(to_bm(pos));
+        }
         let mut gizmo_consumed_primary = std::mem::take(&mut self.block_primary);
         let mut cancel_move_placement = false;
         if let Some(placement) = edit.placement.as_mut() {
@@ -451,7 +456,7 @@ impl ViewportWidget {
                     placement.set_colour(vp, edit.colour);
                 }
                 placement.set_collision(vp, edit.collision);
-                if placement.is_moving() {
+                if placement.is_moving() && !placement.is_paste() {
                     if primary_down {
                         if let Some(pos) = latest_pos.filter(|p| rect.contains(*p)) {
                             placement.pointer(vp, to_bm(pos), modifiers.alt);

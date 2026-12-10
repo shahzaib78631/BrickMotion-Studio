@@ -1049,6 +1049,12 @@ unsafe extern "C" {
         ldraw_text: *const c_char,
         offset: BmVec3,
     ) -> BmChange;
+    pub fn bm_session_paste_posed(
+        s: *mut BmSession,
+        ldraw_text: *const c_char,
+        rotation: BmMat3,
+        position: BmVec3,
+    ) -> BmChange;
     pub fn bm_viewport_camera(v: *const BmViewport) -> BmCamera;
     pub fn bm_viewport_shot_camera(v: *const BmViewport) -> BmCamera;
     pub fn bm_viewport_selection_center(v: *mut BmViewport) -> BmVec3;
@@ -2185,6 +2191,7 @@ pub const DECLARED: &[&str] = &[
     "bm_session_axes_of",
     "bm_session_copy",
     "bm_session_paste",
+    "bm_session_paste_posed",
     "bm_viewport_camera",
     "bm_viewport_selection_center",
     "bm_arrow_axis",

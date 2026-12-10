@@ -919,8 +919,15 @@ fn assembly_planes_panel_places_warns_and_undoes() {
     );
     assert!(h.query_by_label(planes2.rows[0].warning.as_str()).is_some());
 
-    // Clicking Auto resets Main model back to automatic placement, and Undo restores it.
-    h.get_by_role_and_label(Role::Button, "Auto").click();
+    // The submodel's own remove button in the outliner takes its plane away.
+    let sub_label = format!("Remove {} plane", planes2.rows[1].label);
+    h.get_by_role_and_label(Role::Button, &sub_label).click();
+    h.run_steps(3);
+    assert!(!h.state().session().assembly_planes().rows[1].placed);
+    assert!(h.state().session().assembly_planes().rows[0].placed);
+
+    // Remove Plane takes the Main model back to automatic placement, and Undo restores it.
+    h.get_by_role_and_label(Role::Button, "Remove Plane").click();
     h.run_steps(3);
     assert!(!h.state().session().assembly_planes().rows[0].placed);
     assert!(run(h.state_mut(), "edit.undo"));

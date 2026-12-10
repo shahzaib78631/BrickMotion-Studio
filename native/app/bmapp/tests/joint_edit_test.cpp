@@ -89,3 +89,119 @@ TEST_CASE("joint edits refuse out-of-range turns, bad slides and slides on a hin
   CHECK(r->changeJointEx(0, 1, 0, 8, {}, false).error == "This connection cannot slide.");
   CHECK(r->changeJointEx(0, 1, 30, 0, {}, false).error.empty());
 }
+
+namespace {
+/// The hinge (pieces 0, 1) made into submodel "Hinge", plus a second use of it 200 LDU away.
+/// Returns the base and top pieces of each use, in piece order.
+struct HingeUses { uint32_t base[2], top[2]; };
+HingeUses hingeSubmodel(bmapp::Session& s) {
+  hinge(s);
+  REQUIRE(s.makeSubmodel({0, 1}, "Hinge").refused.empty());
+  uint32_t use = 99;
+  for (uint32_t p = 0; p < s.pieceCount(); p++)
+    if (s.partAt(p).name == "3937.dat") use = p;
+  REQUIRE(use != 99);
+  // A whole use selected duplicates the use.
+  std::vector<uint32_t> whole;
+  for (uint32_t p = 0; p < s.pieceCount(); p++)
+    if (s.partAt(p).name != "3001.dat") whole.push_back(p);
+  REQUIRE(s.duplicate(whole, {0, 0, 200}).refused.empty());
+  REQUIRE(s.pieceCount() == 5);
+  HingeUses out{{99, 99}, {99, 99}};
+  int b = 0, t = 0;
+  for (uint32_t p = 0; p < s.pieceCount(); p++) {
+    REQUIRE_FALSE((s.partAt(p).name != "3001.dat" && s.isLocalPiece(p)));
+    if (s.partAt(p).name == "3937.dat") out.base[b++] = p;
+    if (s.partAt(p).name == "3938.dat") out.top[t++] = p;
+  }
+  REQUIRE(b == 2);
+  REQUIRE(t == 2);
+  // Pair each base with the top sitting on it.
+  const auto& pieces = s.impl().model->pieces();
+  if (bm::length(pieces[out.base[0]].world.t - pieces[out.top[0]].world.t) > 1)
+    std::swap(out.top[0], out.top[1]);
+  return out;
+}
+bool poseChanged(const bm::Xform& a, const bm::Xform& b) {
+  double d = bm::length(a.t - b.t);
+  for (int i = 0; i < 9; i++) d += std::abs(a.r.m[i] - b.r.m[i]);
+  return d > 1e-6;
+}
+bool samePose(const bm::Xform& a, const bmapp::PartPose& b) {
+  for (int i = 0; i < 9; i++)
+    if (std::abs(a.r.m[i] - b.rotation.m[i]) > 1e-6) return false;
+  return std::abs(a.t.x - b.position.x) < 1e-6 && std::abs(a.t.y - b.position.y) < 1e-6 &&
+         std::abs(a.t.z - b.position.z) < 1e-6;
+}
+}  // namespace
+
+TEST_CASE("a hinge inside a submodel turns from the main model, and every copy follows", "[bmapp][joints]") {
+  bmapp::Session s;
+  const auto h = hingeSubmodel(s);
+  const auto& pieces = [&]() -> const std::vector<bm::Piece>& { return s.impl().model->pieces(); };
+  const bm::Xform otherBefore = pieces()[h.top[1]].world;
+  const auto r = reader(s);
+  const auto turned = r->changeJoint(h.base[0], h.top[0], 60, false);
+  INFO(turned.error);
+  REQUIRE(turned.error.empty());
+  REQUIRE(turned.pieces == bmapp::PieceList{h.top[0]});
+  REQUIRE(s.placeMoved(turned.pieces, turned.pivot, turned.pose, s.generation(), s.version()).refused.empty());
+  CHECK(samePose(pieces()[h.top[0]].world, turned.pose));
+  // The other use turned the same way about its own base.
+  const bm::Xform otherAfter = pieces()[h.top[1]].world;
+  const bm::Xform thisBase = pieces()[h.base[0]].world, otherBase = pieces()[h.base[1]].world;
+  const bm::Xform localThis = thisBase.inverse() * pieces()[h.top[0]].world;
+  const bm::Xform localOther = otherBase.inverse() * otherAfter;
+  CHECK(bm::length(localThis.t - localOther.t) < 1e-6);
+  for (int i = 0; i < 9; i++) CHECK(std::abs(localThis.r.m[i] - localOther.r.m[i]) < 1e-6);
+  CHECK(poseChanged(otherBefore, otherAfter));
+  s.undo();
+  CHECK_FALSE(poseChanged(otherBefore, pieces()[h.top[1]].world));
+}
+
+TEST_CASE("dragging the ring of a hinge inside a submodel turns it as one undo step", "[bmapp][joints]") {
+  bmapp::Session s;
+  const auto h = hingeSubmodel(s);
+  const auto& pieces = [&]() -> const std::vector<bm::Piece>& { return s.impl().model->pieces(); };
+  const bm::Xform before = pieces()[h.top[0]].world;
+  const auto r = reader(s);
+  const auto info = r->jointInfo(h.base[0], h.top[0], false);
+  INFO(info.error);
+  REQUIRE(info.error.empty());
+  REQUIRE(info.pieces == bmapp::PieceList{h.top[0]});
+  s.endGesture();
+  for (int k = 0; k < 4; k++)
+    REQUIRE(s.rotate(info.pieces, info.axis, 15, info.pivot, true).refused.empty());
+  s.endGesture();
+  CHECK(poseChanged(before, pieces()[h.top[0]].world));
+  CHECK(s.pieceCount() == 5);
+  s.undo();
+  CHECK_FALSE(poseChanged(before, pieces()[h.top[0]].world));
+}
+
+TEST_CASE("a hinge whose branch is also held by a bar on its own line still turns", "[bmapp][joints]") {
+  // A sheep's foot: its 4x4 round plate turns on a jumper, and a bar runs through both on the
+  // same line. The loop through the bar does not lock the turn.
+  bmapp::Session s;
+  REQUIRE(s.open(std::string(BM_FIXTURES) + "/models/sheep_foot.ldr").ok);
+  const auto r = reader(s);
+  const auto report = r->inspect({}, true, false);
+  int hinges = 0;
+  for (const auto& j : report.joints) {
+    const auto a = s.partAt(j.a).name, b = s.partAt(j.b).name;
+    if (!((a == "60474.dat" && b == "87580.dat") || (a == "87580.dat" && b == "60474.dat"))) continue;
+    ++hinges;
+    for (auto [fixed, moving] : {std::pair{j.a, j.b}, std::pair{j.b, j.a}}) {
+      const auto info = r->jointInfo(fixed, moving, false);
+      INFO(info.error);
+      CHECK(info.error.empty());
+      CHECK(info.canTurn);
+      const auto turned = r->changeJoint(fixed, moving, 15, false);
+      INFO(turned.error);
+      REQUIRE(turned.error.empty());
+      CHECK(s.placeMoved(turned.pieces, turned.pivot, turned.pose, s.generation(), s.version()).refused.empty());
+      s.undo();
+    }
+  }
+  CHECK(hinges == 1);
+}

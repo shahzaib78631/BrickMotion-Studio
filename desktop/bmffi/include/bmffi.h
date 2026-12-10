@@ -165,6 +165,8 @@ BMFFI_API void bm_session_end_gesture(BmSession* s);
 BMFFI_API BmMat3 bm_session_axes_of(const BmSession* s, uint32_t piece);
 BMFFI_API BmString bm_session_copy(const BmSession* s, const uint32_t* pieces, size_t n);
 BMFFI_API BmChange bm_session_paste(BmSession* s, const char* ldraw_text, BmVec3 offset);
+/// Pastes with every piece turned by `rotation` about the world origin, then moved by `position`.
+BMFFI_API BmChange bm_session_paste_posed(BmSession* s, const char* ldraw_text, BmMat3 rotation, BmVec3 position);
 BMFFI_API BmCamera bm_viewport_camera(const BmViewport* v);
 /// The shot without the moves the Intro and the Hero lay on it.
 BMFFI_API BmCamera bm_viewport_shot_camera(const BmViewport* v);

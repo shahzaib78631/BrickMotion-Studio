@@ -315,9 +315,9 @@ fn colour_picker(ui: &mut Ui, t: &Theme, hsv: &mut [f32; 3], hex: &mut String) -
     p.rect_stroke(
         handle,
         CornerRadius::same(2),
-        Stroke::new(1.0, Color32::from_black_alpha(120)),
+        Stroke::new(1.0, Color32::from_black_alpha(120)), // data colour: knob over any colour
         StrokeKind::Outside,
-    ); // data colour: knob over any colour
+    );
 
     // Hex, typed.
     let mut typed = None;
@@ -427,8 +427,8 @@ fn paint_editor_chip(p: &egui::Painter, rect: Rect, t: &Theme, radius: u8) {
             ne: radius,
             se: radius,
         },
-        Color32::from_gray(34),
-    ); // data colour: dark backdrop
+        Color32::from_gray(34), // data colour: dark backdrop
+    );
     p.rect_stroke(
         rect,
         CornerRadius::same(radius),

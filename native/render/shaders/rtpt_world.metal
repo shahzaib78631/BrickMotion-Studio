@@ -1703,12 +1703,13 @@ inline uint wrGiCheckerPhase(uint frame) {
 
 // Distribute four hemisphere strata across each 2x2 block. Each pixel visits all
 // four in four frames. Scrambling per block keeps the pattern off silhouettes.
-inline float2 wrMovingGiSample(uint2 pixel, uint frame) {
+// flip != 0 picks the opposite quarter (a second ray in the same frame lands in a different quarter of the hemisphere).
+inline float2 wrMovingGiSample(uint2 pixel, uint frame, uint flip = 0u) {
   uint2 block = pixel >> 1u;
   uint scramble = ptHash(block.x ^ ptHash(block.y) ^ ptHash(frame >> 2u));
   uint lane = (pixel.x & 1u) | ((pixel.y & 1u) << 1u);
-  uint stratum = (lane ^ scramble ^ frame) & 3u;
-  return (float2(stratum & 1u, stratum >> 1u) + wrR2(frame, pixel)) * 0.5f;
+  uint stratum = ((lane ^ scramble ^ frame) & 3u) ^ flip;
+  return (float2(stratum & 1u, stratum >> 1u) + wrR2(frame + flip * 7919u, pixel)) * 0.5f;
 }
 
 // Adaptive moving rays: up to kWrAdaptiveGiRays on unsettled pixels (history shorter than kWrAdaptiveGiSettledLen
@@ -1840,7 +1841,7 @@ kernel void wrTraceGi(
   float4 cPos = float4(0.0f, 0.0f, 0.0f, -1.0f), cAux = float4(0.0f, 0.0f, 0.0f, 1.0f), cL = float4(0.0f);
   for (uint r = 0u; r < nRays; r++) {
     float2 rGi = fullGi ? wrMovingGiSample(gid, u.size.z) : wrR2(u.size.z * 4u, dst);
-    if (r > 0u) rGi = fract(rGi + float2(rng.next(), rng.next()));
+    if (r > 0u) rGi = fullGi ? wrMovingGiSample(gid, u.size.z, 3u) : fract(rGi + float2(rng.next(), rng.next()));
     float3 giDir = ptCosine(n, rGi.x, rGi.y);
     if (dot(giDir, ng) <= 0.0f) continue;
     WrHit gh = wrTraceGiCutout(p + ng * eps, giDir, 0.0f, u, scene, instances, geomMeshes, meshes, materials);
@@ -2919,6 +2920,25 @@ kernel void wrSvgfTemporal(
     }
   }
 
+  // Newly visible pixels in traced-HDR mode start from a 3x3 same-surface average of this frame's samples instead of
+  // their own one or two rays (the cache seed above is off in this mode).
+  if (tracedHdr && !validHistory && !still && kind == 1u && dCur.a >= 0.0f) {
+    float4 nSum = dCur; float3 kSum = kCur; float nW = 1.0f;
+    for (int dy = -1; dy <= 1; dy++) {
+      for (int dx = -1; dx <= 1; dx++) {
+        if (dx == 0 && dy == 0) continue;
+        int2 qpx = int2(gid) + int2(dx, dy);
+        if (qpx.x < 0 || qpx.y < 0 || qpx.x >= int(u.size.x) || qpx.y >= int(u.size.y)) continue;
+        float4 qPos = gPosId.read(uint2(qpx));
+        if (wrUnpackKind(qPos.w) != 1u || !wrSameOpaqueSurface(posId, n, ng, qPos, gNorm.read(uint2(qpx)), 2.0f * footprint)) continue;
+        float4 qd = diffRaw.read(uint2(qpx));
+        if (qd.a < 0.0f) continue;
+        nSum += qd; kSum += skyRaw.read(uint2(qpx)).rgb; nW += 1.0f;
+      }
+    }
+    dCur = nSum / nW; kCur = kSum / nW;
+  }
+
   // 3x3 Pure-Gaussian Cold Frame 1 Floor Pre-Filter (eliminates 1-SPP floor crosshatch without locking binary dots!).
   float2 floorMean = dCur.rg;
   if (kind == 3u && dCur.a >= 0.75f && !validHistory) {
@@ -3359,6 +3379,8 @@ kernel void wrSvgfAtrousDiff(
     for (int dy = -1; dy <= 1; dy++) {
       for (int dx = -1; dx <= 1; dx++) {
         if (dx == 0 && dy == 0) continue;
+        // Moving: 5-tap cross (no diagonals). Same blotch on the Sponza pans, about 0.1-0.3 ms cheaper at 1080p.
+        if (u.size.w <= 1u && dx != 0 && dy != 0) continue;
         int2 qpx = int2(gid) + int2(dx, dy) * step;
         if (qpx.x < 0 || qpx.y < 0 || qpx.x >= int(u.size.x) || qpx.y >= int(u.size.y)) continue;
         float4 qp = gPosId.read(uint2(qpx));

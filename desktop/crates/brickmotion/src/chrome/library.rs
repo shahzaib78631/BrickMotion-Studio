@@ -75,7 +75,7 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_h: f32, pinned_h: bool) 
     let colors = app.colors();
     let color_info = colors.iter().find(|c| c.code == colour);
     let swatch = color_info
-        .map(|c| Color32::from_rgb(c.rgb[0], c.rgb[1], c.rgb[2]))
+        .map(|c| Color32::from_rgb(c.rgb[0], c.rgb[1], c.rgb[2])) // data colour
         .unwrap_or(Color32::from_rgb(0xa0, 0xa5, 0xa9)); // data colour
     let color_name = color_info
         .map(|c| c.name.as_str())

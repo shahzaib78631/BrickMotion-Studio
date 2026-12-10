@@ -66,6 +66,56 @@ bm::Xform rotated(bm::Vec3 axis, bm::Vec3 point, double radians) {
   return {r, point - r * point};
 }
 
+/// Whether connection `other` lets the joint `edge` work as asked (turn and/or slide): it turns
+/// about the same line, or slides along the same direction, so a loop through it does not lock.
+bool movesAlong(const bm::connect::Joint& edge, const bm::connect::Joint& other, bool turn, bool slide) {
+  using K = bm::connect::JointKind;
+  if (!turn && !slide) return false;
+  const bm::Vec3 a = bm::normalized(edge.axis), b = bm::normalized(other.axis);
+  if (bm::length(a) < 0.5 || bm::length(b) < 0.5 || std::abs(bm::dot(a, b)) < 0.999) return false;
+  if (turn) {
+    if (other.kind != K::Revolute && other.kind != K::Cylindrical) return false;
+    const bm::Vec3 d = other.point - edge.point;
+    if (bm::length(d - a * bm::dot(d, a)) > 1.0) return false;  // a parallel axle elsewhere locks it
+  }
+  return !slide || other.kind == K::Prismatic || other.kind == K::Cylindrical;
+}
+
+/// The pieces that move with `moving` when the connection `edge` (to `fixed`) is worked: all
+/// joined to it but through `edge`. When that reaches `fixed`, it is tried again without the
+/// connections that move along with `edge` (a bar through both parts on the hinge's own line).
+/// Empty when `fixed` is still reached: the branch is held.
+std::vector<uint32_t> branchOf(const bm::connect::Graph& graph, const bm::connect::Connection& edge, uint32_t fixed,
+                               uint32_t moving, size_t count, bool turn, bool slide) {
+  for (const bool loose : {false, true}) {
+    if (loose && !turn && !slide) break;
+    std::vector<std::vector<uint32_t>> neighbors(count);
+    for (const auto& connection : graph.connections) {
+      if (&connection == &edge || (loose && movesAlong(edge.joint, connection.joint, turn, slide))) continue;
+      neighbors[connection.a].push_back(connection.b);
+      neighbors[connection.b].push_back(connection.a);
+    }
+    std::vector<bool> branch(count);
+    std::vector<uint32_t> out{moving};
+    branch[moving] = true;
+    bool held = false;
+    for (size_t i = 0; i < out.size() && !held; ++i)
+      for (uint32_t p : neighbors[out[i]]) {
+        if (p == fixed) {
+          held = true;
+          break;
+        }
+        if (branch[p]) continue;
+        branch[p] = true;
+        out.push_back(p);
+      }
+    if (held) continue;
+    std::sort(out.begin(), out.end());
+    return out;
+  }
+  return {};
+}
+
 JointEdit refused(const std::string& reason) {
   JointEdit out;
   out.error = reason;
@@ -273,28 +323,18 @@ JointInfo AssemblyInspection::jointInfo(uint32_t fixed, uint32_t moving, bool co
       info.error = "The two parts are no longer connected.";
       return info;
     }
-    std::vector<bool> branch(pieces.size());
-    std::vector<std::vector<uint32_t>> neighbors(pieces.size());
-    for (const auto& connection : graph.connections) {
-      if (&connection == &*edge) continue;
-      neighbors[connection.a].push_back(connection.b);
-      neighbors[connection.b].push_back(connection.a);
+    // The branch as it turns; it slides only if it also comes free that way.
+    using K = bm::connect::JointKind;
+    const bool edgeTurns = edge->joint.kind == K::Revolute || edge->joint.kind == K::Cylindrical;
+    const bool edgeSlides = edge->joint.kind == K::Prismatic || edge->joint.kind == K::Cylindrical;
+    info.pieces = branchOf(graph, *edge, fixed, moving, pieces.size(), edgeTurns, false);
+    const bool turnHeld = edgeTurns && info.pieces.empty();
+    if (info.pieces.empty() && edgeSlides) info.pieces = branchOf(graph, *edge, fixed, moving, pieces.size(), false, true);
+    if (info.pieces.empty()) {
+      info.error = "Another connection holds this branch in place.";
+      return info;
     }
-    info.pieces.push_back(moving);
-    branch[moving] = true;
-    for (size_t i = 0; i < info.pieces.size(); ++i) {
-      for (uint32_t p : neighbors[info.pieces[i]]) {
-        if (p == fixed) {
-          info.pieces.clear();
-          info.error = "Another connection holds this branch in place.";
-          return info;
-        }
-        if (branch[p]) continue;
-        branch[p] = true;
-        info.pieces.push_back(p);
-      }
-    }
-    std::sort(info.pieces.begin(), info.pieces.end());
+    const bool slideHeld = edgeSlides && branchOf(graph, *edge, fixed, moving, pieces.size(), false, true).empty();
 
     if (!impl_->mechanism)
       impl_->mechanism = bm::kin::buildSystem(impl_->model, graph, nullptr, nullptr, {.testTravel = false});
@@ -318,8 +358,9 @@ JointInfo AssemblyInspection::jointInfo(uint32_t fixed, uint32_t moving, bool co
     info.canTurn = link->kind == bm::connect::JointKind::Revolute ||
                    link->kind == bm::connect::JointKind::Cylindrical ||
                    link->kind == bm::connect::JointKind::Spherical;
-    info.canSlide = link->kind == bm::connect::JointKind::Prismatic ||
-                    link->kind == bm::connect::JointKind::Cylindrical;
+    if (turnHeld) info.canTurn = false;
+    info.canSlide = (link->kind == bm::connect::JointKind::Prismatic ||
+                     link->kind == bm::connect::JointKind::Cylindrical) && !slideHeld;
 
     auto partTitle = [&](uint32_t piece) -> std::string {
       if (piece >= pieces.size()) return "";
@@ -414,24 +455,8 @@ JointEdit AssemblyInspection::changeJointEx(uint32_t fixed, uint32_t moving, dou
     if (edge == graph.connections.end()) return refused("The two parts are no longer connected.");
     JointEdit out;
     out.pivot = moving;
-    std::vector<bool> branch(pieces.size());
-    std::vector<std::vector<uint32_t>> neighbors(pieces.size());
-    for (const auto& connection : graph.connections) {
-      if (&connection == &*edge) continue;
-      neighbors[connection.a].push_back(connection.b);
-      neighbors[connection.b].push_back(connection.a);
-    }
-    out.pieces.push_back(moving);
-    branch[moving] = true;
-    for (size_t i = 0; i < out.pieces.size(); ++i) {
-      for (uint32_t p : neighbors[out.pieces[i]]) {
-        if (p == fixed) return refused("Another connection holds this branch in place.");
-        if (branch[p]) continue;
-        branch[p] = true;
-        out.pieces.push_back(p);
-      }
-    }
-    std::sort(out.pieces.begin(), out.pieces.end());
+    out.pieces = branchOf(graph, *edge, fixed, moving, pieces.size(), std::abs(degrees) > 1e-9, std::abs(slideLdu) > 1e-9);
+    if (out.pieces.empty()) return refused("Another connection holds this branch in place.");
     bm::Xform delta;
     if (degrees == 0 && slideLdu == 0) {
       const auto& world = impl_->geometry();

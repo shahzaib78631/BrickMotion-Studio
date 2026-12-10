@@ -644,7 +644,8 @@ std::string copyText(const Session::Impl& s, const std::vector<uint32_t>& pieces
   return out;
 }
 
-Changed pasteCommand(Session::Impl& s, const std::string& def, const std::string& text, bm::Vec3 offset) {
+Changed pasteCommand(Session::Impl& s, const std::string& def, const std::string& text, const bm::Xform& transform) {
+  if (!validPose(transform)) return refusal(s, "This paste has an invalid placement.");
   const bm::ldraw::File file = bm::ldraw::parse(text, "clipboard.ldr");
   const Def& into = *s.source.def(def);
   Command c;
@@ -660,7 +661,7 @@ Changed pasteCommand(Session::Impl& s, const std::string& def, const std::string
     item.name = cmd.file;
     item.colorText = std::to_string(cmd.color);
     item.color = planColor(s, cmd.color);
-    item.at.exact = Xform{bm::Mat3{}, offset} * cmd.xf;
+    item.at.exact = transform * cmd.xf;
     c.items.push_back(edit(def, step, index++, std::nullopt, item));
   }
   if (c.items.empty()) return unchanged(s);

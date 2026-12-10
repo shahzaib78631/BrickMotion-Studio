@@ -248,3 +248,35 @@ fn cut_keeps_pieces_when_copy_fails() {
     );
     assert_eq!(app.notices().len(), notices_before + 1);
 }
+
+#[test]
+fn recolour_from_the_properties_colour_row() {
+    let mut h = heli_harness();
+    h.state_mut()
+        .doc
+        .session()
+        .select(&[0], bm::SelectMode::Replace);
+    h.run_steps(3);
+    let snap = h.state().session().snapshot();
+    let (orig, name) = (
+        snap.described[0].color,
+        snap.described[0].color_name.clone(),
+    );
+    let (target_label, target_code) = if orig == 4 {
+        ("Blue (1)", 1)
+    } else {
+        ("Red (4)", 4)
+    };
+    h.get_by_label(&name).click();
+    h.run_steps(2);
+    assert!(
+        h.state().swatches.open.is_some(),
+        "clicking the Colour row opens the swatches"
+    );
+    h.get_by_label(target_label).click();
+    h.run_steps(2);
+    assert_eq!(
+        h.state().session().snapshot().described[0].color,
+        target_code
+    );
+}

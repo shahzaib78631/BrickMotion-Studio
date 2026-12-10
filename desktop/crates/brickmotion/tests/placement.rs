@@ -268,3 +268,84 @@ fn collision_toggle_updates_live_placement() {
     h.step();
     assert!(!h.state().edit.placement.as_ref().unwrap().collision());
 }
+
+/// Copies piece 0, then pastes with the pointer at `at`: the paste hangs on the pointer.
+fn paste_at(h: &mut Harness<'static, BrickMotionApp>, at: Pos2) -> (usize, String) {
+    let n = h.state().piece_count();
+    h.state()
+        .doc
+        .session()
+        .select(&[0], bm::SelectMode::Replace);
+    let copied = h.state().doc.session().copy(&[0]);
+    assert!(run(h.state_mut(), "edit.copy"));
+    h.event(Event::PointerMoved(at));
+    h.run_steps(2);
+    assert!(run(h.state_mut(), "edit.paste"));
+    assert_eq!(
+        h.state().piece_count(),
+        n + 1,
+        "the paste is in the model while it follows"
+    );
+    assert!(
+        h.state()
+            .edit
+            .placement
+            .as_ref()
+            .is_some_and(|p| p.is_paste())
+    );
+    (n, copied)
+}
+
+#[test]
+fn paste_follows_the_pointer_and_drops_as_one_undo() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = heli_harness();
+    let rect = h.state().viewport_rect().unwrap();
+    let mut target = rect.center() + egui::vec2(220.0, 140.0);
+    let (n, copied) = paste_at(&mut h, target);
+    if !wait_settle(&mut h, target).is_placeable() {
+        target = rect.center() - egui::vec2(220.0, 140.0);
+        assert!(
+            wait_settle(&mut h, target).is_placeable(),
+            "no placeable spot for the paste"
+        );
+    }
+    click(&mut h, target);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while h.state().edit.placement.is_some() {
+        assert!(Instant::now() < deadline, "the paste never dropped");
+        h.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(h.state().piece_count(), n + 1);
+    let pasted = h.state().doc.session().selection();
+    assert_eq!(pasted.len(), 1);
+    let dropped = h.state().doc.session().copy(&pasted);
+    assert_ne!(
+        dropped, copied,
+        "the paste landed where it was copied, not at the pointer"
+    );
+    assert!(run(h.state_mut(), "edit.undo"));
+    assert_eq!(
+        h.state().piece_count(),
+        n,
+        "paste and drop are one undo step"
+    );
+}
+
+#[test]
+fn esc_takes_a_following_paste_back_out() {
+    if !bm::metal_available() {
+        return;
+    }
+    let mut h = heli_harness();
+    let at = h.state().viewport_rect().unwrap().center() + egui::vec2(220.0, 140.0);
+    let (n, _) = paste_at(&mut h, at);
+    wait_settle(&mut h, at);
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().edit.placement.is_none());
+    assert_eq!(h.state().piece_count(), n);
+}

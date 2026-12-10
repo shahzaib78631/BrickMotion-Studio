@@ -25,6 +25,66 @@ pub struct Placement {
     pub reason: String,
     pub grip_count: u32,
     auto_grip: u32,
+    /// A paste following the pointer: its pieces are already in the model (one undo step) at
+    /// the copied spot; a click puts them where the preview is.
+    paste: Option<PasteSource>,
+}
+
+#[derive(Debug, Clone)]
+struct PasteSource {
+    text: String,
+    /// The anchor's world pose as pasted.
+    original: bm::Pose,
+}
+
+/// `a * b` for row-major rotations.
+fn mul(a: &bm::Mat3, b: &bm::Mat3) -> bm::Mat3 {
+    let mut m = [0.0; 9];
+    for r in 0..3 {
+        for c in 0..3 {
+            m[r * 3 + c] = (0..3).map(|k| a.m[r * 3 + k] * b.m[k * 3 + c]).sum();
+        }
+    }
+    bm::Mat3 { m }
+}
+
+fn apply(a: &bm::Mat3, v: bm::Vec3) -> bm::Vec3 {
+    bm::Vec3::new(
+        a.m[0] * v.x + a.m[1] * v.y + a.m[2] * v.z,
+        a.m[3] * v.x + a.m[4] * v.y + a.m[5] * v.z,
+        a.m[6] * v.x + a.m[7] * v.y + a.m[8] * v.z,
+    )
+}
+
+/// The world transform that takes the anchor from `from` to `to`.
+fn transform_between(from: &bm::Pose, to: &bm::Pose) -> bm::Pose {
+    let f = &from.rotation.m;
+    // A piece's rotation can carry a mirror or scale, so invert in full, not by transpose.
+    let det = f[0] * (f[4] * f[8] - f[5] * f[7]) - f[1] * (f[3] * f[8] - f[5] * f[6])
+        + f[2] * (f[3] * f[7] - f[4] * f[6]);
+    let inv = bm::Mat3 {
+        m: [
+            (f[4] * f[8] - f[5] * f[7]) / det,
+            (f[2] * f[7] - f[1] * f[8]) / det,
+            (f[1] * f[5] - f[2] * f[4]) / det,
+            (f[5] * f[6] - f[3] * f[8]) / det,
+            (f[0] * f[8] - f[2] * f[6]) / det,
+            (f[2] * f[3] - f[0] * f[5]) / det,
+            (f[3] * f[7] - f[4] * f[6]) / det,
+            (f[1] * f[6] - f[0] * f[7]) / det,
+            (f[0] * f[4] - f[1] * f[3]) / det,
+        ],
+    };
+    let rotation = mul(&to.rotation, &inv);
+    let turned = apply(&rotation, from.position);
+    bm::Pose {
+        rotation,
+        position: bm::Vec3::new(
+            to.position.x - turned.x,
+            to.position.y - turned.y,
+            to.position.z - turned.z,
+        ),
+    }
 }
 
 impl Placement {
@@ -73,6 +133,7 @@ impl Placement {
             reason: String::new(),
             grip_count: 0,
             auto_grip: 0,
+            paste: None,
         }
     }
 
@@ -122,7 +183,52 @@ impl Placement {
             reason: String::new(),
             grip_count: 0,
             auto_grip: 0,
+            paste: None,
         })
+    }
+
+    /// Pastes `text` where it was copied, then hangs the pasted pieces on the pointer at `at`:
+    /// they follow it with snapping and a click drops them. The paste and the drop are one
+    /// undo step; cancelling takes the paste away again. `Err` carries a refused paste.
+    pub fn begin_paste(
+        text: &str,
+        collision: bool,
+        session: &Session,
+        vp: &mut Viewport,
+        at: Vec2,
+        view: Vec2,
+    ) -> Result<(bm::Changed, Option<Placement>), bm::Changed> {
+        let changed = session.paste(text, bm::Vec3::ZERO);
+        if changed.refused.is_some() {
+            return Err(changed);
+        }
+        let pieces = session.selection();
+        let Some(&anchor) = pieces.first() else {
+            return Ok((changed, None));
+        };
+        let original = session.pose_of(anchor);
+        // Held at the anchor's origin, so the paste lands under the pointer.
+        let grab = bm::gizmo::project(&vp.camera(), view, original.position).unwrap_or(at);
+        let mut placement =
+            Self::begin_move(anchor, pieces, grab, at, false, collision, session, vp);
+        if let Some(p) = placement.as_mut() {
+            p.paste = Some(PasteSource {
+                text: text.to_owned(),
+                original,
+            });
+        }
+        // `None`: it could not follow the pointer, so the paste stays where it was copied.
+        Ok((changed, placement))
+    }
+
+    /// True for a paste that follows the pointer until a click drops it.
+    pub fn is_paste(&self) -> bool {
+        self.paste.is_some()
+    }
+
+    /// Takes a following paste back out of the model (Esc).
+    pub fn cancel_paste(&self, session: &Session) -> Option<bm::Changed> {
+        self.paste.as_ref().map(|_| session.undo())
     }
 
     /// True when moving existing pieces in the model rather than inserting a new library part.
@@ -212,7 +318,18 @@ impl Placement {
         if self.awaiting && preview.request == self.request {
             self.awaiting = false;
             if preview.state.is_placeable() {
-                let c = if let Some(anchor) = self.input.anchor {
+                let c = if let Some(paste) = self.paste.take() {
+                    // Swap the following paste for one at the dropped pose: one undo step.
+                    let undone = session.undo();
+                    if let Some(why) = undone.refused {
+                        self.reason = why.clone();
+                        return Some(Placed::Refused(why));
+                    }
+                    session.paste_posed(
+                        &paste.text,
+                        transform_between(&paste.original, &preview.pose),
+                    )
+                } else if let Some(anchor) = self.input.anchor {
                     session.place_moved(
                         &self.input.selection,
                         anchor,
@@ -239,6 +356,9 @@ impl Placement {
                         Some(Placed::Refused(why))
                     }
                 };
+            } else if self.is_paste() {
+                // A click on a blocked spot keeps the paste on the pointer.
+                return None;
             } else if self.is_moving() {
                 return if self.reason.is_empty() {
                     Some(Placed::Cancelled)
@@ -334,6 +454,7 @@ mod tests {
             reason: String::new(),
             grip_count: 0,
             auto_grip: 0,
+            paste: None,
         };
 
         for state in [PlacementState::Blocked, PlacementState::Unavailable] {

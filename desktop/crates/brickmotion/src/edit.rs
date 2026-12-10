@@ -346,6 +346,5 @@ pub fn paste(app: &mut BrickMotionApp) {
             }
         }
     };
-    let changed = app.doc.session().paste(&text, bm::Vec3::ZERO);
-    app.edited(changed);
+    app.paste_at_pointer(&text);
 }

@@ -811,8 +811,8 @@ pub fn show_overlay(ui: &Ui, app: &mut BrickMotionApp) {
                             if menu::item(
                                 ui,
                                 &t,
-                                Some(Icon::Undo),
-                                "Reset to Auto",
+                                Some(Icon::Close),
+                                "Remove Plane",
                                 None,
                                 row.placed,
                             ) {
@@ -1030,9 +1030,38 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                             badge_fg,
                         );
 
+                        // Remove button on a placed plane, left of its badge.
+                        let mut text_right = badge_rect.left();
+                        if row.placed {
+                            let remove_rect = Rect::from_center_size(
+                                pos2(badge_rect.left() - 14.0, rect.center().y),
+                                vec2(20.0, 20.0),
+                            );
+                            let remove = ui
+                                .interact(remove_rect, Id::unique(("ap-remove", row.item)), Sense::click())
+                                .on_hover_text("Remove this assembly plane");
+                            remove.widget_info(|| {
+                                WidgetInfo::labeled(egui::Role::Button, true, format!("Remove {} plane", row.label))
+                            });
+                            if remove.hovered() {
+                                p.rect_filled(remove_rect, CornerRadius::same(5), t.ink(16));
+                            }
+                            icons::paint(
+                                ui,
+                                Icon::Close,
+                                remove_rect,
+                                11.0,
+                                if remove.hovered() { t.text1 } else { t.text3 },
+                            );
+                            if remove.clicked() {
+                                commit_spot = Some((row.item, None, false, true));
+                            }
+                            text_right = remove_rect.left();
+                        }
+
                         // Title & coordinate subtitle (clipped cleanly before badge)
                         let text_x = x0 + 34.0;
-                        let text_max_w = (badge_rect.left() - text_x - 8.0).max(40.0);
+                        let text_max_w = (text_right - text_x - 8.0).max(40.0);
                         let title_g = p.layout(
                             row.label.clone(),
                             FontId::proportional(12.0),
@@ -1047,7 +1076,7 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                         let sub_g = p.layout(sub, FontId::proportional(10.5), t.text3, text_max_w);
                         let clip_p = ui.painter_at(Rect::from_min_max(
                             pos2(text_x, rect.top()),
-                            pos2(badge_rect.left() - 6.0, rect.bottom()),
+                            pos2(text_right - 6.0, rect.bottom()),
                         ));
                         clip_p.galley(pos2(text_x, rect.top() + 7.0), title_g, t.text1);
                         clip_p.galley(pos2(text_x, rect.top() + 23.0), sub_g, t.text3);
@@ -1160,8 +1189,8 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                             {
                                 centre_row = Some((row.item, if row.placed { row.spot.angle } else { 0.0 }));
                             }
-                            if secondary_button(ui, &t, "Auto", row.placed)
-                                .on_hover_text("Remove the manual placement and use automatic layout.")
+                            if secondary_button(ui, &t, "Remove Plane", row.placed)
+                                .on_hover_text("Remove this assembly plane: the model goes back to automatic placement.")
                                 .clicked()
                             {
                                 commit_spot = Some((row.item, None, false, true));

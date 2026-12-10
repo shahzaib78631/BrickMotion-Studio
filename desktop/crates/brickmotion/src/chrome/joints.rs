@@ -82,6 +82,9 @@ struct LiveJointDrag {
     min_blocker: String,
     max_blocker: String,
     hit_limit: Option<String>,
+    /// Copies the branch holds only in part were made unique (on the first real move, so a
+    /// click on the ring forks nothing).
+    unshared: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -408,21 +411,88 @@ fn reconcile(app: &mut BrickMotionApp, selection: &[u32]) {
     }
 }
 
+/// A turn that moves only part of one copy of a submodel edits the submodel itself, so every
+/// other copy would turn too (and a copy the branch holds whole would leave the part behind).
+/// Returns a piece of such a copy, when its submodel is used more than once, so Make Unique can
+/// fork it and the turn moves that copy alone.
+fn split_copy(s: &bm::Session, pieces: &[u32]) -> Option<u32> {
+    let branch: HashSet<u32> = pieces.iter().copied().collect();
+    // Per submodel: how many copies, and a piece of a copy the branch holds only in part.
+    let mut seen: HashMap<String, (usize, Option<u32>)> = HashMap::new();
+    for st in 0..s.steps().len() {
+        for item in s.step_items(st) {
+            if !item.submodel || item.pieces.is_empty() {
+                continue;
+            }
+            let inside: Vec<u32> = item
+                .pieces
+                .iter()
+                .copied()
+                .filter(|p| branch.contains(p))
+                .collect();
+            let e = seen.entry(item.name.clone()).or_default();
+            e.0 += 1;
+            if inside.len() < item.pieces.len()
+                && let Some(&p) = inside.first()
+            {
+                e.1.get_or_insert(p);
+            }
+        }
+    }
+    let mut found: Vec<(String, u32)> = seen
+        .into_iter()
+        .filter_map(|(name, (copies, part))| part.filter(|_| copies > 1).map(|p| (name, p)))
+        .collect();
+    found.sort();
+    found.first().map(|&(_, p)| p)
+}
+
+/// Forks every copy the branch holds only in part (Make Unique, one undo step each), so the
+/// turn moves exactly the branch. Piece numbers stay the same. False when it could not.
+fn unshare_split(app: &mut BrickMotionApp, pieces: &[u32]) -> bool {
+    let mut forked: Vec<u32> = Vec::new();
+    while let Some(piece) = split_copy(app.doc.session(), pieces) {
+        // Make Unique forks the piece's innermost use; when that does not clear the split (a
+        // copy nested deeper), the same piece comes back: take the forks back and give up.
+        if forked.contains(&piece) || forked.len() >= 16 {
+            for _ in 0..forked.len() {
+                let c = app.doc.session().undo();
+                app.edited(c);
+            }
+            return false;
+        }
+        let c = app.doc.session().make_unique(piece);
+        let refused = c.refused.is_some();
+        app.edited(c);
+        if refused {
+            return false;
+        }
+        forked.push(piece);
+    }
+    true
+}
+
+const SPLIT_FAILED: &str =
+    "This turn would move part of a submodel copy, and that copy could not be made unique.";
+
 fn apply(app: &mut BrickMotionApp, edit: JointEdit, doc: DocKey) {
     if let Some(e) = edit.error {
         app.joints.error = Some(e);
         return;
     }
+    // A connection inside a submodel turns in place: the core edits the submodel, so every copy follows.
+    let mut doc = doc;
     let s = app.doc.session();
-    let local: HashSet<u32> = (0..s.steps().len())
-        .flat_map(|st| s.step_items(st))
-        .filter(|i| !i.submodel)
-        .flat_map(|i| i.pieces)
-        .collect();
-    if !edit.pieces.iter().all(|p| local.contains(p)) {
-        app.joints.error = Some("Open the submodel that contains this connection.".into());
-        return;
+    if (s.generation(), s.version()) == doc && split_copy(s, &edit.pieces).is_some() {
+        // Forking changes no piece or pose, so the computed turn still applies.
+        if !unshare_split(app, &edit.pieces) {
+            app.joints.error = Some(SPLIT_FAILED.into());
+            return;
+        }
+        let s = app.doc.session();
+        doc = (s.generation(), s.version());
     }
+    let s = app.doc.session();
     let c = s.place_moved(&edit.pieces, edit.pivot, edit.pose, doc.0, doc.1);
     app.edited(c);
 }
@@ -574,16 +644,6 @@ fn dist_to_ring(p: Pos2, pts: &[Pos2]) -> f32 {
         .fold(f32::INFINITY, f32::min)
 }
 
-/// Checks whether every piece in `pieces` belongs to the focused model (not inside a child submodel).
-fn all_local(s: &bm::Session, pieces: &[u32]) -> bool {
-    let local: HashSet<u32> = (0..s.steps().len())
-        .flat_map(|st| s.step_items(st))
-        .filter(|i| !i.submodel)
-        .flat_map(|i| i.pieces)
-        .collect();
-    !pieces.is_empty() && pieces.iter().all(|p| local.contains(p))
-}
-
 /// Handles clicks on joint markers AND direct 3D dragging of the open joint's rotation ring or slide handle.
 /// Returns true while the primary pointer belongs to the joint overlay.
 pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
@@ -602,6 +662,18 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
             .doc
             .viewport()
             .is_some_and(|vp| drag.branch.iter().any(|&p| vp.is_piece_unseated(p)));
+        if down
+            && !unseated
+            && !drag.unshared
+            && pos.is_some_and(|p| p.distance(drag.start_pos) > 3.0)
+        {
+            drag.unshared = true;
+            if !unshare_split(app, &drag.branch) {
+                app.joints.error = Some(SPLIT_FAILED.into());
+                app.joints.marker_press = true;
+                return true;
+            }
+        }
         if down && !unseated {
             if let (Some(p), Some(rect), Some(vp)) =
                 (pos, app.viewport.last_rect, app.doc.viewport())
@@ -739,11 +811,6 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
                 app.joints.marker_press = true;
                 return true;
             }
-            if !all_local(app.doc.session(), &info.pieces) {
-                app.joints.error = Some("Open the submodel that contains this connection.".into());
-                app.joints.marker_press = true;
-                return true;
-            }
             let Some(vp) = app.doc.viewport() else {
                 return false;
             };
@@ -775,6 +842,7 @@ pub fn handle_pointer(ui: &Ui, app: &mut BrickMotionApp) -> bool {
                 min_blocker: info.min_blocker,
                 max_blocker: info.max_blocker,
                 hit_limit: None,
+                unshared: false,
             });
             return true;
         }
@@ -1425,9 +1493,13 @@ fn card(
                             }
                             if sl.dragged() && app.joints.slider_active {
                                 let step = val - app.joints.slider_applied;
-                                if step.abs() > 1e-4
+                                let split = step.abs() > 1e-4
+                                    && info.is_some_and(|i| !unshare_split(app, &i.pieces));
+                                if split {
+                                    app.joints.error = Some(SPLIT_FAILED.into());
+                                } else if step.abs() > 1e-4
                                     && let Some(info) = info
-                                    && all_local(app.doc.session(), &info.pieces)
+                                    && !info.pieces.is_empty()
                                 {
                                     let cam = app
                                         .doc

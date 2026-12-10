@@ -1569,12 +1569,51 @@ impl BrickMotionApp {
         self.edit.placement = Some(p);
     }
 
+    /// Pastes `text` hanging on the pointer (where it last was over the view, else the view's
+    /// centre): it follows with snapping and a click drops it.
+    pub fn paste_at_pointer(&mut self, text: &str) {
+        self.cancel_placement();
+        let rect = self.viewport.last_rect;
+        let view = rect
+            .map(|r| bm::Vec2::new(r.width() as f64, r.height() as f64))
+            .unwrap_or_else(|| bm::Vec2::new(640.0, 480.0));
+        let at = self
+            .viewport
+            .last_pointer
+            .unwrap_or_else(|| bm::Vec2::new(view.x * 0.5, view.y * 0.5));
+        let collision = self.edit.collision;
+        let started = {
+            let (session, vp) = self.doc.parts();
+            match vp {
+                Some(vp) => {
+                    crate::placement::Placement::begin_paste(text, collision, session, vp, at, view)
+                }
+                None => Err(session.paste(text, bm::Vec3::ZERO)),
+            }
+        };
+        match started {
+            Ok((changed, placement)) => {
+                self.edited(changed);
+                self.edit.placement = placement;
+            }
+            Err(changed) => self.edited(changed),
+        }
+    }
+
     /// Cancels any live placement and clears its viewport preview.
     pub fn cancel_placement(&mut self) {
-        if self.edit.placement.take().is_some()
-            && let Some(vp) = self.doc.viewport()
-        {
+        let Some(placement) = self.edit.placement.take() else {
+            return;
+        };
+        if let Some(vp) = self.doc.viewport() {
             vp.clear_placement_preview();
+        }
+        // A paste still on the pointer is taken back out, while nothing else has changed since.
+        if placement.is_paste()
+            && !placement.stale(self.doc.session())
+            && let Some(changed) = placement.cancel_paste(self.doc.session())
+        {
+            self.edited(changed);
         }
     }
 

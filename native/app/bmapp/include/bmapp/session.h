@@ -87,6 +87,8 @@ class Session {
   std::string copy(const std::vector<uint32_t>& pieces) const;
   /// Into the root model's last step, offset in the world.
   Changed paste(const std::string& ldrawText, Vec3 offsetLdu);
+  /// As above, every piece moved by `transform` (turned about the world origin, then offset).
+  Changed pastePosed(const std::string& ldrawText, const PartPose& transform);
   /// Insert a validated pose into the focused definition. A negative step uses its last step.
   Changed placePart(const std::string& part, int color, const PartPose& pose, int step,
                     uint64_t generation, uint64_t version);

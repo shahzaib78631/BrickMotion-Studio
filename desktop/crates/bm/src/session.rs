@@ -291,6 +291,26 @@ impl Session {
         take_change(unsafe { sys::bm_session_paste(self.raw, c.as_ptr(), offset.to_raw()) })
     }
 
+    /// Pastes with every piece turned by `transform.rotation` about the world origin, then
+    /// moved by `transform.position` (one undo step, the pasted pieces selected).
+    pub fn paste_posed(&self, text: &str, transform: crate::Pose) -> Changed {
+        let Ok(c) = CString::new(text) else {
+            return Changed {
+                structure: false,
+                version: self.version(),
+                refused: Some("clipboard text contains a NUL byte".into()),
+            };
+        };
+        take_change(unsafe {
+            sys::bm_session_paste_posed(
+                self.raw,
+                c.as_ptr(),
+                transform.rotation.to_raw(),
+                transform.position.to_raw(),
+            )
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn place_part(
         &self,

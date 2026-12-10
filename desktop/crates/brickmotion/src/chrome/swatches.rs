@@ -25,6 +25,9 @@ pub struct Swatches {
     pub open: Option<Target>,
     query: String,
     fresh: bool,
+    /// Set on open: the click that opened the picker (a Properties colour row) is not a click
+    /// outside it.
+    just_opened: bool,
 }
 
 impl Swatches {
@@ -32,6 +35,7 @@ impl Swatches {
         self.open = Some(target);
         self.query.clear();
         self.fresh = true;
+        self.just_opened = true;
     }
 
     pub fn close(&mut self) {
@@ -202,9 +206,10 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
                 });
         });
 
-    if area.response.clicked_elsewhere() {
+    if area.response.clicked_elsewhere() && !std::mem::take(&mut app.swatches.just_opened) {
         close = true;
     }
+    app.swatches.just_opened = false;
 
     if let Some(code) = chosen {
         match target {
@@ -259,8 +264,8 @@ fn swatch_tile(ui: &mut Ui, t: &Theme, c: &bm::ColorInfo, selected: bool) -> boo
         p.rect_filled(
             rect,
             4.0,
-            Color32::from_rgba_unmultiplied(c.rgb[0], c.rgb[1], c.rgb[2], a),
-        ); // data colour
+            Color32::from_rgba_unmultiplied(c.rgb[0], c.rgb[1], c.rgb[2], a), // data colour
+        );
     } else {
         p.rect_filled(rect, 4.0, fill);
     }

@@ -175,9 +175,26 @@ fn new_parts_go_into_the_chosen_step() {
     };
     h.state_mut().begin_placement(brick);
 
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let mut target = centre;
+    // A spot on the car can be a seat another piece crowds (the part shows red there): walk the
+    // pointer over a few spots until one takes the brick.
+    let spots: Vec<Pos2> = [
+        (0.0, 0.0),
+        (180.0, 120.0),
+        (-180.0, 120.0),
+        (180.0, -120.0),
+        (-180.0, -120.0),
+        (0.0, 200.0),
+        (300.0, 0.0),
+        (-300.0, 0.0),
+    ]
+    .iter()
+    .map(|&(x, y)| centre + egui::vec2(x, y))
+    .collect();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut spot = 0;
+    let mut target = spots[spot];
     h.event(Event::PointerMoved(target));
+    let mut moved = Instant::now();
     let mut settled = false;
     while Instant::now() < deadline {
         h.step();
@@ -191,8 +208,13 @@ fn new_parts_go_into_the_chosen_step() {
                 settled = true;
                 break;
             }
-            target = centre + egui::vec2(180.0, 120.0);
-            h.event(Event::PointerMoved(target));
+            // A red state can still be the last spot's answer: give each spot time to solve.
+            if spot + 1 < spots.len() && moved.elapsed() > Duration::from_millis(500) {
+                spot += 1;
+                moved = Instant::now();
+                target = spots[spot];
+                h.event(Event::PointerMoved(target));
+            }
         }
         std::thread::sleep(Duration::from_millis(10));
     }

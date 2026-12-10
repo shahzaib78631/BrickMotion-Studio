@@ -376,7 +376,12 @@ Changed Session::recolor(const std::vector<uint32_t>& pieces, int code) { BM_EDI
 Changed Session::remove(const std::vector<uint32_t>& pieces) { BM_EDIT(removeCommand(*impl_, pieces)); }
 Changed Session::duplicate(const std::vector<uint32_t>& pieces, Vec3 offset) { BM_EDIT_SELECTING(duplicateCommand(*impl_, pieces, engine(offset)), true); }
 std::string Session::copy(const std::vector<uint32_t>& pieces) const { return impl_->model ? copyText(*impl_, pieces) : ""; }
-Changed Session::paste(const std::string& text, Vec3 offset) { BM_EDIT_SELECTING(pasteCommand(*impl_, focusedDef(*impl_), text, engine(offset)), true); }
+Changed Session::paste(const std::string& text, Vec3 offset) {
+  BM_EDIT_SELECTING(pasteCommand(*impl_, focusedDef(*impl_), text, bm::Xform{bm::Mat3{}, engine(offset)}), true);
+}
+Changed Session::pastePosed(const std::string& text, const PartPose& transform) {
+  BM_EDIT_SELECTING(pasteCommand(*impl_, focusedDef(*impl_), text, engine(transform)), true);
+}
 Changed Session::placePart(const std::string& part, int color, const PartPose& pose, int step,
                            uint64_t generation, uint64_t version) {
   return placePartBefore(part, color, pose, step, -1, generation, version);

@@ -85,7 +85,7 @@ Changed recolorCommand(Session::Impl& s, const std::vector<uint32_t>& pieces, in
 Changed removeCommand(Session::Impl& s, const std::vector<uint32_t>& pieces);
 Changed duplicateCommand(Session::Impl& s, const std::vector<uint32_t>& pieces, bm::Vec3 offset);
 std::string copyText(const Session::Impl& s, const std::vector<uint32_t>& pieces);
-Changed pasteCommand(Session::Impl& s, const std::string& def, const std::string& text, bm::Vec3 offset);
+Changed pasteCommand(Session::Impl& s, const std::string& def, const std::string& text, const bm::Xform& transform);
 Changed placePartCommand(Session::Impl& s, const std::string& def, const std::string& part,
                          int color, const bm::Xform& pose, int step, int before);
 Changed placeMovedCommand(Session::Impl& s, const PieceList& pieces, uint32_t anchor, const bm::Xform& pose);
