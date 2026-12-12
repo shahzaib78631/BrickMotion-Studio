@@ -38,6 +38,10 @@ impl Workspace {
 /// What a cached snapshot was made for: (generation, version, selection).
 type SnapKey = (u64, u64, Vec<u32>);
 
+#[path = "doc_tabs.rs"]
+mod doc_tabs;
+pub use doc_tabs::TabInfo;
+
 /// A file dialog a test asked for instead of opening a panel (see `dialogs_off`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DialogRequest {
@@ -52,6 +56,8 @@ pub enum Pending {
     Open(PathBuf),
     New,
     Quit,
+    /// Close the shown tab.
+    CloseTab,
     /// A load that finished after the document was edited.
     Adopt(Box<(PathBuf, bm::Document, bm::OpenInfo)>),
 }
@@ -243,6 +249,8 @@ pub struct BrickMotionApp {
     pub sound_page: chrome::sound::SoundPageState,
     /// Live transport snap-sound playback and sample preview player.
     pub sound: crate::sound::SnapSound,
+    /// The open files; the shown one lives in the fields above.
+    pub(crate) tabs: doc_tabs::Tabs,
 }
 
 impl BrickMotionApp {
@@ -380,6 +388,7 @@ impl BrickMotionApp {
             staging: chrome::staging::StagingState::default(),
             sound_page: chrome::sound::SoundPageState::default(),
             sound: crate::sound::SnapSound::default(),
+            tabs: doc_tabs::Tabs::new(theme.bg1),
         };
         // Opened once the first frame knows the view's size, so the worker can draw it warm.
         app.startup = path.map(|p| std::path::absolute(&p).unwrap_or(p));
@@ -612,8 +621,12 @@ impl BrickMotionApp {
     fn perform(&mut self, next: Pending) {
         match next {
             Pending::Open(p) => self.loader.start_warm(p, self.viewport.warm()),
-            Pending::New => self.new_document_now(),
-            Pending::Quit => self.quitting = true,
+            Pending::New => {
+                self.tab_for_new_document();
+                self.new_document_now();
+            }
+            Pending::Quit => self.continue_quit(),
+            Pending::CloseTab => self.close_tab_now(),
             Pending::Adopt(loaded) => {
                 let (path, doc, info) = *loaded;
                 self.adopt(path, doc, info);
@@ -814,12 +827,16 @@ impl BrickMotionApp {
         self.doc.session().piece_count()
     }
 
-    /// Starts opening `path` in the background, after asking to save an edited document; the
-    /// current document stays until the new one arrives.
+    /// Starts opening `path` in the background; it arrives in a tab of its own (or the empty
+    /// tab shown). A file already open just has its tab shown.
     pub fn open(&mut self, path: PathBuf) {
         // Recents and Save As keep the path, so it must not depend on the working folder.
         let path = std::path::absolute(&path).unwrap_or(path);
-        self.request(Pending::Open(path));
+        if let Some(i) = self.tab_with_file(&path) {
+            self.switch_tab(i);
+            return;
+        }
+        self.perform(Pending::Open(path));
     }
 
     /// True while Home stands in for the editor: no document, and none on its way.
@@ -938,6 +955,10 @@ impl BrickMotionApp {
             "file.open" | "model.import" => self.open_dialog(),
             "file.new" => self.new_document(),
             "app.quit" => self.request(Pending::Quit),
+            "file.new_tab" => self.new_tab(),
+            "file.close_tab" => self.close_tab(self.active_tab()),
+            "window.next_tab" => self.next_tab(1),
+            "window.previous_tab" => self.next_tab(-1),
             "file.save" => self.save(),
             "file.save_as" => self.save_as(),
             "edit.undo" => {
@@ -1210,6 +1231,8 @@ impl BrickMotionApp {
             }
             "file.export_ldraw" => self.export_bytes(crate::FileExport::Ldraw, None),
             "file.export_plan" => self.export_bytes(crate::FileExport::Plan, None),
+            "file.export_ldr" => self.export_bytes(crate::FileExport::Ldr, None),
+            "file.export_studio" => self.export_bytes(crate::FileExport::StudioIo, None),
             "edit.copy_viewport" => self.copy_viewport_image(),
             "model.look" | "view.look" | "look.renderer" | "look.scene" => {
                 use chrome::look_panel::Section;
@@ -1678,9 +1701,9 @@ impl BrickMotionApp {
         }
     }
 
-    /// An untitled, empty project, after asking to save an edited one.
+    /// An untitled, empty project, in a new tab unless the shown one is empty.
     pub fn new_document(&mut self) {
-        self.request(Pending::New);
+        self.perform(Pending::New);
     }
 
     fn new_document_now(&mut self) {
@@ -1812,13 +1835,12 @@ impl BrickMotionApp {
         match self.loader.poll() {
             Some(Ok((doc, info))) => {
                 let path = path.expect("a finished load had a path");
-                let agreed = self
-                    .replace_ok
-                    .is_some_and(|ok| ok.covers(self.doc.session()));
-                if self.dirty() && !agreed {
-                    // Edited while it loaded: ask before the edits go.
-                    self.confirm = Some(Pending::Adopt(Box::new((path, doc, info))));
+                if let Some(i) = self.tab_with_file(&path) {
+                    // Opened twice while it loaded: the tab it already has is enough.
+                    crate::loader::retire(doc);
+                    self.switch_tab(i);
                 } else {
+                    self.tab_for_new_document();
                     self.adopt(path, doc, info);
                 }
             }
@@ -1951,10 +1973,10 @@ impl BrickMotionApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
-        if ctx.input(|i| i.viewport().close_requested()) && self.dirty() {
+        if ctx.input(|i| i.viewport().close_requested()) && self.any_dirty() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             match self.confirm {
-                None => self.confirm = Some(Pending::Quit),
+                None => self.request(Pending::Quit),
                 Some(Pending::Quit) => {}
                 // Already asking about something else: the same answer then quits.
                 Some(_) => self.quit_after = true,
@@ -2107,6 +2129,7 @@ impl eframe::App for BrickMotionApp {
         self.poll_placement(ui.ctx());
         self.previews.frame_end();
         self.autosave(std::time::Instant::now());
+        self.autosave_background_tabs(std::time::Instant::now());
         if self.autosaving.is_some() || self.inventory_pending() {
             ui.ctx().request_repaint_after(Duration::from_millis(50)); // to take its result
         }
@@ -2131,7 +2154,7 @@ impl eframe::App for BrickMotionApp {
         } else if self.has_document {
             ui.ctx().request_repaint_after(Duration::from_millis(250));
         }
-        if self.dirty() {
+        if self.any_dirty() {
             // An idle window still autosaves.
             ui.ctx()
                 .request_repaint_after(Duration::from_secs(self.prefs.autosave_seconds.max(1)));

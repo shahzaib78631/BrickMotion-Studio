@@ -9,11 +9,21 @@ from booklet_mpd.flagged_mpd import write_flagged_mpd
 
 
 def main():
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('--input',type=Path,default=ROOT/'benchmarks/booklet-mpd/30023-small-set-input.json');p.add_argument('--max-steps',type=int,default=9);p.add_argument('--beam',type=int,default=8);p.add_argument('--resume',type=Path);args=p.parse_args()
+ p=argparse.ArgumentParser(description=__doc__)
+ p.add_argument('--input',type=Path,default=ROOT/'benchmarks/booklet-mpd/30023-small-set-input.json')
+ p.add_argument('--max-steps',type=int,default=9)
+ p.add_argument('--beam',type=int,default=8)
+ p.add_argument('--resume',type=Path)
+ p.add_argument('--reviewed-layers',action='store_true',help='Use the input manifest’s reviewed tower-layer relationships')
+ p.add_argument('--track-base',action='store_true',help='Track the stationary base between step images')
+ p.add_argument('--out-dir',type=Path,help='Write the MPD and step checkpoints here')
+ args=p.parse_args()
  d=json.loads(args.input.read_text())
  import booklet_mpd.smallset.search as search
  search.COAXIAL_STACK='round-tower-sections-share-an-axis' in d.get('structuralConstraints',[])
- out=ROOT/'.cache/booklet-mpd'/f'small-set-{d["set"]}'/'search';out.mkdir(exist_ok=True);lib=load_library(str(ROOT/'public/ldraw'));states=[];history=[]
+ out=args.out_dir or ROOT/'.cache/booklet-mpd'/f'small-set-{d["set"]}'/'search'
+ out.mkdir(exist_ok=True,parents=True)
+ lib=load_library(str(ROOT/'public/ldraw'));states=[];history=[]
  occurrences={}
  for st in d['steps']:
   for colour in {c for p,c in st['newParts']}:occurrences.setdefault(colour,[]).append(st['number'])
@@ -30,16 +40,22 @@ def main():
   if not states:states=fit_first(lib,parts,rgb,step['ptsPerPixel'],keep=args.beam,log=lambda r:print(json.dumps(r),flush=True))
   else:
    proposed=[]
+   previous_rgb=None
+   if args.track_base and len(history)>0:
+    previous_path=ROOT/d['steps'][len(history)-1]['image']
+    previous_rgb=cv2.cvtColor(cv2.imread(str(previous_path)),cv2.COLOR_BGR2RGB)
    for h in states:
-    if step.get('compound'):proposed.extend(advance_compound(lib,h,step['compound'],rgb,step['ptsPerPixel']))
-    elif any(u[0]=='fourfold' for u in fourfold_units(lib,parts)):proposed.extend(advance_units(lib,h,parts,rgb,step['ptsPerPixel']))
-    else:proposed.extend(advance(lib,h,parts,rgb,step['ptsPerPixel']))
+    tracked=search.track_base(previous_rgb,rgb,h.view,h.scale_points/step['ptsPerPixel']) if previous_rgb is not None else None
+    layer=step.get('layerRelationship') if args.reviewed_layers else None
+    if step.get('compound'):proposed.extend(advance_compound(lib,h,step['compound'],rgb,step['ptsPerPixel'],tracked_view=tracked,layer=layer))
+    elif any(u[0]=='fourfold' for u in fourfold_units(lib,parts)):proposed.extend(advance_units(lib,h,parts,rgb,step['ptsPerPixel'],tracked_view=tracked))
+    else:proposed.extend(advance(lib,h,parts,rgb,step['ptsPerPixel'],tracked_view=tracked,layer=layer))
    proposed.sort(key=lambda h:-h.score);states=proposed[:args.beam]
   if not states:raise RuntimeError(f'No complete hypothesis at step {step["number"]}')
   for state in states:state.anchors=anchors
   h=states[0];history.append({'step':step['number'],'parts':len(h.model),'score':h.score,'seconds':time.time()-started});print(json.dumps(history[-1]),flush=True)
   write_flagged_mpd(out/'model.mpd',d['set'],h.groups,[[0.]*len(g) for g in h.groups],.5)
-  (out/'model.json').write_text(json.dumps({'set':d['set'],'groups':[[(p,c,m.tolist()) for p,c,m in group] for group in h.groups],'view':{'yaw':h.view.yaw,'pitch':h.view.pitch,'scale':h.view.scale,'offset':h.view.offset},'anchorCodes':list(anchors),'scalePoints':h.scale_points,'history':history,'perception':d['perception'],'structuralConstraints':d.get('structuralConstraints',[]),'inputSHA256':hashlib.sha256(args.input.read_bytes()).hexdigest()},indent=2))
+  (out/'model.json').write_text(json.dumps({'set':d['set'],'groups':[[(p,c,m.tolist()) for p,c,m in group] for group in h.groups],'view':{'yaw':h.view.yaw,'pitch':h.view.pitch,'scale':h.view.scale,'offset':h.view.offset},'anchorCodes':list(anchors),'scalePoints':h.scale_points,'history':history,'perception':d['perception'],'trackedBase':args.track_base,'usedReviewedLayers':args.reviewed_layers,'structuralConstraints':d.get('structuralConstraints',[]),'inputSHA256':hashlib.sha256(args.input.read_bytes()).hexdigest()},indent=2))
   (out/f'step-{step["number"]:02d}.json').write_text((out/'model.json').read_text())
 
 if __name__=='__main__':main()

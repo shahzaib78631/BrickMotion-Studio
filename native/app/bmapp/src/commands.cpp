@@ -1362,11 +1362,15 @@ HeroSettings heroSettingsOf(const Session::Impl& s) {
   number("heroOrbitDegrees", -360, 360, out.degrees);
   number("heroElevation", 5, 85, out.elevation);
   number("heroMargin", 1, 2, out.margin);
+  number("heroRepeat", 1, 10, out.repeat);
+  out.repeat = std::round(out.repeat);
   return out;
 }
 
 Changed setHeroSettingsCommand(Session::Impl& s, HeroSettings hero) {
-  if (!std::isfinite(hero.degrees) || !std::isfinite(hero.elevation) || !std::isfinite(hero.margin)) return unchanged(s);
+  if (!std::isfinite(hero.degrees) || !std::isfinite(hero.elevation) || !std::isfinite(hero.margin) || !std::isfinite(hero.repeat))
+    return unchanged(s);
+  hero.repeat = std::round(std::clamp(hero.repeat, 1.0, 10.0));
   hero.degrees = std::clamp(hero.degrees, -360.0, 360.0);
   hero.elevation = std::clamp(hero.elevation, 5.0, 85.0);
   hero.margin = std::clamp(hero.margin, 1.0, 2.0);
@@ -1380,6 +1384,7 @@ Changed setHeroSettingsCommand(Session::Impl& s, HeroSettings hero) {
   if (hero.degrees != was.degrees) camera["heroOrbitDegrees"] = hero.degrees;
   if (hero.elevation != was.elevation) camera["heroElevation"] = hero.elevation;
   if (hero.margin != was.margin) camera["heroMargin"] = hero.margin;
+  if (hero.repeat != was.repeat) camera["heroRepeat"] = hero.repeat;
   if (!camera.empty()) setFieldObject(video, "camera", camera);
   setFieldObject(updated, "video", video);
   Command command;

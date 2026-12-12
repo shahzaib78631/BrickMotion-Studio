@@ -5,7 +5,7 @@ use std::path::Path;
 use bm_sys as sys;
 
 use crate::session::take_change;
-use crate::{Camera, Changed, Session, Vec3, borrowed, take_string};
+use crate::{Camera, Changed, Session, Vec3, borrowed, take_bytes, take_string};
 
 /// Holds the C strings a call borrows until it returns.
 #[derive(Default)]
@@ -218,6 +218,16 @@ impl Session {
         let mut keep = Keep::default();
         let m = keep.add(model);
         take_string(unsafe { sys::bm_session_submodel_mpd_bytes(self.raw, m) })
+    }
+
+    /// The whole model as one flattened LDraw file (Export › LDraw LDR).
+    pub fn ldr_bytes(&self) -> String {
+        take_string(unsafe { sys::bm_session_ldr_bytes(self.raw) })
+    }
+
+    /// The document as a BrickLink Studio .io archive.
+    pub fn studio_io_bytes(&self) -> Vec<u8> {
+        take_bytes(unsafe { sys::bm_session_studio_io_bytes(self.raw) })
     }
 
     /// The submodel as a project of its own.

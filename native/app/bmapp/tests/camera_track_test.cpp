@@ -397,6 +397,11 @@ TEST_CASE("a still camera moves in over the Intro and orbits over the Hero, arou
     session.setHeroSettings(hero);
     viewport.draw(nullptr);
     CHECK(viewport.camera().yaw - viewport.shotCamera().yaw == Approx(-3.14159265358979 / 2));
+    // Repeated, the turn plays again from where it ended: three quarter turns.
+    hero.repeat = 3;
+    session.setHeroSettings(hero);
+    viewport.draw(nullptr);
+    CHECK(viewport.camera().yaw - viewport.shotCamera().yaw == Approx(-3 * 3.14159265358979 / 2));
     hero.frame = true, hero.elevation = 50, hero.margin = 2;
     session.setHeroSettings(hero);
     viewport.draw(nullptr);
@@ -409,7 +414,7 @@ TEST_CASE("a still camera moves in over the Intro and orbits over the Hero, arou
     bmapp::Session saved;
     REQUIRE(saved.openBytes(session.projectBytes(), "hero.brickmotion").ok);
     CHECK(saved.heroSettings() == hero);
-    for (int i = 0; i < 4; ++i) session.undo();
+    for (int i = 0; i < 5; ++i) session.undo();
     CHECK(session.heroSettings() == bmapp::HeroSettings{});
   }
   // A Camera track moves so only where it has no keys of its own.

@@ -1,6 +1,6 @@
 file(GLOB BM_TEST_SOURCES CONFIGURE_DEPENDS *_test.cpp)
 add_executable(bmcore_tests ${BM_TEST_SOURCES})
-target_link_libraries(bmcore_tests PRIVATE bmcore bm_warnings Catch2::Catch2WithMain)
+target_link_libraries(bmcore_tests PRIVATE bmcore miniz bm_warnings Catch2::Catch2WithMain)
 target_compile_definitions(bmcore_tests PRIVATE BM_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 # Sanitizer builds run many times slower, so time limits are only checked in plain builds.
 if(BM_SANITIZE)

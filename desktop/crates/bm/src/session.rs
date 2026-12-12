@@ -755,6 +755,7 @@ impl Session {
             degrees: h.degrees,
             elevation: h.elevation,
             margin: h.margin,
+            repeat: h.repeat,
         }
     }
 
@@ -766,6 +767,7 @@ impl Session {
             degrees: h.degrees,
             elevation: h.elevation,
             margin: h.margin,
+            repeat: h.repeat,
         };
         take_change(unsafe { sys::bm_session_set_hero_settings(self.raw, raw) })
     }

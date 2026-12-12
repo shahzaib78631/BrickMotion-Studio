@@ -1181,21 +1181,23 @@ fn part_context_menu(
                 "Side Build Settings…"
             };
             if menu::item(ui, &t, Some(Icon::Sliders), settings_label, None, true) {
-                *out = Some(PartMenuAction::Join(super::side_builds::JoinAction::Settings(
-                    group.clone(),
-                )));
+                *out = Some(PartMenuAction::Join(
+                    super::side_builds::JoinAction::Settings(group.clone()),
+                ));
             }
             if !group.from_file
                 && menu::item_destructive(ui, &t, Some(Icon::Close), "Remove Side Build", true)
             {
-                *out = Some(PartMenuAction::Join(super::side_builds::JoinAction::Remove {
-                    pieces: group
-                        .pieces
-                        .iter()
-                        .map(|&p| app.transport.current_piece(p))
-                        .collect(),
-                    from_file: false,
-                }));
+                *out = Some(PartMenuAction::Join(
+                    super::side_builds::JoinAction::Remove {
+                        pieces: group
+                            .pieces
+                            .iter()
+                            .map(|&p| app.transport.current_piece(p))
+                            .collect(),
+                        from_file: false,
+                    },
+                ));
             }
         }
         if single {
@@ -1375,14 +1377,7 @@ fn part_context_menu(
                     pieces: ids.clone(),
                 });
             }
-            if menu::item(
-                ui,
-                &t,
-                Some(Icon::Stage),
-                "Create Side Build",
-                None,
-                true,
-            ) {
+            if menu::item(ui, &t, Some(Icon::Stage), "Create Side Build", None, true) {
                 *out = Some(PartMenuAction::CreateSideBuild {
                     pieces: ids.clone(),
                 });

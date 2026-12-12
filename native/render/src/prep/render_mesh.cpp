@@ -165,9 +165,11 @@ std::shared_ptr<const RenderMesh> MeshLibrary::get(const std::string& part, Deta
   // Built outside the lock: two threads may build the same mesh once each, and the first is kept.
   std::shared_ptr<const RenderMesh> mesh;
   if (detail == Detail::Full) {
-    RenderMesh rounded = buildRenderMesh(*s.model->mesh(part, s.rounded ? *s.rounded : s.full), s.model->library().colors());
+    const std::shared_ptr<const bm::ldraw::Mesh> flat = s.model->mesh(part, s.rounded ? *s.rounded : s.full);
+    RenderMesh rounded = buildRenderMesh(*flat, s.model->library().colors());
     if (s.rounding.roundedEdges) roundRenderEdges(rounded, kRoundedEdgeWidth);
     if (s.rounding.softStudRoots) softenStudRoots(rounded, kStudRootWidth);
+    applyPictures(rounded, *flat);
     mesh = std::make_shared<const RenderMesh>(std::move(rounded));
   } else {
     const std::shared_ptr<const RenderMesh> whole = get(part, Detail::Full);
@@ -182,9 +184,11 @@ std::shared_ptr<const RenderMesh> MeshLibrary::get(const std::string& part, Deta
     } else {
       mesh = whole;
       if (!whole->empty() && !s.model->library().isInline(part)) {
-        RenderMesh coarse = buildRenderMesh(*s.low.get(part), s.model->library().colors());
+        const std::shared_ptr<const bm::ldraw::Mesh> flat = s.low.get(part);
+        RenderMesh coarse = buildRenderMesh(*flat, s.model->library().colors());
         if (s.rounding.roundedEdges) roundRenderEdges(coarse, kRoundedEdgeWidth);
         if (s.rounding.softStudRoots) softenStudRoots(coarse, kStudRootWidth);
+        applyPictures(coarse, *flat);
         if (!coarse.empty() && coarse.indices.size() < whole->indices.size()) mesh = std::make_shared<const RenderMesh>(std::move(coarse));
       }
     }

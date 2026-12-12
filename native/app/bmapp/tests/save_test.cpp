@@ -106,6 +106,31 @@ TEST_CASE("export LDraw writes an MPD that opens to the same pieces", "[bmapp][s
   CHECK(t.snapshot().selected[0].position.x == s.snapshot().selected[0].position.x);
 }
 
+TEST_CASE("export LDR and Studio .io write the whole model", "[bmapp][save][export]") {
+  bmapp::Session s;
+  REQUIRE(s.open(police().string()).ok);
+  s.move({0}, {20, 0, 0}, false);
+  const size_t pieces = s.pieceCount();
+
+  const std::string ldr = s.ldrBytes();
+  REQUIRE(ldr.rfind("0 FILE main.ldr\n", 0) == 0);
+  const fs::path ldrPath = fs::temp_directory_path() / "bmapp_export.ldr";
+  std::ofstream(ldrPath, std::ios::binary) << ldr;
+  bmapp::Session t;
+  REQUIRE(t.open(ldrPath.string()).ok);
+  CHECK(t.pieceCount() == pieces);
+
+  const std::string io = s.studioIoBytes();
+  REQUIRE(io.rfind("PK", 0) == 0);
+  CHECK(bm::io::readStudioIo(io) == s.mpdBytes());
+  const fs::path ioPath = fs::temp_directory_path() / "bmapp_export.io";
+  std::ofstream(ioPath, std::ios::binary) << io;
+  bmapp::Session u;
+  REQUIRE(u.open(ioPath.string()).ok);
+  CHECK(u.pieceCount() == pieces);
+
+}
+
 TEST_CASE("a viewport follows its session into a reopened document", "[bmapp][save]") {
   bmapp::Session s;
   REQUIRE(s.open(police().string()).ok);

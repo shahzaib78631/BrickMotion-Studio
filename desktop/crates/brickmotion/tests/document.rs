@@ -127,7 +127,7 @@ fn failed_save_keeps_dirty_and_no_partial_file() {
 }
 
 #[test]
-fn dirty_document_asks_before_replace() {
+fn open_puts_a_file_in_a_tab_of_its_own() {
     let d = tmp("replace");
     let other = d.join("other.mpd");
     std::fs::copy(HELI, &other).unwrap();
@@ -135,33 +135,93 @@ fn dirty_document_asks_before_replace() {
     delete_first(&mut app);
     let n = app.piece_count();
     app.open(other.clone());
-    assert!(app.confirm.is_some());
-    assert!(app.opening().is_none(), "no load starts before the answer");
-    app.answer_confirm(Answer::Cancel);
-    assert!(app.confirm.is_none());
-    assert!(app.opening().is_none());
-    assert_eq!(app.piece_count(), n);
-    assert!(app.session().dirty());
-
-    app.open(other.clone());
-    app.answer_confirm(Answer::DontSave);
+    assert!(app.confirm.is_none(), "an edited document is not asked about: it stays open");
     app.wait_loaded();
-    assert!(
-        app.confirm.is_none(),
-        "the load the person agreed to arrives without asking again"
-    );
+    assert_eq!(app.tab_count(), 2);
     assert_eq!(app.title(), "other");
     assert!(!app.session().dirty());
+
+    app.switch_tab(0);
+    assert_eq!(app.title(), "helicopter");
+    assert_eq!(app.piece_count(), n, "the first tab kept its edits");
+    assert!(app.session().dirty());
+
+    // A file already open just shows its tab.
+    app.open(other.clone());
+    assert!(app.opening().is_none(), "no second load");
+    assert_eq!((app.tab_count(), app.active_tab()), (2, 1));
+    assert_eq!(app.title(), "other");
 }
 
 #[test]
-fn new_on_dirty_asks() {
+fn new_opens_a_tab_beside_an_edited_document() {
     let mut app = opened(Path::new(HELI));
     delete_first(&mut app);
     assert!(run(&mut app, "file.new"));
-    assert!(app.confirm.is_some());
-    app.answer_confirm(Answer::DontSave);
+    assert!(app.confirm.is_none());
+    assert_eq!(app.tab_count(), 2);
     assert_eq!(app.title(), "Untitled");
+    app.switch_tab(0);
+    assert!(app.session().dirty());
+}
+
+#[test]
+fn an_empty_tab_is_reused() {
+    let mut app = BrickMotionApp::new_for_test(None);
+    assert!(run(&mut app, "file.new_tab"));
+    assert_eq!(app.tab_count(), 2);
+    app.open(HELI.into());
+    app.wait_loaded();
+    assert_eq!((app.tab_count(), app.active_tab()), (2, 1));
+    assert_eq!(app.title(), "helicopter");
+    assert!(run(&mut app, "window.next_tab"));
+    assert_eq!(app.active_tab(), 0);
+    assert!(!app.has_document, "the first tab is still Home");
+}
+
+#[test]
+fn close_tab_asks_for_an_edited_one() {
+    let d = tmp("close");
+    let other = d.join("other.mpd");
+    std::fs::copy(HELI, &other).unwrap();
+    let mut app = opened(Path::new(HELI));
+    app.open(other);
+    app.wait_loaded();
+    delete_first(&mut app);
+    assert!(run(&mut app, "file.close_tab"));
+    assert!(matches!(app.confirm, Some(brickmotion::Pending::CloseTab)));
+    app.answer_confirm(Answer::Cancel);
+    assert_eq!(app.tab_count(), 2);
+    assert!(run(&mut app, "file.close_tab"));
+    app.answer_confirm(Answer::DontSave);
+    assert_eq!(app.tab_count(), 1);
+    assert_eq!(app.title(), "helicopter");
+    // The last tab closes to Home.
+    assert!(run(&mut app, "file.close_tab"));
+    assert_eq!(app.tab_count(), 1);
+    assert!(!app.has_document);
+}
+
+#[test]
+fn quit_asks_about_every_edited_tab() {
+    let d = tmp("quitall");
+    let other = d.join("other.mpd");
+    std::fs::copy(HELI, &other).unwrap();
+    let mut app = opened(Path::new(HELI));
+    delete_first(&mut app);
+    app.open(other);
+    app.wait_loaded();
+    delete_first(&mut app);
+    app.switch_tab(0);
+    assert!(app.any_dirty());
+    assert!(run(&mut app, "app.quit"));
+    assert_eq!(app.title(), "helicopter");
+    app.answer_confirm(Answer::DontSave);
+    assert!(!app.quitting(), "the other tab is asked about next");
+    assert!(app.confirm.is_some());
+    assert_eq!(app.title(), "other");
+    app.answer_confirm(Answer::DontSave);
+    assert!(app.quitting());
 }
 
 #[test]
@@ -243,7 +303,7 @@ fn relative_open_is_remembered_absolute() {
 }
 
 #[test]
-fn load_finishing_after_an_edit_asks() {
+fn load_finishing_after_an_edit_gets_its_own_tab() {
     let d = tmp("adopt");
     let other = d.join("other.mpd");
     std::fs::copy(HELI, &other).unwrap();
@@ -253,14 +313,10 @@ fn load_finishing_after_an_edit_asks() {
     delete_first(&mut app);
     let n = app.piece_count();
     app.wait_loaded();
-    assert!(matches!(app.confirm, Some(brickmotion::Pending::Adopt(_))));
-    assert_eq!(
-        app.piece_count(),
-        n,
-        "the edited document stays until the answer"
-    );
-    app.answer_confirm(Answer::DontSave);
+    assert!(app.confirm.is_none());
     assert_eq!(app.title(), "other");
+    app.switch_tab(0);
+    assert_eq!(app.piece_count(), n, "the edits stay in their tab");
 }
 
 #[test]
@@ -268,7 +324,7 @@ fn commands_wait_while_asking() {
     let mut app = opened(Path::new(HELI));
     delete_first(&mut app);
     let n = app.piece_count();
-    assert!(run(&mut app, "file.new"));
+    assert!(run(&mut app, "file.close_tab"));
     assert!(app.confirm.is_some());
     app.doc.session().select(&[0], bm::SelectMode::Replace);
     assert!(
@@ -305,12 +361,12 @@ fn dirty_harness() -> Harness<'static, BrickMotionApp> {
 }
 
 #[test]
-fn closing_while_asking_about_an_open_quits_after_the_answer() {
+fn closing_while_asking_about_a_tab_quits_after_the_answer() {
     let mut h = dirty_harness();
-    h.state_mut().open(HELI.into());
+    h.state_mut().close_tab(0);
     assert!(matches!(
         h.state().confirm,
-        Some(brickmotion::Pending::Open(_))
+        Some(brickmotion::Pending::CloseTab)
     ));
     close_window(&mut h);
     h.run_steps(2);
@@ -322,13 +378,13 @@ fn closing_while_asking_about_an_open_quits_after_the_answer() {
 #[test]
 fn cancel_forgets_the_close() {
     let mut h = dirty_harness();
-    h.state_mut().open(HELI.into());
+    h.state_mut().close_tab(0);
     close_window(&mut h);
     h.run_steps(2);
     h.state_mut().answer_confirm(Answer::Cancel);
     assert!(!h.state().quitting());
-    // A later Open answered with Don't Save does not quit.
-    h.state_mut().open(HELI.into());
+    // A later Close Tab answered with Don't Save does not quit.
+    h.state_mut().close_tab(0);
     h.state_mut().answer_confirm(Answer::DontSave);
     assert!(!h.state().quitting());
 }
@@ -391,4 +447,31 @@ fn save_during_an_autosave_keeps_the_newest() {
     back.open(&project).unwrap();
     assert_eq!(back.piece_count(), app.piece_count());
     assert!(!app.session().dirty());
+}
+
+#[test]
+fn title_bar_tabs_switch_and_close() {
+    let d = tmp("tabclick");
+    let other = d.join("other.mpd");
+    std::fs::copy(HELI, &other).unwrap();
+    let mut h = Harness::builder()
+        .with_size([1440.0, 900.0])
+        .build_eframe(|cc| {
+            let mut app = BrickMotionApp::new_for_test_cc(cc, Some(HELI.into()));
+            app.wait_loaded();
+            app.dialogs_off();
+            app.open(other.clone());
+            app.wait_loaded();
+            app
+        });
+    h.run_steps(3);
+    assert_eq!(h.state().active_tab(), 1);
+    h.get_by_label("helicopter").click();
+    h.run_steps(2);
+    assert_eq!(h.state().active_tab(), 0, "a click on a tab shows it");
+    assert_eq!(h.state().title(), "helicopter");
+    h.get_by_label("New Tab (⌘T)").click();
+    h.run_steps(2);
+    assert_eq!((h.state().tab_count(), h.state().active_tab()), (3, 1));
+    assert!(!h.state().has_document, "the new tab shows Home");
 }

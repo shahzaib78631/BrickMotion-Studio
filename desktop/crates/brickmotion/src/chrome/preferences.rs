@@ -114,6 +114,13 @@ const ROWS: &[Row] = &[
         control_w: 40.0,
     },
     Row {
+        id: "flight_key_dots",
+        section: 3,
+        title: "Keyframe dots on flight paths",
+        note: "A small dot at each keyframe: the closer they are, the slower the part goes.",
+        control_w: 40.0,
+    },
+    Row {
         id: "logo",
         section: 3,
         title: "Video logo",
@@ -570,6 +577,9 @@ fn control(ui: &mut Ui, app: &mut BrickMotionApp, t: &Theme, row: &Row) {
         }
         "auto_plan" => {
             save = widgets::pill_switch(ui, t, row.title, &mut app.prefs.auto_plan, true)
+        }
+        "flight_key_dots" => {
+            save = widgets::pill_switch(ui, t, row.title, &mut app.prefs.flight_key_dots, true)
         }
         "logo" => {
             let has = !app.prefs.video_logo_file.is_empty();

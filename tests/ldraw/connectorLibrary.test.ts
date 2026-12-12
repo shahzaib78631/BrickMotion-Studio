@@ -72,3 +72,21 @@ test('embedded part ids come from the trailing library name', () => {
   expect(embeddedPartId('31039 - Blue Power Jet - 61254.dat')).toBe('61254');
   expect(embeddedPartId('13971.dat')).toBeNull();
 });
+
+test('a printed part takes the connectors it lacks from the plain part, if it is the same body', async () => {
+  const shadow = shadowLookupFrom({
+    '900.dat': '0 !LDCAD SNAP_GEN [gender=M] [group=seat]',
+    '901p01.dat': '0 !LDCAD SNAP_GEN [gender=M] [group=seat]',
+    '901.dat': '0 !LDCAD SNAP_GEN [gender=M] [group=seat]',
+  });
+  const files: Record<string, string> = {
+    'parts/900.dat': triangle, 'parts/900p01.dat': twoTriangles, 'parts/900p02.dat': otherTriangle, 'parts/900c01.dat': triangle,
+    'parts/901.dat': triangle, 'parts/901p01.dat': triangle,
+  };
+  const lib = new PartLibrary(async (path) => files[path] ?? null, shadow);
+  const groups = async (id: string) => (await lib.loadPart(id))!.snaps?.map((s) => s.group) ?? [];
+  expect(await groups('900p01')).toEqual(['seat']);
+  expect(await groups('900p02')).toEqual([]); // a different body
+  expect(await groups('900c01')).toEqual([]); // not a print
+  expect(await groups('901p01')).toEqual(['seat']); // not doubled
+});

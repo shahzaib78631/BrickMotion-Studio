@@ -94,7 +94,7 @@ fn header_and_rust_decls_agree() {
         "\n    pub fn ",
         ';',
     );
-    assert_eq!(header.len(), 467);
+    assert_eq!(header.len(), 470);
     for (name, n) in &header {
         assert!(bm_sys::DECLARED.contains(&name.as_str()), "missing {name}");
         let r = rust
@@ -138,4 +138,37 @@ fn metal_is_available_when_a_viewport_can_be_made() {
         bm::metal_available(),
         bm::Document::new(s).viewport().is_some()
     );
+}
+
+/// Tabs keep several documents alive: each draws its own model, before and after the other.
+#[test]
+fn two_documents_draw_independently() {
+    let open = |p: &str| {
+        let mut s = bm::Session::new();
+        s.open(Path::new(p)).unwrap();
+        bm::Document::new(s)
+    };
+    let shot = |doc: &mut bm::Document, bg: [f64; 3]| {
+        let v = doc.viewport().expect("metal");
+        v.set_background(bg);
+        v.resize(200, 150, 1.0);
+        v.fit_all();
+        for _ in 0..30 {
+            if !v.draw() {
+                break;
+            }
+        }
+        let mut f = bm::Frame::default();
+        v.read_frame(&mut f);
+        f.rgba
+    };
+    let mut a = open(HELI);
+    let mut b = open(HELI);
+    assert_ne!(a.session().generation(), b.session().generation());
+    let a1 = shot(&mut a, [0.1, 0.1, 0.12]);
+    let b1 = shot(&mut b, [0.8, 0.2, 0.2]);
+    let a2 = shot(&mut a, [0.1, 0.1, 0.12]);
+    assert_ne!(a1, b1, "each document draws its own view");
+    let diff = a1.iter().zip(&a2).filter(|(x, y)| x.abs_diff(**y) > 8).count();
+    assert!(diff < a1.len() / 100, "drawing B left A unchanged ({diff} bytes differ)");
 }

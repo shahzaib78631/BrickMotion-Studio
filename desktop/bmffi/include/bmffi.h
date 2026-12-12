@@ -452,6 +452,7 @@ BMFFI_API size_t bm_session_arrival_pins(const BmSession* s, uint32_t* out, size
 typedef struct {
   bool move, turn_model, frame;
   double degrees, elevation, margin;
+  double repeat;  ///< how many times the turn plays over the Hero, 1 to 10
 } BmHeroSettings;
 
 BMFFI_API BmHeroSettings bm_session_hero_settings(const BmSession* s);
@@ -957,6 +958,10 @@ BMFFI_API BmString bm_session_plan_bytes(const BmSession* s);
 BMFFI_API BmString bm_session_mpd_bytes(const BmSession* s);
 BMFFI_API BmString bm_session_submodel_mpd_bytes(const BmSession* s, const char* model);
 BMFFI_API BmString bm_session_submodel_project_bytes(const BmSession* s, const char* model);
+// The whole model as one flattened LDraw file.
+BMFFI_API BmString bm_session_ldr_bytes(const BmSession* s);
+// A BrickLink Studio .io archive (binary: read `len` bytes, not up to a NUL).
+BMFFI_API BmString bm_session_studio_io_bytes(const BmSession* s);
 
 BMFFI_API BmFrameSize bm_movie_size(int32_t shape, int32_t resolution);
 BMFFI_API BmFrameSize bm_still_size(int32_t shape, bool large);

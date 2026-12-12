@@ -1039,7 +1039,9 @@ fn timeline_body(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect
                             },
                             |ui, lr| {
                                 ui.painter().rect_filled(lr, 0.0, sub_bg);
-                                super::side_builds::lane(ui, app, lr, dur, packed, scheduled, depth);
+                                super::side_builds::lane(
+                                    ui, app, lr, dur, packed, scheduled, depth,
+                                );
                             },
                         );
                         if create_sb {
@@ -2263,6 +2265,13 @@ fn hero_choices(ui: &mut Ui, app: &BrickMotionApp, change: &mut Option<bm::Chang
     let degrees = |v: f64| format!("{v:.0}°");
     if hero.moves {
         row(ui, "Turn", &mut hero.degrees, -360.0..=360.0, 5.0, degrees);
+        row(ui, "Repeat", &mut hero.repeat, 1.0..=10.0, 1.0, |v| {
+            if v.round() <= 1.0 {
+                "Once".into()
+            } else {
+                format!("{v:.0}×")
+            }
+        });
     }
     let mut framed = hero.frame;
     super::widgets::switch_row(ui, &t, "Close In on the Model", &mut framed, true);

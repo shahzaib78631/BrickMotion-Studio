@@ -84,6 +84,8 @@ pub struct HeroSettings {
     pub degrees: f64,
     pub elevation: f64,
     pub margin: f64,
+    /// How many times the turn plays over the Hero (1 to 10), each from where the last ended.
+    pub repeat: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

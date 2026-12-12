@@ -13,6 +13,8 @@ Replaces greedy per-part gain ranking with:
 """
 from __future__ import annotations
 
+import os
+
 import numpy as np
 
 from .edges import DEPTH_TOL
@@ -43,6 +45,85 @@ ORTHO_PENALTY = 45.0         # prefer 90-deg grid over 45-deg single-stud spins 
 FLUSH_PENALTY = 100.0        # prefer physically connected poses over disconnected side-by-side flush poses
 FLOAT_BASE = 700.0           # fixed activation cost for floating a part (delta > 0) vs seated (delta == 0) on main steps
 CONTINUOUS_KINDS = ("clip", "hinge", "technic")
+
+
+def _arrow_rerank(scorer, states: list[State]) -> list[State]:
+    """Charge every state ARROW_MISALIGN_COST per part drawn away from its seat across the picture's arrows and
+    re-sort (the totals from the beam, MILP and polish do not all carry the float costs). No-op when off."""
+    if not _scorer_arrow_axes(scorer) or len(states) < 2:
+        return states
+    for st in states:
+        st.total = float(st.total) - arrow_misalign_cost(scorer, st.placed, st.scores)
+    return sorted(states, key=lambda st: -float(st.total))
+
+
+def _arrow_segments(scorer) -> list:
+    """(end_a, end_b, unit axis) in image (u, v) for each arrow stroke, computed once per scorer."""
+    segs = getattr(scorer, "_arrow_segs", None)
+    if segs is None:
+        import cv2
+        segs = []
+        arrows = scorer.picture.arrows
+        count, labels = cv2.connectedComponents(arrows.astype(np.uint8), connectivity=8)
+        for i in range(1, count):
+            ys, xs = np.nonzero(labels == i)
+            if len(xs) < 5:
+                continue
+            pts = np.stack([xs, ys], 1).astype(float)
+            c = pts.mean(0)
+            w, v = np.linalg.eigh(np.cov((pts - c).T))
+            d = v[:, int(np.argmax(w))]
+            t = (pts - c) @ d
+            if float(np.ptp(t)) < 6.0:
+                continue
+            segs.append((c + t.min() * d, c + t.max() * d, d))
+        scorer._arrow_segs = segs
+    return segs
+
+
+def _arrow_explains(scorer, part: str, seat: np.ndarray, drawn: np.ndarray) -> bool:
+    """Whether an arrow joins a part drawn at `drawn` to its seat: an arrow along the move, beside the line from
+    the drawn part to the seat, whose far end reaches the seat (to within half the part plus a few px)."""
+    view = scorer.view
+    sp = part_sprite(scorer.lib, part, np.asarray(seat, float)[:3, :3], view)
+    if not sp.mask.size:
+        return True
+    h, w = sp.mask.shape
+    centre = np.array([sp.corner[0] + w / 2.0, sp.corner[1] + h / 2.0])
+    q = np.stack([np.asarray(seat, float)[:3, 3], np.asarray(drawn, float)[:3, 3]]) @ np.asarray(view.matrix, float).T
+    S = np.asarray(view.offset[:2], float) + view.scale * q[0, :2] + centre
+    D = np.asarray(view.offset[:2], float) + view.scale * q[1, :2] + centre
+    move = S - D
+    dist = float(np.linalg.norm(move))
+    half = 0.5 * max(h, w)
+    if dist <= half:
+        return True                       # still overlapping its seat: nothing for an arrow to explain
+    u = move / dist
+    for a, b, d in _arrow_segments(scorer):
+        if abs(float(d @ u)) < ARROW_ALIGN:
+            continue
+        perp = lambda p: abs(float((p - D)[0] * u[1] - (p - D)[1] * u[0]))
+        if min(perp(a), perp(b)) > half + 4.0:
+            continue
+        tip = max(float((a - D) @ u), float((b - D) @ u))    # how far toward the seat the arrow reaches
+        if abs(dist - tip) <= half + 6.0:
+            return True
+    return False
+
+
+def arrow_misalign_cost(scorer, placed: list, scores: list) -> float:
+    """ARROW_MISALIGN_COST per part drawn away from its seat with no arrow joining it to that seat (along the move,
+    reaching the seat). Off when ARROW_ALIGN is 0 or the picture has no arrows."""
+    if not _scorer_arrow_axes(scorer):
+        return 0.0
+    from .place import drawn_pose
+    n = 0
+    for (p, _c, m), sc in zip(placed, scores):
+        if sc is None or float(sc.delta) <= 0.0 or sc.move is not None or not isinstance(sc.candidate, dict):
+            continue
+        if not _arrow_explains(scorer, p, np.asarray(m, float), np.asarray(drawn_pose(sc), float)):
+            n += 1
+    return ARROW_MISALIGN_COST * n
 
 
 def _rerank_with_brick_prior(base: list, states: list[State], top_k: int = 8) -> list[State]:
@@ -80,11 +161,40 @@ def _rerank_with_brick_prior(base: list, states: list[State], top_k: int = 8) ->
     return out + states[k:]
 
 
+ARROW_ALIGN = float(os.environ.get("BOOKLET_SOLVER_ARROW_ALIGN", "0"))   # min |cos| to an arrow; 0 = off
+ARROW_MISALIGN_COST = float(os.environ.get("BOOKLET_SOLVER_ARROW_COST", "1000"))  # per part drawn away from its seat with no arrow to it
+
+
+def _misaligned(view, axis: np.ndarray, sign: float, arrow_axes: list) -> bool:
+    """True when the picture has arrows and moving along `sign * axis` runs across every one of them in the image
+    (booklets draw a part displaced along the arrow that joins it to its seat). Moves nearly along the line of
+    sight are left alone: their image direction is noise."""
+    if not arrow_axes:
+        return False
+    d = (np.asarray(view.matrix, float) @ (sign * np.asarray(axis, float)))[:2]
+    n = float(np.linalg.norm(d))
+    if n < 0.3:
+        return False
+    d = d / n
+    return max(abs(float(d @ np.asarray(a, float))) for a, _ln in arrow_axes) < ARROW_ALIGN
+
+
 def _float_cost(delta: float, float_base: float | None = None) -> float:
     if delta <= 0.0:
         return 0.0
     fb = FLOAT_BASE if float_base is None else float(float_base)
     return fb + FLOAT_PENALTY * float(delta)
+
+
+def _scorer_arrow_axes(scorer) -> list:
+    """The picture's arrow axes, computed once per scorer; [] when the arrow check is off or there is no picture."""
+    if ARROW_ALIGN <= 0 or scorer is None or getattr(scorer, "picture", None) is None:
+        return []
+    axes = getattr(scorer, "_arrow_axes", None)
+    if axes is None:
+        axes = scorer.picture.arrow_axes()
+        scorer._arrow_axes = axes
+    return axes
 
 
 def _state_float_cost(n_base: int, scores: list, float_base: float | None = None) -> float:
@@ -196,6 +306,32 @@ def _sprite_delta_score(scorer: ModelScorer, sp, row0: int, col0: int, dd: float
     return val, col_gain, edge_gain, n_vis + outside
 
 
+def _outline_fill_gain(scorer: ModelScorer, sp, rows0, cols0, dds, cur_depth: np.ndarray,
+                       cur_label: np.ndarray) -> np.ndarray | None:
+    """Per placement: OUTLINE_FILL_WEIGHT x the outlined pixels (ModelScorer.outline_regions) this sprite newly
+    shows that no new part covered yet, matching ModelScorer's outline-fill term incrementally. None when off."""
+    from .scorer import OUTLINE_FILL_WEIGHT
+    regions = getattr(scorer, "outline_regions", None)
+    if not regions or OUTLINE_FILL_WEIGHT <= 0 or not len(rows0):
+        return None
+    open_px = np.logical_or.reduce(regions) & ~(cur_label >= scorer.n_base)
+    if not open_px.any():
+        return np.zeros(len(rows0))
+    h, w = sp.mask.shape
+    H, W = scorer.shape
+    out = np.zeros(len(rows0))
+    for j, (row0, col0, dd) in enumerate(zip(rows0, cols0, dds)):
+        row0, col0 = int(row0), int(col0)
+        r0, c0 = max(row0, 0), max(col0, 0)
+        r1, c1 = min(row0 + h, H), min(col0 + w, W)
+        if r1 <= r0 or c1 <= c0:
+            continue
+        m = sp.mask[r0 - row0:r1 - row0, c0 - col0:c1 - col0]
+        d = sp.depth[r0 - row0:r1 - row0, c0 - col0:c1 - col0] + float(dd)
+        out[j] = OUTLINE_FILL_WEIGHT * np.count_nonzero(m & (d < cur_depth[r0:r1, c0:c1]) & open_px[r0:r1, c0:c1])
+    return out
+
+
 def _build_current_buffers(lib, scorer: ModelScorer, drawn_placed: list):
     """Composite `drawn_placed` onto `scorer`'s base buffers for fast sprite scoring."""
     if not drawn_placed:
@@ -265,6 +401,7 @@ def score_candidates_calibrated(lib, scorer: ModelScorer, drawn_placed: list, pa
 
     out: list[Scored | None] = [None] * len(cands)
     use_cpp = native_bridge.available()
+    arrow_axes = _scorer_arrow_axes(scorer) if any(d > 0 for d in deltas) else []
     back = scorer.view.matrix.T if pushes else None
 
     for rk, items in groups.items():
@@ -352,15 +489,26 @@ def score_candidates_calibrated(lib, scorer: ModelScorer, drawn_placed: list, pa
                 v, cg, eg, ch = _sprite_delta_score(scorer, sp, int(r0), int(c0), float(dd), cidx, cur_depth, cur_label, cur_col_map, cur_edge_depth)
                 vals[j], cgs[j], egs[j], chgs[j] = v, cg, eg, ch
 
+        fill = _outline_fill_gain(scorer, sp, rows0_arr, cols0_arr, dds_arr, cur_depth, cur_label)
+        if fill is not None:
+            vals = np.asarray(vals, dtype=np.float64) + fill
         best_by: dict[int, tuple] = {}
         seated_by: dict[int, float] = {}
         apply_hid = (deltas == (0.0,) and sp_total >= 80)
+        mis_by: dict[tuple, bool] = {}
+        if ARROW_ALIGN > 0 and arrow_axes:
+            for idx, cand, _m in items:
+                ax = approach_axis(cand)
+                for sg in (1.0, -1.0):
+                    mis_by[(idx, sg)] = _misaligned(scorer.view, ax, sg, arrow_axes)
         hid_thr = HIDDEN_FRAC * float(sp_total)
         for j, (idx, delta, sign, move) in enumerate(metas):
             ch_j = int(chgs[j])
             v = float(vals[j]) - _float_cost(delta, float_base)
             if apply_hid and ch_j < hid_thr:
                 v -= min(HIDDEN_CAP, HIDDEN_PER_PX * (hid_thr - float(ch_j)))
+            if delta > 0.0 and move is None and mis_by.get((idx, sign), False):
+                v -= ARROW_MISALIGN_COST
             if delta == 0.0 and move is None:
                 seated_by[idx] = v
             prev = best_by.get(idx)
@@ -1135,7 +1283,7 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
                 seen_keys.add(k)
                 polished.append(st)
         polished.sort(key=lambda s: -s.total)
-        return _rerank_with_brick_prior(base, polished)
+        return _rerank_with_brick_prior(base, _arrow_rerank(scorer, polished))
 
     # 4b. On mixed exploded steps (e.g. 41620 s8: 1 floating printed tile + 4 seated black corner plates!),
     # polish ONLY the seated parts (`delta == 0.0`) while holding floating parts fixed at their drawn poses!
@@ -1196,10 +1344,10 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
                 seen_ek.add(k)
                 polished_exp.append(st)
         polished_exp.sort(key=lambda s: -s.total)
-        return _rerank_with_brick_prior(base, polished_exp)
+        return _rerank_with_brick_prior(base, _arrow_rerank(scorer, polished_exp))
 
     states.sort(key=lambda s: -s.total)
-    return _rerank_with_brick_prior(base, states)
+    return _rerank_with_brick_prior(base, _arrow_rerank(scorer, states))
 
 
 def _rotate_about_axis(axis: np.ndarray, deg: float) -> np.ndarray:

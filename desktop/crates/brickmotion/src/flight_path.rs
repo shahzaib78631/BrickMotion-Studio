@@ -895,9 +895,12 @@ pub fn show(ui: &Ui, app: &mut BrickMotionApp) {
     let bounds = rect.expand(8.0);
     let mut playhead_pos: Option<Pos2> = None;
     // A tick per key between the points: the closer they are, the slower the part goes.
-    for k in &path.keys {
-        if let Some(p) = project(k.at).filter(|p| rect.contains(*p)) {
-            painter.circle_filled(p, 1.6, t.knob);
+    // Off unless chosen in Settings › Animate.
+    if app.prefs.flight_key_dots {
+        for k in &path.keys {
+            if let Some(p) = project(k.at).filter(|p| rect.contains(*p)) {
+                painter.circle_filled(p, 1.6, t.knob);
+            }
         }
     }
     for (i, point) in points.iter().enumerate() {

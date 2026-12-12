@@ -68,14 +68,48 @@ def fit_first(lib,parts,rgb,pts,keep=8,log=print):
     return refined[:keep]
 
 
-def advance(lib,hyp,parts,rgb,pts,beam=12,keep=3):
+def track_base(previous_rgb, current_rgb, previous_view, scale):
+    """Track a stationary foundation across tightly cropped stud-up step pictures.
+
+    Require agreement between two textured patches so a rotated build or a
+    changed scale falls back to model-based registration.
+    """
+    if abs(scale / previous_view.scale - 1) > .03:
+        return None
+    h, w = previous_rgb.shape[:2]
+    padded = cv2.copyMakeBorder(current_rgb, 16, 16, 16, 16, cv2.BORDER_REPLICATE)
+    offsets = []
+    for left, right in ((.10, .54), (.46, .90)):
+        x, y = int(w * left), int(h * .72)
+        patch = previous_rgb[y:h-2, x:int(w*right)]
+        if min(patch.shape[:2]) < 6 or np.max(patch.std(axis=(0, 1))) < 12:
+            return None
+        if np.any(np.array(patch.shape[:2]) > padded.shape[:2]):
+            return None
+        response = cv2.matchTemplate(padded, patch, cv2.TM_CCOEFF_NORMED)
+        _, quality, _, (cx, cy) = cv2.minMaxLoc(response)
+        if quality < .90:
+            return None
+        offsets.append(np.array([cx - x - 16, cy - y - 16]))
+    if np.max(abs(offsets[0] - offsets[1])) > 1:
+        return None
+    offset = tuple(np.asarray(previous_view.offset) + np.mean(offsets, axis=0))
+    return previous_view.replace(offset=offset, scale=scale)
+
+
+def advance(lib,hyp,parts,rgb,pts,beam=12,keep=3,tracked_view=None,layer=None):
     picture=Picture.from_rgb(rgb);codes=sorted({c for p,c,m in hyp.model}|{c for p,c in parts});classes=image_classes(picture,codes);ink=ink_distance(rgb)
     view=hyp.view.replace(scale=hyp.scale_points/pts)
     anchors=[entry for entry in hyp.model if entry[1] in hyp.anchors] or hyp.model
-    _,view=Aligner(lib,anchors,classes,codes,on_ink=ink<=NEAR_INK).evaluate(view)
+    view=tracked_view or Aligner(lib,anchors,classes,codes,on_ink=ink<=NEAR_INK).evaluate(view)[1]
     deltas=DELTAS if picture.arrows.sum()>=15 else (0.,)
+    def proposals(part,model):
+        options=upright_candidates(lib,part,model)
+        if layer is None:return options
+        from .layers import layer_options
+        return layer_options(lib,layer,part,hyp.model,model,round_axis(lib,hyp.model),options)
     states=solve_unordered(lib,lambda model:Scene.build(lib,model,view,classes,codes,ink),hyp.model,parts,
-            lambda p,model:upright_candidates(lib,p,model),beam=beam,per_part=16,deltas=deltas)
+            proposals,beam=beam,per_part=16,deltas=deltas)
     results=[]
     for st in states[:keep]:
         if len(st.placed)!=len(parts):continue
@@ -205,13 +239,17 @@ def infer_compound(lib,spec,view):
     return base+[(*moving,best.candidate['matrix'])]
 
 
-def advance_compound(lib,hyp,spec,rgb,pts,keep=6):
+def advance_compound(lib,hyp,spec,rgb,pts,keep=6,tracked_view=None,layer=None):
     from .collision import collision_for
     local=infer_compound(lib,spec,hyp.view)
     picture=Picture.from_rgb(rgb);codes=sorted({c for p,c,m in hyp.model+local});classes=image_classes(picture,codes);ink=ink_distance(rgb);view=hyp.view.replace(scale=hyp.scale_points/pts)
     collider=collision_for(lib);result=[];seen=set()
     for p,c,local_m in local:
-        for candidate in upright_candidates(lib,p,hyp.model):
+        options=upright_candidates(lib,p,hyp.model)
+        if layer:
+            from .layers import layer_options
+            options=layer_options(lib,layer,p,hyp.model,hyp.model,round_axis(lib,hyp.model),options)
+        for candidate in options:
             transform=candidate['matrix']@np.linalg.inv(local_m);key=tuple(np.round(transform.ravel(),3))
             if key in seen:continue
             seen.add(key);placed=[(q,k,transform@m) for q,k,m in local];existing=hyp.model.copy();valid=True
@@ -220,7 +258,7 @@ def advance_compound(lib,hyp,spec,rgb,pts,keep=6):
                 existing.append(entry)
             if not valid:continue
             anchors=[entry for entry in hyp.model if entry[1] in hyp.anchors] or hyp.model
-            _,v=Aligner(lib,anchors,classes,codes,on_ink=ink<=NEAR_INK).evaluate(view)
+            v=tracked_view or Aligner(lib,anchors,classes,codes,on_ink=ink<=NEAR_INK).evaluate(view)[1]
             score=completed_score(lib,existing,v,picture,codes,classes,ink)
             result.append(Hypothesis(existing,v,hyp.scale_points,score,hyp.groups+[placed],hyp.anchors))
     result.sort(key=lambda h:-h.score)
@@ -293,11 +331,11 @@ def unit_proposals(lib,unit,model,scene,limit=12):
     result.sort(key=lambda row:-row[2]);return result[:limit]
 
 
-def advance_units(lib,hyp,parts,rgb,pts,beam=8,keep=4):
+def advance_units(lib,hyp,parts,rgb,pts,beam=8,keep=4,tracked_view=None):
     from booklet_mpd.solver.place import State
     picture=Picture.from_rgb(rgb);codes=sorted({c for p,c,m in hyp.model}|{c for p,c in parts});classes=image_classes(picture,codes);ink=ink_distance(rgb)
     view=hyp.view.replace(scale=hyp.scale_points/pts);anchors=[e for e in hyp.model if e[1] in hyp.anchors] or hyp.model
-    _,view=Aligner(lib,anchors,classes,codes,on_ink=ink<=NEAR_INK).evaluate(view)
+    view=tracked_view or Aligner(lib,anchors,classes,codes,on_ink=ink<=NEAR_INK).evaluate(view)[1]
     units=fourfold_units(lib,parts)
     heights=[float(world_triangles(lib,u[1],np.eye(4)).reshape(-1,3)[:,1].max()) for u in units]
     order=layer_order(picture,codes,units,view) if max(heights)-min(heights)<.01 else None

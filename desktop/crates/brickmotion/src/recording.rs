@@ -122,7 +122,7 @@ impl BrickMotionApp {
         }
     }
 
-    fn stop_recording(&mut self) {
+    pub(crate) fn stop_recording(&mut self) {
         let Some(r) = self.recording.active.take() else {
             return;
         };

@@ -128,6 +128,23 @@ fn building_switches_change_the_editor_and_are_kept() {
 }
 
 #[test]
+fn flight_key_dots_are_off_until_switched_on_and_kept() {
+    let mut h = empty_app();
+    assert!(!h.state().prefs.flight_key_dots, "off by default");
+    open_settings(&mut h);
+    h.get_by_role_and_label(Role::Tab, "Animate").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Switch, "Keyframe dots on flight paths")
+        .click();
+    h.run_steps(3);
+    assert!(h.state().prefs.flight_key_dots);
+    assert!(
+        Prefs::load(&h.state().support).flight_key_dots,
+        "kept for the next launch"
+    );
+}
+
+#[test]
 fn about_lists_versions_and_credits() {
     let mut h = empty_app();
     run(h.state_mut(), "app.about");

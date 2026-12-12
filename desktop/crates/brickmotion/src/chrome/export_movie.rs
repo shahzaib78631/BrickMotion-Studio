@@ -141,7 +141,13 @@ pub fn open(app: &mut BrickMotionApp, targets: Vec<VideoTarget>) {
     if let Some(device) = device {
         m.device = device;
     }
-    m.title = crate::export_files::display_name(&s.title());
+    let focused = s.focused();
+    let name = if batch || focused.is_empty() {
+        s.title()
+    } else {
+        focused
+    };
+    m.title = crate::export_files::display_name(&name);
     m.prefers_track = s.export_camera() == "track" && default_saved.is_none();
     m.read_at = None;
     m.source = if keyframes {
@@ -216,7 +222,17 @@ pub fn allows_track(app: &BrickMotionApp) -> bool {
         source: app.movie.source,
         ..MovieChoice::default()
     };
-    movie_allows_track(app.session(), &probe, batch(app), false)
+    let focused = !batch(app) && !app.session().focus_path().is_empty();
+    movie_allows_track(app.session(), &probe, batch(app), focused)
+}
+
+/// The model one video films: the chosen submodel, else the submodel open in the viewport (the
+/// Build the timeline shows), else the whole project.
+pub fn movie_model(app: &BrickMotionApp) -> Vec<String> {
+    app.movie
+        .targets
+        .first()
+        .map_or_else(|| app.doc.session().focus_path(), |t| t.path.clone())
 }
 
 fn allows_saved(app: &BrickMotionApp) -> bool {
@@ -383,12 +399,7 @@ impl BrickMotionApp {
                 self.edited(c);
             }
         }
-        let model = self
-            .movie
-            .targets
-            .first()
-            .map(|t| t.path.clone())
-            .unwrap_or_default();
+        let model = movie_model(self);
         let options = helper_options(&choice(self, &model));
         match self.queue.enqueue(
             project,

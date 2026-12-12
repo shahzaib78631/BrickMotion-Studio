@@ -208,3 +208,80 @@ TEST_CASE("each rounding switch changes a brick's mesh, and all on is the defaul
   CHECK(logoEdges < plainEdges + 8 * 23);
   CHECK(logoEdges <= plainEdges + 8 * 16);
 }
+
+namespace {
+/// A square facing up in the plane y = 0, x and z in [-10, 10], with a picture laid on it: the
+/// left half red, the right half transparent.
+ldraw::Mesh picturedSquare() {
+  ldraw::Mesh m;
+  m.positions = {-10, 0, -10, 10, 0, -10, 10, 0, 10, -10, 0, 10};
+  m.triangles = {0, 1, 2, 0, 2, 3};
+  m.triColor = {16, 16};
+  for (Vec3 p : {Vec3{-10, 0, -10}, Vec3{10, 0, 10}}) m.bounds.grow(p);
+  ldraw::Picture p;
+  p.points = {0, 0, 0.5f, 0, 0.5f, 1, 0, 1, 1, 0, 1, 1};
+  p.triangles = {0, 1, 2, 0, 2, 3, 1, 4, 5, 1, 5, 2};
+  p.colors = {0xFFC80000, 0xFFC80000, 0, 0};
+  m.pictures = {p};
+  m.pictured = {{{0, 1, 2}, 0, {0, 1, 1, 1, 1, 0}}, {{0, 2, 3}, 0, {0, 1, 1, 0, 0, 0}}};
+  return m;
+}
+double areaWhere(const RenderMesh& m, uint32_t color) {
+  double a = 0;
+  for (size_t i = 0; i + 2 < m.indices.size(); i += 3)
+    if (m.vertices[m.indices[i]].color == color) a += length(cross(P(m.vertices[m.indices[i + 1]]) - P(m.vertices[m.indices[i]]), P(m.vertices[m.indices[i + 2]]) - P(m.vertices[m.indices[i]]))) / 2;
+  return a;
+}
+}  // namespace
+
+TEST_CASE("a picture is cut into the faces it lies on", "[mesh][picture]") {
+  const ldraw::Mesh flat = picturedSquare();
+  RenderMesh m = buildRenderMesh(flat, {});
+  const Vec3 face = N(m.vertices[0]);
+  applyPictures(m, flat);
+  REQUIRE(std::abs(areaWhere(m, 0xFFC80000) - 200) < 1e-2);
+  REQUIRE(std::abs(areaWhere(m, 0) - 200) < 1e-2);
+  REQUIRE(m.topIndices == m.indices.size());
+  for (size_t i = 0; i < m.indices.size(); i++) {
+    const Vertex& v = m.vertices[m.indices[i]];
+    if (v.color) REQUIRE(v.px <= 1e-3);
+    REQUIRE(dot(N(v), face) > 0.9999);
+  }
+  for (size_t i = 0; i + 2 < m.indices.size(); i += 3)  // still facing the same way
+    REQUIRE(dot(cross(P(m.vertices[m.indices[i + 1]]) - P(m.vertices[m.indices[i]]), P(m.vertices[m.indices[i + 2]]) - P(m.vertices[m.indices[i]])), face) > 0);
+}
+
+TEST_CASE("a picture smaller than its face leaves the rest plain", "[mesh][picture]") {
+  ldraw::Mesh flat = picturedSquare();
+  for (ldraw::Pictured& p : flat.pictured)
+    for (float& c : p.uv) c = c * 2 - 0.5f;  // the middle quarter
+  RenderMesh m = buildRenderMesh(flat, {});
+  applyPictures(m, flat);
+  REQUIRE(std::abs(areaWhere(m, 0xFFC80000) - 50) < 1e-2);
+  REQUIRE(std::abs(areaWhere(m, 0) - 350) < 1e-2);
+}
+
+TEST_CASE("cut faces keep the smooth shading of the whole face", "[mesh][picture]") {
+  const ldraw::Mesh flat = picturedSquare();
+  RenderMesh m = buildRenderMesh(flat, {});
+  for (Vertex& v : m.vertices) {  // as on a curved face
+    const Vec3 n = normalized(Vec3{v.px / 20, 1, 0});
+    v.nx = float(n.x), v.ny = float(n.y), v.nz = float(n.z);
+  }
+  applyPictures(m, flat);
+  for (const Vertex& v : m.vertices) {
+    REQUIRE(std::abs(length(N(v)) - 1) < 1e-5);
+    if (std::abs(v.px) < 1e-3) REQUIRE(v.ny > 0.999);
+    if (v.px > 9.99) REQUIRE(v.nx > 0.4);
+  }
+}
+
+TEST_CASE("a part without pictures is untouched", "[mesh][picture]") {
+  const ldraw::Library lib = fixtureLib();
+  const ldraw::Mesh flat = ldraw::flatten("3001.dat", lib);
+  const RenderMesh before = buildRenderMesh(flat, lib.colors());
+  RenderMesh after = before;
+  applyPictures(after, flat);
+  REQUIRE(after.indices == before.indices);
+  REQUIRE(after.vertices.size() == before.vertices.size());
+}

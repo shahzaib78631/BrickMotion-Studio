@@ -163,10 +163,16 @@ def _panels(page) -> list[pymupdf.Rect]:
 
 
 def main_model_image_info(page, box: pymupdf.Rect | None = None) -> tuple[np.ndarray | None, float | None]:
-    """The largest RGB/Gray image outside every filled panel (optionally centred inside `box`) and its
-    scale on the page in points per image pixel (None, None when there is no model image)."""
+    """The model picture outside every filled panel (optionally centred inside `box`) and its scale on
+    the page in points per image pixel (None, None when there is no model image).
+
+    Usually one image: the largest. Some booklets (40904) draw the picture as a flat backdrop image with
+    the model over it in other images, or cut it into many tiles; then the largest image is a blank
+    backdrop or one piece. So the images overlapping the largest one (and those overlapping them) are
+    taken together and composited in drawing order when they cover clearly more than it, or when it is
+    flat. The scale is the largest image's."""
     panels = _panels(page)
-    best, best_area = None, 0.0
+    kept = []
     for info in page.get_image_info(xrefs=True):
         if not info.get("xref") or info.get("bpc", 8) < 8:
             continue
@@ -176,12 +182,86 @@ def main_model_image_info(page, box: pymupdf.Rect | None = None) -> tuple[np.nda
             continue
         if any(panel.contains(centre) for panel in panels):
             continue
-        if rect.get_area() > best_area:
-            best, best_area = info, rect.get_area()
-    if best is None:
+        kept.append(info)
+    if not kept:
         return None, None
+    best = max(kept, key=lambda i: pymupdf.Rect(i["bbox"]).get_area())
     image = _rgb_image(page, int(best["xref"]))
-    return image, (best["bbox"][2] - best["bbox"][0]) / image.shape[1]
+    pts = (best["bbox"][2] - best["bbox"][0]) / image.shape[1]
+    cluster = _cluster(kept, best)
+    ux0 = min(i["bbox"][0] for i in cluster); uy0 = min(i["bbox"][1] for i in cluster)
+    ux1 = max(i["bbox"][2] for i in cluster); uy1 = max(i["bbox"][3] for i in cluster)
+    grown = (ux1 - ux0) * (uy1 - uy0) > TILE_GROWTH * pymupdf.Rect(best["bbox"]).get_area()
+    if len(cluster) > 1 and (_flat(image) or (grown and len(cluster) >= TILED_MIN and _cut(image))):
+        image = _composite(page, (ux0, uy0, ux1, uy1), pts)
+    return image, pts
+
+
+FLAT_STD = 2.0       # an image this even (per channel) is a backdrop, not a picture
+TILE_GROWTH = 1.15   # the overlapping images cover this much more than the largest: it is one tile of the picture
+TILED_MIN = 30      # a picture cut into tiles comes as dozens of images (40904: 100-165); a whole picture
+                    # touched by its arrows and pointer lines is a handful (40353: 10-13)
+TOUCH = 0.5          # pt: tiles this close count as overlapping (seams)
+
+
+def _flat(image: np.ndarray) -> bool:
+    return bool(image.reshape(-1, 3).std(0).max() < FLAT_STD)
+
+
+CUT_SHARE = 0.03     # share of an image's border pixels that are drawing (not backdrop) when the picture runs past it
+
+
+def _cut(image: np.ndarray) -> bool:
+    """The drawing runs into the image's edge (a tile of a bigger picture), not a whole picture with a
+    margin of backdrop all round (which pointer-line and arrow images may touch without being part of)."""
+    border = np.concatenate([image[:2].reshape(-1, 3), image[-2:].reshape(-1, 3),
+                             image[:, :2].reshape(-1, 3), image[:, -2:].reshape(-1, 3)]).astype(np.int16)
+    bg = np.median(border, axis=0)
+    return bool((np.abs(border - bg).max(axis=1) > 40).mean() > CUT_SHARE)
+
+
+def _axis_aligned(info: dict) -> bool:
+    _a, b, c, _d = info["transform"][:4]
+    return abs(b) < 1e-6 and abs(c) < 1e-6
+
+
+def _cluster(infos: list[dict], seed: dict) -> list[dict]:
+    """`seed` and every axis-aligned image linked to it through overlapping boxes, in drawing order."""
+    def touch(p, q):
+        return not (p[2] < q[0] - TOUCH or q[2] < p[0] - TOUCH or p[3] < q[1] - TOUCH or q[3] < p[1] - TOUCH)
+    members = {id(seed)}
+    frontier = [seed]
+    while frontier:
+        cur = frontier.pop()
+        for info in infos:
+            if id(info) not in members and _axis_aligned(info) and touch(cur["bbox"], info["bbox"]):
+                members.add(id(info))
+                frontier.append(info)
+    return [i for i in infos if id(i) in members]
+
+
+def _composite(page, extent: tuple, pts: float) -> np.ndarray:
+    """The page rendered over `extent` (page points) at `pts`: the images there with the PDF's own
+    transparency (soft masks, transparency groups), text left out (substep numbers, counts)."""
+    x0, y0, x1, y1 = extent
+    clip = pymupdf.Rect(x0, y0, x1, y1)
+    src = page
+    if any(clip.intersects(pymupdf.Rect(sp["bbox"])) for blk in page.get_text("dict")["blocks"]
+           for ln in blk.get("lines", []) for sp in ln["spans"] if sp["text"].strip()):
+        one = pymupdf.open()
+        one.insert_pdf(page.parent, from_page=page.number, to_page=page.number)
+        src = one[0]
+        for blk in src.get_text("dict")["blocks"]:
+            for ln in blk.get("lines", []):
+                for sp in ln["spans"]:
+                    if sp["text"].strip():
+                        src.add_redact_annot(pymupdf.Rect(sp["bbox"]), fill=False)
+        src.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
+    zoom = 1.0 / pts
+    pix = src.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip, alpha=False)
+    if pix.n != 3:
+        pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
+    return np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, 3).copy()
 
 
 def main_model_image(page, box: pymupdf.Rect | None = None) -> np.ndarray | None:

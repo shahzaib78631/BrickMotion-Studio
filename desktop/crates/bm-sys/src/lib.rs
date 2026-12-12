@@ -506,6 +506,7 @@ pub struct BmHeroSettings {
     pub degrees: f64,
     pub elevation: f64,
     pub margin: f64,
+    pub repeat: f64,
 }
 
 #[repr(C)]
@@ -1876,6 +1877,8 @@ unsafe extern "C" {
     pub fn bm_session_submodel_mpd_bytes(s: *const BmSession, model: *const c_char) -> BmString;
     pub fn bm_session_submodel_project_bytes(s: *const BmSession, model: *const c_char)
     -> BmString;
+    pub fn bm_session_ldr_bytes(s: *const BmSession) -> BmString;
+    pub fn bm_session_studio_io_bytes(s: *const BmSession) -> BmString;
     pub fn bm_movie_size(shape: i32, resolution: i32) -> BmFrameSize;
     pub fn bm_still_size(shape: i32, large: bool) -> BmFrameSize;
     pub fn bm_movie_bit_rate(width: i32, height: i32, fps: i32, quality: i32) -> i32;
@@ -2478,6 +2481,8 @@ pub const DECLARED: &[&str] = &[
     "bm_session_mpd_bytes",
     "bm_session_submodel_mpd_bytes",
     "bm_session_submodel_project_bytes",
+    "bm_session_ldr_bytes",
+    "bm_session_studio_io_bytes",
     "bm_movie_size",
     "bm_still_size",
     "bm_movie_bit_rate",

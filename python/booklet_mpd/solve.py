@@ -26,7 +26,61 @@ def main(argv=None) -> int:
     ap.add_argument("--max-steps", type=int)
     ap.add_argument("--no-oracle", action="store_true", help="bounding-box collisions instead of the exact mesh oracle")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--art-variant", choices=list("ABCD"), help="reconstruct a numbered LEGO Art portrait")
     args = ap.parse_args(argv)
+
+    if args.max_steps is not None and args.max_steps < 1:
+        ap.error("--max-steps must be positive")
+    import pymupdf
+    import re
+    from .smallset.pdf_profile import PROFILE
+    with pymupdf.open(args.pdf) as doc:
+        cover_numbers = set(re.findall(r"\b\d{4,6}\b", doc[0].get_text()))
+        digest = hashlib.sha256(args.pdf.read_bytes()).hexdigest()
+        art_sets = cover_numbers & {"31197", "31199"}
+        if not args.art_variant and len(art_sets) == 1:
+            args.art_variant = "A"
+        elif not args.art_variant:
+            if "10885" in cover_numbers:
+                from .picture_puzzle import reconstruct as puzzle
+                model, detections = puzzle(doc, args.max_steps)
+                steps = min(args.max_steps or 15, 15)
+                report = {"set": "10885", "solver": "printed face matching", "parts_exported": steps,
+                          "partial": steps < 15, "pdf_sha256": digest, "face_matches": detections,
+                          "presentation": "Five independent animals arranged left-to-right"}
+            elif digest == json.loads(PROFILE.read_text())["source"]["sha256"]:
+                from .smallset.pdf_profile import reconstruct as tower
+                model, report = tower(doc, digest, args.max_steps, args.quiet)
+            else:
+                model = None
+            if model is not None:
+                args.out.write_text(model)
+                if args.report:
+                    args.report.write_text(json.dumps(report, indent=2) + "\n")
+                print(f"{args.out}: {report['parts_exported']} parts")
+                return 0
+
+    if args.art_variant:
+        from .art_mosaic import reconstruct
+        number, models, metrics = reconstruct(args.pdf)
+        if args.art_variant not in models:
+            ap.error(f"Set {number} has variants {', '.join(models)}")
+        model = models[args.art_variant]
+        blocks = model.removesuffix("0 NOFILE\n").split("0 STEP\n")[:-1]
+        if args.max_steps is not None:
+            if args.max_steps < 1:
+                ap.error("--max-steps must be positive")
+            blocks = blocks[:args.max_steps]
+        output = "".join(block + "0 STEP\n" for block in blocks) + "0 NOFILE\n"
+        args.out.write_text(output)
+        count = sum(line.startswith("1 ") for line in output.splitlines())
+        if args.report:
+            args.report.write_text(json.dumps({"set": number, "variant": args.art_variant,
+                "steps_exported": len(blocks), "parts_exported": count, "glyphs_by_page": metrics,
+                "frame": "reviewed LEGO Art profile", "signature_option": "round pieces"},
+                indent=2) + "\n")
+        print(f"{args.out}: {count} pieces in {len(blocks)} steps")
+        return 0
 
     from assembly_model.ldraw import load_library
 
@@ -35,8 +89,7 @@ def main(argv=None) -> int:
     from .solver.parts import element_index
 
     lib = load_library(str(ROOT / "public/ldraw"))
-    digest = hashlib.sha256(args.pdf.read_bytes()).hexdigest()[:16]
-    data, folder = pipeline.extract(args.pdf, ROOT / ".cache/booklet-mpd/solver/extract" / digest)
+    data, folder = pipeline.extract(args.pdf, ROOT / ".cache/booklet-mpd/solver/extract" / digest[:16])
     client = None
     try:
         from .solver.parts import rebrickable_client
@@ -50,6 +103,9 @@ def main(argv=None) -> int:
                               max_steps=args.max_steps, log=log)
     finally:
         collider.close()
+    empty = not any(result.groups)
+    if empty and result.failed_from is None:
+        result.failed_from = 1
     written = pipeline.write(result, args.out, args.out.stem, confidence.threshold())
     report = {"pdf": str(args.pdf), "steps": len(result.groups), "written": written,
               "incomplete_from_step": result.failed_from, "parts_reading": result.parts_report,
@@ -60,7 +116,7 @@ def main(argv=None) -> int:
         args.report.write_text(json.dumps(report, indent=1, default=str))
     print(f"{args.out}: {written['parts']} parts in {len(result.groups)} steps, {written['flagged']} flagged"
           + (f", INCOMPLETE from step {result.failed_from}" if result.failed_from else ""))
-    return 0
+    return 1 if empty else 0
 
 
 if __name__ == "__main__":

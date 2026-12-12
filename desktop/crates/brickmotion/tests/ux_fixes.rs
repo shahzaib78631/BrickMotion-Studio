@@ -927,7 +927,8 @@ fn assembly_planes_panel_places_warns_and_undoes() {
     assert!(h.state().session().assembly_planes().rows[0].placed);
 
     // Remove Plane takes the Main model back to automatic placement, and Undo restores it.
-    h.get_by_role_and_label(Role::Button, "Remove Plane").click();
+    h.get_by_role_and_label(Role::Button, "Remove Plane")
+        .click();
     h.run_steps(3);
     assert!(!h.state().session().assembly_planes().rows[0].placed);
     assert!(run(h.state_mut(), "edit.undo"));

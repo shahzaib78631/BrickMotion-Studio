@@ -144,6 +144,15 @@ BmString bm_session_submodel_project_bytes(const BmSession* s, const char* model
   return guard<BmString>(make(""), [&] { return make(s->s->submodelProjectBytes(str(model))); });
 }
 
+BmString bm_session_ldr_bytes(const BmSession* s) {
+  if (!s) return make("");
+  return guard<BmString>(make(""), [&] { return make(s->s->ldrBytes()); });
+}
+BmString bm_session_studio_io_bytes(const BmSession* s) {
+  if (!s) return make("");
+  return guard<BmString>(make(""), [&] { return make(s->s->studioIoBytes()); });
+}
+
 BmFrameSize bm_movie_size(int32_t shape, int32_t resolution) {
   const auto size = bmapp::movieSize(pick(shape, 4, bmapp::FrameShape::Landscape),
                                      pick(resolution, 3, bmapp::MovieResolution::Standard));

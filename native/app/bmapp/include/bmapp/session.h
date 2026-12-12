@@ -57,6 +57,10 @@ class Session {
   /// The document as an LDraw MPD.
   std::string mpdBytes() const;
   std::string submodelMpdBytes(const std::string& model) const;
+  /// The whole model (not only a focused submodel) as one flattened LDraw file.
+  std::string ldrBytes() const;
+  /// The document as a BrickLink Studio .io archive (its MPD inside).
+  std::string studioIoBytes() const;
   std::string submodelProjectBytes(const std::string& model) const;
   size_t pieceCount() const;
   /// The file's name without its extension.

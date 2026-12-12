@@ -73,7 +73,7 @@ BmChange bm_session_set_sequence_duration(BmSession* s, BmSegment segment, doubl
 
 BmHeroSettings bm_session_hero_settings(const BmSession* s) {
   const auto out = [](const bmapp::HeroSettings& h) {
-    return BmHeroSettings{h.move, h.turnModel, h.frame, h.degrees, h.elevation, h.margin};
+    return BmHeroSettings{h.move, h.turnModel, h.frame, h.degrees, h.elevation, h.margin, h.repeat};
   };
   if (!s) return out({});
   return bmffi::guard(out({}), [&] { return out(s->s->heroSettings()); });
@@ -81,7 +81,7 @@ BmHeroSettings bm_session_hero_settings(const BmSession* s) {
 
 BmChange bm_session_set_hero_settings(BmSession* s, BmHeroSettings h) {
   return bmffi::change(s, [&] {
-    return s->s->setHeroSettings({h.move, h.turn_model, h.frame, h.degrees, h.elevation, h.margin});
+    return s->s->setHeroSettings({h.move, h.turn_model, h.frame, h.degrees, h.elevation, h.margin, h.repeat});
   });
 }
 

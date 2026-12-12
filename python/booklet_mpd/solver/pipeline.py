@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -43,7 +44,19 @@ def _fg_area_ldu2(rgb: np.ndarray | None, pts: float | None) -> float:
     from .picture import Picture
     sc = BOOKLET_SCALE / pts if pts else 1.0
     pic = Picture.from_rgb(rgb, pts, sc if pts else None)
+    sc *= pic.factor            # a fine picture is resampled to working resolution: count in its pixels
     return float(np.count_nonzero(pic.foreground & ~pic.arrows)) / max(sc * sc, 1e-6)
+
+
+CONTINUATIONS = os.environ.get("BOOKLET_SOLVER_CONTINUATIONS", "1") != "0"
+
+
+def _last_continuation(step: dict) -> dict | None:
+    """The last unnumbered page the step runs on to (extract `continuations`), if it holds a picture."""
+    if not CONTINUATIONS:
+        return None
+    conts = [c for c in step.get("continuations", []) if c.get("pictureBox")]
+    return conts[-1] if conts else None
 
 
 def _post_fit_iou(lib, model_parts: list, rgb: np.ndarray | None, pts: float | None, view,
@@ -225,7 +238,16 @@ def run(lib, pdf: Path, extract_data: dict, folder: Path, index: dict, collider=
         if step.get("pictureBox"):
             page = doc[step["page"] - 1]
             rect = pymupdf.Rect(step["pictureBox"])
-            step_pics.append((*main_model_image_info(page, rect), subbuild_images(page, rect)))
+            subs = subbuild_images(page, rect)
+            pic = main_model_image_info(page, rect)
+            # A step that runs on over unnumbered pages (side build substeps, then the page putting it on
+            # the model) ends on its last page: that picture is the model after the step.
+            last = _last_continuation(step)
+            if last is not None:
+                cont = main_model_image_info(doc[last["page"] - 1], pymupdf.Rect(last["pictureBox"]))
+                if cont[0] is not None:
+                    pic = cont
+            step_pics.append((*pic, subs))
         else:
             step_pics.append((None, None, []))
     step_fg_areas = [_fg_area_ldu2(r_i, p_i) if r_i is not None else 0.0 for r_i, p_i, _ in step_pics]

@@ -267,7 +267,9 @@ fn body(ui: &mut Ui, app: &mut BrickMotionApp, target: &SideBuildTarget) {
             ui.horizontal(|ui| {
                 ui.add_space(10.0);
                 let btn = egui::Button::new(
-                    RichText::new("Remove Side Build").size(12.0).color(t.danger),
+                    RichText::new("Remove Side Build")
+                        .size(12.0)
+                        .color(t.danger),
                 )
                 .fill(t.ink(10))
                 .stroke(Stroke::new(0.5, t.ink(20)))

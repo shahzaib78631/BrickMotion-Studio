@@ -500,6 +500,53 @@ fn logo_copy_survives_source_delete() {
     );
 }
 
+/// With a submodel open, one video films that submodel (the Build the timeline shows), not the
+/// whole file.
+#[test]
+fn export_movie_films_the_open_submodel() {
+    let mut h = app();
+    let dir = temp("movie-focused");
+    script_queue(&mut h, &dir, ARGS);
+    let path = bm::export::submodel_video_targets(h.state().session(), None)
+        .into_iter()
+        .find(|t| t.path.last().map(String::as_str) == Some(SUB))
+        .expect("the submodel")
+        .path;
+    h.state_mut().focus_submodel(&path);
+    h.run_steps(2);
+    assert_eq!(h.state().session().focus_path(), path);
+    assert!(run(h.state_mut(), "output.export_movie"));
+    h.run_steps(3);
+    h.state_mut().movie.source = MovieSource::Build;
+    h.run_steps(2);
+    assert!(h.state().movie.targets.is_empty(), "one video, not a batch");
+    assert_eq!(export_movie::movie_model(h.state()), path);
+    click_label(&mut h, "Continue…");
+    let req = h.state().dialog_requests.last().cloned().expect("a save panel");
+    assert_eq!(
+        req.suggested.as_deref(),
+        Some("helicopter - underside 1 – Build.mp4"),
+        "named after the submodel"
+    );
+    let dest = dir.join("film.mp4");
+    h.state_mut().finish_movie(dest.clone());
+    h.run_steps(2);
+    settle_queue(&mut h);
+    let lines: Vec<String> = std::fs::read_to_string(&dest)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let mut expected = Vec::new();
+    for model in &path {
+        expected.extend(["--model".to_owned(), model.clone()]);
+    }
+    assert!(
+        lines.windows(expected.len()).any(|w| w == expected.as_slice()),
+        "the helper opens the submodel: {lines:?}"
+    );
+}
+
 #[test]
 fn row_menu_exports_submodel_video() {
     let mut h = app();
@@ -640,6 +687,46 @@ fn export_still_queues_bmexport() {
         still_summary(&choice, false)
     );
     let _ = Operation::Still;
+}
+
+/// With a submodel open, the still pictures that submodel on its own, not the whole file.
+#[test]
+fn export_still_pictures_the_open_submodel() {
+    let mut h = app();
+    let dir = temp("still-focused");
+    // The helper copies the project it was given ($2) to the output.
+    script_queue(&mut h, &dir, "cp \"$2\" \"$4\"");
+    let path = bm::export::submodel_video_targets(h.state().session(), None)
+        .into_iter()
+        .find(|t| t.path.last().map(String::as_str) == Some(SUB))
+        .expect("the submodel")
+        .path;
+    h.state_mut().focus_submodel(&path);
+    h.run_steps(2);
+    assert!(run(h.state_mut(), "output.export_still"));
+    h.run_steps(3);
+    click_label(&mut h, "Continue…");
+    let req = h.state().dialog_requests.last().cloned().expect("a save panel");
+    assert_eq!(
+        req.suggested.as_deref(),
+        Some("helicopter - underside 1 – Landscape.png"),
+        "named after the submodel"
+    );
+    let dest = dir.join("cover.png");
+    h.state_mut().finish_still(dest.clone());
+    h.run_steps(3);
+    settle_queue(&mut h);
+    // Projects are compared without their savedAt time.
+    let json = |b: &[u8]| {
+        let mut v: serde_json::Value = serde_json::from_slice(b).unwrap();
+        v.as_object_mut().unwrap().remove("savedAt");
+        v
+    };
+    let sent = json(&std::fs::read(&dest).unwrap());
+    let s = h.state().session();
+    let sub = json(s.submodel_project_bytes(&s.focused()).as_bytes());
+    assert_eq!(sent, sub, "the submodel on its own");
+    assert_ne!(sent, json(&s.project_bytes()), "not the whole file");
 }
 
 #[test]
@@ -1591,4 +1678,98 @@ fn a_waiting_export_follows_the_planner() {
     assert!(run(h.state_mut(), "output.export_movie"));
     h.run_steps(3);
     assert!(export_movie::choice(h.state(), &[]).standard_preview);
+}
+
+#[test]
+fn file_menu_has_an_export_submenu_of_model_formats() {
+    use brickmotion::menubar::{MenuEntry, item_title, menu_model};
+    let file = menu_model()
+        .into_iter()
+        .find(|s| s.title == "File")
+        .expect("a File menu");
+    let export = file
+        .items
+        .iter()
+        .find_map(|e| match e {
+            MenuEntry::Submenu("Export", inner) => Some(*inner),
+            _ => None,
+        })
+        .expect("File › Export");
+    let shown: Vec<String> = export
+        .iter()
+        .filter_map(|e| match e {
+            MenuEntry::Command(id) => {
+                Some(item_title(brickmotion::find(id).unwrap().title, "Export"))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "LDraw (.mpd)…",
+            "LDraw Flattened (.ldr)…",
+            "BrickLink Studio (.io)…",
+            "Plan (.json)…",
+        ]
+    );
+    // The formats are not also loose in File; the videos stay at the top level.
+    for id in ["file.export_ldraw", "file.export_plan"] {
+        assert!(!file.items.contains(&MenuEntry::Command(id)), "{id}");
+    }
+    assert!(
+        file.items
+            .contains(&MenuEntry::Command("file.export_movie"))
+    );
+    assert_eq!(
+        brickmotion::find("file.export_ldraw").unwrap().keys,
+        Some("⇧⌘E")
+    );
+}
+
+fn export_to(
+    h: &mut Harness<'static, BrickMotionApp>,
+    command: &str,
+    dir: &str,
+    ext: &str,
+) -> PathBuf {
+    assert!(run(h.state_mut(), command));
+    let req = h
+        .state()
+        .dialog_requests
+        .last()
+        .cloned()
+        .expect("a save panel");
+    assert_eq!(
+        req.suggested.as_deref(),
+        Some(format!("helicopter.{ext}").as_str())
+    );
+    let file = temp(dir).join(format!("out.{ext}"));
+    finish(h, &file);
+    file
+}
+
+#[test]
+fn export_ldr_writes_one_flattened_file() {
+    let mut h = app();
+    let file = export_to(&mut h, "file.export_ldr", "ldr", "ldr");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.starts_with("0 FILE main.ldr"));
+    let mut s = bm::Session::new();
+    s.open(&file).expect("the LDR opens");
+    assert_eq!(s.piece_count(), h.state().session().piece_count());
+}
+
+#[test]
+fn export_studio_writes_an_io_that_opens() {
+    let mut h = app();
+    let file = export_to(&mut h, "file.export_studio", "io", "io");
+    let bytes = std::fs::read(&file).unwrap();
+    assert!(
+        bytes.starts_with(b"PK\x03\x04"),
+        "a ZIP, written byte for byte"
+    );
+    let mut s = bm::Session::new();
+    s.open(&file).expect("the .io opens");
+    assert_eq!(s.piece_count(), h.state().session().piece_count());
 }

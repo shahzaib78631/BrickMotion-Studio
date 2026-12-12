@@ -641,6 +641,13 @@ unsafe extern "C" {
     fn renamex_np(from: *const std::ffi::c_char, to: *const std::ffi::c_char, flags: u32) -> i32;
 }
 const RENAME_EXCL: u32 = 0x4;
+/// macOS's "Operation not supported", which Rust does not map to `ErrorKind::Unsupported`.
+const ENOTSUP: i32 = 45;
+
+/// Whether the volume cannot rename exclusively (exFAT, some network drives).
+fn no_exclusive_rename(error: &std::io::Error) -> bool {
+    error.raw_os_error() == Some(ENOTSUP) || error.kind() == std::io::ErrorKind::Unsupported
+}
 
 /// Moves the staged file to the destination. Replacing an unchanged file is a plain rename; a
 /// new file is moved only if none appeared since the last check (Swift's `moveItem`).
@@ -658,7 +665,7 @@ fn move_in(output: &Path, destination: &Path, expected: &Version) -> Result<(), 
     match error.kind() {
         std::io::ErrorKind::AlreadyExists => Err(CHANGED.to_owned()),
         // A volume without exclusive rename: check, then move.
-        std::io::ErrorKind::Unsupported => {
+        _ if no_exclusive_rename(&error) => {
             if destination.symlink_metadata().is_ok() {
                 return Err(CHANGED.to_owned());
             }
@@ -845,6 +852,17 @@ mod tests {
         assert_eq!(move_in(&staged, &dest, &Version::Missing), Ok(()));
         assert_eq!(std::fs::read_to_string(&dest).unwrap(), "new");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// exFAT drives refuse an exclusive rename with ENOTSUP, which must reach the fallback. (Run
+    /// the test above with `TMPDIR` on such a drive to check the whole move.)
+    #[test]
+    fn exclusive_rename_refused_by_the_volume() {
+        let refused = |code| no_exclusive_rename(&std::io::Error::from_raw_os_error(code));
+        assert!(refused(45), "ENOTSUP");
+        assert!(refused(102), "EOPNOTSUPP");
+        assert!(!refused(17), "EEXIST");
+        assert!(!refused(13), "EACCES");
     }
 
     #[test]

@@ -1,5 +1,5 @@
-//! File › Export LDraw / Export Plan, a submodel row's Export Project / Export LDraw, and Edit ›
-//! Copy Viewport Image. Panels and copy are Swift's (`Document.exportLDraw`, `exportPlan`,
+//! File › Export's model files (LDraw MPD and LDR, BrickLink Studio .io, the plan),
+//! a submodel row's Export Project / Export LDraw, and Edit › Copy Viewport Image. Panels and copy are Swift's (`Document.exportLDraw`, `exportPlan`,
 //! `SubmodelFileExport`). The bytes are read once the destination is chosen; a document that
 //! changed while the panel was open is refused, as Swift does.
 use std::path::{Path, PathBuf};
@@ -13,6 +13,10 @@ use crate::support::write_atomic;
 pub enum FileExport {
     Plan,
     Ldraw,
+    /// One flattened LDraw file.
+    Ldr,
+    /// BrickLink Studio .io.
+    StudioIo,
     SubmodelProject,
     SubmodelLdraw,
 }
@@ -35,13 +39,21 @@ impl BrickMotionApp {
     /// Asks where to export; the file is written when the destination is chosen.
     pub fn export_bytes(&mut self, kind: FileExport, model: Option<&str>) {
         let title = self.doc.session().title();
+        let plain = display_name(&title);
         let (suggested, filter, ext, panel_title) = match kind {
             FileExport::Plan => (format!("{title}.plan.json"), "Plan", "json", "Export Plan"),
-            FileExport::Ldraw => (
-                format!("{}.mpd", display_name(&title)),
+            FileExport::Ldraw => (format!("{plain}.mpd"), "LDraw model", "mpd", "Export LDraw"),
+            FileExport::Ldr => (
+                format!("{plain}.ldr"),
                 "LDraw model",
-                "mpd",
-                "Export LDraw",
+                "ldr",
+                "Export Flattened LDraw",
+            ),
+            FileExport::StudioIo => (
+                format!("{plain}.io"),
+                "BrickLink Studio model",
+                "io",
+                "Export for BrickLink Studio",
             ),
             FileExport::SubmodelProject => (
                 format!("{}.brickmotion", display_name(model.unwrap_or(""))),
@@ -104,15 +116,21 @@ impl BrickMotionApp {
             }
             let model = p.model.as_deref().unwrap_or("");
             let bytes = match p.kind {
-                FileExport::Plan => s.plan_bytes(),
-                FileExport::Ldraw => s.mpd_bytes(),
-                FileExport::SubmodelProject => s.submodel_project_bytes(model),
-                FileExport::SubmodelLdraw => s.submodel_mpd_bytes(model),
+                FileExport::Plan => s.plan_bytes().into_bytes(),
+                FileExport::Ldraw => s.mpd_bytes().into_bytes(),
+                FileExport::Ldr => s.ldr_bytes().into_bytes(),
+                FileExport::StudioIo => s.studio_io_bytes(),
+                FileExport::SubmodelProject => s.submodel_project_bytes(model).into_bytes(),
+                FileExport::SubmodelLdraw => s.submodel_mpd_bytes(model).into_bytes(),
             };
             if bytes.is_empty() {
-                return Err("The submodel changed before the export finished.".to_owned());
+                return Err(if submodel {
+                    "The submodel changed before the export finished.".to_owned()
+                } else {
+                    "The model could not be written in this format.".to_owned()
+                });
             }
-            write_atomic(&path, bytes.as_bytes()).map_err(|e| e.to_string())
+            write_atomic(&path, &bytes).map_err(|e| e.to_string())
         })();
         if let Err(detail) = result {
             crate::notices::push(

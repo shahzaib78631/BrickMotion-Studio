@@ -446,13 +446,7 @@ pub fn lane(
             }
             if !group.from_file {
                 menu::separator(ui, &t);
-                if menu::item_destructive(
-                    ui,
-                    &t,
-                    Some(Icon::Close),
-                    "Remove Side Build",
-                    true,
-                ) {
+                if menu::item_destructive(ui, &t, Some(Icon::Close), "Remove Side Build", true) {
                     action = Some(JoinAction::Remove {
                         pieces: pieces(),
                         from_file: false,

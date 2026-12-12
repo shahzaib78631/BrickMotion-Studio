@@ -36,7 +36,7 @@ pub mod transport;
 pub mod viewport;
 pub mod workers;
 
-pub use app::{Answer, BrickMotionApp, DialogRequest, Pending, ReplaceOk, Workspace};
+pub use app::{Answer, BrickMotionApp, DialogRequest, Pending, ReplaceOk, TabInfo, Workspace};
 pub use commands::{Command, Ctx, Menu, Shortcut, When, find, registry, run, tabs};
 pub use document::{DocState, save_to};
 pub use edit::{EditState, Tool};

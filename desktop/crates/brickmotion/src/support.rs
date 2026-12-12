@@ -153,6 +153,9 @@ pub struct Prefs {
     pub smart_joints: bool,
     #[serde(default)]
     pub local_axes: bool,
+    /// A small dot at each keyframe along a flight path (off: only the line and its points).
+    #[serde(default)]
+    pub flight_key_dots: bool,
 }
 
 fn default_theme() -> String {
@@ -190,6 +193,7 @@ impl Default for Prefs {
             collision: true,
             smart_joints: false,
             local_axes: false,
+            flight_key_dots: false,
         }
     }
 }

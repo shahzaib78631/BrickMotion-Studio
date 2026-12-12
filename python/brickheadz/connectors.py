@@ -104,8 +104,36 @@ class Catalog:
                         continue
                     for row in rows:
                         out.append(Connector("clip" if kind == "axle" else "stud", sub, len(out), _frame(row)))
+            out += _tube_holes(out)
         self._cache[part] = out
         return out
+
+
+TUBE_DEPTHS = (8.0, 24.0)   # a plate's or a brick's height under its studs
+
+
+def _tube_holes(conns: list[Connector]) -> list[Connector]:
+    """Holes the labels leave out: a part with studs and a vertical tube but no hole at all (65700, the
+    round plate with melting drops) has a 2x2-style underside when the tube sits one plate or one brick
+    below studs at the four diagonal spots around it; the tube grips those four studs, so each spot under
+    them takes a stud. Tubes elsewhere (an inverted dome's tip) are left alone."""
+    if os.environ.get("BRICKHEADZ_TUBE_HOLES", "1") == "0" or any(c.sub == "hole" for c in conns):
+        return []
+    studs = [c for c in conns if c.sub in MALE and abs(abs(c.frame[1, 1]) - 1.0) < 1e-3]
+    added: list[Connector] = []
+    for tube in (c for c in conns if c.sub == "tube" and abs(abs(c.frame[1, 1]) - 1.0) < 1e-3):
+        tp = tube.frame[:3, 3]
+        for dx in (-10.0, 10.0):
+            for dz in (-10.0, 10.0):
+                above = [s for s in studs if abs(s.frame[0, 3] - tp[0] - dx) < 1.0 and abs(s.frame[2, 3] - tp[2] - dz) < 1.0
+                         and any(abs(tp[1] - s.frame[1, 3] - d) < 0.5 for d in TUBE_DEPTHS)]
+                spot = tp + np.array([dx, 0.0, dz])
+                if not above or any(np.linalg.norm(h.frame[:3, 3] - spot) < 3.0 for h in added):
+                    continue
+                frame = tube.frame.copy()
+                frame[:3, 3] = spot
+                added.append(Connector("stud", "hole", len(conns) + len(added), frame))
+    return added
 
 
 @lru_cache(maxsize=4)

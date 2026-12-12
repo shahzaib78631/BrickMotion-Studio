@@ -63,7 +63,12 @@ pub fn toggle(app: &mut BrickMotionApp) {
         .viewport()
         .map(|vp| app.output_frame.angles(vp))
         .unwrap_or_default();
-    let title = crate::export_files::display_name(&app.doc.session().title());
+    let focused = app.doc.session().focused();
+    let title = crate::export_files::display_name(&if focused.is_empty() {
+        app.doc.session().title()
+    } else {
+        focused
+    });
     let show_logo = crate::logo::stamp(&app.support, &app.prefs).is_some();
     let s = &mut app.still;
     s.title = title;
@@ -92,6 +97,18 @@ pub fn choice(app: &BrickMotionApp) -> StillChoice {
         quality: s.quality,
         viewport_angle: s.camera == StillCamera::Viewport,
         angles: s.angles,
+    }
+}
+
+/// What the still pictures: the submodel open in the viewport on its own, else the whole project.
+/// `bmexport still` has no focus option, so a submodel goes as its own project (Export › Project…).
+pub fn still_project(app: &BrickMotionApp) -> Vec<u8> {
+    let s = app.doc.session();
+    let focused = s.focused();
+    if focused.is_empty() {
+        s.project_bytes()
+    } else {
+        s.submodel_project_bytes(&focused).into_bytes()
     }
 }
 
@@ -131,7 +148,7 @@ impl BrickMotionApp {
         let finish: Option<Finish> = stamp.map(|(logo, corner)| {
             Box::new(move |png: &Path| bm::export::stamp_logo(png, &logo, corner)) as Finish
         });
-        let project = self.doc.session().project_bytes();
+        let project = still_project(self);
         let library = bm::ldraw_directory().unwrap_or_default();
         match self.queue.enqueue(
             project,

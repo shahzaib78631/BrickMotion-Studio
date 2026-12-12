@@ -363,6 +363,18 @@ fn the_hero_menu_turns_the_model_and_closes_in_on_it() {
         "{hero:?}"
     );
     assert_eq!(h.state().session().undo_depth(), depth + 1);
+    assert_eq!(hero.repeat, 1.0);
+    let rect = h.get_by_label("Repeat").rect();
+    drag(
+        &mut h,
+        rect.center(),
+        egui::pos2(rect.max.x - 4.0, rect.center().y),
+        6,
+    );
+    h.run_steps(3);
+    let repeat = h.state().session().hero_settings().repeat;
+    assert!(repeat > 1.0 && repeat == repeat.round(), "{repeat}");
+    assert_eq!(h.state().session().undo_depth(), depth + 2);
 }
 
 #[test]

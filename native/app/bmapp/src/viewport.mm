@@ -389,7 +389,7 @@ struct Viewport::Impl {
     if (film && (film->camera == FilmCamera::Still || film->camera == FilmCamera::Turntable)) return 0;
     const double u = std::clamp((at - end) / std::max(1e-6, presentation.duration - end), 0.0, 1.0);
     const double k = std::clamp((at - end) / 0.6, 0.0, 1.0);
-    return hero.degrees * kPi / 180 * u * k * k * (3 - 2 * k);
+    return hero.degrees * hero.repeat * kPi / 180 * u * k * k * (3 - 2 * k);
   }
   /// The finished model's box where the Build seats it. From each piece's rest box, not the scene's
   /// bounds: those only grow as pieces are moved, so after an edit their centre is off the model
@@ -444,7 +444,9 @@ struct Viewport::Impl {
       if (hero.frame && renderer && !renderer->scene().bounds.empty()) {
         // Close in over the web's 0.8 s, on a distance that holds the model through the whole turn.
         const bm::Box box = finishedBox();
-        const double turn = hero.move ? hero.degrees * kPi / 180 : 0, up = hero.elevation * kPi / 180;
+        // The whole turn, repeats and all; past one full turn every side is already in the fit.
+        const double whole = hero.degrees * hero.repeat * kPi / 180;
+        const double turn = hero.move ? std::clamp(whole, -2 * kPi, 2 * kPi) : 0, up = hero.elevation * kPi / 180;
         bmr::OrbitCamera close = bmr::OrbitCamera::fitted(box, out.fovY, aspect(), from, up);
         for (int i = 1; i <= 12; ++i)
           close.distance = std::max(close.distance, bmr::OrbitCamera::fitted(box, out.fovY, aspect(), from + turn * i / 12, up).distance);

@@ -1242,9 +1242,9 @@ def _try(lib, spec, view, scale, base, others, k, candidate_fn, deltas, collider
         if states:
             chosen_st = states[0]
             if deltas == (0.0,) and len(states) >= 2 and not fast:
-                from .comparator import layout_patches, layout_weight, loaded_layout
-                comp_v2 = loaded_layout()
-                if comp_v2 is not None and layout_weight() > 0.0:
+                from .comparator import active_layout, layout_patches
+                comp_v2 = active_layout()
+                if comp_v2 is not None:
                     top_k = min(6, len(states))
                     top_sts = states[:top_k]
                     drawn_list = [[(p, c, drawn_pose(sc) if sc is not None else m) for (p, c, m), sc in zip(st.placed, st.scores)]
@@ -1252,7 +1252,7 @@ def _try(lib, spec, view, scale, base, others, k, candidate_fn, deltas, collider
                     pats = layout_patches(lib, pic.rgb, pic.background, sc_unit.view, [a], drawn_list)
                     if pats is not None and len(pats) == top_k:
                         base_arr = np.array([float(st.total) for st in top_sts], dtype=float)
-                        blended = comp_v2.blend(base_arr, comp_v2.logits(pats))
+                        blended = comp_v2.rank(pats, base_arr)
                         chosen_st = top_sts[int(np.argmax(blended))]
             for (p, c, m), sc in zip(chosen_st.placed, chosen_st.scores):
                 unit_local.append((p, c, m, drawn_pose(sc) if sc is not None else m))

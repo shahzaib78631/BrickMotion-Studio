@@ -17,7 +17,10 @@ import pymupdf
 MAIN = (25.4, 26.6)
 SECTION = (31.0, 32.2)
 SUB = (15.5, 22.5)
+BAG_MIN = 40.0  # a bare number this large is the bag on an "open bag N" page (45-47 pt in 40812), never a step label
 COUNT_MAX = 12.0
+BIG_REPEAT = (30.0, 48.0)  # a whole step's "Nx" printed large at the page corner (40 pt in 40904, 40349, 40271);
+                           # ~24 pt counts sit in sub-build panels and are read with the panel (rawimages)
 MIN_PART_SIDE = 6.0
 CROP_DPI = 300
 PICTURE_DPI = 150
@@ -121,6 +124,22 @@ def _pictures(images: list[tuple]) -> list[tuple]:
     return [b for b in images if b[2] - b[0] >= MIN_PICTURE and b[3] - b[1] >= MIN_PICTURE]
 
 
+def _continuation(page, spans: list[dict], pictures: list[tuple], pno: int, number: int, out_dir: str) -> dict:
+    """One unnumbered page continuing step `number`: its substep numbers, its "Nx" count and the
+    union of its pictures."""
+    subs = sorted({int(s["text"]) for s in spans if NUM.match(s["text"]) and _in(s["size"], SUB)})
+    reps = [int(COUNT.match(s["text"]).group(1)) for s in spans
+            if COUNT.match(s["text"]) and (COUNT_MAX <= s["size"] <= SUB[1] or _in(s["size"], BIG_REPEAT))]
+    box = [min(b[0] for b in pictures), min(b[1] for b in pictures),
+           max(b[2] for b in pictures), max(b[3] for b in pictures)]
+    crop = f"crops/p{pno}_s{number}_cont.png"
+    _clip(page, box, PICTURE_DPI, os.path.join(out_dir, crop))
+    out = {"page": pno, "substeps": subs, "pictureBox": box, "picture": crop}
+    if reps:
+        out["repeat"] = max(reps)
+    return out
+
+
 def _inventory(page, spans: list[dict], images: list[tuple], crops: str, out_dir: str, pno: int,
                already_have: bool = False) -> list[dict]:
     from scipy.optimize import linear_sum_assignment
@@ -178,6 +197,10 @@ def extract_booklet(pdf_path: str, out_dir: str) -> dict:
     diagnostics: list[dict] = []
     raster_pages: list[int] = []
     unparsed_pages: list[int] = []
+    # Pages with pictures but no step number between two steps continue the step before (the side
+    # build's later substeps, its "Nx", the page that puts it on the model). Held until the next step
+    # shows up, so pages after the last step (finished model, tips) are never folded in.
+    held: list[dict] = []
 
     for pno, page in enumerate(doc, start=1):
         texts.append(page.get_text())
@@ -201,8 +224,21 @@ def extract_booklet(pdf_path: str, out_dir: str) -> dict:
         )
         pending_sections += [int(s["text"]) for s in spans if NUM.match(s["text"]) and _in(s["size"], SECTION)]
         if not mains:
-            inventory += _inventory(page, spans, images, crops, out_dir, pno, already_have=bool(inventory))
+            found = _inventory(page, spans, images, crops, out_dir, pno, already_have=bool(inventory))
+            inventory += found
+            section_page = any(NUM.match(s["text"]) and (_in(s["size"], SECTION) or s["size"] >= BAG_MIN) for s in spans)
+            pics = _pictures(images)
+            if steps and not found and not section_page and pics:
+                held.append(_continuation(page, spans, pics, pno, steps[-1]["number"], out_dir))
             continue
+        if held and steps:
+            owner = steps[-1]
+            for c in held:
+                owner.setdefault("continuations", []).append(c)
+                owner["substeps"] = sorted(set(owner["substeps"]) | set(c["substeps"]))
+                if c.get("repeat"):
+                    owner["repeat"] = c["repeat"]
+        held = []
 
         counts = [s for s in spans if COUNT.match(s["text"]) and s["size"] < COUNT_MAX]
         page_steps = []
@@ -261,7 +297,7 @@ def extract_booklet(pdf_path: str, out_dir: str) -> dict:
                 if int(s["text"]) not in st["substeps"]:
                     st["substeps"].append(int(s["text"]))
             m = COUNT.match(s["text"])
-            if m and COUNT_MAX <= s["size"] <= SUB[1]:
+            if m and (COUNT_MAX <= s["size"] <= SUB[1] or _in(s["size"], BIG_REPEAT)):
                 nearest_step(_center(s["bbox"]))["repeat"] = int(m.group(1))
         for st in page_steps:
             st["substeps"].sort()

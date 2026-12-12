@@ -227,7 +227,7 @@ enum class MotionScope { Project, Step, Parts };
 enum class SequenceSegment { Intro, Build, Hero };
 
 /// How the finished model is shown at the end (settings.video heroOrbit, and the web's camera
-/// heroTurntable, heroOrbitDegrees, heroElevation and heroMargin; heroFrame is this app's own).
+/// heroTurntable, heroOrbitDegrees, heroElevation and heroMargin; heroFrame and heroRepeat are this app's own).
 struct HeroSettings {
   bool move = true;         ///< something turns
   bool turnModel = false;   ///< the model, with the camera held; else the camera, around it
@@ -235,6 +235,7 @@ struct HeroSettings {
   double degrees = 120;     ///< the turn, -360 to 360
   double elevation = 30;    ///< degrees above the model, when framed (5 to 85)
   double margin = 1.14;     ///< room around it, when framed (1 to 2)
+  double repeat = 1;        ///< how many times the turn plays over the Hero (1 to 10), each from where the last ended
   bool operator==(const HeroSettings&) const = default;
 };
 struct MotionFields {

@@ -411,6 +411,36 @@ TEST_CASE("a rotated ~Moved to stub does not overlay un-rotated Studio connector
   fs::remove_all(dir);
 }
 
+TEST_CASE("a printed part takes what it lacks from the plain part it is printed on, if it is the same shape", "[connectors][studio]") {
+  const fs::path dir = fs::temp_directory_path() / "bm_studio_print_test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  auto write = [&](const char* name, const std::string& bytes) { std::ofstream(dir / name, std::ios::binary) << bytes; };
+  const std::string one = studioGrid(0x170003, -10, 0, 10, 1, 1);
+  write("900.conn", one + studioGrid(0x2, -10, 24, 10, 1, 1));
+  write("900p02.conn", one);  // its stud only
+  Fixture f;
+  const std::string body = "3 16 -10 0 -10 10 0 10 10 24 10\n";
+  const ldraw::Library model = f.lib.withInline(ldraw::parseMpd(
+      "0 FILE 900.dat\n0 Plain\n" + body +
+      "0 FILE 900p01.dat\n0 Printed\n4 4 -5 0 -5 5 0 -5 5 0 5 -5 0 5\n" + body +
+      "0 FILE 900p02.dat\n0 Printed, with data of its own\n" + body +
+      "0 FILE 900p03.dat\n0 Printed, but its origin is elsewhere\n3 16 -10 -24 -10 10 -24 10 10 0 10\n"
+      "0 FILE 900c01.dat\n0 Not a print\n" + body +
+      "0 FILE 901p01.dat\n0 Printed on a part nobody has\n" + body,
+      "m.mpd"));
+  const StudioLibrary studio(dir);
+  f.db.setStudio(&studio);
+  const auto printed = f.db.get("900p01.dat", &model);
+  REQUIRE(printed->size() == 2);
+  REQUIRE(printed->at(0).source == Source::Studio);
+  REQUIRE(f.db.get("900p02.dat", &model)->size() == 2);  // the stud is not doubled
+  REQUIRE(f.db.get("900p03.dat", &model)->empty());
+  REQUIRE(f.db.get("900c01.dat", &model)->empty());
+  REQUIRE(f.db.get("901p01.dat", &model)->empty());
+  fs::remove_all(dir);
+}
+
 TEST_CASE("Speed Champions chassis 18975 pin holes and bracket extra connectors resolve cleanly", "[connectors][data]") {
   const char* dir = std::getenv("BM_LDRAW_DIR");
   const char* shadowDir = std::getenv("BM_SHADOW_DIR");

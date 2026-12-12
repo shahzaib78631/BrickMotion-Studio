@@ -15,6 +15,8 @@ Fixes the structural biases of `register.Aligner`:
 """
 from __future__ import annotations
 
+import os
+
 import cv2
 import numpy as np
 
@@ -31,6 +33,11 @@ EDGE_PREC_WEIGHT = 1.0     # per rendered edge pixel (smooth [-1, +1])
 EDGE_REC_WEIGHT = 1.0      # per picture ink pixel (smooth [-1, +1])
 RED_OUTLINE_WEIGHT = 1.5   # bonus per new-part edge pixel landing on a red new-part outline
 CHANGE_WEIGHT = 0.7        # weight when previous-step difference mask is available
+BLUE_OUTLINE = os.environ.get("BOOKLET_SOLVER_BLUE_OUTLINE", "1") != "0"   # newer booklets outline new parts in blue
+# per pixel of a closed new-part outline that no new part covers (40904 s4: a seated plate hidden behind the model
+# beat the plate filling the outlined notch); 0 = off
+OUTLINE_FILL_WEIGHT = float(os.environ.get("BOOKLET_SOLVER_OUTLINE_FILL", "0"))
+OUTLINE_MIN_AREA = 40      # px: smaller closed outlines are stroke fragments, not a part
 
 import re as _re
 _PRINT_RE = _re.compile(r"^\d+[a-z]?(?:pr|p|pat|pb)[0-9a-z]+$")
@@ -59,14 +66,39 @@ def combined_ink(rgb: np.ndarray) -> np.ndarray:
 
 
 def red_outline_mask(rgb: np.ndarray, arrows: np.ndarray) -> np.ndarray:
-    """Thin red outline strokes drawn around newly added parts (excluding red arrows and solid red faces)."""
+    """Thin outline strokes drawn around newly added parts (excluding arrows and solid faces): red in older
+    booklets, a saturated light blue (~(10, 157, 220)) in newer ones such as 40904."""
     p = rgb.astype(np.float32)
     r, g, b = p[..., 0], p[..., 1], p[..., 2]
-    red = ((r > 155) & (g < 95) & (b < 115) & (r - g > 85)).astype(np.uint8)
-    # Remove large solid red brick faces; keep thin 1-3 px strokes
-    blobs = cv2.morphologyEx(red, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
-    thin = (red & ~blobs).astype(bool)
-    return thin & ~arrows
+    red = (r > 155) & (g < 95) & (b < 115) & (r - g > 85)
+    masks = [red]
+    if BLUE_OUTLINE:
+        masks.append((b > 180) & (b - r > 120) & (g > 120) & (g < 190) & (r < 80))
+    out = np.zeros(rgb.shape[:2], bool)
+    for mask in masks:
+        m = mask.astype(np.uint8)
+        # Remove large solid faces of that colour; keep thin 1-3 px strokes
+        blobs = cv2.morphologyEx(m, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+        out |= (m & ~blobs).astype(bool)
+    return out & ~arrows
+
+
+def outline_regions(outline: np.ndarray) -> list[np.ndarray]:
+    """The areas new-part outlines enclose: each group of outline strokes (joined across small gaps) filled to
+    its convex hull, as a bool mask; groups enclosing less than OUTLINE_MIN_AREA px are dropped."""
+    if not outline.any():
+        return []
+    n, lab = cv2.connectedComponents(cv2.dilate(outline.astype(np.uint8), np.ones((7, 7), np.uint8)))
+    out = []
+    for i in range(1, n):
+        ys, xs = np.nonzero((lab == i) & outline)
+        if len(xs) < 15:
+            continue
+        r = np.zeros(outline.shape, np.uint8)
+        cv2.fillConvexPoly(r, cv2.convexHull(np.stack([xs, ys], 1).astype(np.int32)), 1)
+        if int(r.sum()) >= OUTLINE_MIN_AREA:
+            out.append(r.astype(bool))
+    return out
 
 
 def _label_edges(label: np.ndarray) -> np.ndarray:
@@ -209,6 +241,7 @@ class ModelScorer:
         self.ink_all = combined_ink(picture.rgb) & ~self.arrows
         self.ink_fg = self.ink_all & cv2.dilate(self.fg.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
         self.red_outline = red_outline_mask(picture.rgb, self.arrows)
+        self.outline_regions = outline_regions(self.red_outline) if OUTLINE_FILL_WEIGHT > 0 else None
 
         d_pic = cv2.distanceTransform((~self.ink_all).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
         self.edge_prec_map = (2.0 * np.exp(-0.5 * (d_pic / SIGMA_EDGE) ** 2) - 1.0).astype(np.float32)
@@ -373,6 +406,10 @@ class ModelScorer:
             if self.red_outline.any():
                 new_bound = _label_edges(np.where(label >= self.n_base, label, -1))
                 total += RED_OUTLINE_WEIGHT * float(np.count_nonzero((add_edge | new_bound) & self.red_outline))
+        if self.outline_regions:
+            new_px = label >= self.n_base
+            for region in self.outline_regions:
+                total -= OUTLINE_FILL_WEIGHT * float(np.count_nonzero(region & ~new_px))
 
         # Precision: every rendered edge pixel scored on smooth distance to picture ink
         if e_ren.any():

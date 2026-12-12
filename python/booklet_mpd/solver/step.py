@@ -14,7 +14,7 @@ import numpy as np
 
 from ..viewfit import BOOKLET_SCALE, ORIENTATIONS
 from .edges import NEAR_INK, ink_distance
-from .exact_place import _drawn_entries, exact_polish, solve_step_exact
+from .exact_place import _drawn_entries, arrow_misalign_cost, exact_polish, solve_step_exact
 from .candidates import candidates
 from .picture import Picture
 from .place import DELTAS, Scene, State, _boxes_overlap, distinct, polish, score_candidates, solve_step
@@ -749,23 +749,23 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
                 for cur_s, nv_score, st in raw_eval:
                     cur_d = cur_s - float(scorer.base_score)
                     nv_eff = max(nv_score, -0.35 * max(0.0, cur_d))
-                    comb = cur_s + 1.0 * nv_eff
+                    comb = cur_s + 1.0 * nv_eff - arrow_misalign_cost(scorer, st.placed, st.scores)
                     st.total = comb
                     rescored.append((comb, st))
                 rescored.sort(key=lambda x: -x[0])
                 states = [st for _, st in rescored] + states[6:]
         # V2 NPR layout reranker on in-place close calls (zero-op unless layout-comparator.pt & weight > 0)
         if deltas == (0.0,) and len(states) >= 2 and model0 and EXACT_PLACE:
-            from .comparator import layout_patches, layout_weight, loaded_layout
-            comp_v2 = loaded_layout()
-            if comp_v2 is not None and layout_weight() > 0.0:
+            from .comparator import active_layout, layout_patches
+            comp_v2 = active_layout()
+            if comp_v2 is not None:
                 top_k = min(8, len(states))
                 top_sts = states[:top_k]
                 drawn_list = [_drawn_entries(st.placed, st.scores) for st in top_sts]
                 pats = layout_patches(lib, picture.rgb, picture.background, reg.view, model0, drawn_list)
                 if pats is not None and len(pats) == top_k:
                     base_arr = np.array([float(st.total) for st in top_sts], dtype=float)
-                    blended = comp_v2.blend(base_arr, comp_v2.logits(pats))
+                    blended = comp_v2.rank(pats, base_arr)
                     order_v2 = np.argsort(-blended)
                     reranked = []
                     for idx_r in order_v2:
@@ -995,7 +995,7 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
                 else:
                     cur_s2 = float(scorer2.score(drawn))
                     hid_s2, mat_s2 = 0.0, 0.0
-                pen_s2 = hid_s2 - mat_s2 + _state_float_cost(len(model0), st.scores) + sum(
+                pen_s2 = hid_s2 - mat_s2 + _state_float_cost(len(model0), st.scores) + arrow_misalign_cost(scorer2, st.placed, st.scores) + sum(
                     _non_ortho_penalty(s.candidate if s else None, m_i)
                     for (_p, _c, m_i), s in zip(st.placed, st.scores)
                 )
@@ -1036,14 +1036,14 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
                                 for rank_s2, _cur, st, _adj in scored_states:
                                     st.total = rank_s2
             if deltas == (0.0,) and len(scored_states) >= 2:
-                from .comparator import layout_patches, layout_weight, loaded_layout
-                comp_v2 = loaded_layout()
-                if comp_v2 is not None and layout_weight() > 0.0:
+                from .comparator import active_layout, layout_patches
+                comp_v2 = active_layout()
+                if comp_v2 is not None:
                     drawn_list = [_drawn_entries(st.placed, st.scores) for _, _, st, _ in scored_states]
                     pats = layout_patches(lib, picture.rgb, picture.background, reg2.view, model0, drawn_list)
                     if pats is not None and len(pats) == len(scored_states):
                         base_arr = np.array([x[0] for x in scored_states], dtype=float)
-                        blended = comp_v2.blend(base_arr, comp_v2.logits(pats))
+                        blended = comp_v2.rank(pats, base_arr)
                         scored_states = [(float(blended[i]), scored_states[i][1], scored_states[i][2], scored_states[i][3])
                                          for i in range(len(scored_states))]
                         for rank_s2, _cur, st, _adj in scored_states:

@@ -6,9 +6,17 @@
 #include <utility>
 #include <vector>
 #include "bm/ldraw/library.h"
+#include "bm/ldraw/picture.h"
 #include "bm/math.h"
 
 namespace bm::ldraw {
+
+/// A triangle of a mesh that a picture lies on.
+struct Pictured {
+  uint32_t corner[3];  ///< its vertices
+  uint32_t picture;    ///< in Mesh::pictures
+  float uv[6];         ///< per corner, where on the picture: x right, y down, 0..1 inside it
+};
 
 struct Mesh {
   std::vector<float> positions;     ///< xyz per vertex, part space, LDU; welded at 1e-4
@@ -17,7 +25,7 @@ struct Mesh {
   std::vector<float> edges;         ///< xyz pairs: the part's outline lines
   /// With FlattenOptions::lowResPrimitives: how far, in LDU, the 8-sided curves put in may be
   /// from the 16-sided ones they replace (kLowResError times the largest radius replaced).
-  /// 0 when nothing was replaced.
+  /// 0 when nothing was replaced. At least the size of what is missing from its pictures.
   float lowError = 0;
   /// The last `underside` triangles are the part's underside: the tubes, pins and rings under
   /// it (stud primitives placed upside down) that lie within the box of the rest of its
@@ -30,6 +38,10 @@ struct Mesh {
   std::vector<std::string> missing; ///< subfiles that were not found, or closed a reference loop
   /// Every file the part is made of with its Library::stamp (0 = missing), sorted by name.
   std::vector<std::pair<std::string, uint64_t>> deps;
+  /// BrickLink Studio's printed pictures, and the triangles they lie on (later ones on top).
+  /// Only for drawing: `triangles` and `triColor` are as if there were none. Empty with noStuds.
+  std::vector<Picture> pictures;
+  std::vector<Pictured> pictured;
   uint64_t sourceHash = 0;          ///< over `deps`: changes when any of those files changes
 };
 

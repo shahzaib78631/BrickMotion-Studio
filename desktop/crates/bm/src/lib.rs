@@ -41,6 +41,16 @@ pub(crate) fn take_string(s: sys::BmString) -> String {
     out
 }
 
+/// Takes a returned buffer as bytes, unchanged (archives are binary).
+pub(crate) fn take_bytes(s: sys::BmString) -> Vec<u8> {
+    if s.ptr.is_null() {
+        return Vec::new();
+    }
+    let out = unsafe { std::slice::from_raw_parts(s.ptr as *const u8, s.len) }.to_vec();
+    unsafe { sys::bm_string_free(s) };
+    out
+}
+
 /// Copies a borrowed C string (owned by a list handle).
 pub(crate) fn borrowed(p: *const std::ffi::c_char) -> String {
     if p.is_null() {

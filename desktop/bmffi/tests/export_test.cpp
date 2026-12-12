@@ -89,6 +89,11 @@ TEST_CASE("file bytes", "[export]") {
   CHECK(take(bm_session_mpd_bytes(s)).rfind("0 FILE", 0) == 0);
   CHECK(take(bm_session_submodel_mpd_bytes(s, "helicopter - underside 1.ldr")).rfind("0 FILE", 0) == 0);
   CHECK(take(bm_session_submodel_project_bytes(s, "helicopter - underside 1.ldr")).front() == '{');
+  CHECK(take(bm_session_ldr_bytes(s)).rfind("0 FILE main.ldr", 0) == 0);
+  const std::string io = take(bm_session_studio_io_bytes(s));
+  CHECK(io.rfind("PK\x03\x04", 0) == 0);
+  CHECK(io.size() > 200);  // binary: NULs inside survive
+  CHECK(io.find('\0') != std::string::npos);
   bm_session_free(s);
 }
 

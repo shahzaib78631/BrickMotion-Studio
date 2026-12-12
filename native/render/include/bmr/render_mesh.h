@@ -53,6 +53,11 @@ void softenStudRoots(RenderMesh& mesh, double width);
 /// part. An empty box gives an empty mesh.
 RenderMesh boxMesh(const bm::Box& box);
 
+/// Cuts the faces that pictures lie on (bm::ldraw::Mesh::pictured) along the pictures' colours.
+/// `mesh` is made from `flat`, whole or already cut finer (roundRenderEdges, softenStudRoots):
+/// do this last, so that those see the part's own faces. Shape and shading stay as they are.
+void applyPictures(RenderMesh& mesh, const bm::ldraw::Mesh& flat);
+
 /// Shadow: the Low mesh without its studs (FlattenOptions::noStuds), which the key light's
 /// shadow map is drawn from; never drawn to be seen.
 enum class Detail : uint8_t { Full = 0, Low = 1, Box = 2, Shadow = 3 };

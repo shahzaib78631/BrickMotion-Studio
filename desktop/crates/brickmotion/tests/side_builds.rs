@@ -609,8 +609,14 @@ fn submodels_in_bottom_up_have_full_side_build_settings() {
         .find(|g| g.from_file && !g.scheduled && g.depth == 0 && g.pieces.len() >= 2)
         .expect("a file submodel built in place in Bottom-Up")
         .clone();
-    assert!(sub.adjustable, "submodel on Submodels lane must be adjustable");
-    assert_ne!(sub.item, 0, "file submodel must have its own item id, not Main Model 0");
+    assert!(
+        sub.adjustable,
+        "submodel on Submodels lane must be adjustable"
+    );
+    assert_ne!(
+        sub.item, 0,
+        "file submodel must have its own item id, not Main Model 0"
+    );
     assert_eq!(sub.choice, JoinMode::Automatic);
 
     // Open the Submodel Settings panel from the Submodels lane bar's context menu.
@@ -628,7 +634,10 @@ fn submodels_in_bottom_up_have_full_side_build_settings() {
     let at_side = group(&h, &sub.pieces).expect("submodel now scheduled on Side builds");
     assert!(at_side.from_file && at_side.scheduled);
     assert_eq!(at_side.joined, JoinMode::Side);
-    assert_eq!(at_side.item, sub.item, "scheduled file submodel must preserve its item id");
+    assert_eq!(
+        at_side.item, sub.item,
+        "scheduled file submodel must preserve its item id"
+    );
 
     // Placing the submodel's spot must NOT touch Main Model (item == 0).
     let spot = bm::settings::AssemblySpot {
@@ -647,14 +656,18 @@ fn submodels_in_bottom_up_have_full_side_build_settings() {
     let planes = h.state_mut().doc.viewport().unwrap().assembly_planes();
     let main_row = planes.rows.iter().find(|r| r.main).unwrap();
     let sub_row = planes.rows.iter().find(|r| r.item == at_side.item).unwrap();
-    assert!(!main_row.placed, "placing a submodel must not place Main Model");
+    assert!(
+        !main_row.placed,
+        "placing a submodel must not place Main Model"
+    );
     assert!(sub_row.placed);
     assert!((sub_row.spot.x - 24.0).abs() < 0.6);
 
     // Custom Way into the model works for file submodels too.
     h.state_mut().side_build.way.on = true;
     h.run_steps(2);
-    let planner = group_path::way(h.state_mut(), &at_side.pieces, true).expect("submodel flies home");
+    let planner =
+        group_path::way(h.state_mut(), &at_side.pieces, true).expect("submodel flies home");
     let mid = planner.line[planner.line.len() / 2];
     let up = bm::Vec3::new(mid.x, mid.y - 120.0, mid.z);
     group_path::commit(h.state_mut(), &at_side.pieces, true, planner.seat, &[up]);
@@ -674,9 +687,7 @@ fn submodels_in_bottom_up_have_full_side_build_settings() {
             ..SideBuildSettings::default()
         },
     );
-    assert!(
-        (h.state().session().side_build(&sub.pieces, true).front - 8.0).abs() < 0.6
-    );
+    assert!((h.state().session().side_build(&sub.pieces, true).front - 8.0).abs() < 0.6);
 
     // Switch back to Automatic: built in place again on Submodels lane.
     choose(&mut h, &at_model, JoinMode::Automatic);
@@ -690,7 +701,10 @@ fn submodels_in_bottom_up_have_full_side_build_settings() {
         .submodels
         .iter()
         .find(|g| g.from_file && !g.scheduled && g.pieces == sub.pieces);
-    assert!(back.is_some(), "returning to Automatic restores built-in-place submodel");
+    assert!(
+        back.is_some(),
+        "returning to Automatic restores built-in-place submodel"
+    );
 }
 
 #[test]
@@ -699,15 +713,17 @@ fn create_custom_side_build_and_remove_side_builds() {
     let mut h = harness(HELI);
 
     // Pick 2 local pieces that are not currently part of a scheduled non-file side build.
-    let existing: std::collections::HashSet<u32> = groups(&h)
-        .into_iter()
-        .flat_map(|g| g.pieces)
-        .collect();
+    let existing: std::collections::HashSet<u32> =
+        groups(&h).into_iter().flat_map(|g| g.pieces).collect();
     let local_pair: Vec<u32> = (0..h.state().session().piece_count() as u32)
         .filter(|&p| brickmotion::flights::is_local(h.state_mut(), p) && !existing.contains(&p))
         .take(2)
         .collect();
-    assert_eq!(local_pair.len(), 2, "need two local pieces not in a side build");
+    assert_eq!(
+        local_pair.len(),
+        2,
+        "need two local pieces not in a side build"
+    );
 
     // Create a custom side build from those 2 pieces.
     let depth0 = h.state().session().undo_depth();
@@ -737,10 +753,16 @@ fn create_custom_side_build_and_remove_side_builds() {
         },
     );
     planned(&mut h);
-    assert!(group(&h, &local_pair).is_none(), "removed custom side build is gone");
+    assert!(
+        group(&h, &local_pair).is_none(),
+        "removed custom side build is gone"
+    );
     h.state().session().undo();
     planned(&mut h);
-    assert!(group(&h, &local_pair).is_some(), "undo restores custom side build");
+    assert!(
+        group(&h, &local_pair).is_some(),
+        "undo restores custom side build"
+    );
 
     // Remove a planner-made side build: disappears completely (not left as OneByOne), Undo restores it.
     let planner_g = groups(&h)
@@ -780,7 +802,10 @@ fn verify_project_end_to_end() {
         .into_iter()
         .find(|g| g.name == "87079 + 3032")
         .expect("87079 + 3032 group");
-    println!("roof group: {:?} choice={:?} joined={:?} reason={}", roof.name, roof.choice, roof.joined, roof.reason);
+    println!(
+        "roof group: {:?} choice={:?} joined={:?} reason={}",
+        roof.name, roof.choice, roof.joined, roof.reason
+    );
     assert_eq!(roof.joined, JoinMode::Model);
 
     // 2. Verify any existing baked flight track can be sent to Build and reopened preserving its edited arc.
@@ -800,7 +825,10 @@ fn verify_project_end_to_end() {
                 .fold(0.0_f64, f64::min);
             (span, route, peak_before)
         };
-        println!("baked piece {piece}: span={span:?} route_len={} peak_before={peak_before:.1}", route.len());
+        println!(
+            "baked piece {piece}: span={span:?} route_len={} peak_before={peak_before:.1}",
+            route.len()
+        );
         assert!(span.is_some());
         assert!(route.len() >= 3);
         brickmotion::flights::use_edited_flight(h.state_mut(), piece);
@@ -827,14 +855,23 @@ fn verify_project_end_to_end() {
         }
         h.run_steps(4);
         assert_eq!(h.state().transport.clock(), Clock::Keyframes);
-        let reopened = h.state_mut().doc.viewport().unwrap().flight_path(piece).unwrap();
+        let reopened = h
+            .state_mut()
+            .doc
+            .viewport()
+            .unwrap()
+            .flight_path(piece)
+            .unwrap();
         let seat_y = reopened.keys.last().unwrap().at.y;
         let peak_after = reopened
             .keys
             .iter()
             .map(|k| k.at.y - seat_y)
             .fold(0.0_f64, f64::min);
-        println!("piece {piece}: peak_before={peak_before:.1}, peak_after={peak_after:.1}, dots={}", h.state().flights.dots.len());
+        println!(
+            "piece {piece}: peak_before={peak_before:.1}, peak_after={peak_after:.1}, dots={}",
+            h.state().flights.dots.len()
+        );
         assert!(
             (peak_after - peak_before).abs() < 15.0,
             "reopened flight must preserve edited height: before={peak_before}, after={peak_after}"
@@ -869,7 +906,12 @@ fn verify_project_end_to_end() {
         .find(|g| g.from_file && !g.scheduled && g.pieces.len() >= 2)
         .expect("a file submodel in Bottom-Up")
         .clone();
-    println!("submodel: {} item={} pieces={}", sub.name, sub.item, sub.pieces.len());
+    println!(
+        "submodel: {} item={} pieces={}",
+        sub.name,
+        sub.item,
+        sub.pieces.len()
+    );
     assert!(sub.adjustable && sub.item != 0);
     choose(&mut h, &sub, JoinMode::Side);
     let moved = group(&h, &sub.pieces).expect("submodel moved to Side builds");

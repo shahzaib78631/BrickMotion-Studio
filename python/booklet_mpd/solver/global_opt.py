@@ -967,6 +967,30 @@ def _rotate_rigid_about_pin(parts: list, pivot: np.ndarray, axis: np.ndarray, de
     return [(p, c, clean_matrix(T @ np.asarray(m, float))) for p, c, m in parts]
 
 
+def _connections(collider, before: list, grp: list) -> list[int] | None:
+    """Connector mates of each part of a step group, against the model before it and the group's other parts.
+    None when no native collider can count mates."""
+    if collider is None or getattr(collider, "native", None) is None:
+        return None
+    out = []
+    for i, (p, _c, m) in enumerate(grp):
+        collider.set_model(before + grp[:i] + grp[i + 1:])
+        out.append(int(collider.mates(p, np.asarray(m, float))[0]))
+    return out
+
+
+def seated_no_worse(collider, before: list, current: list, candidate: list) -> bool:
+    """Physical guard for swapping a step's solved layout for an alternative after the fact: the alternative must
+    not hold its parts with fewer connector mates than the current layout (in total), and no part may float.
+    A visual score gain alone once swapped a 1x4 plate for one sitting a plate too high on a single stud
+    (40904 step 3), which every later step then inherited."""
+    cur = _connections(collider, before, current)
+    alt = _connections(collider, before, candidate)
+    if cur is None or alt is None:
+        return True
+    return min(alt) >= 1 and sum(alt) >= sum(cur)
+
+
 def refine_multiview_hindsight(lib, assemblies: list[dict], out, step_pics: list,
                                step_views: dict[int, View], step_alts: dict[int, list[State]],
                                collider=None, log=None) -> int:
@@ -1082,7 +1106,8 @@ def refine_multiview_hindsight(lib, assemblies: list[dict], out, step_pics: list
             # Require strict dual-signal agreement (ModelScorer AND DINOv2) to prevent noisy false switches!
             if (best_ci != 0 and scores[best_ci][0] > scores[0][0] + 0.035
                     and scores[best_ci][1] > scores[0][1] + 0.005
-                    and scores[best_ci][2] > scores[0][2] + 0.003):
+                    and scores[best_ci][2] > scores[0][2] + 0.003
+                    and seated_no_worse(collider, before_parts, cur_grp, valid_cands[best_ci][0])):
                 out.groups[si] = valid_cands[best_ci][0]
                 asm["parts"] = [e for s2 in asm["step_indices"] for e in out.groups[s2]]
                 changes += 1
@@ -1343,7 +1368,8 @@ def scanet_multiview_correct(lib, assemblies: list[dict], out, step_pics: list,
                     best_ci = int(np.argmax(tot_arr))
                     if (best_ci != 0 and tot_arr[best_ci] > tot_arr[0] + 0.022
                             and sc_all[best_ci][1] > sc_all[0][1] + 0.005
-                            and sc_all[best_ci][2] >= sc_all[0][2] - 0.001):
+                            and sc_all[best_ci][2] >= sc_all[0][2] - 0.001
+                            and seated_no_worse(collider, before_parts, grp, valid_cands[best_ci][0])):
                         out.groups[si] = valid_cands[best_ci][0]
                         grp = out.groups[si]
                         asm["parts"] = [e for s2 in asm["step_indices"] for e in out.groups[s2]]
