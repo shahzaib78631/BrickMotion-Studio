@@ -1,0 +1,90 @@
+# Arctic Snowcat / Amphibious Tracked Transporter — Full Body-Coloured Habitat Shell & Roof Hatches!
+# Built on `parametric` (`wheelStyle: "tracked"`) or `offroad_4x4` spine (`base` + `deckR`).
+# Uses `primary` across the entire armoured cargo box, side porthole windows & flat arctic roof hatches!
+group rear_assembly
+
+# 1. Floor deck on `base` & `deckR` (z = +50..+150, X[-60..+60], top y = -8)
+bedFloor1 = mate base  @-50 0 50  3032 -50 8 -30 r0 trim
+bedFloor2 = mate deckR @-50 0 130 3795 -50 8 -10 r0 trim
+
+# 2. Lower 8-Wide Armoured Hull Sides (y = -8 -> -48)
+mirror {
+  bedWall1  = mate bedFloor1 @50 -8  50 3009 50 24 0 r1 primary
+  bedWall2  = mate bedWall1  @50 -32 50 3666 50 8 0 r1 primary
+  rearFend  = mate bedWall2  @50 -40 50 3795 50 8 -10 r1 primary
+  rearFlare = mate rearFend  @70 -40 50 3666 50 0 0 r1 primary
+}
+
+# 3. Full Body-Coloured Arctic Snowcat Cargo Box with Small Recessed Side Porthole Windows (y = -48 -> -104!)
+mirror {
+  boxLow   = mate rearFend @70 -48 50  3009 50 24 0 r1 primary
+  boxPilF  = mate boxLow   @70 -72 50  3004 10 24 0 r1 primary
+  boxWin   = mate boxLow   @70 -72 90  3004 10 24 0 r1 glass
+  boxPilR  = mate boxLow   @70 -72 130 3004 10 24 0 r1 primary
+  boxCorn  = mate boxPilF  @70 -96 50  3666 50 8 0 r1 primary
+}
+# Front habitat bulkhead behind cab (z = +50, y = -48 -> -96)
+boxFr1 = mate bedFloor1 @-30 -8  50 3010 -30 24 0 r0 structure
+boxFr2 = mate boxFr1    @-30 -32 50 3710 -30 8 0 r0 structure
+boxFr3 = mate boxFr2    @-30 -40 50 3710 -30 8 0 r0 primary
+boxFr4 = mate boxFr3    @-30 -48 50 3010 -30 24 0 r0 primary
+boxFr5 = mate boxFr4    @-30 -72 50 3010 -30 24 0 r0 primary
+
+# 4. Rear Snowcat Bulkhead, Entry Door, Exhaust & Taillights (z = +170..+190)
+rearBump = mate deckR @-50 0 170 3034 -50 8 -10 r0 trim
+stepBrkL = mate rearBump @-30 -8 190 99780 10 8 0 r2 trim
+stepBrkR = mate rearBump @10  -8 190 99780 10 8 0 r2 trim
+hitchL   = mate stepBrkL -10 -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+hitchR   = mate stepBrkR 10  -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+exhaustL = mate stepBrkL 10  -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+exhaustR = mate stepBrkR -10 -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+mirror {
+  stepBrkO = mate rearBump @50 -8 190 99780 10 8 0 r2 trim
+  stepSide = mate stepBrkO 10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+}
+stepPad = mate stepBrkL @-30 -16 190 4162 -30 8 0 r0 trim
+
+gateCore1 = mate rearBump  @-30 -8  170 3010 -30 24 0 r0 primary
+gateTop   = mate gateCore1 @-30 -32 170 3710 -30 8 0 r0 primary
+gateBrkL  = mate gateTop   @-30 -40 170 99781 10 8 0 r2 primary
+gateBrkR  = mate gateTop   @10  -40 170 99781 10 8 0 r2 primary
+plateL    = mate gateBrkL -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] primary
+plateR    = mate gateBrkR 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] primary
+gateTrimL = mate gateBrkL 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] primary
+gateTrimR = mate gateBrkR -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] primary
+
+mirror {
+  rearCorn1 = mate rearBump  @50 -8  170 3004 -10 24 0 r0 primary
+  rearCorn2 = mate rearCorn1 @50 -32 170 3023 -10 8 0 r0 primary
+  tailBrk   = mate rearCorn2 @50 -40 170 99781 10 8 0 r2 primary
+  tailRed   = mate tailBrk -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+  tailAmb   = mate tailBrk 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] amber
+  boxRear1  = mate tailBrk   @50 -48 170 3004 -10 24 0 r0 primary
+  boxRear2  = mate boxRear1  @50 -72 170 3004 -10 24 0 r0 primary
+  boxRearC  = mate boxRear2  @50 -96 170 3023 -10 8 0 r0 primary
+}
+doorLow  = mate gateBrkL @-30 -48 170 3010 -30 24 0 r0 primary
+doorWinL = mate doorLow  @-30 -72 170 3005 0 24 0 r0 primary
+doorWinR = mate doorLow  @30  -72 170 3005 0 24 0 r0 primary
+doorWinM = mate doorLow  @-10 -72 170 3004 -10 24 0 r0 glass
+doorTop  = mate doorWinL @-30 -96 170 3710 -30 8 0 r0 primary
+
+# 5. Solid Smooth Body-Coloured Arctic Snowcat Roof with Recessed Escape Hatches (y = -104..-112!)
+roofPlF = mate boxCorn'  @-70 -104 50  3034 -70 8 -10 r0 primary
+roofPlM = mate boxCorn'  @-70 -104 90  3034 -70 8 -10 r0 primary
+roofPlB = mate boxCorn'  @-70 -104 130 3034 -70 8 -10 r0 primary
+roofPlE = mate boxRearC' @-70 -104 170 3460 -70 8 0 r0 primary
+mirror {
+  roofTrimOut = mate roofPlF @70 -112 50  6636 50 8 0 r1 primary
+  roofTrimEnd = mate roofPlE @70 -112 170 3070b 0 8 0 r0 primary
+  roofEdgeIn  = mate roofPlF @50 -112 50  6636 50 8 0 r1 primary
+  roofEndIn   = mate roofPlE @50 -112 170 3070b 0 8 0 r0 primary
+}
+hatchF1   = mate roofPlF @-30 -112 50  3068b -10 8 -10 r0 primary
+hatchF2   = mate roofPlF @10  -112 50  3068b -10 8 -10 r0 primary
+hatchM1   = mate roofPlM @-30 -112 90  3068b -10 8 -10 r0 primary
+hatchM2   = mate roofPlM @10  -112 90  3068b -10 8 -10 r0 primary
+hatchB1   = mate roofPlB @-30 -112 130 2412b 10 8 0 r1 primary
+hatchBM   = mate roofPlB @-10 -112 130 3068b -10 8 -10 r0 primary
+hatchB2   = mate roofPlB @30  -112 130 2412b 10 8 0 r1 primary
+roofTailT = mate roofPlE @-30 -112 170 2431 -30 8 0 r0 primary

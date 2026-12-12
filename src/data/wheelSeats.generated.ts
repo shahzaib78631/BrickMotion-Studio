@@ -161,6 +161,7 @@ export const wheelSeats: readonly WheelSeat[] = [
   { part: '59895', role: 'tyre', axis: [0, 0, 1], radius: 8.95, width: 11 },
   { part: '6015', role: 'tyre', axis: [0, 0, 1], radius: 12.83, width: 28 },
   { part: '61254', role: 'tyre', axis: [0, 0, 1], radius: 21.62, width: 18 },
+  { part: '61254a', role: 'tyre', axis: [0, 0, 1], radius: 21.62, width: 18 },
   { part: '61480', role: 'tyre', axis: [0, 0, 1], radius: 50.07, width: 86 },
   { part: '61481', role: 'tyre', axis: [0, 0, 1], radius: 44.48, width: 66 },
   { part: '6578', role: 'tyre', axis: [0, 0, 1], radius: 22.62, width: 35 },

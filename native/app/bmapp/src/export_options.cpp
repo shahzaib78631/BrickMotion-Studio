@@ -9,6 +9,7 @@
 #include <set>
 #include <utility>
 #include "bmapp/session.h"
+#include "commands.h"
 
 namespace bmapp {
 namespace {
@@ -29,6 +30,9 @@ void appendAngles(StringList& out, const ViewAngles& angles, bool orthographic) 
   out.insert(out.end(), {"--azimuth", number(angles.yawDeg), "--elevation", number(angles.pitchDeg), "--fov",
                          number(angles.fovDeg)});
   if (orthographic && angles.orthographic) out.push_back("--orthographic");
+  if (angles.framed)
+    out.insert(out.end(), {"--view", number(angles.target.x) + "," + number(angles.target.y) + "," + number(angles.target.z) +
+                                         "," + number(angles.distance)});
 }
 
 const char* qualityTitle(MovieQuality quality) {
@@ -36,6 +40,8 @@ const char* qualityTitle(MovieQuality quality) {
     case MovieQuality::Compact: return "Compact";
     case MovieQuality::Standard: return "Standard";
     case MovieQuality::High: return "High";
+    case MovieQuality::HighHevc: return "High H.265";
+    case MovieQuality::MasterHevc: return "Master H.265";
   }
   return "Standard";
 }
@@ -45,6 +51,8 @@ double qualityFactor(MovieQuality quality) {
     case MovieQuality::Compact: return 0.6;
     case MovieQuality::Standard: return 1;
     case MovieQuality::High: return 1.6;
+    case MovieQuality::HighHevc:
+    case MovieQuality::MasterHevc: return 0;
   }
   return 1;
 }
@@ -157,7 +165,8 @@ int movieBitRate(int width, int height, int fps, MovieQuality quality) {
 
 ViewAngles viewAngles(const CameraState& camera) {
   const double degrees = 180 / M_PI;
-  return {true, camera.yaw * degrees, camera.pitch * degrees, camera.verticalFOV * degrees, camera.orthographic};
+  return {true, camera.yaw * degrees, camera.pitch * degrees, camera.verticalFOV * degrees, camera.orthographic,
+          false, camera.target, camera.distance};
 }
 
 const char* movieSourceTitle(MovieSource source) {
@@ -167,6 +176,23 @@ const char* movieSourceTitle(MovieSource source) {
     case MovieSource::Turntable: return "Turntable";
   }
   return "Build";
+}
+
+const char* movieDeviceTitle(MovieDevice device) {
+  switch (device) {
+    case MovieDevice::Desktop: return "Desktop";
+    case MovieDevice::IPhone: return "iPhone";
+    case MovieDevice::Android: return "Android";
+  }
+  return "Desktop";
+}
+
+bool movieDeviceAllows(MovieDevice device, MovieQuality quality) {
+  return device != MovieDevice::Android || (quality != MovieQuality::HighHevc && quality != MovieQuality::MasterHevc);
+}
+
+MovieQuality movieQualityFor(MovieDevice device, MovieQuality quality) {
+  return movieDeviceAllows(device, quality) ? quality : MovieQuality::High;
 }
 
 MovieCamera defaultMovieCamera(const Session& session, bool batch, bool hasViewportAngle) {
@@ -196,11 +222,15 @@ StringList movieArguments(const MovieChoice& choice) {
                        : choice.source == MovieSource::Keyframes ? "keyframes"
                                                                  : "turntable";
   StringList out{"--size", sizeText(size), "--fps", std::to_string(choice.fps), "--source", source};
-  if (choice.quality != MovieQuality::Standard)
-    out.insert(out.end(), {"--bitrate", std::to_string(movieBitRate(size.width, size.height, choice.fps, choice.quality))});
+  const auto quality = movieQualityFor(choice.device, choice.quality);
+  if (quality == MovieQuality::HighHevc) out.insert(out.end(), {"--codec", "hevc"});
+  else if (quality == MovieQuality::MasterHevc) out.insert(out.end(), {"--codec", "hevc-master"});
+  else if (quality != MovieQuality::Standard)
+    out.insert(out.end(), {"--bitrate", std::to_string(movieBitRate(size.width, size.height, choice.fps, quality))});
   if (choice.source == MovieSource::Turntable) out.insert(out.end(), {"--duration", std::to_string(choice.turntableSeconds)});
   if (choice.standardPreview) out.push_back("--standard-preview");
   if (choice.source == MovieSource::Build && !choice.standardPreview && choice.snapAudio) out.push_back("--snap-audio");
+  if (choice.fullTrace) out.push_back("--full-trace");
   if (choice.camera == MovieCamera::Saved && !choice.sceneCameraId.empty())
     out.insert(out.end(), {"--scene-camera", choice.sceneCameraId});
   if (choice.camera == MovieCamera::Track) out.push_back("--camera-track");
@@ -216,7 +246,9 @@ StringList movieArguments(const MovieChoice& choice) {
 std::string movieSummary(const MovieChoice& choice) {
   std::string out = std::string(movieSourceTitle(choice.source)) + " \xC2\xB7 " +
                     sizeLabel(movieSize(choice.shape, choice.resolution)) + " \xC2\xB7 " + std::to_string(choice.fps) + " fps";
-  if (choice.quality != MovieQuality::Standard) out += std::string(" \xC2\xB7 ") + qualityTitle(choice.quality);
+  const auto quality = movieQualityFor(choice.device, choice.quality);
+  if (quality != MovieQuality::Standard) out += std::string(" \xC2\xB7 ") + qualityTitle(quality);
+  if (choice.device != MovieDevice::Desktop) out += std::string(" \xC2\xB7 ") + movieDeviceTitle(choice.device);
   if (!choice.logo.empty()) out += " \xC2\xB7 Logo";
   return out;
 }
@@ -233,14 +265,30 @@ const char* stillQualityTitle(StillQuality quality) {
 StringList stillArguments(const StillChoice& choice, const RenderLook& look) {
   StringList out{"--size", sizeText(stillSize(choice.shape, choice.large)), "--samples",
                  std::to_string(static_cast<int>(choice.quality)), "--no-denoise"};
-  if (choice.viewportAngle && choice.angles.present) appendAngles(out, choice.angles, false);
+  // `bmexport still` turns by radians (its --fov is in degrees); the movie helper takes degrees.
+  if (choice.viewportAngle && choice.angles.present) {
+    const double radians = M_PI / 180;
+    out.insert(out.end(), {"--azimuth", number(choice.angles.yawDeg * radians), "--elevation",
+                           number(choice.angles.pitchDeg * radians), "--fov", number(choice.angles.fovDeg)});
+    if (choice.angles.framed) {
+      // Where OrbitCamera::eye puts it.
+      const auto& a = choice.angles;
+      const double yaw = a.yawDeg * radians, pitch = a.pitchDeg * radians, across = std::cos(pitch) * a.distance;
+      const auto at = [](double x, double y, double z) { return number(x) + "," + number(y) + "," + number(z); };
+      out.insert(out.end(), {"--eye", at(a.target.x - across * std::sin(yaw), a.target.y - std::sin(pitch) * a.distance,
+                                         a.target.z - across * std::cos(yaw)),
+                             "--target", at(a.target.x, a.target.y, a.target.z)});
+    }
+  }
   out.push_back(look.lightsFollowCamera ? "--lights-follow" : "--lights-fixed");
-  for (const auto& scene : Session::scenes()) {
-    if (scene.id != look.scene) continue;
+  if (!look.smoothCurves) out.push_back("--no-smooth-curves");
+  if (!look.roundedEdges) out.push_back("--no-rounded-edges");
+  if (!look.softStudRoots) out.push_back("--no-soft-stud-roots");
+  if (look.studLogos) out.push_back("--stud-logos");
+  if (const auto scene = sceneBackdrop(look.scene)) {
     auto byte = [](double v) { return std::to_string(static_cast<int>(std::lround(v * 255))); };
-    out.insert(out.end(), {"--background", byte(scene.background.x) + "," + byte(scene.background.y) + "," +
-                                               byte(scene.background.z)});
-    break;
+    out.insert(out.end(), {"--background", byte(scene->background.x) + "," + byte(scene->background.y) + "," +
+                                               byte(scene->background.z)});
   }
   return out;
 }

@@ -24,9 +24,11 @@ impl<K: PartialEq, T: Send + 'static> Job<K, T> {
             return false;
         }
         let (tx, rx) = channel();
-        let spawned = std::thread::Builder::new().name("bm-anim".into()).spawn(move || {
-            let _ = tx.send(work());
-        });
+        let spawned = std::thread::Builder::new()
+            .name("bm-anim".into())
+            .spawn(move || {
+                let _ = tx.send(work());
+            });
         if spawned.is_err() {
             return false;
         }

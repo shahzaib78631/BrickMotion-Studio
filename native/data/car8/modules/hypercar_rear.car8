@@ -1,0 +1,130 @@
+# Open-Cockpit Track Speedster / Hypercar — Twin Rollover Fairings, Full-Width LED Blade & Track Wing
+# Standardized 3-zone seam contract: consumes `wall3` (z = +50, y = -40) and rear base/mudguards.
+# - Iconic twin sculpted speedster rollover humps/fairings rising smoothly behind BOTH headrests!
+# - Exposed metallic twin-turbo V8/V12 engine bay nestled between the fairings
+# - 100% CLOSED solid carbon/papaya rear flanks behind rear wheels (zero holes!)
+# - Full-width glowing 8-stud trans-red LED hypercar light blade over massive carbon racing diffuser
+#   and twin central chrome exhaust cannons
+# - High-downforce carbon swan-neck GT motorsport wing with upright body-coloured endplates (default)
+group rear_assembly
+
+# 1. Rear underbody diffuser platform (4x6 plate on base rear studs, top y = 0, z = +60..+180)
+platformR = mate base -30 8 110 3032 10 8 -30 r1 trim
+
+# 2. Structural core risers interlocking BOTH rear mudguard inner ears (zero 1x1 pivots!)
+riserF1 = mate platformR @-30 0 70 3710 -30 8 0 r0 structure
+riserF2 = mate riserF1 -30 0 0 3710 -30 8 0 r0 structure
+riserF3 = mate riserF2 -30 0 0 3666 -30 8 0 r0 structure
+riserF4 = mate riserF3 -50 0 0 3666 -50 8 0 r0 structure
+riserF5 = mate riserF4 -30 0 0 3710 -30 8 0 r0 structure
+
+riserM  = mate platformR @-30 0 90 3001 -30 24 -10 r0 structure
+riserM2 = mate riserM -30 0 -10 3020 -30 8 -10 r0 structure
+
+riserB1  = mate platformR @-30 0 130 3020 -30 8 -10 r0 structure
+riserB2  = mate riserB1 -30 0 -10 3020 -30 8 -10 r0 structure
+riserB3F = mate riserB2 @-30 -16 130 3666 -30 8 0 r0 structure
+riserB3B = mate riserB2 @-30 -16 150 3710 -30 8 0 r0 structure
+riserB4F = mate riserB3F -50 0 0 3666 -50 8 0 r0 structure
+riserB4B = mate riserB3B -30 0 0 3710 -30 8 0 r0 structure
+riserB5  = mate riserB4F @-30 -32 130 3020 -30 8 -10 r0 structure
+
+# 3. Massive Carbon Motorsport Rear Diffuser + Twin Central Chrome Exhausts + Closed Rear Flanks!
+diffuserPan = mate platformR @-30 8 170 3034 -30 0 10 r0 trim
+diffBrkL    = mate platformR @-30 0 170 99780 10 8 0 r2 trim
+diffBrkR    = mate platformR @10  0 170 99780 10 8 0 r2 trim
+# Twin central metallic titanium exhaust tips flanked by sharp vertical carbon diffuser strakes!
+exhaustCL   = mate diffBrkL -10 -2 -14 85861  0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+exhaustCR   = mate diffBrkR 10  -2 -14 85861  0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+diffStrL    = mate diffBrkL 10  -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+diffStrR    = mate diffBrkR -10 -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+
+mirror {
+  flankBase  = mate diffuserPan @50 8 170 3022 -10 8 10 r0 trim
+  diffFin    = mate flankBase @50 0 170 99780 10 8 0 r2 trim
+  diffStrake = mate diffFin 10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+  # Solid opaque 2x2 rear quarter flank closing behind rear wheel (y = 0..-40!)
+  flankF0    = mate flankBase @50 0 150 3023 -10 8 0 r0 trim
+  flankWall  = mate flankF0 @50 -8 150 3003 -10 24 -10 r0 primary
+  flankTop   = mate flankWall -10 0 10 3022 -10 8 10 r0 primary
+}
+
+# 4. Center rear structure rising cleanly behind diffuser up to y = -40
+tailCore1 = mate diffBrkL @-30 -8 170 3010 -30 24 0 r0 trim
+tailCore2 = mate tailCore1 -30 0 0 3710 -30 8 0 r0 trim
+
+# 5. FULL-WIDTH 8-STUD FLOATING TRANS-RED HYPERCAR LED LIGHT BLADE (z = +184, y = -48..-28!)
+tailBrkL  = mate tailCore2 @-30 -40 170 99781 10 8 0 r2 trim
+tailBrkR  = mate tailCore2 @10  -40 170 99781 10 8 0 r2 trim
+ledMidL   = mate tailBrkL 10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+ledMidR   = mate tailBrkR 10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+mirror {
+  tailLampBrk = mate flankTop @50 -40 170 99781 10 8 0 r2 trim
+  ledOut      = mate tailLampBrk 10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+}
+
+# 6. Exposed Twin-Turbo Mid-Engine Bay (metallic silver plenums + papaya/accent engine cover!)
+turboL     = mate riserM2 @-30 -32 90 2412b 10 8 0 r1 chrome
+turboR     = mate riserM2 @30  -32 90 2412b 10 8 0 r1 chrome
+engineCore = mate riserM2 @-10 -32 90 3068b -10 8 -10 r0 primary
+
+# 7. ICONIC TWIN SCULPTED SPEEDSTER ROLLOVER FAIRINGS / HUMPS + SOARING REAR HAUNCHES!
+deckBridgeF = mate wall3 @-50 -40 50 3666 -50 8 0 r0 trim
+deckBridgeB = mate riserB5 @-30 -40 130 3020 -30 8 -10 r0 trim
+# Twin longitudinal fairing rails framing the exposed turbo engine bay (x = +-30, z = +50..+150, top y = -56)
+deckRailL   = mate deckBridgeF @-30 -48 50 3666 50 8 0 r1 primary
+deckRailR   = mate deckBridgeF @30  -48 50 3666 50 8 0 r1 primary
+
+mirror {
+  # Tapered cockpit shoulder fairing at x = +-50, z = +50!
+  shoulderCap = mate deckBridgeF @50 -48 50 54200 0 0 0 r2 primary
+  # Muscular curved rear haunches over guardRR/guardRL (zero sawtooth!)
+  haunchIn    = mate guardRR @50 -40 90  11477 0 -8 10 r0 primary
+  haunchOutF  = mate guardRR @70 -40 90  3070b 0 8 0 r0 primary
+  haunchB     = mate guardRR @70 -40 110 15068 -10 -8 10 r2 primary
+  quarterDeck = mate flankTop @50 -40 150 3069b -10 8 0 r0 primary
+  # TWIN SPEEDSTER ROLLOVER HUMPS rising behind BOTH seats (y = -72 peak at z = +50 swooping down to -56!)
+  rollHoop    = mate deckRailR @30 -56 50 3024 0 8 0 r0 trim
+  humpCurve   = mate deckRailR @30 -56 70 11477 0 0 -10 r2 primary
+  humpTail    = mate deckRailR @30 -56 90 2431  30 8 0 r1 primary
+}
+# Central carbon cooling louver spine between the twin speedster rollover fairings!
+engineVentF = mate deckBridgeF @-10 -48 50  2412b -10 8 0 r0 trim
+engineVent1 = mate deckBridgeB @-10 -48 130 2412b -10 8 0 r0 trim
+engineVent2 = mate deckBridgeB @-10 -48 150 2412b -10 8 0 r0 trim
+
+# 8. Selectable Track Hypercar Aero Wing (carbon motorsport GT wing with papaya endplates is default!)
+if wing_gt {
+  mirror {
+    tailOutCap = mate tailLampBrk @50 -48 170 3069b -10 8 0 r0 primary
+    pylon      = mate tailBrkR @30 -48 170 3005 0 24 0 r0 trim
+  }
+  tailCenter = mate tailBrkL @-10 -48 170 3069b -10 8 0 r0 trim
+  wingCore   = mate pylon' 0 0 0 3460 -30 8 0 r0 trim
+  wingTop    = mate wingCore -50 0 0 6636 -50 8 0 r0 trim
+  mirror {
+    endplate = mate wingCore @70 -80 170 54200 0 0 0 r1 primary
+  }
+}
+if wing_ducktail {
+  duckL = mate tailBrkL @-30 -48 170 85984 -10 0 0 r0 trim
+  duckR = mate tailBrkR @10  -48 170 85984 -10 0 0 r0 trim
+  mirror {
+    duckOut = mate tailLampBrk @50 -48 170 85984 -10 0 0 r0 primary
+  }
+}
+if wing_rally {
+  tailDeckC = mate tailBrkL @-30 -48 170 2431 -30 8 0 r0 trim
+  mirror {
+    rPylon = mate tailLampBrk @70 -48 170 3005 0 24 0 r0 trim
+    rCapIn = mate tailLampBrk @50 -48 170 3070b 0 8 0 r0 primary
+  }
+  rWingBase = mate rPylon' 0 0 0 3460 -70 8 0 r0 trim
+  rWingTop  = mate rWingBase -70 0 0 4162 -70 8 0 r0 primary
+}
+if wing_none {
+  tailDeckC = mate tailBrkL @-30 -48 170 2431 -30 8 0 r0 trim
+  mirror {
+    cleanTail = mate tailLampBrk @50 -48 170 3069b -10 8 0 r0 primary
+  }
+}

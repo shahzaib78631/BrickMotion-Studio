@@ -1,0 +1,14 @@
+# Universal Plug-In Add-On: Exposed Twin-Turbocharger Boost Manifold & Chrome Intercooler Pipes!
+# Snaps cleanly onto ANY front module exporting `hood_mount`.
+group addon_hood
+if has hood_mount {
+  # Matte-black twin-turbo plenum base sitting directly over the engine bay!
+  ttBase   = mate hood_mount -10 0 -10 3022  -10 8 -10 r0 trim
+  # Twin gleaming aluminum turbo snails facing forward + chrome wastegate header bridge!
+  ttSnails = mate ttBase     -10 0 -10 99780 -10 8 0 r0 engine
+  turboL   = mate ttSnails   -10 -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] chrome
+  turboR   = mate ttSnails   10  -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] chrome
+  # Twin angled chrome boost charge-pipe cover + bright red/accent blow-off vent behind!
+  ttPipeF  = mate ttSnails   -10 0 0  2412b -10 8 0 r0 chrome
+  ttPipeB  = mate ttBase     -10 0 10 85984 -10 0 0 r0 accent
+}

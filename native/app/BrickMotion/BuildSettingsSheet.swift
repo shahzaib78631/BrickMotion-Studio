@@ -53,6 +53,9 @@ struct BuildSettingsSheet: View {
             Toggle("Split grown units the planner still flags", isOn: $settings.cleanGrownUnits)
               .toggleStyle(.checkbox)
               .help("A multi-part unit whose own plan leaves a part flagged flies piece by piece instead")
+            Toggle("Animate flagged parts", isOn: $settings.animateFlagged)
+              .toggleStyle(.checkbox)
+              .help("Stage and animate parts the planner could not clear instead of popping them into place")
           }
           .disabled(standard)
         }

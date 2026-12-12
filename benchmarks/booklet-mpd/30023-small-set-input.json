@@ -132,6 +132,7 @@
     },
     {
       "number": 6,
+      "layerRelationship": "start-platform",
       "page": 1,
       "image": ".cache/booklet-mpd/small-set-30023/step-06.png",
       "xref": 128,
@@ -146,6 +147,7 @@
     },
     {
       "number": 7,
+      "layerRelationship": "complete-platform",
       "page": 1,
       "image": ".cache/booklet-mpd/small-set-30023/step-07.png",
       "xref": 134,
@@ -164,6 +166,7 @@
     },
     {
       "number": 8,
+      "layerRelationship": "stack",
       "page": 2,
       "image": ".cache/booklet-mpd/small-set-30023/step-08-with-arrows.png",
       "xref": 15,
@@ -183,6 +186,7 @@
     },
     {
       "number": 9,
+      "layerRelationship": "cap",
       "page": 2,
       "image": ".cache/booklet-mpd/small-set-30023/step-09.png",
       "xref": 14,
@@ -200,6 +204,7 @@
       ],
       "compound": {
         "root": "43898",
+        "xref": 13,
         "parts": [
           [
             "43898",
@@ -216,6 +221,7 @@
     }
   ],
   "referenceInventoryDiscrepancy": "Rebrickable/official image specify 3700 colour 72; OMR uses 71. Keep correct inventory colour 72 in inference.",
+  "layerRelationshipProvenance": "The step 6 and 7 pictures show matching half-platforms closing around the tower axis. Steps 8 and 9 add a stacked lantern and cap. These optional semantic annotations were reviewed from the booklet; the solver derives translations from the part meshes and connector candidates.",
   "perceptionReview": "Enlarged every step image: black cheese slopes first appear in step 3, and step 5 adds white/red/white tower layers. Observations contain no positions.",
   "structuralConstraints": [
     "upright-stud-build",

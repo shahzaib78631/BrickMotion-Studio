@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass
 
+import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -28,6 +29,23 @@ PAD_ID = 0
 BOS_ID = 1
 EOS_ID = 2
 PART_OFFSET = 3  # real part ids start at 3
+
+# Part-size prior: four structural volume classes in LDU^3 (tiny 1x1 plate .. large brick).
+SMOOTH_PARTS = {
+    "11477", "15068", "50950", "93273", "61678", "49307", "24201", "29119", "29120",
+    "80177", "80178", "5091", "5092", "35787", "25269", "24246", "22385",
+    "54200", "85984", "3040b", "3069b", "3070b", "2431", "63864", "6636", "3068b",
+    "87079", "2412b", "61409", "98138", "6141", "4073", "3062b", "15712", "60478",
+    "33909", "24299", "24307", "43722", "43723",
+}
+
+SIZE_THRESHOLDS = (7000.0, 16000.0, 45000.0)
+NUM_SIZE_CLASSES = len(SIZE_THRESHOLDS) + 1
+
+
+def size_class_of(volume: np.ndarray) -> np.ndarray:
+    """Map part volumes (LDU^3) to structural size classes 0..3."""
+    return np.digitize(volume, SIZE_THRESHOLDS).astype(np.int64)
 
 NUM_SOURCES = 5  # 0=any/uncond, 1=bricknet, 2=omr, 3=moc, 4=brickheadz
 NUM_SCALES = 6   # 0=any/uncond, 1=tiny(<=16), 2=small(17-40), 3=med(41-90), 4=large(91-180), 5=xl(181+)
@@ -60,6 +78,11 @@ class BrickGenConfig:
     ptr_dim: int = 192
     use_token_cross_attn: bool = True
     use_blueprint: bool = False
+    use_reference: bool = False
+    ref_layers: int = 2
+    use_size_head: bool = False
+    use_skin_head: bool = False
+    volume_weighted_loss: bool = False
     bp_grid_size: int = BP_G
     bp_patch_size: int = 4
     bp_channels: int = BP_CH
@@ -114,7 +137,7 @@ class SwiGLU(nn.Module):
 
 
 class CausalSelfAttn(nn.Module):
-    def __init__(self, dim: int, heads: int, dropout: float = 0.1):
+    def __init__(self, dim: int, heads: int, dropout: float = 0.1, causal: bool = True):
         super().__init__()
         self.heads = heads
         self.head_dim = dim // heads
@@ -122,15 +145,25 @@ class CausalSelfAttn(nn.Module):
         self.out = nn.Linear(dim, dim, bias=False)
         self.drop_p = dropout
         self.drop = nn.Dropout(dropout)
+        self.causal = causal
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, key_padding_mask: torch.Tensor | None = None) -> torch.Tensor:
         b, n, c = x.shape
         q, k, v = self.qkv(x).chunk(3, dim=-1)
         q = q.view(b, n, self.heads, self.head_dim).transpose(1, 2)
         k = k.view(b, n, self.heads, self.head_dim).transpose(1, 2)
         v = v.view(b, n, self.heads, self.head_dim).transpose(1, 2)
+        attn_mask = None
+        if key_padding_mask is not None:
+            # True = keep/attend, False = mask (matches SDPA bool mask semantics)
+            attn_mask = key_padding_mask[:, None, None, :]
         y = F.scaled_dot_product_attention(
-            q, k, v, dropout_p=self.drop_p if self.training else 0.0, is_causal=True
+            q,
+            k,
+            v,
+            attn_mask=attn_mask,
+            dropout_p=self.drop_p if self.training else 0.0,
+            is_causal=bool(self.causal and attn_mask is None),
         )
         return self.drop(self.out(y.transpose(1, 2).contiguous().view(b, n, c)))
 
@@ -179,6 +212,37 @@ class DecoderBlock(nn.Module):
         x = x + self.cross_attn(self.n2(x), mem, mem_mask)
         x = x + self.ff(self.n3(x))
         return x
+
+
+class RefBlock(nn.Module):
+    """Bidirectional transformer block for the reference-car brick sequence."""
+
+    def __init__(self, dim: int, heads: int, dropout: float = 0.1):
+        super().__init__()
+        self.n1 = RMSNorm(dim)
+        self.self_attn = CausalSelfAttn(dim, heads, dropout, causal=False)
+        self.n2 = RMSNorm(dim)
+        hidden = int(round((dim * 8 / 3) / 64)) * 64
+        self.ff = SwiGLU(dim, hidden, dropout)
+
+    def forward(self, x: torch.Tensor, key_padding_mask: torch.Tensor | None = None) -> torch.Tensor:
+        x = x + self.self_attn(self.n1(x), key_padding_mask=key_padding_mask)
+        x = x + self.ff(self.n2(x))
+        return x
+
+
+class ReferenceEncoder(nn.Module):
+    """Encodes a whole reference LEGO car into cross-attention memory tokens."""
+
+    def __init__(self, dim: int, heads: int, layers: int = 2, dropout: float = 0.1):
+        super().__init__()
+        self.blocks = nn.ModuleList([RefBlock(dim, heads, dropout) for _ in range(layers)])
+        self.norm = RMSNorm(dim)
+
+    def forward(self, x: torch.Tensor, mask: torch.Tensor | None = None) -> torch.Tensor:
+        for blk in self.blocks:
+            x = blk(x, key_padding_mask=mask)
+        return self.norm(x)
 
 
 class Fourier3DEncoder(nn.Module):
@@ -352,6 +416,13 @@ class BrickGen(nn.Module):
             self.bp_encoder = None
             self.frontier_enc = None
 
+        if cfg.use_reference:
+            self.ref_encoder = ReferenceEncoder(d, cfg.heads, cfg.ref_layers, cfg.dropout)
+            self.ref_type = nn.Parameter(torch.randn(1, 1, d) * 0.02)
+        else:
+            self.ref_encoder = None
+            self.ref_type = None
+
         # ---- Brick input embeddings (1 token per brick) ----
         self.part_emb = nn.Embedding(cfg.part_vocab, d, padding_idx=PAD_ID)
         self.color_emb = nn.Embedding(cfg.color_vocab, d, padding_idx=PAD_ID)
@@ -369,6 +440,21 @@ class BrickGen(nn.Module):
         self.final_norm = RMSNorm(d)
 
         # ---- Factorized Intra-Brick Prediction Heads ----
+        # 0. Structural part-size class (tiny plate .. large brick), conditions the part head
+        if cfg.use_size_head:
+            self.head_size = nn.Linear(d, NUM_SIZE_CLASSES)
+            self.size_emb = nn.Embedding(NUM_SIZE_CLASSES, d)
+            self.head_part_size = nn.Linear(d, cfg.part_vocab, bias=False)
+        else:
+            self.head_size = None
+            self.size_emb = None
+            self.head_part_size = None
+
+        if cfg.use_skin_head:
+            self.head_skin = nn.Linear(d, 1)
+        else:
+            self.head_skin = None
+
         # 1. Part (including EOS)
         self.head_part = nn.Linear(d, cfg.part_vocab, bias=False)
 
@@ -429,6 +515,9 @@ class BrickGen(nn.Module):
         bp_grid: torch.Tensor | None = None,
         bp_scale: torch.Tensor | None = None,
         drop_bp_mask: torch.Tensor | None = None,
+        ref_tokens: torch.Tensor | None = None,
+        ref_mask: torch.Tensor | None = None,
+        drop_ref_mask: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor | None]:
         """Construct cross-attention conditioning memory (B, M, D) and bool keep-mask (B, M)."""
         b = text_pooled.shape[0]
@@ -471,6 +560,20 @@ class BrickGen(nn.Module):
             mem_mask = torch.cat([mem_mask, bp_mask], dim=1)
         elif text_mask is None:
             mem_mask = None
+
+        if self.ref_encoder is not None and ref_tokens is not None:
+            rb, rn = ref_tokens.shape[0], ref_tokens.shape[1]
+            rt = ref_tokens.to(dtype) + self.ref_type
+            if ref_mask is None:
+                rm = torch.ones((rb, rn), dtype=torch.bool, device=dev)
+            else:
+                rm = ref_mask.to(device=dev, dtype=torch.bool)
+            if drop_ref_mask is not None:
+                rm = rm & ~drop_ref_mask.to(device=dev, dtype=torch.bool).view(rb, 1)
+            if mem_mask is None:
+                mem_mask = torch.ones((b, mem.shape[1]), dtype=torch.bool, device=dev)
+            mem = torch.cat([mem, rt], dim=1)
+            mem_mask = torch.cat([mem_mask, rm], dim=1)
         return mem, mem_mask
 
     def embed_placed(
@@ -581,6 +684,28 @@ class BrickGen(nn.Module):
         else:
             src_in, scl_in = source, scale
 
+        # Reference-car condition: encode the target sequence (denoising autoencoder).
+        ref_tokens = None
+        ref_valid = None
+        if self.ref_encoder is not None:
+            step_valid = torch.arange(S, device=dev)[None] < lengths[:, None]
+            ref_valid = (part >= PART_OFFSET) & step_valid
+            ref_xyz, ref_bbox = xyz, bbox
+            if self.training:
+                keep = torch.rand((b, S), device=dev) > 0.15
+                keep[:, 0] = True  # never leave a row with zero reference tokens
+                ref_valid = ref_valid & keep
+                jitter = (torch.rand((b, S, 3), device=dev, dtype=xyz.dtype) * 4.0 - 2.0)
+                jitter = jitter * ref_valid[..., None].to(xyz.dtype)
+                ref_xyz = xyz + jitter
+                ref_bbox = bbox.clone()
+                ref_bbox[:, :, [0, 3]] += jitter[:, :, 0:1]
+                ref_bbox[:, :, [2, 5]] += jitter[:, :, 2:3]
+            ref_emb = self.embed_placed(
+                part, color, rot24, ax, ay, az, ref_xyz, rot6d, ref_bbox
+            )
+            ref_tokens = self.ref_encoder(ref_emb, ref_valid)
+
         mem, mem_mask = self.build_memory(
             text_pooled=text_pooled,
             text_tokens=text_tokens,
@@ -591,6 +716,8 @@ class BrickGen(nn.Module):
             bp_grid=bp_grid,
             bp_scale=bp_scale,
             drop_bp_mask=drop_bp,
+            ref_tokens=ref_tokens,
+            ref_mask=ref_valid,
         )
 
         # Zero causal frontier features on blueprint-dropped rows so training matches text-only inference
@@ -643,12 +770,57 @@ class BrickGen(nn.Module):
         tgt_part[row_idx[eos_ok], lengths[eos_ok]] = EOS_ID
 
         part_logits = self.head_part(h_out)  # (B, T, V_part)
-        loss_part = F.cross_entropy(
-            part_logits.reshape(-1, part_logits.shape[-1]).float(),
-            tgt_part.reshape(-1),
-            ignore_index=PAD_ID,
-            label_smoothing=0.05 if self.training else 0.0,
-        )
+        p_mask = tgt_part != PAD_ID
+
+        # Volume weights: stop 1x1 plates from dominating the part objective.
+        if self.cfg.volume_weighted_loss and "part_volume" in batch:
+            vol = batch["part_volume"].to(dev, dtype=torch.float32)  # (B, S)
+            vol_t = torch.ones((b, T), device=dev, dtype=torch.float32)
+            vol_t[:, :S] = vol
+            w = (vol / vol.mean().clamp(min=1e-6)).clamp(0.35, 3.0)
+            w_t = torch.ones((b, T), device=dev, dtype=torch.float32)
+            w_t[:, :S] = w
+            part_ce = F.cross_entropy(
+                part_logits.reshape(-1, part_logits.shape[-1]).float(),
+                tgt_part.reshape(-1),
+                ignore_index=PAD_ID,
+                reduction="none",
+                label_smoothing=0.05 if self.training else 0.0,
+            ).view(b, T)
+            loss_part = (part_ce * w_t).sum() / w_t[p_mask].sum().clamp(min=1e-6)
+        else:
+            loss_part = F.cross_entropy(
+                part_logits.reshape(-1, part_logits.shape[-1]).float(),
+                tgt_part.reshape(-1),
+                ignore_index=PAD_ID,
+                label_smoothing=0.05 if self.training else 0.0,
+            )
+
+        # ---- 1b. Structural size class | context (feeds back into the part head) ----
+        loss_size = torch.zeros((), device=dev)
+        size_logits = None
+        size_acc = 0.0
+        if self.head_size is not None:
+            size_t = torch.full((b, T), -100, dtype=torch.long, device=dev)
+            size_t[:, :S] = batch["size_class"].to(dev, dtype=torch.long)
+            size_logits = self.head_size(h_out)
+            loss_size = F.cross_entropy(
+                size_logits.reshape(-1, NUM_SIZE_CLASSES).float(), size_t.reshape(-1), ignore_index=-100
+            )
+            if self.head_part_size is not None:
+                # Part logits also conditioned on the (teacher-forced) size class.
+                h_ps = h_out + self.size_emb(size_t.clamp(min=0))
+                part_logits_size = self.head_part_size(h_ps)
+                loss_part = loss_part + 0.4 * F.cross_entropy(
+                    part_logits_size.reshape(-1, part_logits_size.shape[-1]).float(),
+                    tgt_part.reshape(-1),
+                    ignore_index=PAD_ID,
+                    label_smoothing=0.05 if self.training else 0.0,
+                )
+            with torch.no_grad():
+                smask = size_t >= 0
+                if smask.any():
+                    size_acc = (size_logits.argmax(-1)[smask] == size_t[smask]).float().mean().item()
 
         # For stages 2, 3, 4 we evaluate at brick positions t = 0..S-1 where valid_b (part >= PART_OFFSET)
         h_step = h_out[:, :S]  # (B, S, D): h_step[:, t] predicts brick t!
@@ -704,6 +876,18 @@ class BrickGen(nn.Module):
         else:
             loss_rot6d = torch.zeros((), device=dev)
 
+        # ---- 1c. Shell/skin head: should this position be a smooth exterior part? ----
+        loss_skin = torch.zeros((), device=dev)
+        skin_acc = 0.0
+        if self.head_skin is not None and "skin" in batch:
+            skin_t = batch["skin"].to(dev, dtype=torch.float32)
+            skin_logits = self.head_skin(h_step).squeeze(-1)
+            skin_mask = valid_b
+            if skin_mask.any():
+                loss_skin = F.binary_cross_entropy_with_logits(skin_logits[skin_mask], skin_t[skin_mask])
+                with torch.no_grad():
+                    skin_acc = float(((skin_logits[skin_mask] > 0) == (skin_t[skin_mask] > 0.5)).float().mean().item())
+
         loss_rel = (loss_dx + loss_dy + loss_dz) / 3.0
         loss_abs = (loss_ax + loss_ay + loss_az) / 3.0
         total = (
@@ -714,6 +898,8 @@ class BrickGen(nn.Module):
             + 0.8 * loss_abs
             + 0.8 * loss_rot24
             + 0.5 * loss_rot6d
+            + 0.6 * loss_size
+            + 0.35 * loss_skin
         )
 
         # Diagnostic accuracies (no grad)
@@ -736,5 +922,9 @@ class BrickGen(nn.Module):
             "color_acc": col_acc,
             "parent_acc": par_acc,
             "rot24_acc": r24_acc,
+            "size": float(loss_size.item()),
+            "size_acc": size_acc,
+            "skin": float(loss_skin.item()),
+            "skin_acc": skin_acc,
         }
         return total, metrics

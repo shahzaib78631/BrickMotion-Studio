@@ -1,0 +1,8 @@
+# Universal Plug-In Add-On: Twin Aggressive Ram-Air Hood Scoops!
+# Automatically attaches onto ANY front module that exports `hood_mount`.
+group addon_hood
+if has hood_mount {
+  scoopPad  = mate hood_mount -10 0 -10 3022 -10 8 -10 r0 trim
+  scoopVent = mate scoopPad   -10 0 -10 2412b -10 8 0 r0 trim
+  scoopRear = mate scoopPad   -10 0 10  85984 -10 0 0 r0 primary
+}

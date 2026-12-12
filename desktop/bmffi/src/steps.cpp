@@ -91,6 +91,10 @@ BmChange bm_session_merge_steps(BmSession* s, size_t first) {
   return change(s, [&] { return s->s->mergeSteps(first); });
 }
 
+BmChange bm_session_set_step_pause(BmSession* s, size_t at, double seconds) {
+  return change(s, [&] { return s->s->setStepPause(at, seconds); });
+}
+
 BmChange bm_session_set_step_fields(BmSession* s, size_t at, const char* title, const char* notes, double pause_after,
                                     bool pin_order, bool continuing) {
   return change(s, [&] {

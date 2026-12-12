@@ -13,6 +13,8 @@ Replaces greedy per-part gain ranking with:
 """
 from __future__ import annotations
 
+import os
+
 import numpy as np
 
 from .edges import DEPTH_TOL
@@ -34,7 +36,7 @@ from .place import (
 )
 from .scorer import CHANGE_WEIGHT, EDGE_PREC_WEIGHT, ModelScorer, PAPER_PENALTY, UNEXPLAINED_PENALTY
 
-MATE_TIE_WEIGHT = 6.0        # physical tie-breaker per mated connector (in pixel-score units)
+MATE_TIE_WEIGHT = 10.0       # physical tie-breaker per mated connector (in pixel-score units)
 HIDDEN_FRAC = 0.22           # smooth occlusion threshold: zero penalty at >=22% visible, ramps smoothly below
 HIDDEN_PER_PX = 0.90         # penalty per pixel below `HIDDEN_FRAC * total_px` (prevents 12%-vis backside rim cheats)
 HIDDEN_CAP = 300.0           # cap so a truly hidden inner brick always beats wrong colour / bare paper (-800..-3500)
@@ -45,6 +47,138 @@ FLOAT_BASE = 700.0           # fixed activation cost for floating a part (delta 
 CONTINUOUS_KINDS = ("clip", "hinge", "technic")
 
 
+def _arrow_rerank(scorer, states: list[State]) -> list[State]:
+    """Charge every state ARROW_MISALIGN_COST per part drawn away from its seat across the picture's arrows and
+    re-sort (the totals from the beam, MILP and polish do not all carry the float costs). No-op when off."""
+    if not _scorer_arrow_axes(scorer) or len(states) < 2:
+        return states
+    for st in states:
+        st.total = float(st.total) - arrow_misalign_cost(scorer, st.placed, st.scores)
+    return sorted(states, key=lambda st: -float(st.total))
+
+
+def _arrow_segments(scorer) -> list:
+    """(end_a, end_b, unit axis) in image (u, v) for each arrow stroke, computed once per scorer."""
+    segs = getattr(scorer, "_arrow_segs", None)
+    if segs is None:
+        import cv2
+        segs = []
+        arrows = scorer.picture.arrows
+        count, labels = cv2.connectedComponents(arrows.astype(np.uint8), connectivity=8)
+        for i in range(1, count):
+            ys, xs = np.nonzero(labels == i)
+            if len(xs) < 5:
+                continue
+            pts = np.stack([xs, ys], 1).astype(float)
+            c = pts.mean(0)
+            w, v = np.linalg.eigh(np.cov((pts - c).T))
+            d = v[:, int(np.argmax(w))]
+            t = (pts - c) @ d
+            if float(np.ptp(t)) < 6.0:
+                continue
+            segs.append((c + t.min() * d, c + t.max() * d, d))
+        scorer._arrow_segs = segs
+    return segs
+
+
+def _arrow_explains(scorer, part: str, seat: np.ndarray, drawn: np.ndarray) -> bool:
+    """Whether an arrow joins a part drawn at `drawn` to its seat: an arrow along the move, beside the line from
+    the drawn part to the seat, whose far end reaches the seat (to within half the part plus a few px)."""
+    view = scorer.view
+    sp = part_sprite(scorer.lib, part, np.asarray(seat, float)[:3, :3], view)
+    if not sp.mask.size:
+        return True
+    h, w = sp.mask.shape
+    centre = np.array([sp.corner[0] + w / 2.0, sp.corner[1] + h / 2.0])
+    q = np.stack([np.asarray(seat, float)[:3, 3], np.asarray(drawn, float)[:3, 3]]) @ np.asarray(view.matrix, float).T
+    S = np.asarray(view.offset[:2], float) + view.scale * q[0, :2] + centre
+    D = np.asarray(view.offset[:2], float) + view.scale * q[1, :2] + centre
+    move = S - D
+    dist = float(np.linalg.norm(move))
+    half = 0.5 * max(h, w)
+    if dist <= half:
+        return True                       # still overlapping its seat: nothing for an arrow to explain
+    u = move / dist
+    for a, b, d in _arrow_segments(scorer):
+        if abs(float(d @ u)) < ARROW_ALIGN:
+            continue
+        perp = lambda p: abs(float((p - D)[0] * u[1] - (p - D)[1] * u[0]))
+        if min(perp(a), perp(b)) > half + 4.0:
+            continue
+        tip = max(float((a - D) @ u), float((b - D) @ u))    # how far toward the seat the arrow reaches
+        if abs(dist - tip) <= half + 6.0:
+            return True
+    return False
+
+
+def arrow_misalign_cost(scorer, placed: list, scores: list) -> float:
+    """ARROW_MISALIGN_COST per part drawn away from its seat with no arrow joining it to that seat (along the move,
+    reaching the seat). Off when ARROW_ALIGN is 0 or the picture has no arrows."""
+    if not _scorer_arrow_axes(scorer):
+        return 0.0
+    from .place import drawn_pose
+    n = 0
+    for (p, _c, m), sc in zip(placed, scores):
+        if sc is None or float(sc.delta) <= 0.0 or sc.move is not None or not isinstance(sc.candidate, dict):
+            continue
+        if not _arrow_explains(scorer, p, np.asarray(m, float), np.asarray(drawn_pose(sc), float)):
+            n += 1
+    return ARROW_MISALIGN_COST * n
+
+
+def _rerank_with_brick_prior(base: list, states: list[State], top_k: int = 8) -> list[State]:
+    """Calibrated BrickNet v3 multi-neighbor structural tie-breaker on top completed layouts (<1ms MPS).
+
+    Clamped to +-45 px/part so clear visual evidence always wins while occluded, black-on-black,
+    curved-slope, and 1-stud-overhang ties break cleanly in favour of real LEGO connections.
+    """
+    import os
+    bp_w = float(os.environ.get("BOOKLET_SOLVER_BRICK_PRIOR_W", "35.0"))
+    if bp_w <= 0.0 or len(states) < 2 or len(base) < 2:
+        return states
+    from . import brick_prior
+    bp = brick_prior.prior()
+    if bp is None:
+        return states
+    k = min(top_k, len(states))
+    top_sts = states[:k]
+    n_p = max(1, len(top_sts[0].placed))
+    if not all(len(st.placed) == n_p for st in top_sts):
+        return states
+    # Only engage when top-2 layouts are close enough that a clamped structural prior could matter
+    totals = np.array([float(st.total) for st in top_sts], dtype=np.float64)
+    cap_px = 45.0 * float(n_p)
+    if float(totals[0] - totals[1]) > 2.2 * cap_px:
+        return states
+    bp_raw = bp.score_layouts_batch(base, [st.placed for st in top_sts], max_neighbors=4, radius=70.0)
+    bp_adj = np.clip(bp_w * (bp_raw - float(np.mean(bp_raw))), -cap_px, cap_px)
+    order = sorted(range(k), key=lambda i: -(float(totals[i]) + float(bp_adj[i])))
+    out = []
+    for i in order:
+        st_i = top_sts[i]
+        st_i.total = float(totals[i] + bp_adj[i])
+        out.append(st_i)
+    return out + states[k:]
+
+
+ARROW_ALIGN = float(os.environ.get("BOOKLET_SOLVER_ARROW_ALIGN", "0"))   # min |cos| to an arrow; 0 = off
+ARROW_MISALIGN_COST = float(os.environ.get("BOOKLET_SOLVER_ARROW_COST", "1000"))  # per part drawn away from its seat with no arrow to it
+
+
+def _misaligned(view, axis: np.ndarray, sign: float, arrow_axes: list) -> bool:
+    """True when the picture has arrows and moving along `sign * axis` runs across every one of them in the image
+    (booklets draw a part displaced along the arrow that joins it to its seat). Moves nearly along the line of
+    sight are left alone: their image direction is noise."""
+    if not arrow_axes:
+        return False
+    d = (np.asarray(view.matrix, float) @ (sign * np.asarray(axis, float)))[:2]
+    n = float(np.linalg.norm(d))
+    if n < 0.3:
+        return False
+    d = d / n
+    return max(abs(float(d @ np.asarray(a, float))) for a, _ln in arrow_axes) < ARROW_ALIGN
+
+
 def _float_cost(delta: float, float_base: float | None = None) -> float:
     if delta <= 0.0:
         return 0.0
@@ -52,8 +186,44 @@ def _float_cost(delta: float, float_base: float | None = None) -> float:
     return fb + FLOAT_PENALTY * float(delta)
 
 
-def _non_ortho_penalty(cand: dict | None, matrix: np.ndarray) -> float:
-    pen = FLUSH_PENALTY if (cand is not None and cand.get("kind") == "flush") else 0.0
+def _scorer_arrow_axes(scorer) -> list:
+    """The picture's arrow axes, computed once per scorer; [] when the arrow check is off or there is no picture."""
+    if ARROW_ALIGN <= 0 or scorer is None or getattr(scorer, "picture", None) is None:
+        return []
+    axes = getattr(scorer, "_arrow_axes", None)
+    if axes is None:
+        axes = scorer.picture.arrow_axes()
+        scorer._arrow_axes = axes
+    return axes
+
+
+def _state_float_cost(n_base: int, scores: list, float_base: float | None = None) -> float:
+    """Total explosion penalty for a state's `scores`.
+
+    When brick `k` mates directly onto an already-floating same-step parent brick (`host >= n_base`
+    and `parent_sc.delta > 0`), brick `k` cannot physically sit in mid-air at `delta == 0`: riding
+    with its parent (`delta_k == parent_delta`) is a single rigid stack lift and incurs NO duplicate
+    `FLOAT_BASE` activation cost (paying only incremental separation `FLOAT_PENALTY * |delta_k - parent_delta|`).
+    """
+    tot = 0.0
+    for s in scores:
+        if s is None or float(s.delta) <= 0.0:
+            continue
+        d = float(s.delta)
+        cand = s.candidate if isinstance(s.candidate, dict) else None
+        host = cand.get("host") if cand is not None else None
+        if isinstance(host, int) and host >= n_base:
+            p_idx = host - n_base
+            if 0 <= p_idx < len(scores) and scores[p_idx] is not None and float(scores[p_idx].delta) > 0.0:
+                tot += FLOAT_PENALTY * abs(d - float(scores[p_idx].delta))
+                continue
+        tot += _float_cost(d, float_base)
+    return tot
+
+
+def _non_ortho_penalty(cand: dict | None, matrix: np.ndarray, flush_penalty: float | None = None) -> float:
+    fp = FLUSH_PENALTY if flush_penalty is None else float(flush_penalty)
+    pen = fp if (cand is not None and cand.get("kind") == "flush") else 0.0
     if cand is not None and cand.get("kind") in ("hinge", "clip"):
         return pen
     r = np.abs(np.asarray(matrix, float)[:3, :3])
@@ -136,6 +306,32 @@ def _sprite_delta_score(scorer: ModelScorer, sp, row0: int, col0: int, dd: float
     return val, col_gain, edge_gain, n_vis + outside
 
 
+def _outline_fill_gain(scorer: ModelScorer, sp, rows0, cols0, dds, cur_depth: np.ndarray,
+                       cur_label: np.ndarray) -> np.ndarray | None:
+    """Per placement: OUTLINE_FILL_WEIGHT x the outlined pixels (ModelScorer.outline_regions) this sprite newly
+    shows that no new part covered yet, matching ModelScorer's outline-fill term incrementally. None when off."""
+    from .scorer import OUTLINE_FILL_WEIGHT
+    regions = getattr(scorer, "outline_regions", None)
+    if not regions or OUTLINE_FILL_WEIGHT <= 0 or not len(rows0):
+        return None
+    open_px = np.logical_or.reduce(regions) & ~(cur_label >= scorer.n_base)
+    if not open_px.any():
+        return np.zeros(len(rows0))
+    h, w = sp.mask.shape
+    H, W = scorer.shape
+    out = np.zeros(len(rows0))
+    for j, (row0, col0, dd) in enumerate(zip(rows0, cols0, dds)):
+        row0, col0 = int(row0), int(col0)
+        r0, c0 = max(row0, 0), max(col0, 0)
+        r1, c1 = min(row0 + h, H), min(col0 + w, W)
+        if r1 <= r0 or c1 <= c0:
+            continue
+        m = sp.mask[r0 - row0:r1 - row0, c0 - col0:c1 - col0]
+        d = sp.depth[r0 - row0:r1 - row0, c0 - col0:c1 - col0] + float(dd)
+        out[j] = OUTLINE_FILL_WEIGHT * np.count_nonzero(m & (d < cur_depth[r0:r1, c0:c1]) & open_px[r0:r1, c0:c1])
+    return out
+
+
 def _build_current_buffers(lib, scorer: ModelScorer, drawn_placed: list):
     """Composite `drawn_placed` onto `scorer`'s base buffers for fast sprite scoring."""
     if not drawn_placed:
@@ -179,7 +375,8 @@ def _scene_score_planes(scorer: ModelScorer, cur_depth: np.ndarray, cur_col_map:
 
 def score_candidates_calibrated(lib, scorer: ModelScorer, drawn_placed: list, part: str, colour: int,
                                 cands: list[dict], deltas=DELTAS, pushes=(),
-                                float_base: float | None = None) -> list[Scored]:
+                                float_base: float | None = None,
+                                flush_penalty: float | None = None) -> list[Scored]:
     """Score candidates using ModelScorer's calibrated Lab planes, dark+light edges, and change mask.
     Batches all placements per unique part rotation through C++ `bm_score_sprites` (~500x faster)."""
     from . import native_bridge
@@ -204,6 +401,7 @@ def score_candidates_calibrated(lib, scorer: ModelScorer, drawn_placed: list, pa
 
     out: list[Scored | None] = [None] * len(cands)
     use_cpp = native_bridge.available()
+    arrow_axes = _scorer_arrow_axes(scorer) if any(d > 0 for d in deltas) else []
     back = scorer.view.matrix.T if pushes else None
 
     for rk, items in groups.items():
@@ -231,7 +429,7 @@ def score_candidates_calibrated(lib, scorer: ModelScorer, drawn_placed: list, pa
             cx0, cy0 = int(sp.corner[0]), int(sp.corner[1])
             for idx, cand, m in items:
                 axis = approach_axis(cand)
-                signs = (1.0, -1.0) if (deltas != (0.0,) or cand.get("axis") is None or cand.get("bidirectional")) else (1.0,)
+                signs = (1.0, -1.0) if (cand.get("axis") is None or cand.get("bidirectional")) else (1.0,)
                 m_t = m[:3, 3]
                 for sign in signs:
                     for delta in deltas:
@@ -291,15 +489,26 @@ def score_candidates_calibrated(lib, scorer: ModelScorer, drawn_placed: list, pa
                 v, cg, eg, ch = _sprite_delta_score(scorer, sp, int(r0), int(c0), float(dd), cidx, cur_depth, cur_label, cur_col_map, cur_edge_depth)
                 vals[j], cgs[j], egs[j], chgs[j] = v, cg, eg, ch
 
+        fill = _outline_fill_gain(scorer, sp, rows0_arr, cols0_arr, dds_arr, cur_depth, cur_label)
+        if fill is not None:
+            vals = np.asarray(vals, dtype=np.float64) + fill
         best_by: dict[int, tuple] = {}
         seated_by: dict[int, float] = {}
         apply_hid = (deltas == (0.0,) and sp_total >= 80)
+        mis_by: dict[tuple, bool] = {}
+        if ARROW_ALIGN > 0 and arrow_axes:
+            for idx, cand, _m in items:
+                ax = approach_axis(cand)
+                for sg in (1.0, -1.0):
+                    mis_by[(idx, sg)] = _misaligned(scorer.view, ax, sg, arrow_axes)
         hid_thr = HIDDEN_FRAC * float(sp_total)
         for j, (idx, delta, sign, move) in enumerate(metas):
             ch_j = int(chgs[j])
             v = float(vals[j]) - _float_cost(delta, float_base)
             if apply_hid and ch_j < hid_thr:
                 v -= min(HIDDEN_CAP, HIDDEN_PER_PX * (hid_thr - float(ch_j)))
+            if delta > 0.0 and move is None and mis_by.get((idx, sign), False):
+                v -= ARROW_MISALIGN_COST
             if delta == 0.0 and move is None:
                 seated_by[idx] = v
             prev = best_by.get(idx)
@@ -308,7 +517,7 @@ def score_candidates_calibrated(lib, scorer: ModelScorer, drawn_placed: list, pa
 
         for idx, cand, m in items:
             b = best_by[idx]
-            value = b[0] + float(cand.get("prior", 0.0)) * abs(b[0]) - _non_ortho_penalty(cand, m)
+            value = b[0] + float(cand.get("prior", 0.0)) * abs(b[0]) - _non_ortho_penalty(cand, m, flush_penalty=flush_penalty)
             out[idx] = Scored(value, b[1], b[2], cand, b[3], b[4], seated_by.get(idx, 0.0), b[5], move=b[6])
 
     return out
@@ -351,7 +560,8 @@ def _model_key(model: list) -> tuple:
 
 
 def _milp_tiling_seeds(lib, scorer: ModelScorer, base: list, parts: list[tuple[str, int]],
-                       cached_cands, collider=None, max_sols: int = 4, time_limit: float = 0.8) -> list[State]:
+                       cached_cands, collider=None, max_sols: int = 4, time_limit: float = 0.8,
+                       allowed_types: set[tuple[str, int]] | None = None) -> list[State]:
     """Global exact-cover MILP proposal for multi-part steps (`2 <= len(parts) <= 12`).
 
     When several parts (especially `k >= 2` identical parts like a ring of SNOT bricks) attach
@@ -366,10 +576,14 @@ def _milp_tiling_seeds(lib, scorer: ModelScorer, base: list, parts: list[tuple[s
     if not (2 <= len(parts) <= 12) or not base:
         return []
 
-    # Group part indices by (part, colour)
+    # Group part indices by (part, colour), optionally restricting to seated types on mixed exploded steps
     by_type: dict[tuple[str, int], list[int]] = {}
     for idx, pc in enumerate(parts):
+        if allowed_types is not None and pc not in allowed_types:
+            continue
         by_type.setdefault(pc, []).append(idx)
+    if sum(len(v) for v in by_type.values()) < 2:
+        return []
 
     # Precompute valid base candidates per unique type
     cur_depth, cur_label, cur_col_map, cur_edge_depth = _build_current_buffers(lib, scorer, [])
@@ -593,7 +807,8 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
                      use_milp: bool = True, milp_time_limit: float = 0.8, milp_max_sols: int = 4,
                      polish_top_k: int = 40, polish_rounds: int = 4,
                      fill_depth: int | None = None, fill_budget: int | None = None,
-                     time_budget: float = 18.0, float_base: float | None = None) -> list[State]:
+                     time_budget: float = 18.0, float_base: float | None = None,
+                     flush_penalty: float | None = None) -> list[State]:
     """Exact ModelScorer-guided beam search + global MILP tiling seeds + multi-start joint polish.
     When `next_scorer` is supplied on an exploded step (`deltas != (0.0,)`), candidate pruning also
     keeps the highest-scoring SEATED poses on `next_scorer` so arrows never discard the true seat."""
@@ -615,7 +830,32 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
     if collider is not None:
         collider.set_model(base)
 
-    # 1. Order part types by strongest root-state visual evidence (clear parts first!).
+    # Precompute base XZ center for bilateral mirror tie-breaking among completely occluded (`changed == 0`) poses
+    _base_xz_ctr = None
+    if base:
+        _bpts = np.array([np.asarray(m, float)[:3, 3] for _p, _c, m in base], dtype=np.float64)
+        _base_xz_ctr = (0.5 * float(_bpts[:, 0].min() + _bpts[:, 0].max()),
+                        0.5 * float(_bpts[:, 2].min() + _bpts[:, 2].max()))
+
+    def _hidden_mirror_bonus(part_n: str, col_n: int, m_cand: np.ndarray, placed_now: list) -> float:
+        """Small tie-breaker (+28 px) when a completely occluded part mirrors an already-placed
+        identical `(part, colour)` brick across the base's X or Z center plane!"""
+        if _base_xz_ctr is None or not placed_now:
+            return 0.0
+        cx, cz = _base_xz_ctr
+        p_c = np.asarray(m_cand, float)[:3, 3]
+        for pp, pc, pm in placed_now:
+            if pp != part_n or pc != col_n:
+                continue
+            p_o = np.asarray(pm, float)[:3, 3]
+            if abs(p_c[1] - p_o[1]) > 1.5:
+                continue
+            # Mirror across Z = cz (front/back symmetry) or X = cx (left/right symmetry)
+            mir_z = abs(p_c[0] - p_o[0]) < 1.5 and abs((p_c[2] + p_o[2]) * 0.5 - cz) < 2.5 and abs(p_c[2] - p_o[2]) > 5.0
+            mir_x = abs(p_c[2] - p_o[2]) < 1.5 and abs((p_c[0] + p_o[0]) * 0.5 - cx) < 2.5 and abs(p_c[0] - p_o[0]) > 5.0
+            if mir_z or mir_x:
+                return 28.0
+        return 0.0
     # On exploded steps (`deltas != (0.0,)`), place SEATED parts (`delta == 0`) BEFORE FLOATING parts
     # (`delta > 0`) so floating parts (e.g. flame above candle, clip above blaster) have their seated host!
     unique_types = list(dict.fromkeys(parts))
@@ -626,7 +866,7 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
             cands = distinct(lib, p, cached_cands(p, base))
             if collider is not None and cands:
                 cands = [q for q in cands if not collider.hits(p, q["matrix"])]
-            scored = score_candidates_calibrated(lib, scorer, [], p, c, cands, deltas=deltas, pushes=pushes, float_base=float_base) if cands else []
+            scored = score_candidates_calibrated(lib, scorer, [], p, c, cands, deltas=deltas, pushes=pushes, float_base=float_base, flush_penalty=flush_penalty) if cands else []
             scored.sort(key=lambda s: -s.score)
             best_root[(p, c)] = scored[0].score if scored else -1e9
             best_is_seated[(p, c)] = bool(scored and scored[0].delta == 0.0 and scored[0].move is None)
@@ -638,11 +878,16 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
         order = list(range(len(parts)))
 
     # 2. Seed states (empty + filled hole stacks + global MILP exact-cover tiling seeds)
+    # On mixed exploded steps (e.g. 41620 s8: 4 seated 2420 corner plates + 1 floating printed tile),
+    # ALSO run MILP on the seated subset so a 4-way shifted overhang ring can never beat the flush tiling!
     states = [State(total=scorer.base_score)]
     milp_complete: list[State] = []
-    if use_milp and deltas == (0.0,) and 2 <= len(parts) <= 12:
+    milp_types = None
+    if deltas != (0.0,) and len(unique_types) > 1:
+        milp_types = {pc for pc in unique_types if best_is_seated.get(pc, False)}
+    if use_milp and 2 <= len(parts) <= 12 and (deltas == (0.0,) or (milp_types and sum(1 for pc in parts if pc in milp_types) >= 2)):
         for mst in _milp_tiling_seeds(lib, scorer, base, parts, cached_cands, collider=collider, max_sols=milp_max_sols,
-                                      time_limit=milp_time_limit):
+                                      time_limit=milp_time_limit, allowed_types=milp_types):
             if len(mst.done) == len(parts):
                 milp_complete.append(mst)
             else:
@@ -666,6 +911,114 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
         for st in stacks:
             st.total = scorer.score(_drawn_entries(st.placed, st.scores))
             states.append(st)
+
+    # 2b. Co-exploded multi-brick stack seeds: when a booklet arrow lifts a 2-brick (or multi-brick)
+    # stack rigidly together (e.g. two 3010 bricks stacked at y=-80 and y=-104 lifted by d=56 to
+    # y_drawn=-136 and -160), single-part L1 pre-scoring assigns the top drawn brick (d_top=80) to the
+    # lower stud seat and drops d=56. Seed exact 2-part co-lifted stud stacks directly into `states`!
+    if deltas != (0.0,) and 2 <= len(parts) <= 8 and base:
+        from .candidates import stud_candidates
+        by_pc_idxs: dict[tuple[str, int], list[int]] = {}
+        for idx_s, pc_s in enumerate(parts):
+            by_pc_idxs.setdefault(pc_s, []).append(idx_s)
+        base_cands_by_p: dict[str, list[dict]] = {}
+        for p_u, _c_u in unique_types:
+            cs_u = distinct(lib, p_u, cached_cands(p_u, base))
+            if collider is not None and cs_u:
+                cs_u = [q for q in cs_u if not collider.hits(p_u, q["matrix"])]
+            base_cands_by_p[p_u] = cs_u
+        seen_costack: set = set()
+        for (p_t, c_t), t_idxs in by_pc_idxs.items():
+            cs_t = base_cands_by_p.get(p_t, [])
+            if not cs_t:
+                continue
+            sc_ts = score_candidates_calibrated(lib, scorer, [], p_t, c_t, cs_t, deltas=deltas, float_base=float_base, flush_penalty=flush_penalty)
+            float_peaks = [s for s in sc_ts if s.delta >= 16.0 and s.move is None]
+            float_peaks.sort(key=lambda s: -s.score)
+            for sc_t in float_peaks[:4]:
+                m_anc = np.asarray(sc_t.candidate["matrix"], float)
+                ax = approach_axis(sc_t.candidate) * float(sc_t.axis_sign)
+                ax_n = float(np.linalg.norm(ax))
+                if ax_n < 0.5:
+                    continue
+                ax = ax / ax_n
+                d_top = float(sc_t.delta)
+                t_sh = _shape(lib, p_t, m_anc[:3, :3])[0]
+                for (p_b, c_b), b_idxs in by_pc_idxs.items():
+                    if (p_b, c_b) == (p_t, c_t):
+                        if len(b_idxs) < 2:
+                            continue
+                        i_b, i_t = b_idxs[0], b_idxs[1]
+                    else:
+                        i_b, i_t = b_idxs[0], t_idxs[0]
+                    cs_b = base_cands_by_p.get(p_b, [])
+                    near_b = []
+                    for cb in cs_b:
+                        mb = np.asarray(cb["matrix"], float)
+                        dv = mb[:3, 3] - m_anc[:3, 3]
+                        lat_d = float(np.linalg.norm(dv - float(np.dot(dv, ax)) * ax))
+                        if lat_d <= 22.0 and abs(float(np.dot(dv, ax))) <= 12.0:
+                            near_b.append((lat_d, cb, mb))
+                    near_b.sort(key=lambda x: x[0])
+                    for _ld, cb, mb in near_b[:6]:
+                        for ct in stud_candidates(p_t, [(p_b, c_b, mb)]):
+                            mt = np.asarray(ct["matrix"], float)
+                            if _shape(lib, p_t, mt[:3, :3])[0] != t_sh:
+                                continue
+                            vec = mt[:3, 3] - m_anc[:3, 3]
+                            h = float(np.dot(vec, ax))
+                            if h < 7.5 or h > d_top + 0.5:
+                                continue
+                            if float(np.linalg.norm(vec - h * ax)) > 1.5:
+                                continue
+                            if collider is not None:
+                                if collider.hits_extra(p_t, mt, [(p_b, c_b, mb)]):
+                                    continue
+                            elif _boxes_overlap(lib, (p_b, c_b, mb), (p_t, c_t, mt)):
+                                continue
+                            d_sh = max(0.0, d_top - h)
+                            eb = (p_b, c_b, mb)
+                            et = (p_t, c_t, mt)
+                            ax_b = approach_axis(cb)
+                            dot_b = float(np.dot(ax_b, ax))
+                            ct_h = {**ct, "host": len(base), "axis": ax.tolist()}
+                            # Test BOTH Pattern 1 (co-lifted stack: bot @ d_sh, top @ d_sh) AND
+                            # Pattern 2 (seated bottom + arrow-exploded top: bot @ 0.0, top @ d_sh)!
+                            bot_deltas = (d_sh, 0.0) if d_sh > 0.0 else (0.0,)
+                            for d_b_try in bot_deltas:
+                                sk = (_state_geom_key(lib, [eb, et]), int(round(d_b_try)), int(round(d_sh)))
+                                if sk in seen_costack:
+                                    continue
+                                seen_costack.add(sk)
+                                if d_b_try == 0.0:
+                                    sc_b = Scored(0.0, 0.0, 1.0, cb)
+                                elif abs(dot_b) > 0.98 and (dot_b > 0 or cb.get("axis") is None or cb.get("bidirectional")):
+                                    sc_b = Scored(0.0, d_b_try, (1.0 if dot_b > 0 else -1.0), cb)
+                                else:
+                                    sc_b = Scored(0.0, d_b_try, 1.0, cb, move=d_b_try * ax)
+                                sc_u = Scored(0.0, d_sh, 1.0, ct_h)
+                                pl_pair = [eb, et]
+                                sc_pair = [sc_b, sc_u]
+                                dr_pair = _drawn_entries(pl_pair, sc_pair)
+                                c_ex, v_ex = scorer.score_and_vis(dr_pair)
+                                if d_b_try == 0.0 and d_sh == 0.0:
+                                    c_ex -= _hidden_backside_penalty(lib, scorer, pl_pair, v_ex)
+                                else:
+                                    if d_b_try == 0.0:
+                                        c_ex -= _hidden_backside_penalty(lib, scorer, [eb], [v_ex[0]])
+                                    c_ex -= _state_float_cost(len(base), sc_pair, float_base)
+                                val_p = c_ex
+                                if next_scorer is not None:
+                                    nv_p = float(next_scorer.score_seated_in_next(pl_pair))
+                                    val_p += 1.0 * max(nv_p, -0.35 * max(0.0, c_ex - float(scorer.base_score)))
+                                val_p -= sum(_non_ortho_penalty(s_i.candidate, m_i, flush_penalty=flush_penalty) for (_p, _c, m_i), s_i in zip(pl_pair, sc_pair))
+                                if collider is not None and getattr(collider, "native", None) is not None and len(base) > 1:
+                                    val_p += _physical_bonus(collider, base, pl_pair)
+                                st_co = State(pl_pair, sc_pair, val_p, frozenset({i_b, i_t}))
+                                if len(parts) == 2:
+                                    milp_complete.append(st_co)
+                                else:
+                                    states.append(st_co)
 
     # 3. Beam search: every layer scored directly by exact incremental ModelScorer!
     # For large identical-part steps already covered by global MILP seeds, use a tighter beam so
@@ -692,9 +1045,14 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
             cands = distinct(lib, part, cached_cands(part, model))
             if not cands:
                 continue
-            scored = score_candidates_calibrated(lib, scorer, drawn, part, colour, cands, deltas=deltas, pushes=pushes, float_base=float_base)
+            scored = score_candidates_calibrated(lib, scorer, drawn, part, colour, cands, deltas=deltas, pushes=pushes, float_base=float_base, flush_penalty=flush_penalty)
             fresh = len(base)
-            scored.sort(key=lambda s: (-s.score, 0 if (s.candidate.get("host") or -1) >= fresh else 1))
+            # Break exact ties among completely occluded (`changed == 0`) poses using bilateral twin mirroring
+            # so a hidden backside twin isn't arbitrarily dropped by `hidden_added >= 2`!
+            scored.sort(key=lambda s: (
+                -(s.score + (_hidden_mirror_bonus(part, colour, s.candidate["matrix"], st.placed) if s.changed < 15 else 0.0)),
+                0 if (s.candidate.get("host") or -1) >= fresh else 1,
+            ))
 
             kept: list[Scored] = []
             kept_keys: set = set()
@@ -776,6 +1134,17 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
                     )
                     if _accept(sc0):
                         seat_added += 1
+                # On exploded tiny-base steps (e.g. Step 1 side-by-side plates drawn pushed apart by arrows),
+                # reserve slots for top `flush` candidates so vertically-lifted 1-stud corner stacks can never
+                # crowd out side-by-side flush pairs before recentering!
+                if len(base) <= 2:
+                    flush_added = 0
+                    for sc in scored:
+                        if flush_added >= 4:
+                            break
+                        if isinstance(sc.candidate, dict) and sc.candidate.get("kind") == "flush":
+                            if _accept(sc):
+                                flush_added += 1
 
             for j, sc in enumerate(kept):
                 nxt = kept[j + 1].score if j + 1 < len(kept) else (kept[j - 1].score if j else sc.score - 100.0)
@@ -798,32 +1167,79 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
                     seated_v = [v for v, s in zip(vis_np, new_scores) if s is None or (s.delta == 0.0 and s.move is None)]
                     if seated_p:
                         cur_ex -= _hidden_backside_penalty(lib, scorer, seated_p, seated_v)
-                    cur_ex -= sum(_float_cost(float(s.delta), float_base) for s in new_scores if s is not None)
+                    cur_ex -= _state_float_cost(len(base), new_scores, float_base)
                 exact_val = cur_ex
                 if next_scorer is not None and deltas != (0.0,):
                     nv_ex = float(next_scorer.score_seated_in_next(new_placed))
                     cur_delta = cur_ex - float(scorer.base_score)
                     exact_val += 1.0 * max(nv_ex, -0.35 * max(0.0, cur_delta))
-                exact_val -= sum(_non_ortho_penalty(s.candidate if s else None, m_i) for (_p, _c, m_i), s in zip(new_placed, new_scores))
-                if collider is not None and getattr(collider, "native", None) is not None:
+                exact_val -= sum(_non_ortho_penalty(s.candidate if s else None, m_i, flush_penalty=flush_penalty) for (_p, _c, m_i), s in zip(new_placed, new_scores))
+                if collider is not None and getattr(collider, "native", None) is not None and not (len(base) <= 1 and deltas != (0.0,)):
                     exact_val += _physical_bonus(collider, base, new_placed)
                 if (sc.candidate.get("host") or -1) >= fresh and sc.changed < 40:
                     exact_val += SAME_STEP_TIE
+                if sc.changed < 15:
+                    exact_val += _hidden_mirror_bonus(part, colour, entry[2], st.placed)
                 expanded.append(State(new_placed, new_scores, exact_val, st.done | {i}, st.groups))
                 advanced = True
 
         if not advanced:
             break
         expanded.sort(key=lambda s: -s.total)
+        def _beam_key(st_b: State):
+            gk = _state_geom_key(lib, st_b.placed)
+            if deltas != (0.0,) and len(st_b.done) < len(parts):
+                return (gk, tuple(bool(s is not None and (s.delta > 0.0 or s.move is not None)) for s in st_b.scores))
+            return gk
+
         unique, seen = [], set()
         for st in expanded:
-            key = _state_geom_key(lib, st.placed)
+            key = _beam_key(st)
             if key in seen:
                 continue
             seen.add(key)
             unique.append(st)
             if len(unique) >= eff_beam:
                 break
+        # On exploded multi-part steps, preserve up to 2 pure-seated partial states so a floating mirage
+        # at a base seat `m` can never evict the seated `m` before upper stacked bricks attach to `m`!
+        if deltas != (0.0,) and any(len(st_u.done) < len(parts) for st_u in expanded):
+            def _is_pure_seated(st_s: State) -> bool:
+                return len(st_s.done) < len(parts) and all(s is None or (s.delta == 0.0 and s.move is None) for s in st_s.scores)
+            n_seat_in = sum(1 for st_u in unique if _is_pure_seated(st_u))
+            if n_seat_in < 2:
+                for st_e in expanded:
+                    if not _is_pure_seated(st_e):
+                        continue
+                    key = _beam_key(st_e)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    unique.append(st_e)
+                    n_seat_in += 1
+                    if n_seat_in >= 2:
+                        break
+        # On exploded Step 1 (len(base) <= 2), guarantee top `flush` states survive beam truncation alongside
+        # `stud` states so recentering & Step-2 trajectory beam always see both hypotheses!
+        if deltas != (0.0,) and len(base) <= 2:
+            def _has_flush(st_f: State) -> bool:
+                return any(s is not None and isinstance(s.candidate, dict) and s.candidate.get("kind") == "flush" for s in st_f.scores)
+            n_fl_in = sum(1 for st_u in unique if _has_flush(st_u))
+            if n_fl_in < 3:
+                extra_fl = []
+                for st_e in expanded:
+                    if not _has_flush(st_e):
+                        continue
+                    key = _state_geom_key(lib, st_e.placed)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    extra_fl.append(st_e)
+                    if n_fl_in + len(extra_fl) >= 3:
+                        break
+                if extra_fl:
+                    keep_non = max(1, eff_beam - len(extra_fl))
+                    unique = unique[:keep_non] + extra_fl
         states = unique
 
     # Merge MILP complete seeds with beam complete states (deduplicated, sorted by exact ModelScorer)
@@ -839,14 +1255,23 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
 
     # 4. Multi-start joint polish directly on ModelScorer (in-place steps, AND seated subset on mixed exploded steps!)
     complete = [st for st in states if len(st.placed) == len(parts)]
-    if complete and deltas == (0.0,) and polish_starts > 0 and _time.monotonic() < _t_deadline + 6.0:
+    if complete and deltas == (0.0,) and polish_starts > 0 and _time.monotonic() < _t_deadline + (4.0 if polish_starts >= 2 else 1.5):
         polished = []
         seen_keys = set()
         n_pol = min(polish_starts, len(complete))
-        for st in complete[:n_pol]:
-            rem = max(2.0, (_t_deadline + 12.0) - _time.monotonic())
+        top_total0 = float(complete[0].total)
+        per_cap = 10.0 if polish_starts >= 2 else 2.2
+        extra_slack = 8.0 if polish_starts >= 2 else 1.5
+        for idx_p, st in enumerate(complete[:n_pol]):
+            if idx_p > 0 and (_time.monotonic() > _t_deadline + (2.0 if polish_starts >= 2 else 0.0) or float(st.total) < top_total0 - 450.0):
+                k = _state_geom_key(lib, st.placed)
+                if k not in seen_keys:
+                    seen_keys.add(k)
+                    polished.append(st)
+                continue
+            rem = max(1.5, (_t_deadline + extra_slack) - _time.monotonic())
             pst = exact_polish(lib, scorer, base, st, cached_cands, collider=collider,
-                               top_k=polish_top_k, rounds=polish_rounds, time_budget=min(12.0, rem))
+                               top_k=polish_top_k, rounds=polish_rounds, time_budget=min(per_cap, rem))
             k = _state_geom_key(lib, pst.placed)
             if k not in seen_keys:
                 seen_keys.add(k)
@@ -858,7 +1283,7 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
                 seen_keys.add(k)
                 polished.append(st)
         polished.sort(key=lambda s: -s.total)
-        return polished
+        return _rerank_with_brick_prior(base, _arrow_rerank(scorer, polished))
 
     # 4b. On mixed exploded steps (e.g. 41620 s8: 1 floating printed tile + 4 seated black corner plates!),
     # polish ONLY the seated parts (`delta == 0.0`) while holding floating parts fixed at their drawn poses!
@@ -885,7 +1310,8 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
                 if collider is not None:
                     collider.set_model(sub_base_col)
                 pst_s = exact_polish(lib, sub_sc, sub_base_col, seat_st, cached_cands, collider=collider,
-                                     top_k=min(polish_top_k, 24), rounds=2, time_budget=4.0)
+                                     top_k=min(polish_top_k, 24), rounds=2,
+                                     time_budget=(8.0 if polish_starts >= 2 else 3.0))
                 if collider is not None:
                     collider.set_model(base)
                 # Reassemble full state and re-score with exact full exploded objective!
@@ -897,12 +1323,12 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
                 drawn_c = _drawn_entries(comb_p, comb_s)
                 c_ex, v_ex = scorer.score_and_vis(drawn_c)
                 c_ex -= _hidden_backside_penalty(lib, scorer, [comb_p[k] for k in seat_idxs], [v_ex[k] for k in seat_idxs])
-                c_ex -= sum(_float_cost(float(s.delta), float_base) for s in comb_s if s is not None)
+                c_ex -= _state_float_cost(len(base), comb_s, float_base)
                 c_tot = c_ex
                 if next_scorer is not None:
                     nv_c = float(next_scorer.score_seated_in_next(comb_p))
                     c_tot += 1.0 * max(nv_c, -0.35 * max(0.0, c_ex - float(scorer.base_score)))
-                c_tot -= sum(_non_ortho_penalty(s.candidate if s else None, m_i) for (_p, _c, m_i), s in zip(comb_p, comb_s))
+                c_tot -= sum(_non_ortho_penalty(s.candidate if s else None, m_i, flush_penalty=flush_penalty) for (_p, _c, m_i), s in zip(comb_p, comb_s))
                 if collider is not None and getattr(collider, "native", None) is not None:
                     c_tot += _physical_bonus(collider, base, comb_p)
                 chosen = State(comb_p, comb_s, c_tot, st.done, st.groups) if c_tot > st.total + 1e-4 else st
@@ -918,10 +1344,10 @@ def solve_step_exact(lib, scene_for, scorer: ModelScorer, base: list, parts: lis
                 seen_ek.add(k)
                 polished_exp.append(st)
         polished_exp.sort(key=lambda s: -s.total)
-        return polished_exp
+        return _rerank_with_brick_prior(base, _arrow_rerank(scorer, polished_exp))
 
     states.sort(key=lambda s: -s.total)
-    return states
+    return _rerank_with_brick_prior(base, _arrow_rerank(scorer, states))
 
 
 def _rotate_about_axis(axis: np.ndarray, deg: float) -> np.ndarray:
@@ -1157,6 +1583,8 @@ def exact_polish(lib, scorer: ModelScorer, base: list, state: State, candidate_f
                 break
             gset = set(group)
             for entries, scs in shortlist_group(group, gset):
+                if _time.monotonic() > _t_deadline:
+                    break
                 if all(_same_spot(e[2], placed[k][2]) and np.allclose(e[2][:3, :3], placed[k][2][:3, :3], atol=1e-3)
                        for e, k in zip(entries, group)):
                     continue
@@ -1223,7 +1651,8 @@ def exact_polish(lib, scorer: ModelScorer, base: list, state: State, candidate_f
                     if improved:
                         break
 
-                elif len(blocking) == 2 and len(groups[blocking[0]]) == 1 and len(groups[blocking[1]]) == 1:
+                elif (len(blocking) == 2 and len(groups[blocking[0]]) == 1 and len(groups[blocking[1]]) == 1
+                        and _time.monotonic() < _t_deadline - 0.2):
                     # Try moving BOTH blocking single parts out of the way (fixes 2-for-2 shifted rings!)
                     hk1, hk2 = groups[blocking[0]][0], groups[blocking[1]][0]
                     p1, c1, _m1 = placed[hk1]
@@ -1231,13 +1660,16 @@ def exact_polish(lib, scorer: ModelScorer, base: list, state: State, candidate_f
                     skip_all = gset | {hk1, hk2}
                     rest_1 = rest_of(skip_all) + list(entries)
                     model_1 = base + rest_1
-                    for sc1 in shortlist_part(p1, c1, model_1, rest_1)[:4]:
+                    b2_k = 4 if top_k >= 24 else 3
+                    for sc1 in shortlist_part(p1, c1, model_1, rest_1)[:b2_k]:
+                        if _time.monotonic() > _t_deadline:
+                            break
                         m1 = np.asarray(sc1.candidate["matrix"], float)
                         if collider is not None and collider.hits_extra(p1, m1, rest_1):
                             continue
                         rest_2 = rest_1 + [(p1, c1, m1)]
                         model_2 = base + rest_2
-                        for sc2 in shortlist_part(p2, c2, model_2, rest_2)[:4]:
+                        for sc2 in shortlist_part(p2, c2, model_2, rest_2)[:b2_k]:
                             m2 = np.asarray(sc2.candidate["matrix"], float)
                             if collider is not None and collider.hits_extra(p2, m2, rest_2):
                                 continue
@@ -1267,6 +1699,8 @@ def exact_polish(lib, scorer: ModelScorer, base: list, state: State, candidate_f
         # B. Direct pairwise swaps between distinct single-part groups (e.g. black & gold 1x1 plates, tan tile & slope)
         singles = [g[0] for g in groups if len(g) == 1]
         for a_i in range(len(singles)):
+            if _time.monotonic() > _t_deadline:
+                break
             for b_i in range(a_i + 1, len(singles)):
                 i, j = singles[a_i], singles[b_i]
                 pi, ci, mi = placed[i]

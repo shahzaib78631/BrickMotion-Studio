@@ -137,11 +137,27 @@ std::vector<Vec3> gridOffsets(std::string_view grid) {
     a.count = std::max(1.0, std::round(a.count));
     return a;
   };
+  size_t numCount = 0;
+  for (std::string_view w : t)
+    if (w != "C" && w != "c") numCount++;
+  auto along = [](const Axis& a, double step, int i) { return a.centred ? (i - (a.count - 1) / 2) * step : i * step; };
+  if (numCount == 6) {
+    // 3D grid: [C] nx [C] ny [C] nz sx sy sz
+    const Axis x = axis(), y = axis(), z = axis();
+    double sx = 0, sy = 0, sz = 0;
+    if (!x.ok || !y.ok || !z.ok || k + 2 >= t.size() || !number(t[k], sx) || !number(t[k + 1], sy) || !number(t[k + 2], sz)) return single;
+    if (x.count * y.count * z.count > static_cast<double>(kMaxGridCopies)) return single;
+    std::vector<Vec3> out;
+    out.reserve(static_cast<size_t>(x.count * y.count * z.count));
+    for (int i = 0; i < static_cast<int>(x.count); i++)
+      for (int j = 0; j < static_cast<int>(y.count); j++)
+        for (int m = 0; m < static_cast<int>(z.count); m++) out.push_back({along(x, sx, i), along(y, sy, j), along(z, sz, m)});
+    return out;
+  }
   const Axis x = axis(), z = axis();
   double sx = 0, sz = 0;
   if (!x.ok || !z.ok || k + 1 >= t.size() || !number(t[k], sx) || !number(t[k + 1], sz)) return single;
   if (x.count * z.count > static_cast<double>(kMaxGridCopies)) return single;
-  auto along = [](const Axis& a, double step, int i) { return a.centred ? (i - (a.count - 1) / 2) * step : i * step; };
   std::vector<Vec3> out;
   for (int i = 0; i < static_cast<int>(x.count); i++)
     for (int j = 0; j < static_cast<int>(z.count); j++) out.push_back({along(x, sx, i), 0, along(z, sz, j)});

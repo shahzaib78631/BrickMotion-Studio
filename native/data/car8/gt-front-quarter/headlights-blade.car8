@@ -1,0 +1,3 @@
+# The rear studs seat on the GT nose wall. The clear plate's front edge is the lamp.
+headBrk  = mate noseWall2 @50 -32 -170 3022 -10 8 10 r0 headlens
+headBrow = mate headBrk @50 -40 -190 3069b -10 8 0 r0 primary

@@ -1,6 +1,10 @@
+#include "rtpt_core/config.h"
 #import "metal/impl.h"
 
 #include "bmr/tolerances.h"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 
 namespace bmr {
 
@@ -106,9 +110,51 @@ Pipelines makePipelines(Device& device, std::string& error) {
   p.rmidtBack = make(device, @"brickVertex", @"rmidtBackFragment", Writes::Single, MTLPixelFormatRGBA16Float, depth32, 1, brickVertices(), error);
   p.rmidtResolve = make(device, @"screenVertex", @"rmidtResolveFragment", Writes::Single, MTLPixelFormatRGBA16Float, none, 1, nil, error);
   p.pathResolve = make(device, @"screenVertex", @"pathResolveFragment", Writes::Single, MTLPixelFormatBGRA8Unorm_sRGB, none, 1, nil, error);
+  p.rtptPresent = make(device, @"screenVertex", @"rtptPresentFragment", Writes::Single, MTLPixelFormatBGRA8Unorm_sRGB, none, 1, nil, error);
+  auto makeRtptGbuf = [&](NSString* vertex, NSString* fragment, MTLVertexDescriptor* vd) -> id<MTLRenderPipelineState> {
+    MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
+    d.label = fragment;
+    d.vertexFunction = [device.library newFunctionWithName:vertex];
+    d.fragmentFunction = [device.library newFunctionWithName:fragment];
+    d.depthAttachmentPixelFormat = depth32;
+    d.rasterSampleCount = 1;
+    d.vertexDescriptor = vd;
+    d.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA32Float;
+    d.colorAttachments[1].pixelFormat = MTLPixelFormatRGBA16Float;
+    d.colorAttachments[2].pixelFormat = MTLPixelFormatRGBA8Unorm;
+    d.colorAttachments[3].pixelFormat = MTLPixelFormatRG16Float;
+    NSError* err = nil;
+    return d.vertexFunction && d.fragmentFunction ? [device.device newRenderPipelineStateWithDescriptor:d error:&err] : nil;
+  };
+  p.rtptGbufOpaque = makeRtptGbuf(@"rtptGbufVertex", @"rtptGbufOpaqueFragment", brickVertices());
+  p.rtptGbufGlass = makeRtptGbuf(@"rtptGbufVertex", @"rtptGbufGlassFragment", brickVertices());
+  p.rtptGbufFloor = makeRtptGbuf(@"rtptGbufFloorVertex", @"rtptGbufFloorFragment", nil);
+  auto makeRtptMsaa = [&](NSString* vertex, NSString* fragment, MTLVertexDescriptor* vd) -> id<MTLRenderPipelineState> {
+    MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
+    d.label = fragment;
+    d.vertexFunction = [device.library newFunctionWithName:vertex];
+    d.fragmentFunction = [device.library newFunctionWithName:fragment];
+    d.depthAttachmentPixelFormat = depth32;
+    d.rasterSampleCount = 4;
+    d.vertexDescriptor = vd;
+    d.colorAttachments[0].pixelFormat = MTLPixelFormatRG32Uint;
+    NSError* err = nil;
+    return d.vertexFunction && d.fragmentFunction ? [device.device newRenderPipelineStateWithDescriptor:d error:&err] : nil;
+  };
+  p.rtptMsaaOpaque = makeRtptMsaa(@"rtptMsaaVertex", @"rtptMsaaOpaqueFragment", brickVertices());
+  p.rtptMsaaGlass = makeRtptMsaa(@"rtptMsaaVertex", @"rtptMsaaGlassFragment", brickVertices());
+  p.rtptMsaaFloor = makeRtptMsaa(@"rtptMsaaFloorVertex", @"rtptMsaaFloorFragment", nil);
   auto makeCompute = [&](NSString* name) -> id<MTLComputePipelineState> {
     if (id<MTLFunction> fn = [device.library newFunctionWithName:name]) {
       NSError* ce = nil;
+      if (rtptCoreConfig().pipelines && [name hasPrefix:@"rtpt"]) {
+        MTLComputePipelineDescriptor* d = [MTLComputePipelineDescriptor new];
+        d.computeFunction = fn;
+        d.label = name;
+        d.maxTotalThreadsPerThreadgroup = ([name isEqualToString:@"rtptSharcResolve"] ||
+                                           [name isEqualToString:@"rtptSurfCacheResolve"]) ? 256 : 64;
+        return [device.device newComputePipelineStateWithDescriptor:d options:MTLPipelineOptionNone reflection:nil error:&ce];
+      }
       return [device.device newComputePipelineStateWithFunction:fn error:&ce];
     }
     return nil;
@@ -119,6 +165,47 @@ Pipelines makePipelines(Device& device, std::string& error) {
   p.hybridRtTemporal = makeCompute(@"hybridRtTemporal");
   p.neuralFeatures = makeCompute(@"neuralFeatureKernel");
   p.neuralInfer = makeCompute(@"neuralInferKernel");
+  p.rtptSharcResolve = makeCompute(@"rtptSharcResolve");
+  p.rtptSurfCacheResolve = makeCompute(@"rtptSurfCacheResolve");
+  p.rtptDirectPass = makeCompute(@"rtptDirectPass");
+  p.rtptSnapGbuffer = makeCompute(@"rtptSnapGbuffer");
+  if (std::getenv("BM_RTPT_CENSUS")) p.rtptReuseCensus = makeCompute(@"rtptReuseCensus");  // foundation test 2
+  p.rtptFloorPlateBake = makeCompute(@"rtptFloorPlateBake");
+  p.rtptFloorPlateAbsorb = makeCompute(@"rtptFloorPlateAbsorb");
+  p.rtptFloorPlateCommit = makeCompute(@"rtptFloorPlateCommit");
+  p.rtptFloorPlateFilter = makeCompute(@"rtptFloorPlateFilter");
+  p.rtptTraceFloorDeltaHalf = makeCompute(@"rtptTraceFloorDeltaHalf");
+  p.rtptFilterFloorDeltaHalf = makeCompute(@"rtptFilterFloorDeltaHalf");
+  p.rtptTraceFloor = makeCompute(@"rtptTraceFloor");
+  p.rtptTraceGiQuarter = makeCompute(@"rtptTraceGiQuarter");
+  p.rtptUpsampleGi = makeCompute(@"rtptUpsampleGi");
+  p.rtptTraceSpec = makeCompute(@"rtptTraceSpec");
+  // RTPT_Glass_NoDiag_v1: the default specialization keeps every diagnostic; the no-diagnostic one is built only when
+  // BM_RTPT_GLASS_NODIAG=1 at launch (and used only for split view 0).
+  auto makeGlassVariant = [&](bool fast, bool required) -> id<MTLComputePipelineState> {
+    MTLFunctionConstantValues* cv = [MTLFunctionConstantValues new];
+    [cv setConstantValue:&fast type:MTLDataTypeBool atIndex:31];
+    NSError* fnErr = nil;
+    id<MTLFunction> fn = [device.library newFunctionWithName:@"rtptTraceGlass" constantValues:cv error:&fnErr];
+    NSError* psErr = nil;
+    id<MTLComputePipelineState> ps = fn ? [device.device newComputePipelineStateWithFunction:fn error:&psErr] : nil;
+    if (!ps) {
+      NSString* detail = fnErr ? fnErr.localizedDescription : (psErr ? psErr.localizedDescription : @"unknown error");
+      if (!required) NSLog(@"[RTPT] Optional no-diagnostic glass pipeline unavailable: %@. Using original.", detail);
+      else std::fprintf(stderr, "rtptTraceGlass: %s\n", detail.UTF8String);
+    }
+    return ps;
+  };
+  p.rtptTraceGlass = makeGlassVariant(false, true);
+  if (const char* fastGlass = std::getenv("BM_RTPT_GLASS_NODIAG"); fastGlass && std::strcmp(fastGlass, "1") == 0)
+    p.rtptTraceGlassNoDiag = makeGlassVariant(true, false);
+  p.rtptSvgfTemporal = makeCompute(@"rtptSvgfTemporal");
+  p.rtptSvgfAtrous = makeCompute(@"rtptSvgfAtrous");
+  p.rtptSvgfAtrousDiff = makeCompute(@"rtptSvgfAtrousDiff");
+  p.rtptMovieSpecBlur = makeCompute(@"rtptMovieSpecBlur");
+  p.rtptResolveTaa = makeCompute(@"rtptResolveTaa");
+  p.rtptReModulateTrace = makeCompute(@"rtptReModulateTrace");
+  p.rtptResolveTaau = makeCompute(@"rtptResolveTaau");
   p.edges = make(device, @"edgeVertex", @"edgeFragment", Writes::Over, none, depth32, kSamples, nil, error);
   p.height = make(device, @"heightVertex", @"heightFragment", Writes::Least, MTLPixelFormatRG16Float, none, 1, brickVertices(), error);
   p.shadow = make(device, @"shadowVertex", nil, Writes::Single, none, depth32, 1, brickVertices(), error);

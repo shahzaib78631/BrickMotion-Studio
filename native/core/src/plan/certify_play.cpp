@@ -288,7 +288,15 @@ PlayCheck certifyPlay(const Model& model, const connect::Graph& graph, ldraw::Pa
     const Flight& f = flights[fi];
     const std::vector<uint32_t>& unit = piecesOf(f, plan);
     const World::Present& placed = ctxs[fi].placed;
-    const double floor = ctxs[fi].floor;
+    double floor = ctxs[fi].floor;
+    for (int up = f.parent; up >= 0; up = flights[static_cast<size_t>(up)].parent)
+      if (flights[static_cast<size_t>(up)].atModel) {  // joined in the air: its floor is the model's, below it
+        Box base;
+        for (const Piece& p : model.pieces()) base.merge(world.box(static_cast<uint32_t>(&p - model.pieces().data())));
+        floor = farAlong(base, down);
+        for (int at = f.parent; at >= 0; at = flights[static_cast<size_t>(at)].parent) floor -= dot(down, flights[static_cast<size_t>(at)].staging.t);
+        break;
+      }
     const std::vector<Vec3> points = playedPath(f, 2.0);
     // The seat leg: its mates with placed pieces may cross where they mate.
     std::vector<collide::Zone> zones;

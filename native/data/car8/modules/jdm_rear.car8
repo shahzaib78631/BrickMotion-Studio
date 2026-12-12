@@ -1,0 +1,137 @@
+# JDM 90s Pop-Up Headlight Street Coupe — Fastback Hatch, 90s Rear Light Bar & Drift Exhausts
+# Standardized 3-zone seam contract: consumes `wall3` (z = +50, y = -40) and rear base/mudguards.
+# - Sloping tinted JDM fastback hatch glass flanked by sculpted body-coloured C-pillars
+# - 100% CLOSED solid rear quarter flanks behind rear wheels (zero holes!)
+# - Classic 90s JDM rear taillight panel: outer trans-red brake bars + amber turn signals + white center plate
+# - Aggressive street-drift rear diffuser with twin big-bore chrome cannon exhausts (4589 cones!)
+# - Selectable JDM street-drift GT wing (default), Rocket Bunny ducktail, box rally wing, or clean hatch
+group rear_assembly
+
+# 1. Rear underbody platform (4x6 plate on base rear studs, top y = 0, z = +60..+180)
+platformR = mate base -30 8 110 3032 10 8 -30 r1 trim
+
+# 2. Structural core risers interlocking rear mudguard inner ears cleanly (zero 1x1 pivots!)
+riserF1 = mate platformR @-30 0 70 3710 -30 8 0 r0 structure
+riserF2 = mate riserF1 -30 0 0 3710 -30 8 0 r0 structure
+riserF3 = mate riserF2 -30 0 0 3666 -30 8 0 r0 structure
+riserF4 = mate riserF3 -50 0 0 3666 -50 8 0 r0 structure
+riserF5 = mate riserF4 -30 0 0 3710 -30 8 0 r0 structure
+
+riserM1 = mate platformR @-30 0 90 3001 -30 24 -10 r0 structure
+riserM2 = mate riserM1 -30 0 -10 3020 -30 8 -10 r0 structure
+riserM3 = mate riserM2 -30 0 -10 3020 -30 8 -10 r0 structure
+
+riserB1  = mate platformR @-30 0 130 3020 -30 8 -10 r0 structure
+riserB2  = mate riserB1 -30 0 -10 3020 -30 8 -10 r0 structure
+riserB3F = mate riserB2 @-30 -16 130 3666 -30 8 0 r0 structure
+riserB3B = mate riserB2 @-30 -16 150 3710 -30 8 0 r0 structure
+riserB4F = mate riserB3F -50 0 0 3666 -50 8 0 r0 structure
+riserB4B = mate riserB3B -30 0 0 3710 -30 8 0 r0 structure
+riserB5  = mate riserB4F @-30 -32 130 3020 -30 8 -10 r0 structure
+
+# 3. Street-drift rear diffuser pan + 100% CLOSED rear flanks + twin big-bore chrome cannon exhausts!
+diffuserPan = mate platformR @-30 8 170 3034 -30 0 10 r0 trim
+diffBrkL    = mate platformR @-30 0 170 99780 10 8 0 r2 trim
+diffBrkR    = mate platformR @10  0 170 99780 10 8 0 r2 trim
+# Center black diffuser fins + twin outer chrome cannon exhausts!
+diffFinL    = mate diffBrkL -10 -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+diffFinR    = mate diffBrkR 10  -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+exhaustL    = mate diffBrkL 10  -2 -14 85861  0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+exhaustR    = mate diffBrkR -10 -2 -14 85861  0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+
+mirror {
+  flankBase = mate diffuserPan @50 8 170 3022 -10 8 10 r0 primary
+  diffOut   = mate flankBase @50 0 170 99780 10 8 0 r2 primary
+  bumperLow = mate diffOut 10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] primary
+  # Solid opaque 2x2 rear quarter flank closing behind rear wheel (y = 0..-40!)
+  flankF0   = mate flankBase @50 0 150 3023 -10 8 0 r0 primary
+  flankWall = mate flankF0 @50 -8 150 3003 -10 24 -10 r0 primary
+  flankTop  = mate flankWall -10 0 10 3022 -10 8 10 r0 primary
+}
+
+# 4. Center rear structure rising cleanly behind diffuser up to y = -40
+tailCore1 = mate diffBrkL @-30 -8 170 3010 -30 24 0 r0 primary
+tailCore2 = mate tailCore1 -30 0 0 3710 -30 8 0 r0 trim
+
+# 5. Classic 90s JDM SNOT Rear Light Bar (red outer tails + amber JDM turns + crisp white center plate!)
+tailBrkL = mate tailCore2 @-30 -40 170 99781 10 8 0 r2 trim
+tailBrkR = mate tailCore2 @10  -40 170 99781 10 8 0 r2 trim
+plateL   = mate tailBrkL -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] 15
+plateR   = mate tailBrkR 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] 15
+turnInL  = mate tailBrkL 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] amber
+turnInR  = mate tailBrkR -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] amber
+mirror {
+  tailLampBrk = mate flankTop @50 -40 170 99781 10 8 0 r2 trim
+  # Glowing 1x2 trans-red 90s JDM wraparound tail lamp bars!
+  lampBar = mate tailLampBrk 10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+}
+
+# 6. Sleek JDM Fastback Tinted Hatch Glass & Sculpted Rear Quarter Haunches (z = +50..+150)
+# Cross-seam 4x6 hatch deck tying cabin's `wall3` (z = +50) into rear risers (z = +50..+110)!
+hatchBase = mate riserF5 @-30 -40 70 3032 -30 8 -10 r0 trim
+mirror {
+  # Tapered JDM C-pillars framing the wide tinted fastback rear window!
+  cPillarOut = mate hatchBase @50 -48 50 54200 0 0 0 r2 primary
+  cPillar1   = mate hatchBase @30 -48 70 11477 0 0 -10 r2 primary
+  cPillar2   = mate hatchBase @30 -48 90 3069b 10 8 0 r1 primary
+  # Smooth sculpted JDM rear overfender haunches flush with the beltline (zero sawtooth!)
+  haunchInF  = mate hatchBase @50 -48 70 63864 20 8 0 r1 primary
+  haunchOutF = mate guardRR   @70 -40 90 3070b 0 8 0 r0 primary
+  haunchOutB = mate guardRR   @70 -40 110 11477 0 -8 10 r2 primary
+  haunchBIn  = mate riserB4F  @50 -32 130 3024 0 8 0 r0 primary
+  haunchBTop = mate haunchBIn 0 0 0 3070b 0 8 0 r0 primary
+  quarterDeck = mate flankTop @50 -40 150 3069b -10 8 0 r0 primary
+}
+# Smooth dark tinted fastback rear glass panels (glossy 3068b x2 + subtle rear defroster louver!)
+glassTop = mate hatchBase @-10 -48 50 3068b -10 8 -10 r0 trim
+glassBot = mate hatchBase @-10 -48 90 3068b -10 8 -10 r0 trim
+
+# Rear trunk/hatch deck (z = +130..+150, y = -48 top)
+trunkDeck = mate riserB5 @-30 -40 130 3020 -30 8 -10 r0 primary
+if !stripe {
+  trunkTile1 = mate trunkDeck @-30 -48 130 2431 -30 8 0 r0 primary
+  trunkTile2 = mate trunkDeck @-30 -48 150 2431 -30 8 0 r0 primary
+}
+if stripe {
+  trunkTileL = mate trunkDeck @-30 -48 130 3069b 10 8 0 r1 primary
+  trunkTileM = mate trunkDeck @-10 -48 130 3068b -10 8 -10 r0 secondary
+  trunkTileR = mate trunkDeck @30  -48 130 3069b 10 8 0 r1 primary
+}
+
+# 7. Selectable JDM Rear Aero Wing / Spoiler!
+if wing_gt {
+  # Tall street-drift JDM GT wing on black uprights with sharp angled endplates!
+  mirror {
+    tailOutCap = mate tailLampBrk @50 -48 170 3069b -10 8 0 r0 primary
+    pylon      = mate tailBrkR @30 -48 170 3005 0 24 0 r0 trim
+  }
+  tailCenter = mate tailBrkL @-10 -48 170 3069b -10 8 0 r0 primary
+  wingCore   = mate pylon' 0 0 0 3460 -30 8 0 r0 trim
+  wingTop    = mate wingCore -50 0 0 6636 -50 8 0 r0 trim
+  mirror {
+    endplate = mate wingCore @70 -80 170 54200 0 0 0 r1 primary
+  }
+}
+if wing_ducktail {
+  # Classic widebody JDM Rocket Bunny ducktail lip spoiler!
+  duckL = mate tailBrkL @-30 -48 170 85984 -10 0 0 r0 primary
+  duckR = mate tailBrkR @10  -48 170 85984 -10 0 0 r0 primary
+  mirror {
+    duckOut = mate tailLampBrk @50 -48 170 85984 -10 0 0 r0 primary
+  }
+}
+if wing_rally {
+  tailDeckC = mate tailBrkL @-30 -48 170 2431 -30 8 0 r0 primary
+  mirror {
+    rPylon = mate tailLampBrk @70 -48 170 3005 0 24 0 r0 primary
+    rCapIn = mate tailLampBrk @50 -48 170 3070b 0 8 0 r0 primary
+  }
+  rWingBase = mate rPylon' 0 0 0 3460 -70 8 0 r0 primary
+  rWingTop  = mate rWingBase -70 0 0 4162 -70 8 0 r0 secondary
+}
+if wing_none {
+  tailDeckC = mate tailBrkL @-30 -48 170 2431 -30 8 0 r0 primary
+  mirror {
+    cleanTail = mate tailLampBrk @50 -48 170 3069b -10 8 0 r0 primary
+  }
+}

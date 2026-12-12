@@ -33,7 +33,7 @@ int cmdStability(const Args& args) {
     loadEngineData(repo, db, gears);
     ldraw::PartCache cache(library, ldraw::PartCache::defaultDirectory());
     const Model model = io::load(fs::path(std::string(args[0])), library, &cache);
-    const connect::Graph graph = connect::buildGraph(model, db, &gears);
+    const connect::Graph graph = connect::buildGraph(model, db, &gears, &cache);
     const stable::Result r = stable::check(model, graph, cache);
     std::printf("pieces        %zu\nweight        %.0f g\ngroups        %zu\nstands        %s\n", model.pieces().size(), r.mass, r.groups.size(), r.stands ? "yes" : "no");
     std::printf("margin        %.1f LDU from the centre of mass to the edge of the footprint\n", r.margin);

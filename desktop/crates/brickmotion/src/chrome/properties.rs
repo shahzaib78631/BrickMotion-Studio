@@ -2,7 +2,10 @@
 //! one piece, or a summary of many.
 use std::collections::BTreeMap;
 
-use egui::{Area, CollapsingHeader, Color32, CursorIcon, Frame, Id, Margin, Order, Rect, RichText, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{
+    Area, CollapsingHeader, Color32, CursorIcon, Frame, Id, Margin, Order, Rect, RichText, Sense,
+    Stroke, Ui, Vec2, pos2, vec2,
+};
 
 use super::float_panel::{HeaderSpec, draw_header};
 use super::{float_frame, menu};
@@ -31,6 +34,7 @@ pub enum Page {
     #[default]
     Inspector,
     BuildSettings,
+    AssemblyPlanes,
     Staging,
     SnapSound,
 }
@@ -44,6 +48,7 @@ impl Page {
         match self {
             Page::Inspector => "Properties",
             Page::BuildSettings => "Build Settings",
+            Page::AssemblyPlanes => "Assembly Planes",
             Page::Staging => "Build Staging",
             Page::SnapSound => "Snap Sound",
         }
@@ -52,6 +57,7 @@ impl Page {
     pub fn icon(self) -> Icon {
         match self {
             Page::Inspector | Page::BuildSettings => Icon::Sliders,
+            Page::AssemblyPlanes => Icon::Target,
             Page::Staging => Icon::Stage,
             Page::SnapSound => Icon::Wave,
         }
@@ -60,7 +66,9 @@ impl Page {
     pub fn subtitle(self) -> &'static str {
         match self {
             Page::Inspector => "",
-            Page::BuildSettings | Page::Staging | Page::SnapSound => "Project",
+            Page::BuildSettings | Page::AssemblyPlanes | Page::Staging | Page::SnapSound => {
+                "Project"
+            }
         }
     }
 }
@@ -71,31 +79,54 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
 
     // When hidden on the Inspector page, show a compact reopen pill tucked neatly on the right edge.
     if app.properties.hidden && !page.is_settings() {
-        let pill_top = area.top() + super::navigator::CLEARANCE;
+        let pill_top = if app.regions.is_some_and(|r| r.right.is_some()) {
+            area.top()
+        } else {
+            area.top() + super::navigator::CLEARANCE
+        };
         let mut reopen = false;
         Area::new(Id::unique("properties-reopen"))
             .order(Order::Middle)
             .fixed_pos(pos2(area.right() - 10.0 - 108.0, pill_top))
             .constrain_to(area)
             .show(ui.ctx(), |ui| {
-                float_frame(&t).corner_radius(8).inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
-                    let (r, resp) = ui.allocate_exact_size(vec2(88.0, 20.0), Sense::click());
-                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Show Properties"));
-                    if resp.hovered() {
-                        ui.painter().rect_filled(r.expand2(vec2(4.0, 2.0)), 6.0, t.bg3);
-                    }
-                    icons::paint(ui, Icon::Sliders, Rect::from_center_size(pos2(r.left() + 8.0, r.center().y), vec2(14.0, 14.0)), 14.0, t.text2);
-                    ui.painter().text(
-                        pos2(r.left() + 22.0, r.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        "Properties",
-                        egui::FontId::proportional(12.0),
-                        if resp.hovered() { t.text1 } else { t.text2 },
-                    );
-                    if resp.on_hover_text("Show Properties panel").on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                        reopen = true;
-                    }
-                });
+                float_frame(&t)
+                    .corner_radius(8)
+                    .inner_margin(Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        let (r, resp) = ui.allocate_exact_size(vec2(88.0, 20.0), Sense::click());
+                        resp.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Button, true, "Show Properties")
+                        });
+                        if resp.hovered() {
+                            ui.painter()
+                                .rect_filled(r.expand2(vec2(4.0, 2.0)), 6.0, t.bg3);
+                        }
+                        icons::paint(
+                            ui,
+                            Icon::Sliders,
+                            Rect::from_center_size(
+                                pos2(r.left() + 8.0, r.center().y),
+                                vec2(14.0, 14.0),
+                            ),
+                            14.0,
+                            t.text2,
+                        );
+                        ui.painter().text(
+                            pos2(r.left() + 22.0, r.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            "Properties",
+                            egui::FontId::proportional(12.0),
+                            if resp.hovered() { t.text1 } else { t.text2 },
+                        );
+                        if resp
+                            .on_hover_text("Show Properties panel")
+                            .on_hover_cursor(CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            reopen = true;
+                        }
+                    });
             });
         if reopen {
             app.properties.hidden = false;
@@ -104,16 +135,41 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
     }
 
     let max_w = (area.width() - 360.0).clamp(MIN_WIDTH, MAX_WIDTH);
-    let default_w = if page.is_settings() { SETTINGS_WIDTH } else { INSPECTOR_WIDTH };
-    let width = app.properties.width.unwrap_or(default_w).clamp(MIN_WIDTH, max_w);
+    let default_w = if page.is_settings() {
+        SETTINGS_WIDTH
+    } else {
+        INSPECTOR_WIDTH
+    };
+    // Studio layout: pinned to the right column, as wide as it is.
+    let dock = app.regions.and_then(|r| r.right);
+    let width = match dock {
+        Some(d) => d.width() - 2.0 * super::layout::GAP,
+        None => app
+            .properties
+            .width
+            .unwrap_or(default_w)
+            .clamp(MIN_WIDTH, max_w),
+    };
     // Always align right-hand panels cleanly below the fixed Axis Navigator.
     let top = area.top() + super::navigator::CLEARANCE;
     let anchor = pos2(area.right() - 10.0 - width, top);
-    let pos = pos2(
-        (anchor.x + app.properties.offset.x).clamp(area.left() + 4.0, (area.right() - width - 4.0).max(area.left() + 4.0)),
-        (anchor.y + app.properties.offset.y).clamp(area.top() + 4.0, (area.bottom() - 46.0).max(area.top() + 4.0)),
-    );
-    let max_h = (area.bottom() - pos.y - 12.0).max(200.0);
+    let pos = match dock {
+        Some(d) => pos2(d.left() + super::layout::GAP, d.top()),
+        None => pos2(
+            (anchor.x + app.properties.offset.x).clamp(
+                area.left() + 4.0,
+                (area.right() - width - 4.0).max(area.left() + 4.0),
+            ),
+            (anchor.y + app.properties.offset.y).clamp(
+                area.top() + 4.0,
+                (area.bottom() - 46.0).max(area.top() + 4.0),
+            ),
+        ),
+    };
+    let max_h = match dock {
+        Some(d) => (d.bottom() - pos.y).max(200.0),
+        None => (area.bottom() - pos.y - 12.0).max(200.0),
+    };
 
     let mut run: Option<&'static str> = None;
     let mut go_back = false;
@@ -131,9 +187,17 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
             let frame_resp = float_frame(&t).show(ui, |ui| {
                 ui.set_width(width);
                 ui.set_max_height(max_h);
+                if dock.is_some() && !collapsed {
+                    // Docked: the card fills its column.
+                    ui.set_min_height(max_h);
+                }
                 ui.spacing_mut().item_spacing.y = 0.0;
 
-                let fold_label = if collapsed { "Expand Properties" } else { "Collapse Properties" };
+                let fold_label = if collapsed {
+                    "Expand Properties"
+                } else {
+                    "Collapse Properties"
+                };
                 let (back_lbl, close_lbl) = if page == Page::Inspector {
                     (None, Some("Hide Properties"))
                 } else {
@@ -144,7 +208,11 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
                     &t,
                     width,
                     &HeaderSpec {
-                        id_salt: if page == Page::Inspector { "properties" } else { page.title() },
+                        id_salt: if page == Page::Inspector {
+                            "properties"
+                        } else {
+                            page.title()
+                        },
                         icon: page.icon(),
                         title: page.title(),
                         subtitle: page.subtitle(),
@@ -167,19 +235,26 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
                 if !collapsed {
                     if page == Page::Inspector {
                         let snap = app.snapshot();
-                        Frame::NONE.inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = 4.0;
-                            match snap.selected {
-                                0 => project(ui, app, &snap, &mut run),
-                                1 if !snap.described.is_empty() => piece(ui, app, &snap.described[0], &mut run),
-                                _ => many(ui, app, &snap),
-                            }
-                        });
+                        Frame::NONE
+                            .inner_margin(Margin::symmetric(14, 10))
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 4.0;
+                                match snap.selected {
+                                    0 => project(ui, app, &snap, &mut run),
+                                    1 if !snap.described.is_empty() => {
+                                        piece(ui, app, &snap.described[0], &mut run)
+                                    }
+                                    _ => many(ui, app, &snap),
+                                }
+                            });
                     } else {
                         let body_max_h = (max_h - super::float_panel::HEADER_H).max(160.0);
                         match page {
                             Page::Inspector => {}
                             Page::BuildSettings => super::build_settings::show(ui, app, body_max_h),
+                            Page::AssemblyPlanes => {
+                                super::assembly_planes::show(ui, app, body_max_h)
+                            }
                             Page::Staging => super::staging::show(ui, app, body_max_h),
                             Page::SnapSound => super::sound::show(ui, app, body_max_h),
                         }
@@ -189,7 +264,10 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
 
             if !collapsed {
                 let r = frame_resp.response.rect;
-                let left_r = Rect::from_min_max(pos2(r.left() - 3.0, r.top() + 38.0), pos2(r.left() + 5.0, r.bottom() - 4.0));
+                let left_r = Rect::from_min_max(
+                    pos2(r.left() - 3.0, r.top() + 38.0),
+                    pos2(r.left() + 5.0, r.bottom() - 4.0),
+                );
                 let left_resp = ui
                     .interact(left_r, Id::unique("properties-resize-w"), Sense::drag())
                     .on_hover_cursor(CursorIcon::ResizeHorizontal);
@@ -199,11 +277,21 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
             }
         });
 
+    if dock.is_some() {
+        // Docked Properties keep their place and width.
+        (moved, resize_dx) = (Vec2::ZERO, 0.0);
+    }
     if moved != Vec2::ZERO {
         let next = pos + moved - anchor;
         app.properties.offset = vec2(
-            next.x.clamp(area.left() + 4.0 - anchor.x, (area.right() - width - 4.0 - anchor.x).max(0.0)),
-            next.y.clamp(area.top() + 4.0 - anchor.y, (area.bottom() - 46.0 - anchor.y).max(0.0)),
+            next.x.clamp(
+                area.left() + 4.0 - anchor.x,
+                (area.right() - width - 4.0 - anchor.x).max(0.0),
+            ),
+            next.y.clamp(
+                area.top() + 4.0 - anchor.y,
+                (area.bottom() - 46.0 - anchor.y).max(0.0),
+            ),
         );
     }
     if resize_dx != 0.0 {
@@ -224,7 +312,10 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
 }
 
 fn section(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
-    CollapsingHeader::new(RichText::new(title).strong()).id_salt(("properties", title)).default_open(true).show(ui, body);
+    CollapsingHeader::new(RichText::new(title).strong())
+        .id_salt(("properties", title))
+        .default_open(true)
+        .show(ui, body);
 }
 
 /// A label on the left and its value on the right.
@@ -237,14 +328,24 @@ fn row(ui: &mut Ui, t: &crate::Theme, key: &str, value: &str) {
     });
 }
 
-fn project(ui: &mut Ui, app: &mut BrickMotionApp, snap: &bm::Snapshot, run: &mut Option<&'static str>) {
+fn project(
+    ui: &mut Ui,
+    app: &mut BrickMotionApp,
+    snap: &bm::Snapshot,
+    run: &mut Option<&'static str>,
+) {
     let t = app.theme;
     let title = app.title();
     let file = match app.state.save_path() {
         Some(p) => p.display().to_string(),
         None => "Not saved".into(),
     };
-    let imported = app.state.imported.then(|| app.state.path.as_ref().and_then(|p| p.file_name())).flatten().map(|n| n.to_string_lossy().into_owned());
+    let imported = app
+        .state
+        .imported
+        .then(|| app.state.path.as_ref().and_then(|p| p.file_name()))
+        .flatten()
+        .map(|n| n.to_string_lossy().into_owned());
     app.tree.sync(app.doc.session());
     let submodels = app.tree.submodels();
     // Read live: saving changes neither the version nor the selection the snapshot is cached on.
@@ -277,7 +378,10 @@ fn project(ui: &mut Ui, app: &mut BrickMotionApp, snap: &bm::Snapshot, run: &mut
 fn piece(ui: &mut Ui, app: &mut BrickMotionApp, p: &bm::PieceInfo, run: &mut Option<&'static str>) {
     let t = app.theme;
     let colors = app.colors();
-    let swatch = colors.iter().find(|c| c.code == p.color).map(|c| Color32::from_rgb(c.rgb[0], c.rgb[1], c.rgb[2]));
+    let swatch = colors
+        .iter()
+        .find(|c| c.code == p.color)
+        .map(|c| Color32::from_rgb(c.rgb[0], c.rgb[1], c.rgb[2])); // data colour
     section(ui, "Piece", |ui| {
         ui.label(RichText::new(&p.description).strong().color(t.text1));
         ui.horizontal(|ui| {
@@ -297,14 +401,23 @@ fn piece(ui: &mut Ui, app: &mut BrickMotionApp, p: &bm::PieceInfo, run: &mut Opt
             app.swatches.open(super::swatches::Target::Selection);
         }
         row(ui, &t, "Step", &(p.step + 1).to_string());
-        let place = if p.submodel_path.is_empty() { "Main model".to_owned() } else { p.submodel_path.replace('/', " › ") };
+        let place = if p.submodel_path.is_empty() {
+            "Main model".to_owned()
+        } else {
+            p.submodel_path.replace('/', " › ")
+        };
         row(ui, &t, "In", &place);
         arrives_row(ui, app, &t);
         if p.in_shared_submodel {
             ui.add_space(4.0);
-            ui.label(RichText::new("Shared submodel: edits change every use").color(t.text2).size(11.5));
+            ui.label(
+                RichText::new("Shared submodel: edits change every use")
+                    .color(t.text2)
+                    .size(11.5),
+            );
         }
     });
+    super::transform::section(ui, app);
 }
 
 fn colour_button_row(ui: &mut Ui, t: &crate::Theme, swatch: Option<Color32>, name: &str) -> bool {
@@ -312,16 +425,31 @@ fn colour_button_row(ui: &mut Ui, t: &crate::Theme, swatch: Option<Color32>, nam
     ui.horizontal(|ui| {
         ui.label(RichText::new("Colour").color(t.text3));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let text_galley = ui.painter().layout_no_wrap(name.to_owned(), egui::FontId::proportional(12.5), t.text1);
+            let text_galley = ui.painter().layout_no_wrap(
+                name.to_owned(),
+                egui::FontId::proportional(12.5),
+                t.text1,
+            );
             let w = text_galley.size().x + 14.0 + 6.0 + 10.0;
             let (r, resp) = ui.allocate_exact_size(vec2(w, 22.0), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
             if resp.hovered() {
                 ui.painter().rect_filled(r, 4.0, t.bg3);
             }
-            let sw = Rect::from_center_size(egui::pos2(r.left() + 12.0, r.center().y), vec2(14.0, 14.0));
-            ui.painter().rect(sw, 3.0, swatch.unwrap_or(t.bg3), Stroke::new(1.0, t.border2), egui::StrokeKind::Inside);
-            ui.painter().galley(egui::pos2(sw.right() + 6.0, r.center().y - text_galley.size().y / 2.0), text_galley, t.text1);
+            let sw =
+                Rect::from_center_size(egui::pos2(r.left() + 12.0, r.center().y), vec2(14.0, 14.0));
+            ui.painter().rect(
+                sw,
+                3.0,
+                swatch.unwrap_or(t.bg3),
+                Stroke::new(1.0, t.border2),
+                egui::StrokeKind::Inside,
+            );
+            ui.painter().galley(
+                egui::pos2(sw.right() + 6.0, r.center().y - text_galley.size().y / 2.0),
+                text_galley,
+                t.text1,
+            );
             if resp.on_hover_text("Change colour").clicked() {
                 clicked = true;
             }
@@ -335,7 +463,9 @@ fn many(ui: &mut Ui, app: &mut BrickMotionApp, snap: &bm::Snapshot) {
     let colors = app.colors();
     let first_code = snap.described.first().map(|p| p.color);
     let same_color = first_code.filter(|&code| snap.described.iter().all(|p| p.color == code));
-    let swatch = same_color.and_then(|code| colors.iter().find(|c| c.code == code)).map(|c| Color32::from_rgb(c.rgb[0], c.rgb[1], c.rgb[2]));
+    let swatch = same_color
+        .and_then(|code| colors.iter().find(|c| c.code == code))
+        .map(|c| Color32::from_rgb(c.rgb[0], c.rgb[1], c.rgb[2])); // data colour
     let color_label = same_color
         .and_then(|_| snap.described.first().map(|p| p.color_name.as_str()))
         .unwrap_or("Mixed");
@@ -353,16 +483,23 @@ fn many(ui: &mut Ui, app: &mut BrickMotionApp, snap: &bm::Snapshot) {
         arrives_row(ui, app, &t);
         ui.add_space(2.0);
         for (desc, n) in parts.iter().take(PART_ROWS) {
-            ui.add(egui::Label::new(RichText::new(format!("{n} × {desc}")).color(t.text1)).truncate());
+            ui.add(
+                egui::Label::new(RichText::new(format!("{n} × {desc}")).color(t.text1)).truncate(),
+            );
         }
         if parts.len() > PART_ROWS {
             ui.label(RichText::new(format!("and {} more", parts.len() - PART_ROWS)).color(t.text3));
         }
         if snap.selected > snap.described.len() {
             ui.add_space(4.0);
-            ui.label(RichText::new(format!("Showing the first {}", snap.described.len())).color(t.text3).size(11.5));
+            ui.label(
+                RichText::new(format!("Showing the first {}", snap.described.len()))
+                    .color(t.text3)
+                    .size(11.5),
+            );
         }
     });
+    super::transform::section(ui, app);
 }
 
 /// "Arrives": the selected parts' insertion direction (`ArrivalDirection.swift`).
@@ -396,7 +533,13 @@ fn arrives_row(ui: &mut Ui, app: &mut BrickMotionApp, t: &crate::Theme) {
                     pick = Some(None);
                 }
             });
-            r.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Insertion direction, {label}")));
+            r.response.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    format!("Insertion direction, {label}"),
+                )
+            });
         });
     });
     match pick {

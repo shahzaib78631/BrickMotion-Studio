@@ -12,6 +12,7 @@ struct Vec2 {
 };
 struct Vec3 {
   double x = 0, y = 0, z = 0;
+  bool operator==(const Vec3&) const = default;
 };
 /// Row-major 3x3.
 struct Mat3 {
@@ -34,7 +35,7 @@ enum class Edit {
   AddStep, DeleteStep, MoveStep, SplitStep, MergeSteps, StepFields, MoveToStep, ReorderInStep,
   NewSubmodel, MakeSubmodel, Extract, MoveToModel, RenameSubmodel, DeleteSubmodel, PlacePart, SetGroup, ImportModel,
   Motion, InsertionDirection, Scale, Keyframes,
-  Staging, SceneCamera, SnapSound, Look, BuildSettings, CameraTrack, WaitingSpot,
+  Staging, SceneCamera, SnapSound, Look, BuildSettings, CameraTrack, WaitingSpot, AssemblySpot,
 };
 
 /// A step's editorial fields, as a person edits them.
@@ -49,6 +50,39 @@ using PieceList = std::vector<uint32_t>;
 struct StagingSettings {
   std::string layout = "packed", group = "step", sides = "front-back", match = "fill";
   double aspect = 1;
+};
+
+/// Floor position in studs (x, z) and facing in degrees about vertical (+Y down).
+struct AssemblySpot {
+  double x = 0, z = 0, angle = 0;
+  bool operator==(const AssemblySpot&) const = default;
+};
+
+/// One assembly plane: the main model (`item == 0`), then every submodel use in build order.
+struct AssemblyPlaneRow {
+  uint64_t item = 0;        ///< 0 for the main model, else the SubItem's ItemId
+  std::string model;        ///< owning def name ("" = main model)
+  std::string itemId;       ///< plan id on the SubItem ("" for main model or unset)
+  std::string submodel;     ///< submodel def name ("" for main model)
+  std::string path;         ///< instance-key prefix in the flat model ("" for main model)
+  std::string label;        ///< human label ("Main model" or "helicopter – underside 1")
+  int depth = 0;            ///< nesting depth (0 for main model)
+  bool main = false;        ///< true for the main model plane
+  bool placed = false;      ///< true when manually placed; false = Auto
+  AssemblySpot spot;        ///< stored spot (unmoved model frame) when placed
+  AssemblySpot display;     ///< scene-frame spot (studs + degrees) for viewport markers
+  bool hasDisplay = false;  ///< true when placed or automatic floor position is known
+  Vec3 rawMin;              ///< assembled box min in model frame (LDU)
+  Vec3 rawMax;              ///< assembled box max in model frame (LDU)
+  double floorY = 0;        ///< floor Y in LDU (+Y down)
+  std::string warning;      ///< non-empty when overlapping another plane on the floor
+};
+
+struct AssemblyPlanesState {
+  std::vector<AssemblyPlaneRow> rows;
+  bool loosePiecesFollow = true;
+  bool showModelAtSpot = false;
+  bool focusedIsRoot = true;
 };
 
 /// A saved scene camera. Positions are in LDraw coordinates, lens angle in degrees.
@@ -121,20 +155,26 @@ struct SceneCameras {
 };
 
 /// How the picture is shaded. One at a time, as bmview's keys: each is a different renderer path.
-/// Ray-traced glass and path tracing are drawn while the view is still, and in every export.
-enum class Shading { Standard, Studio, Neural, HybridRT, ScreenSpaceGI, PathTraced };
+/// Ray-traced glass and offline path tracing are drawn while the view is still; Live Path Traced
+/// (RealTimePathTraced) runs continuously during orbiting and playback and refines when still.
+enum class Shading { Standard, Studio, Neural, HybridRT, ScreenSpaceGI, PathTraced, RealTimePathTraced };
 
 /// How the project looks, in the editor and every export. Saved in the project: the scene
 /// (`settings.video.studioLook`), edges (`edgeLines`) and AO and floor (`materials`) with the
 /// web's keys; the native renderer's own choices under `settings.native.look`.
 struct RenderLook {
-  std::string scene;            ///< a web scene id (scenePresets); "" follows the editor's appearance
+  std::string scene;            ///< a web scene id (scenePresets), a custom "#rrggbb"; "" follows the editor's appearance
   Shading shading = Shading::Standard;
   bool edges = true, shadows = true, ambientOcclusion = true, floor = true;
   bool raytracedGlass = false;
   bool worldGiOcclusion = true; ///< Studio: baked studio visibility
   bool lightsFollowCamera = false;
   int pathSamples = 64;         ///< path tracing: samples a pixel, 8–1024
+  /// How parts are rounded for display (bmr::Rounding), all on by default.
+  bool smoothCurves = true;     ///< 48-sided studs and curves
+  bool roundedEdges = true;     ///< shading fillets on convex edges
+  bool softStudRoots = true;    ///< a soft base where a stud meets the deck
+  bool studLogos = true;        ///< raised LEGO logo on studs (the web's materials.studLogos, on by default)
 };
 
 /// A piece and where it goes, in the world.
@@ -164,6 +204,8 @@ struct BuildSettings {
   BuildOrder order = BuildOrder::TakeApart;
   FlightShape flight = FlightShape::Automatic;
   bool cleanGrownUnits = false;
+  /// Stage and animate flagged parts with a fallback flight instead of popping them in place.
+  bool animateFlagged = false;
   /// 0.25–12. A flight lasts 0.85 / piecesPerSecond seconds, held to 0.35–0.9 s.
   double piecesPerSecond = 2;
   double gap = 0.05;            ///< seconds between one landing and the next leaving, 0–2
@@ -173,13 +215,48 @@ struct BuildSettings {
   /// Read only: the project's video length (`settings.video.targetSeconds`), which, when set,
   /// decides the flights and pauses instead of the pacing above (as the web's pacing).
   double videoSeconds = 0;
+  /// Where groups the author says nothing of are joined: in front of their way in, not beside the model.
+  bool joinAtModel = false;
 };
+
+/// Where a group's pieces are joined: as the project says, or on their own spot beside the model,
+/// in front of their way in, or not at all (one by one).
+enum class JoinMode { Automatic, Side, Model, OneByOne };
 
 enum class MotionScope { Project, Step, Parts };
 enum class SequenceSegment { Intro, Build, Hero };
+
+/// How the finished model is shown at the end (settings.video heroOrbit, and the web's camera
+/// heroTurntable, heroOrbitDegrees, heroElevation and heroMargin; heroFrame and heroRepeat are this app's own).
+struct HeroSettings {
+  bool move = true;         ///< something turns
+  bool turnModel = false;   ///< the model, with the camera held; else the camera, around it
+  bool frame = false;       ///< a still camera closes in on the finished model
+  double degrees = 120;     ///< the turn, -360 to 360
+  double elevation = 30;    ///< degrees above the model, when framed (5 to 85)
+  double margin = 1.14;     ///< room around it, when framed (1 to 2)
+  double repeat = 1;        ///< how many times the turn plays over the Hero (1 to 10), each from where the last ended
+  bool operator==(const HeroSettings&) const = default;
+};
 struct MotionFields {
   double time = -1, landing = -1, hover = -1;  ///< Negative fields use the enclosing value.
   int ease = -1;                             ///< -1 inherited, then smooth, gentle, soft, linear.
+  bool operator==(const MotionFields&) const = default;
+};
+
+/// A side build's own settings (`assembly.sideBuild` on the group's items, or on its submodel
+/// use): where it is built beside the model, how far in front of its way in it is joined at the
+/// model, and the timing of its move into the model. Everything unset is the planner's choice.
+struct SideBuildSettings {
+  bool hasSpot = false;
+  AssemblySpot spot;      ///< studs + degrees; a submodel use keeps its own build spot instead
+  double front = -1;      ///< studs; < 0: as near as is clear
+  MotionFields motion;    ///< its move into the model; unset fields come from its first part
+  /// The way it flies home when built beside the model: its middle's offsets from where it stands
+  /// seated (LDU, the open model's frame), first to last, without where it is built or its seat.
+  /// Empty: the planner's way.
+  std::vector<Vec3> path;
+  bool operator==(const SideBuildSettings&) const = default;
 };
 
 enum class KeyInterpolation { Smooth, Linear, Hold };
@@ -252,8 +329,9 @@ struct Changed {
   bool structure = false;
   bool keyframesOnly = false;
   bool sceneOnly = false;
-  bool cameraTrack = false;  ///< a Camera track changed: a viewport following it aims again
-  bool waitingSpot = false;  ///< a waiting piece was dragged on the floor: laid on the plan, never replanned
+  bool cameraTrack = false;   ///< a Camera track changed: a viewport following it aims again
+  bool waitingSpot = false;   ///< a waiting piece was dragged on the floor: laid on the plan, never replanned
+  bool assemblySpot = false;  ///< assembly plane or display toggle changed
   std::vector<uint32_t> moved;
   std::vector<uint32_t> recolored;
   std::vector<uint32_t> removed;  ///< old indices, when deletion leaves all other placements intact

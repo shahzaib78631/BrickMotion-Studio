@@ -63,6 +63,7 @@ int runEditorMovie(const std::vector<std::string>& args) {
     if (option == "--snap-audio") audio = true;
     else if (option == "--orthographic") spec.orthographic = true;
     else if (option == "--standard-preview") spec.standardPreview = true;
+    else if (option == "--full-trace") spec.fullTrace = true;
     else if (option == "--camera-track") spec.cameraTrack = true;
     else {
       if (i + 1 >= args.size()) return fail("Missing value for " + option + ".");
@@ -79,6 +80,11 @@ int runEditorMovie(const std::vector<std::string>& args) {
       } else if (option == "--bitrate") {
         if (!parseInt(value, spec.bitRate) || spec.bitRate < 100'000 || spec.bitRate > 240'000'000)
           return fail("The video bitrate is invalid.");
+      } else if (option == "--codec") {
+        if (value == "h264") spec.format = MovieFormat::H264;
+        else if (value == "hevc") spec.format = MovieFormat::Hevc;
+        else if (value == "hevc-master") spec.format = MovieFormat::HevcMaster;
+        else return fail("The video codec is invalid.");
       } else if (option == "--model") focus.push_back(value);
       else if (option == "--logo") spec.logo = value;
       else if (option == "--logo-corner") {
@@ -101,6 +107,12 @@ int runEditorMovie(const std::vector<std::string>& args) {
         if (option == "--azimuth") spec.yaw = radians;
         else if (option == "--elevation") spec.pitch = radians;
         else spec.fieldOfView = radians;
+      } else if (option == "--view") {
+        double* t = spec.target;
+        if (std::sscanf(value.c_str(), "%lf,%lf,%lf,%lf", t, t + 1, t + 2, &spec.distance) != 4 ||
+            !std::isfinite(t[0] + t[1] + t[2] + spec.distance) || spec.distance <= 0)
+          return fail("The camera is invalid.");
+        spec.framed = true;
       } else if (option == "--duration") {
         if (!parseDouble(value, spec.turntableSeconds)) return fail("The turntable duration is invalid.");
       } else return fail("Unknown movie option " + option + ".");

@@ -189,6 +189,27 @@ BmChange bm_session_use_flight_in_build(BmSession* s, uint32_t piece, const BmFl
   });
 }
 
+BmChange bm_session_use_flight_in_build_with_points(BmSession* s, uint32_t piece, const BmFlightPose* route, size_t n,
+                                                    const double* points, size_t points_n) {
+  return change(s, [&] {
+    bmapp::FlightPoseList poses;
+    for (size_t i = 0; route && i < n; ++i)
+      poses.push_back(bmapp::FlightPose{to_vec3(route[i].position), route[i].qx, route[i].qy, route[i].qz, route[i].qw});
+    std::vector<double> pts;
+    if (points && points_n > 0) pts.assign(points, points + points_n);
+    return s->s->useFlightInBuild(piece, poses, pts);
+  });
+}
+
+size_t bm_session_flight_points(const BmSession* s, uint32_t piece, double* out, size_t cap) {
+  if (!s) return 0;
+  return guard<size_t>(0, [&] {
+    const auto pts = s->s->flightPoints(piece);
+    for (size_t i = 0; out && i < pts.size() && i < cap; ++i) out[i] = pts[i];
+    return pts.size();
+  });
+}
+
 void bm_viewport_use_keyframes(BmViewport* v, bool enabled) {
   if (v) bmffi::guardVoid([&] { v->v->useKeyframes(enabled); });
 }
@@ -224,6 +245,17 @@ size_t bm_viewport_edited_flight_route(BmViewport* v, uint32_t piece, BmFlightPo
     for (size_t i = 0; out && i < route.size() && i < cap; ++i)
       out[i] = BmFlightPose{from_vec3(route[i].position), route[i].qx, route[i].qy, route[i].qz, route[i].qw};
     return route.size();
+  });
+}
+
+bool bm_viewport_edited_flight_span(BmViewport* v, uint32_t piece, int32_t* first_frame, int32_t* last_frame) {
+  if (!v) return false;
+  return guard<bool>(false, [&] {
+    const auto [a, b] = v->v->editedFlightSpan(piece);
+    if (b <= a) return false;
+    if (first_frame) *first_frame = a;
+    if (last_frame) *last_frame = b;
+    return true;
   });
 }
 

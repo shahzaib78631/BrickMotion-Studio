@@ -36,16 +36,31 @@ impl Notice {
         if warnings.is_empty() {
             return None;
         }
-        let mut detail = warnings.iter().take(5).cloned().collect::<Vec<_>>().join("\n");
+        let mut detail = warnings
+            .iter()
+            .take(5)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n");
         if warnings.len() > 5 {
             detail.push_str(&format!("\nand {} more", warnings.len() - 5));
         }
-        Some(Notice::Warning { title: "Opened with warnings".into(), detail })
+        Some(Notice::Warning {
+            title: "Opened with warnings".into(),
+            detail,
+        })
     }
 
     pub fn open_failed(e: &bm::OpenError) -> Notice {
-        let name = e.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| e.path.display().to_string());
-        Notice::Error { title: format!("Couldn't open {name}"), detail: e.message.clone() }
+        let name = e
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| e.path.display().to_string());
+        Notice::Error {
+            title: format!("Couldn't open {name}"),
+            detail: e.message.clone(),
+        }
     }
 }
 
@@ -63,7 +78,10 @@ mod tests {
     }
 
     fn warn(t: &str) -> Notice {
-        Notice::Warning { title: t.into(), detail: String::new() }
+        Notice::Warning {
+            title: t.into(),
+            detail: String::new(),
+        }
     }
 
     #[test]
@@ -83,6 +101,9 @@ mod tests {
         push(&mut list, warn("a"));
         push(&mut list, warn("b"));
         push(&mut list, warn("a"));
-        assert_eq!(list.iter().map(Notice::title).collect::<Vec<_>>(), ["b", "a"]);
+        assert_eq!(
+            list.iter().map(Notice::title).collect::<Vec<_>>(),
+            ["b", "a"]
+        );
     }
 }

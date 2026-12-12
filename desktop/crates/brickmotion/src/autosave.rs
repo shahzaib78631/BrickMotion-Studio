@@ -36,7 +36,10 @@ impl Autosaver {
         support: &Support,
     ) -> Option<AutosaveJob> {
         if doc.generation() != self.generation {
-            *self = Autosaver { generation: doc.generation(), ..Autosaver::default() };
+            *self = Autosaver {
+                generation: doc.generation(),
+                ..Autosaver::default()
+            };
         }
         if !doc.dirty() {
             self.last = None;
@@ -54,7 +57,12 @@ impl Autosaver {
         }
         self.last = Some(now);
         self.seen_version = doc.version();
-        let stem = state.path.as_deref().and_then(Path::file_stem).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled".into());
+        let stem = state
+            .path
+            .as_deref()
+            .and_then(Path::file_stem)
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Untitled".into());
         Some(AutosaveJob {
             bytes: doc.project_bytes(),
             dir: support.backups().join(&stem),
@@ -87,7 +95,8 @@ impl AutosaveJob {
             if self.bytes.is_empty() {
                 return Err("the engine produced no project data".to_string());
             }
-            std::fs::create_dir_all(&self.dir).map_err(|e| format!("{}: {e}", self.dir.display()))?;
+            std::fs::create_dir_all(&self.dir)
+                .map_err(|e| format!("{}: {e}", self.dir.display()))?;
             let backup = self.dir.join(&self.name);
             write_atomic(&backup, &self.bytes).map_err(|e| format!("{}: {e}", backup.display()))?;
             prune(&self.dir, self.keep);
@@ -97,7 +106,12 @@ impl AutosaveJob {
             }
             Ok(backup)
         })();
-        AutosaveDone { result, saved_in_place, generation: self.generation, version: self.version }
+        AutosaveDone {
+            result,
+            saved_in_place,
+            generation: self.generation,
+            version: self.version,
+        }
     }
 }
 
@@ -113,12 +127,20 @@ pub struct AutosaveDone {
 impl AutosaveDone {
     /// A job that never ran.
     pub fn failed(why: String) -> AutosaveDone {
-        AutosaveDone { result: Err(why), saved_in_place: false, generation: 0, version: 0 }
+        AutosaveDone {
+            result: Err(why),
+            saved_in_place: false,
+            generation: 0,
+            version: 0,
+        }
     }
 
     /// On the document's thread: marks it saved when the project file now holds it as it is.
     pub fn finish(&self, doc: &bm::Session) {
-        if self.saved_in_place && doc.generation() == self.generation && doc.version() == self.version {
+        if self.saved_in_place
+            && doc.generation() == self.generation
+            && doc.version() == self.version
+        {
             doc.mark_saved();
         }
     }
@@ -126,7 +148,9 @@ impl AutosaveDone {
 
 /// Keeps the newest `keep` backups in `dir`. Their names sort by time.
 fn prune(dir: &Path, keep: usize) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     let mut files: Vec<PathBuf> = entries
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|e| e == PROJECT_EXTENSION))
@@ -149,7 +173,10 @@ mod tests {
     use crate::document::DocState;
     use crate::support::{Prefs, Support};
 
-    const HELI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../samples/helicopter/helicopter.mpd");
+    const HELI: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../samples/helicopter/helicopter.mpd"
+    );
 
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("bm-autosave-{}-{name}", std::process::id()));
@@ -189,7 +216,10 @@ mod tests {
 
     fn backups(support: &Support, stem: &str) -> Vec<String> {
         let mut v: Vec<String> = std::fs::read_dir(support.backups().join(stem))
-            .map(|r| r.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect())
+            .map(|r| {
+                r.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
             .unwrap_or_default();
         v.sort();
         v
@@ -200,7 +230,13 @@ mod tests {
         let s = open(Path::new(HELI));
         let path = dir.join(format!("{name}.brickmotion"));
         crate::document::save_to(&s, &path).unwrap();
-        (open(&path), DocState { path: Some(path), imported: false })
+        (
+            open(&path),
+            DocState {
+                path: Some(path),
+                imported: false,
+            },
+        )
     }
 
     #[test]
@@ -211,27 +247,72 @@ mod tests {
         let (s, state) = project(&d, "p");
         let mut a = Autosaver::default();
         let t0 = Instant::now();
-        assert!(step(&mut a, t0, wall(0), &s, &state, &prefs, &support).is_none(), "clean");
+        assert!(
+            step(&mut a, t0, wall(0), &s, &state, &prefs, &support).is_none(),
+            "clean"
+        );
         edit(&s);
         assert!(step(&mut a, t0, wall(0), &s, &state, &prefs, &support).is_none());
-        assert!(step(&mut a, t0 + Duration::from_secs(29), wall(29), &s, &state, &prefs, &support).is_none());
-        assert!(step(&mut a, t0 + Duration::from_secs(30), wall(30), &s, &state, &prefs, &support).is_some());
+        assert!(
+            step(
+                &mut a,
+                t0 + Duration::from_secs(29),
+                wall(29),
+                &s,
+                &state,
+                &prefs,
+                &support
+            )
+            .is_none()
+        );
+        assert!(
+            step(
+                &mut a,
+                t0 + Duration::from_secs(30),
+                wall(30),
+                &s,
+                &state,
+                &prefs,
+                &support
+            )
+            .is_some()
+        );
     }
 
     #[test]
     fn titled_project_saved_in_place_and_backed_up() {
         let d = tmp("titled");
         let support = Support::at(d.join("support"));
-        let prefs = Prefs { autosave_seconds: 0, backups_kept: 10, ..Prefs::default() };
+        let prefs = Prefs {
+            autosave_seconds: 0,
+            backups_kept: 10,
+            ..Prefs::default()
+        };
         let (s, state) = project(&d, "p");
         let n = s.piece_count();
         let mut a = Autosaver::default();
         let t0 = Instant::now();
         edit(&s);
         step(&mut a, t0, wall(0), &s, &state, &prefs, &support);
-        let r = step(&mut a, t0 + Duration::from_secs(1), wall(1), &s, &state, &prefs, &support).expect("autosaved").unwrap();
+        let r = step(
+            &mut a,
+            t0 + Duration::from_secs(1),
+            wall(1),
+            &s,
+            &state,
+            &prefs,
+            &support,
+        )
+        .expect("autosaved")
+        .unwrap();
         assert!(!s.dirty());
-        assert_eq!(r, support.backups().join("p").join("2026-11-25 10.00.01.brickmotion"));
+        assert_eq!(
+            r,
+            support
+                .backups()
+                .join("p")
+                .join("2026-11-25 10.00.01.brickmotion")
+        );
         assert_eq!(backups(&support, "p").len(), 1);
         assert_eq!(open(state.path.as_ref().unwrap()).piece_count(), n - 1);
     }
@@ -240,14 +321,28 @@ mod tests {
     fn untitled_gets_backup_only_and_stays_dirty() {
         let d = tmp("untitled");
         let support = Support::at(d.join("support"));
-        let prefs = Prefs { autosave_seconds: 0, backups_kept: 10, ..Prefs::default() };
+        let prefs = Prefs {
+            autosave_seconds: 0,
+            backups_kept: 10,
+            ..Prefs::default()
+        };
         let s = open(Path::new(HELI));
         let state = DocState::default();
         let mut a = Autosaver::default();
         let t0 = Instant::now();
         edit(&s);
         step(&mut a, t0, wall(0), &s, &state, &prefs, &support);
-        step(&mut a, t0 + Duration::from_secs(1), wall(1), &s, &state, &prefs, &support).unwrap().unwrap();
+        step(
+            &mut a,
+            t0 + Duration::from_secs(1),
+            wall(1),
+            &s,
+            &state,
+            &prefs,
+            &support,
+        )
+        .unwrap()
+        .unwrap();
         assert!(s.dirty());
         assert_eq!(backups(&support, "Untitled").len(), 1);
     }
@@ -256,17 +351,34 @@ mod tests {
     fn imported_source_untouched() {
         let d = tmp("imported");
         let support = Support::at(d.join("support"));
-        let prefs = Prefs { autosave_seconds: 0, backups_kept: 10, ..Prefs::default() };
+        let prefs = Prefs {
+            autosave_seconds: 0,
+            backups_kept: 10,
+            ..Prefs::default()
+        };
         let src = d.join("heli.mpd");
         std::fs::copy(HELI, &src).unwrap();
         let before = std::fs::read(&src).unwrap();
         let s = open(&src);
-        let state = DocState { path: Some(src.clone()), imported: true };
+        let state = DocState {
+            path: Some(src.clone()),
+            imported: true,
+        };
         let mut a = Autosaver::default();
         let t0 = Instant::now();
         edit(&s);
         step(&mut a, t0, wall(0), &s, &state, &prefs, &support);
-        step(&mut a, t0 + Duration::from_secs(1), wall(1), &s, &state, &prefs, &support).unwrap().unwrap();
+        step(
+            &mut a,
+            t0 + Duration::from_secs(1),
+            wall(1),
+            &s,
+            &state,
+            &prefs,
+            &support,
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(std::fs::read(&src).unwrap(), before);
         assert!(s.dirty());
         assert_eq!(backups(&support, "heli").len(), 1);
@@ -276,20 +388,44 @@ mod tests {
     fn prunes_to_kept() {
         let d = tmp("prune");
         let support = Support::at(d.join("support"));
-        let prefs = Prefs { autosave_seconds: 0, backups_kept: 3, ..Prefs::default() };
+        let prefs = Prefs {
+            autosave_seconds: 0,
+            backups_kept: 3,
+            ..Prefs::default()
+        };
         let s = open(Path::new(HELI));
         let state = DocState::default();
         let mut a = Autosaver::default();
         let t0 = Instant::now();
         for i in 0..5u32 {
             edit(&s);
-            step(&mut a, t0 + Duration::from_secs(2 * i as u64), wall(2 * i), &s, &state, &prefs, &support);
-            step(&mut a, t0 + Duration::from_secs(2 * i as u64 + 1), wall(2 * i + 1), &s, &state, &prefs, &support);
+            step(
+                &mut a,
+                t0 + Duration::from_secs(2 * i as u64),
+                wall(2 * i),
+                &s,
+                &state,
+                &prefs,
+                &support,
+            );
+            step(
+                &mut a,
+                t0 + Duration::from_secs(2 * i as u64 + 1),
+                wall(2 * i + 1),
+                &s,
+                &state,
+                &prefs,
+                &support,
+            );
         }
         assert_eq!(
             backups(&support, "Untitled"),
             // Saved at 01 (the first dirty tick only starts the clock), then 02, 04, 06, 08.
-            vec!["2026-11-25 10.00.04.brickmotion", "2026-11-25 10.00.06.brickmotion", "2026-11-25 10.00.08.brickmotion"]
+            vec![
+                "2026-11-25 10.00.04.brickmotion",
+                "2026-11-25 10.00.06.brickmotion",
+                "2026-11-25 10.00.08.brickmotion"
+            ]
         );
     }
 
@@ -297,15 +433,41 @@ mod tests {
     fn same_version_not_saved_twice() {
         let d = tmp("same");
         let support = Support::at(d.join("support"));
-        let prefs = Prefs { autosave_seconds: 0, backups_kept: 10, ..Prefs::default() };
+        let prefs = Prefs {
+            autosave_seconds: 0,
+            backups_kept: 10,
+            ..Prefs::default()
+        };
         let s = open(Path::new(HELI));
         let state = DocState::default();
         let mut a = Autosaver::default();
         let t0 = Instant::now();
         edit(&s);
         step(&mut a, t0, wall(0), &s, &state, &prefs, &support);
-        assert!(step(&mut a, t0 + Duration::from_secs(1), wall(1), &s, &state, &prefs, &support).is_some());
-        assert!(step(&mut a, t0 + Duration::from_secs(5), wall(5), &s, &state, &prefs, &support).is_none());
+        assert!(
+            step(
+                &mut a,
+                t0 + Duration::from_secs(1),
+                wall(1),
+                &s,
+                &state,
+                &prefs,
+                &support
+            )
+            .is_some()
+        );
+        assert!(
+            step(
+                &mut a,
+                t0 + Duration::from_secs(5),
+                wall(5),
+                &s,
+                &state,
+                &prefs,
+                &support
+            )
+            .is_none()
+        );
         assert_eq!(backups(&support, "Untitled").len(), 1);
     }
 
@@ -313,13 +475,26 @@ mod tests {
     fn edited_while_writing_stays_edited() {
         let d = tmp("racing");
         let support = Support::at(d.join("support"));
-        let prefs = Prefs { autosave_seconds: 0, backups_kept: 10, ..Prefs::default() };
+        let prefs = Prefs {
+            autosave_seconds: 0,
+            backups_kept: 10,
+            ..Prefs::default()
+        };
         let (s, state) = project(&d, "p");
         let mut a = Autosaver::default();
         let t0 = Instant::now();
         edit(&s);
         a.tick(t0, wall(0), &s, &state, &prefs, &support);
-        let job = a.tick(t0 + Duration::from_secs(1), wall(1), &s, &state, &prefs, &support).expect("due");
+        let job = a
+            .tick(
+                t0 + Duration::from_secs(1),
+                wall(1),
+                &s,
+                &state,
+                &prefs,
+                &support,
+            )
+            .expect("due");
         edit(&s); // while the job writes on its thread
         let done = job.run();
         done.finish(&s);

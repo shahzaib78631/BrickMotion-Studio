@@ -3,8 +3,8 @@
 //! within 80 ms during playback, and warns once if the audio device cannot open.
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::time::Duration;
 
 use bm::settings::{SnapExample, SnapMix};
@@ -36,7 +36,8 @@ fn parse_wav(wav: &[u8]) -> Option<(f64, u32, u16, u16, &[u8])> {
         let end = (pos + size).min(wav.len());
         if id == b"fmt " && end - pos >= 16 {
             channels = u16::from_le_bytes([wav[pos + 2], wav[pos + 3]]);
-            sample_rate = u32::from_le_bytes([wav[pos + 4], wav[pos + 5], wav[pos + 6], wav[pos + 7]]);
+            sample_rate =
+                u32::from_le_bytes([wav[pos + 4], wav[pos + 5], wav[pos + 6], wav[pos + 7]]);
             bits = u16::from_le_bytes([wav[pos + 14], wav[pos + 15]]);
         } else if id == b"data" {
             data = Some(&wav[pos..end]);
@@ -49,7 +50,13 @@ fn parse_wav(wav: &[u8]) -> Option<(f64, u32, u16, u16, &[u8])> {
         return None;
     }
     let frames = bytes.len() / bytes_per_frame;
-    Some((frames as f64 / sample_rate as f64, sample_rate, channels, bits, bytes))
+    Some((
+        frames as f64 / sample_rate as f64,
+        sample_rate,
+        channels,
+        bits,
+        bytes,
+    ))
 }
 
 /// Duration of a WAV buffer in seconds.
@@ -81,7 +88,8 @@ pub fn wav_peaks(wav: &[u8], bars: usize) -> Vec<f32> {
         let mut peak = 0.0f32;
         for f in f0..f1 {
             let off = f * stride;
-            let sample = i16::from_le_bytes([data[off], data[off + 1]]).unsigned_abs() as f32 / 32768.0;
+            let sample =
+                i16::from_le_bytes([data[off], data[off + 1]]).unsigned_abs() as f32 / 32768.0;
             if sample > peak {
                 peak = sample;
             }
@@ -126,7 +134,8 @@ pub struct RodioSink {
 impl RodioSink {
     fn ensure_device(&mut self) -> Result<(), String> {
         if self.device.is_none() {
-            let mut dev = rodio::DeviceSinkBuilder::open_default_sink().map_err(|e| e.to_string())?;
+            let mut dev =
+                rodio::DeviceSinkBuilder::open_default_sink().map_err(|e| e.to_string())?;
             dev.log_on_drop(false);
             let track = rodio::Player::connect_new(dev.mixer());
             track.pause();
@@ -143,7 +152,8 @@ impl RodioSink {
 
     fn reload_track(&mut self) -> Result<(), String> {
         self.ensure_device()?;
-        let source = rodio::Decoder::new_wav(Cursor::new(self.wav.clone())).map_err(|e| e.to_string())?;
+        let source =
+            rodio::Decoder::new_wav(Cursor::new(self.wav.clone())).map_err(|e| e.to_string())?;
         if let Some(p) = &self.track {
             p.clear();
             p.pause();
@@ -182,11 +192,15 @@ impl Sink for RodioSink {
     }
 
     fn is_playing(&self) -> bool {
-        self.track.as_ref().is_some_and(|p| !p.is_paused() && !p.empty())
+        self.track
+            .as_ref()
+            .is_some_and(|p| !p.is_paused() && !p.empty())
     }
 
     fn position(&self) -> f64 {
-        self.track.as_ref().map_or(0.0, |p| p.get_pos().as_secs_f64())
+        self.track
+            .as_ref()
+            .map_or(0.0, |p| p.get_pos().as_secs_f64())
     }
 
     fn seek(&mut self, seconds: f64) {
@@ -350,7 +364,10 @@ impl<S: Sink> SnapSound<S> {
             return None;
         }
         self.warned_audio = true;
-        Some(Notice::Warning { title: "Couldn't play snap sound".into(), detail: err })
+        Some(Notice::Warning {
+            title: "Couldn't play snap sound".into(),
+            detail: err,
+        })
     }
 
     /// Synchronises the snap audio track with the transport, regenerating the WAV only when the
@@ -378,7 +395,11 @@ impl<S: Sink> SnapSound<S> {
             return None;
         }
 
-        let key = (session.generation(), transport.state.version, session.version());
+        let key = (
+            session.generation(),
+            transport.state.version,
+            session.version(),
+        );
         if self.track_key != Some(key) {
             let Some(vp) = vp else {
                 self.sink.pause();
@@ -387,7 +408,11 @@ impl<S: Sink> SnapSound<S> {
             let tmp = temp_wav_path("track");
             self.track_writes += 1;
             let res = vp.write_snap_track(&tmp, recordings);
-            let bytes = if res.is_ok() { std::fs::read(&tmp).ok() } else { None };
+            let bytes = if res.is_ok() {
+                std::fs::read(&tmp).ok()
+            } else {
+                None
+            };
             let _ = std::fs::remove_file(&tmp);
             // Rendering the track is a full WAV render: one try per document, plan and mix, even
             // when it fails, never one a frame.
@@ -430,13 +455,15 @@ impl<S: Sink> SnapSound<S> {
         self.last_example = Some(example);
         let (tx, rx) = mpsc::channel();
         self.preview_rx = Some(rx);
-        let _ = std::thread::Builder::new().name("bm-sound".into()).spawn(move || {
-            let tmp = temp_wav_path("preview");
-            let ok = bm::settings::write_snap_preview(&mix, example, &recordings, &tmp);
-            let bytes = if ok { std::fs::read(&tmp).ok() } else { None };
-            let _ = std::fs::remove_file(&tmp);
-            let _ = tx.send((example, bytes));
-        });
+        let _ = std::thread::Builder::new()
+            .name("bm-sound".into())
+            .spawn(move || {
+                let tmp = temp_wav_path("preview");
+                let ok = bm::settings::write_snap_preview(&mix, example, &recordings, &tmp);
+                let bytes = if ok { std::fs::read(&tmp).ok() } else { None };
+                let _ = std::fs::remove_file(&tmp);
+                let _ = tx.send((example, bytes));
+            });
     }
 
     /// Polls for a finished sample preview, stores its waveform, and plays it.

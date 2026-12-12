@@ -1,0 +1,13 @@
+# Universal Plug-In Add-On: Classic NYC Yellow Illuminated TAXI Roof Sign!
+# Automatically attaches onto ANY 6-wide roof (`roof_mount`) OR sleek supercar/JDM canopy (`roof_mount_narrow`).
+group addon_roof
+if has roof_mount {
+  taxiCapL  = mate roof_mount -50 0 -10 3069b -10 8 0 r0 primary
+  taxiCapR  = mate roof_mount 30  0 -10 3069b -10 8 0 r0 primary
+  taxiBase  = mate roof_mount -10 0 -10 3023  -10 8 0 r0 0
+  taxiSign  = mate taxiBase   -10 0 0   85984 -10 0 0 r0 14
+}
+if !has roof_mount && has roof_mount_narrow {
+  taxiBase  = mate roof_mount_narrow -10 0 0 3023  -10 8 0 r0 0
+  taxiSign  = mate taxiBase          -10 0 0 85984 -10 0 0 r0 14
+}

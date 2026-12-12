@@ -5,19 +5,26 @@
 namespace bmapp {
 
 enum class MovieSource { Build, Keyframes, Turntable };
+/// As bmtools::MovieCodec, in order. Hevc and HevcMaster are 10-bit H.265 at two qualities.
+enum class MovieFormat { H264, Hevc, HevcMaster };
 enum class LogoCorner { TopLeft, TopRight, BottomLeft, BottomRight };
 
 /// Movie settings for an isolated export viewport. Angles are radians.
 struct MovieSettings {
   MovieSource source = MovieSource::Build;
   int width = 1920, height = 1080, fps = 30;
-  int bitRate = 0;  ///< 0 uses the encoder's default
+  MovieFormat format = MovieFormat::H264;
+  int bitRate = 0;  ///< H.264 only; 0 uses the encoder's default
   bool viewportAngle = false, orthographic = false;
   bool standardPreview = false;
+  /// Real-time path traced: trace every output pixel (bmr::FrameOptions::exportFullTrace).
+  bool fullTrace = false;
   /// A Build video is filmed with the project's Camera track (when it has keys) rather than the
   /// automatic camera: the web's exportCamera "track".
   bool cameraTrack = false;
   double yaw = 0, pitch = 0, fieldOfView = 0.6;
+  bool framed = false;  ///< the viewport's own target and distance, rather than framed for the shape
+  double target[3] = {}, distance = 0;
   double turntableSeconds = 8;
   std::string sceneCameraId;
   std::string snapRecordings;

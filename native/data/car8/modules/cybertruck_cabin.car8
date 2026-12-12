@@ -1,0 +1,64 @@
+# Crazy Concept #2: Angular Stainless-Steel Origami Cybertruck — Triangle Apex Origami Roof & Slab Doors!
+# Built on `offroad_4x4` (or `offroad_6x6`!) spine (`base` z = -70..+30, top y = 0). Exports `roof_mount`!
+group cabin_mid
+
+# 1. Cowl & full 8-wide stainless bulkhead (z = -70, y = 0 -> -48)
+cowlWall1 = mate base @-50 0 -70 3009 -50 24 0 r0 structure
+cowlMid   = mate cowlWall1 -50 0 0 3666 -50 8 0 r0 structure
+cowlFlare = mate cowlMid   @-50 -32 -70 3460 -50 8 0 r0 trim
+cowlWall2 = mate cowlFlare @-70 -40 -70 3460 -70 8 0 r0 primary
+
+# 2. Minimalist futuristic Cybertruck white/black dashboard & yoke steering wheel!
+dashBase = mate base @-30 0 -50 3710 -30 8 0 r0 trim
+asymmetric {
+  if lhd {
+    steer      = mate dashBase @-30 -8 -50 3829c01 -10 8 0 r0 trim
+    dashScreen = mate dashBase @10  -8 -50 3069b   -10 8 0 r0 15
+  }
+  if rhd {
+    steer      = mate dashBase @10  -8 -50 3829c01 -10 8 0 r0 trim
+    dashScreen = mate dashBase @-30 -8 -50 3069b   -10 8 0 r0 15
+  }
+}
+
+# 3. Dual Futuristic Bucket Seats clearly visible through the Cybertruck cabin glass!
+seatL = mate base @-30 0 -30 4079 -10 8 -10 r0 interior
+seatR = mate base @10  0 -30 4079 -10 8 -10 r0 interior
+
+# 4. Iconic Slab-Sided Exoskeleton Stainless Doors & Matte-Black Cyber Rocker Skirts (z = -50..+10)!
+mirror {
+  rockSlider = mate base @50 0 -50 3020 30 8 -10 r1 trim
+  rockTrim   = mate rockSlider @70 -8 -50 2431 30 8 0 r1 trim
+  doorBase   = mate rockSlider @50 -8 -50 3710 30 8 0 r1 trim
+  doorWall1  = mate doorBase   @50 -16 -50 3010 30 24 0 r1 primary
+  doorOut1   = mate doorWall1  @50 -40 -50 3020 30 8 -10 r1 primary
+  doorSkin   = mate doorOut1   @70 -40 -50 3010 30 0 0 r1 primary
+  cabBelt    = mate doorOut1   @70 -48 -50 6636 30 8 0 r1 primary
+}
+
+# 5. Solid 8-Wide Rear Cab Pillar Bulkhead at z = +30 rising cleanly to the Cybertruck triangle apex (y = -96)!
+cabBack1  = mate base @-50 0 30 3009 -50 24 0 r0 primary
+cabBackM  = mate cabBack1 -50 0 0 3666 -50 8 0 r0 primary
+cabBackFl = mate cabBackM @-50 -32 30 3460 -50 8 0 r0 trim
+cabBack2  = mate cabBackFl @-70 -40 30 3460 -70 8 0 r0 primary
+mirror {
+  cabPil1 = mate cabBack2 @30 -48 30 3004 -10 24 0 r0 trim
+  cabPil2 = mate cabPil1 -10 0 0 3004 -10 24 0 r0 trim
+}
+cabWin1 = mate cabBack2 @-10 -48 30 3065 -10 24 0 r0 glass
+cabWin2 = mate cabWin1  -10 0 0 3065 -10 24 0 r0 glass
+
+# 6. ICONIC CYBERTRUCK GLASS ROOF & SHARP TRIANGLE APEX PEAK (y = -96..-112!) + Universal `roof_mount`!
+screen    = mate cowlWall2 @-10 -48 -70 92583 -10 48 -40 r0 glass
+roofPlate = mate screen @-50 -96 -30 3032 -50 8 -30 r0 trim
+alias roof_mount = roofPlate
+# Sleek tinted panoramic glass roof sloping up to the iconic stainless triangle apex ridge at z = +30!
+roofFront  = mate roofPlate @-50 -104 -30 6636 -50 8 0 r0 trim
+if roof_none {
+  roofGlass = mate roofPlate @-50 -104 -10 6636 -50 8 0 r0 trim
+}
+# Sharp raised triangle origami peak ridge across z = +10..+30!
+apexSlopeL = mate roofPlate @-50 -104 10 85984 -10 0 0 r0 primary
+apexSlopeM = mate roofPlate @-10 -104 10 85984 -10 0 0 r0 primary
+apexSlopeR = mate roofPlate @30  -104 10 85984 -10 0 0 r0 primary
+apexCap    = mate roofPlate @-50 -104 30 6636  -50 8 0 r0 primary

@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { normalizeName, parseLDraw, parseMpd, type LDrawFile, type Mat3, type Vec3 } from '../src/ldraw/parse';
 import { ownSnaps, shadowLookupFrom, type Snap } from '../src/ldraw/shadow';
 import { supplementarySnapsFor } from '../src/data/connectorLibrary';
+import { flexibleParts } from '../src/data/flexibleParts';
 
 const T0 = performance.now();
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -91,6 +92,7 @@ interface Analysis {
   expected: ClassCounts;
   expectedByFamily: Record<string, ClassCounts>;
   evidence: Record<string, { count: number; names: Record<string, number> }>;
+  unannotatedSources: Map<string, number>;
   effectiveShadow: ClassCounts;
   effectiveSupp: ClassCounts;
   snapKinds: Record<string, number>;
@@ -153,7 +155,7 @@ function snapClass(s: Snap): SnapClass {
  * stud.dat instances are counted directly.
  */
 const FAMILIES: FamilyDef[] = [
-  { id: 'antistud', label: 'anti-stud / stud4', re: /stud4/i, expected: false, defaultClass: 'cylF' },
+  { id: 'antistud', label: 'anti-stud / underside tube', re: /stud(?:4|8a?|16(?:a|od)?)/i, expected: false, defaultClass: 'cylF' },
   { id: 'stud', label: 'stud', re: /^(?:stud|mstud|hipstud|filstud|clikitsstud|zstud|stu(?!g))/i, expected: true, defaultClass: 'cylM' },
   { id: 'peghole', label: 'peg hole (peghole/npeghol)', re: /^(?:n?peghol|peghole)/i, expected: true, defaultClass: 'cylF' },
   { id: 'beam-hole', label: 'Technic beam hole', re: /^(?:beamhol|beamhole)/i, expected: true, defaultClass: 'cylF' },
@@ -246,6 +248,16 @@ function familyOf(name: string): FamilyDef | null {
   return found;
 }
 
+/**
+ * Negative/fragment primitives draw one part of a connector: axle teeth,
+ * half holes, corner quarters, axle perimeter slices and pin-shaft quarters.
+ * Several copies make one connector, so they are evidence for review but must
+ * not each add an expected connector. The app's full connector shadow (or a
+ * SNAP_CLEAR) supplies the real expectation.
+ */
+const FRAGMENT_PRIMITIVE = /^(?:axl5end|axl5ho10|axl5hol8|axl5hol9|axleho10|axlehol2|axlehol3|axlehol6|axlehol8|connectring|connectslit4|npeghol2|npeghol6[a-z]?|npeghol7[a-z]?)\.dat$/i;
+const isFragmentPrimitive = (name: string): boolean => FRAGMENT_PRIMITIVE.test(basename(normPath(name)));
+
 // Validate the seed claim: every active shadow primitive should fall in a family.
 let unmappedSeed: string[] = [];
 try {
@@ -260,11 +272,14 @@ const fileCache = new Map<string, { file: LDrawFile; primitive: boolean } | null
 function resolveFile(name: string): { file: LDrawFile; primitive: boolean } | null {
   const n = normalizeName(name);
   if (fileCache.has(n)) return fileCache.get(n) ?? null;
-  const partsPath = join(PARTS, n);
-  const primPath = join(LDRAW, 'p', n);
+  const candidates = /\.dat$/i.test(n) ? [n] : [n + '.dat', n];
   let entry: { file: LDrawFile; primitive: boolean } | null = null;
-  if (existsSync(partsPath)) entry = { file: parseLDraw(readFileSync(partsPath, 'utf8'), n), primitive: false };
-  else if (existsSync(primPath)) entry = { file: parseLDraw(readFileSync(primPath, 'utf8'), n), primitive: true };
+  for (const candidate of candidates) {
+    const partsPath = join(PARTS, candidate);
+    const primPath = join(LDRAW, 'p', candidate);
+    if (existsSync(partsPath)) { entry = { file: parseLDraw(readFileSync(partsPath, 'utf8'), candidate), primitive: false }; break; }
+    if (existsSync(primPath)) { entry = { file: parseLDraw(readFileSync(primPath, 'utf8'), candidate), primitive: true }; break; }
+  }
   fileCache.set(n, entry);
   return entry;
 }
@@ -330,6 +345,7 @@ function collectPart(id: string): {
   unannotated: ClassCounts;
   annotatedByFamily: Record<string, ClassCounts>;
   unannotatedByFamily: Record<string, ClassCounts>;
+  unannotatedSources: Map<string, number>;
 } {
   const snaps: Collected[] = [];
   const sources = new Map<string, number>();
@@ -339,6 +355,7 @@ function collectPart(id: string): {
   const unannotated = emptyCounts();
   const annotatedByFamily: Record<string, ClassCounts> = {};
   const unannotatedByFamily: Record<string, ClassCounts> = {};
+  const unannotatedSources = new Map<string, number>();
 
   const collect = (name: string, m: Mat3, t: Vec3, dropped: 'all' | string[], depth: number): void => {
     if (dropped === 'all') return;
@@ -381,17 +398,21 @@ function collectPart(id: string): {
           ev.count += 1;
           const bn = basename(childName);
           ev.names[bn] = (ev.names[bn] ?? 0) + 1;
-          const prof = annotatedProfile(childName);
-          if (totalCounts(prof) > 0) {
-            const byFam = annotatedByFamily[fam.id] ?? (annotatedByFamily[fam.id] = emptyCounts());
-            addInto(annotated, prof);
-            addInto(byFam, prof);
-          } else if (fam.expected && !hasConnectorDescendant(childName)) {
-            const one = emptyCounts();
-            one[fam.defaultClass] = 1;
-            const byFam = unannotatedByFamily[fam.id] ?? (unannotatedByFamily[fam.id] = emptyCounts());
-            addInto(unannotated, one);
-            addInto(byFam, one);
+          if (!isFragmentPrimitive(childName)) {
+            const prof = annotatedProfile(childName);
+            if (totalCounts(prof) > 0) {
+              const byFam = annotatedByFamily[fam.id] ?? (annotatedByFamily[fam.id] = emptyCounts());
+              addInto(annotated, prof);
+              addInto(byFam, prof);
+            } else if (fam.expected && !hasConnectorDescendant(childName)) {
+              const one = emptyCounts();
+              one[fam.defaultClass] = 1;
+              const byFam = unannotatedByFamily[fam.id] ?? (unannotatedByFamily[fam.id] = emptyCounts());
+              addInto(unannotated, one);
+              addInto(byFam, one);
+              const key = `${fam.id}|${childName}`;
+              unannotatedSources.set(key, (unannotatedSources.get(key) ?? 0) + 1);
+            }
           }
         }
       }
@@ -400,7 +421,7 @@ function collectPart(id: string): {
   };
 
   walk(`${id.toLowerCase()}.dat`, I3, [0, 0, 0], 0, []);
-  return { snaps, sources, allRefs, evidence, annotated, unannotated, annotatedByFamily, unannotatedByFamily };
+  return { snaps, sources, allRefs, evidence, annotated, unannotated, annotatedByFamily, unannotatedByFamily, unannotatedSources };
 }
 
 // ---------------------------------------------------------------------------
@@ -572,7 +593,7 @@ for (const meta of partMetas) {
 
   analyses.push({
     meta, annotated: walk.annotated, unannotated: walk.unannotated, expected, expectedByFamily,
-    evidence: walk.evidence, effectiveShadow, effectiveSupp, snapKinds, snapGenders, sources,
+    evidence: walk.evidence, unannotatedSources: walk.unannotatedSources, effectiveShadow, effectiveSupp, snapKinds, snapGenders, sources,
     hasShadowFile: shadow(`${meta.id.toLowerCase()}.dat`) !== null,
     ownSnapCount, inheritedSnapCount, allInherited: ownSnapCount === 0 && inheritedSnapCount > 0,
     evalShadow, evalSupp,
@@ -596,7 +617,7 @@ function redirectTargetOf(meta: PartMeta): string | null {
   if (meta.isAlias || meta.isPhysicalColour) {
     const first = meta.directRefs[0];
     if (!first) return null;
-    return basename(first).replace(/\.dat$/i, '');
+    return first.replace(/\.dat$/i, '');
   }
   return null;
 }
@@ -609,10 +630,10 @@ function resolveTargetStatus(id: string | null, statuses: Map<string, Status>): 
     if (seen.has(cur)) return 'target missing';
     seen.add(cur);
     const m = metaById.get(cur);
-    if (!m) return 'target missing';
+    if (!m) return resolveFile(cur) ? null : 'target missing';
     const next = redirectTargetOf(m);
     if (next && metaById.has(next.toLowerCase())) { cur = next.toLowerCase(); continue; }
-    return statuses.get(cur) ?? 'target missing';
+    return statuses.get(cur) ?? (resolveFile(cur) ? null : 'target missing');
   }
   return 'target missing';
 }
@@ -625,10 +646,10 @@ for (const a of analyses) {
     a.targetStatusSupp = resolveTargetStatus(a.target, baseStatusSupp);
     a.bucketShadow = 'redirect/alias';
     a.bucketSupp = 'redirect/alias';
-    a.statusShadow = a.targetStatusShadow ?? 'target missing';
-    a.statusSupp = a.targetStatusSupp ?? 'target missing';
+    a.statusShadow = a.target ? (a.targetStatusShadow ?? a.evalShadow.status) : 'target missing';
+    a.statusSupp = a.target ? (a.targetStatusSupp ?? a.evalSupp.status) : 'target missing';
   } else if (a.meta.isShortcut) {
-    a.target = a.meta.directRefs.length === 1 ? basename(a.meta.directRefs[0]).replace(/\.dat$/i, '') : null;
+    a.target = a.meta.directRefs.length === 1 ? a.meta.directRefs[0].replace(/\.dat$/i, '') : null;
     a.targetStatusShadow = resolveTargetStatus(a.target, baseStatusShadow);
     a.targetStatusSupp = resolveTargetStatus(a.target, baseStatusSupp);
     a.bucketShadow = 'redirect/alias';
@@ -868,7 +889,8 @@ const SANITY: { id: string; note: string; expect: Status }[] = [
   { id: '6558', note: 'Long friction pin: SNAP_CLEAR + consolidated M/F; pin tolerance accepts it.', expect: 'covered' },
   { id: '42610', note: 'Wheel rim: shadow F hole; supplementary adds measured M seat.', expect: 'covered' },
   { id: '51011', note: 'Tyre: no shadow; supplementary F seat makes it covered (geometry-only without supplement).', expect: 'covered' },
-  { id: '61254', note: 'Large tyre: no shadow; supplementary F seat makes it covered (geometry-only without supplement).', expect: 'covered' },
+  { id: '61254', note: '~Moved to 61254a; the redirect and its canonical target both carry the measured wheel-seat supplement.', expect: 'covered' },
+  { id: '61254a', note: 'Canonical large tyre: no shadow; the wheel-seat supplement is keyed to both 61254 and 61254a.', expect: 'covered' },
   { id: '13971', note: 'Wheel rim: shadow connhole F; supplementary adds measured M seat.', expect: 'covered' },
   { id: '6014c01', note: '~Moved to shortcut 6014bc01; target exposes an axle-hole primitive but has no shadow, so the redirect inherits an inheritance-gap status.', expect: 'inheritance gap' },
   { id: '6014bc01', note: 'Wheel assembly shortcut: 6014b contains wpinhol2.dat (axle hole) but no shadow data covers it.', expect: 'inheritance gap' },
@@ -894,6 +916,15 @@ for (const meta of partMetas) {
   const text = readFileSync(join(PARTS, meta.file), 'utf8');
   for (const m of text.matchAll(/!LDRAW_ORG[^\n]*UPDATE\s+(\d{4}-\d{2})/gi)) if (m[1] > ldrawNewest) ldrawNewest = m[1];
 }
+const coveragePath = join(ROOT, '.cache', 'measurements', 'coverage.json');
+let coverageInventoryHash = '';
+let coverageParts = 0;
+try {
+  const c = JSON.parse(readFileSync(coveragePath, 'utf8')) as { inventoryHash?: string; parts?: unknown[] };
+  coverageInventoryHash = c.inventoryHash ?? '';
+  coverageParts = c.parts?.length ?? 0;
+} catch { /* inventory not frozen yet; the dashboard will refuse the baseline */ }
+
 const shadowCommit = pack.commit;
 let localShadowCommit = shadowCommit;
 let upstreamHead = '';
@@ -914,28 +945,33 @@ try {
 mkdirSync(OUT_DATA, { recursive: true });
 
 const partsHeader = [
-  'id', 'title', 'category', 'org_type', 'is_moved', 'redirect_target', 'is_shortcut', 'is_printed', 'printed_base',
+  'id', 'title', 'category', 'org_type', 'is_moved', 'redirect_target', 'is_shortcut', 'is_alias', 'is_physical_colour', 'rankable', 'is_printed', 'printed_base',
   'references_base_subpart', 'bucket_with_supp', 'bucket_shadow_only', 'status_with_supp', 'status_shadow_only',
   'expected_total', 'effective_with_supp', 'effective_shadow_only',
   'expected_cylM', 'expected_cylF', 'expected_clp', 'expected_fgr', 'expected_genM', 'expected_genF',
   'effective_cylM', 'effective_cylF', 'effective_clp', 'effective_fgr', 'effective_genM', 'effective_genF',
-  'has_shadow_file', 'own_snaps', 'inherited_snaps', 'all_snaps_inherited', 'connection_primitives', 'missing_feature_types',
-  'snap_sources', 'usage_instances', 'usage_models',
+  'has_shadow_file', 'own_snaps', 'inherited_snaps', 'all_snaps_inherited', 'connection_primitives', 'unannotated_sources',
+  'missing_feature_types', 'snap_sources', 'flexible_kind', 'usage_instances', 'usage_models',
 ];
 const partsRows: (string | number)[][] = [partsHeader];
 for (const a of analyses) {
   const primitives = Object.entries(a.evidence).sort((x, y) => y[1].count - x[1].count || x[0].localeCompare(y[0]))
     .map(([f, v]) => `${f}:${v.count}`).join('; ');
   const sources = a.sources.slice(0, 8).map((s) => `${s.file}:${s.count}`).join('; ');
+  const unannotatedSources = [...a.unannotatedSources.entries()]
+    .sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))
+    .map(([k, n]) => { const [fam, file] = k.split('|'); return `${fam}:${file}:${n}`; }).join('; ');
   partsRows.push([
-    a.meta.id, a.meta.title, a.meta.category, a.meta.orgType, a.meta.isMoved ? 'yes' : 'no', a.meta.movedTo ?? '',
-    a.meta.isShortcut ? 'yes' : 'no', a.meta.isPrinted ? 'yes' : 'no', a.meta.printedBase ?? '',
+    a.meta.id, a.meta.title, a.meta.category, a.meta.orgType, a.meta.isMoved ? 'yes' : 'no', a.target ?? '',
+    a.meta.isShortcut ? 'yes' : 'no', a.meta.isAlias ? 'yes' : 'no', a.meta.isPhysicalColour ? 'yes' : 'no',
+    a.rankable ? 'yes' : 'no', a.meta.isPrinted ? 'yes' : 'no', a.meta.printedBase ?? '',
     a.meta.referencesBaseSubpart ? 'yes' : 'no', a.bucketSupp, a.bucketShadow, a.statusSupp, a.statusShadow,
     totalCounts(a.expected), totalCounts(a.effectiveSupp), totalCounts(a.effectiveShadow),
     a.expected.cylM, a.expected.cylF, a.expected.clp, a.expected.fgr, a.expected.genM, a.expected.genF,
     a.effectiveSupp.cylM, a.effectiveSupp.cylF, a.effectiveSupp.clp, a.effectiveSupp.fgr, a.effectiveSupp.genM, a.effectiveSupp.genF,
     a.hasShadowFile ? 'yes' : 'no', a.ownSnapCount, a.inheritedSnapCount, a.allInherited ? 'yes' : 'no',
-    primitives, a.evalSupp.missingTypes, sources, a.usageInstances, a.usageModels,
+    primitives, unannotatedSources, a.evalSupp.missingTypes, sources, flexibleParts[a.meta.id.toLowerCase()] ?? '',
+    a.usageInstances, a.usageModels,
   ]);
 }
 writeFileSync(join(OUT_DATA, 'parts.csv'), csv(partsRows));
@@ -952,6 +988,8 @@ const summary = {
   scope: 'Read-only LDCad shadow-library connector coverage gap analysis for the official LDraw library',
   inputs: {
     ldrawParts: N,
+    coverageInventoryHash,
+    coverageParts,
     ldrawNewestUpdate: ldrawNewest,
     shadowPackSource: pack.source,
     shadowPackCommit: shadowCommit,
@@ -965,7 +1003,7 @@ const summary = {
   },
   rules: {
     effectiveSnaps: 'ownSnaps + SNAP_INCL expansion + SNAP_CLEAR, exactly as src/ldraw/flatten.ts',
-    expectedSnaps: 'per referenced connector primitive: active shadow snaps; otherwise one inferred snap for a leaf unannotated variant; per class, annotated evidence overrides unannotated evidence',
+    expectedSnaps: 'per referenced connector primitive: active shadow snaps; otherwise one inferred snap for a leaf unannotated variant; hole, axle-perimeter and pin-shaft fragments are evidence-only; per class, annotated evidence overrides unannotated evidence',
     tolerance: '25% missing allowed for stud/hole/clip families; 50% for pins, axles, hinges and generic joints; sole-source peghole/axle-hole families use 50%; hinge fingers need at least one finger snap; axle-hole primitives inside an axle body are not expected holes',
     buckets: 'covered; redirect/alias (moved, alias, physical colour, all shortcuts); inheritance gap; geometry-only gap; no connectors expected (stickers/sheets/baseplate special); unknown',
   },
@@ -1071,7 +1109,7 @@ The expected side is a data-driven primitive model, not a count of shadow files:
 
 1. The seed families come from the primitives the shadow library annotates in \`vendor/LDCadShadowLibrary/p\` (studs, stud4 anti-studs, pegholes, beam/connector holes, axle holes, axles, pins, clips, hinge fingers, joints, bars). Regex variants catch official family members the seed implies but does not list (for example \`npeghol7\`, \`stud5\`, \`axl5hol9\`, \`clip15\`, \`confricrib1\`).
 2. For every instance of an annotated primitive in the part's reference tree, its **own active snap counts** are added to the expected class totals. This is what the app would inherit if no \`SNAP_CLEAR\` removed anything.
-3. An unannotated connector variant contributes **one inferred snap** only when it is a leaf in the primitive tree (so \`npeghol2\` -> two \`npeghol7\` leaves, not three snaps) and only for a class with no annotated evidence. \`stug-*\` stud groups are excluded because their \`stud.dat\` children are counted directly. \`stud4\` anti-studs are evidence-only because they are structural underside tubes; the parent shadow normally represents the seating positions as F snaps.
+3. An unannotated connector variant contributes **one inferred snap** only when it is a leaf in the primitive tree and only for a class with no annotated evidence. \`stug-*\` stud groups are excluded because their \`stud.dat\` children are counted directly. \`stud4\`/\`stud8\`/\`stud16\` anti-stud tubes are evidence-only because they are structural underside tubes; the parent shadow normally represents the seating positions as F snaps. Fragments (numbered axle-hole surfaces/edges, \`axl5end\`, \`connectring\`, \`connectslit*\`, \`npeghol*\` and similar numbered surface/edge variants) are evidence-only: several copies form one hole, axle perimeter or pin shaft, so counting each as an expected connector would invent gaps.
 4. Per class, annotated evidence overrides unannotated evidence. This prevents a \`beamhole\` annotation plus its internal \`npeghol\` geometry from being double-counted.
 5. A part with axle-end primitives (or flexible-axle \`s/faxle*\` segments) is an axle body: its \`axlehol*\` primitives draw the axle's own cross shape, so they add no expected holes.
 6. Hinge primitives repeat once per tooth, but LDCad models a whole finger set as one \`SNAP_FGR\` with a \`seq\` of widths, so a hinge part needs at least one finger snap, not one per tooth.

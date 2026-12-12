@@ -54,6 +54,24 @@ TEST_CASE("look round-trips with one undo step", "[export]") {
   bm_session_free(s);
 }
 
+TEST_CASE("rounding switches round-trip and reach the still arguments", "[export]") {
+  BmSession* s = openHeli();
+  BmRenderLook look = bm_session_render_look(s);
+  CHECK(look.smooth_curves);
+  CHECK(look.rounded_edges);
+  CHECK(look.soft_stud_roots);
+  look.smooth_curves = false;
+  look.soft_stud_roots = false;
+  BmChange c = bm_session_set_render_look(s, look);
+  CHECK(c.refused.len == 0);
+  bm_change_free(c);
+  const BmRenderLook back = bm_session_render_look(s);
+  CHECK_FALSE(back.smooth_curves);
+  CHECK(back.rounded_edges);
+  CHECK_FALSE(back.soft_stud_roots);
+  bm_session_free(s);
+}
+
 TEST_CASE("scenes are listed", "[export]") {
   BmScenes* scenes = bm_scenes();
   CHECK(bm_scenes_len(scenes) == 34);
@@ -71,6 +89,11 @@ TEST_CASE("file bytes", "[export]") {
   CHECK(take(bm_session_mpd_bytes(s)).rfind("0 FILE", 0) == 0);
   CHECK(take(bm_session_submodel_mpd_bytes(s, "helicopter - underside 1.ldr")).rfind("0 FILE", 0) == 0);
   CHECK(take(bm_session_submodel_project_bytes(s, "helicopter - underside 1.ldr")).front() == '{');
+  CHECK(take(bm_session_ldr_bytes(s)).rfind("0 FILE main.ldr", 0) == 0);
+  const std::string io = take(bm_session_studio_io_bytes(s));
+  CHECK(io.rfind("PK\x03\x04", 0) == 0);
+  CHECK(io.size() > 200);  // binary: NULs inside survive
+  CHECK(io.find('\0') != std::string::npos);
   bm_session_free(s);
 }
 
@@ -88,9 +111,13 @@ TEST_CASE("export options match bmapp", "[export]") {
   CHECK(joined(bm_movie_arguments(movie)) ==
         "--size 1920x1080 --fps 30 --source build --snap-audio --camera-track --logo /tmp/l.png --logo-corner tl --model sub.ldr");
   CHECK(take(bm_movie_summary(movie)) == "Build · 1920 × 1080 · 30 fps · Logo");
+  movie.quality = 4;
+  CHECK(take(bm_movie_summary(movie)) == "Build · 1920 × 1080 · 30 fps · Master H.265 · Logo");
+  movie.quality = 1;
   BmStillChoice still{0, false, 128, false, {}};
   BmRenderLook look{};
   look.scene = "";
+  look.smooth_curves = look.rounded_edges = look.soft_stud_roots = true;  // zero would turn the rounding off
   CHECK(joined(bm_still_arguments(still, look)) == "--size 1920x1080 --samples 128 --no-denoise --lights-fixed");
   CHECK(take(bm_still_summary(still, false)) == "Still · 1920 × 1080 · Standard");
   CHECK(take(bm_safe_file_stem("a/b:c")) == "a b c");

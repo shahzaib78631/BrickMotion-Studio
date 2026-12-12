@@ -64,14 +64,24 @@ vertex BrickOut brickVertex(BrickIn in [[stage_in]], uint iid [[instance_id]], c
   return out;
 }
 
-// What a surface of this roughness reflects of an even surrounding, by angle (Karis's fit to
-// the split-sum table), so no table has to be made and kept.
+// What a surface of this roughness reflects of an even surrounding, by angle: the exact GGX albedo
+// tables in common.metal (wrDfgLookup). Non-metals get the dielectric Fresnel's own excess over Schlick
+// (tabulated at IOR 1.5, about the same at 1.45), then multiple-scattering energy compensation. Karis's
+// analytic fit, used before, read up to 2x low at grazing angles on rough faces.
+// Karis's analytic fit, kept for neural_shader.metal and rt_hybrid.metal so their looks do not move.
 float3 surroundReflectance(float3 f0, float roughness, float nv) {
   const float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022), c1 = float4(1.0, 0.0425, 1.04, -0.04);
   float4 r = roughness * c0 + c1;
   float a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
   float2 ab = float2(-1.04, 1.04) * a004 + r.zw;
   return f0 * ab.x + ab.y;
+}
+
+float3 surroundReflectance(float3 f0, float roughness, float nv, float metalness) {
+  float3 dfg = wrDfgLookup(roughness, nv);
+  float3 e = f0 * dfg.x + dfg.y + (dfg.z - (0.04 * dfg.x + dfg.y)) * (1.0 - metalness);
+  float eSs = max(dfg.x + dfg.y, 1e-3);
+  return max(e, float3(0.0)) * (1.0 + f0 * (1.0 / eSs - 1.0));
 }
 
 // The key light on a GGX surface: returns the mirror-like part; the matt part is added by the caller.
@@ -119,7 +129,7 @@ Lit shade(float3 base, float roughness, float metalness, float clearcoat, float3
   float3 f0 = mix(float3(0.0337), base, metalness), matt = base * (1.0 - metalness);  // IOR 1.45
   float3 r = reflect(-v, n);
   float coat = clearcoat * schlick(0.04, nv);
-  float3 under = surroundReflectance(f0, roughness, nv);  // the base layer's mirror share, all angles
+  float3 under = surroundReflectance(f0, roughness, nv, metalness);  // the base layer's mirror share, all angles
   bool studio = frame.grid.w > 0.5;
   float worldStrength = frame.rig.x * (studio ? 0.62 : 1.0), sinSquared = frame.rig.y;
   float cosRadius = sqrt(1.0 - sinSquared);
@@ -192,7 +202,7 @@ Lit shadePlasticMatched(float3 base, float roughness, float clearcoat, float3 n,
   const float3 fresnel = f0 + (1.0 - f0) * pow(1.0 - saturate(nvFresnel), 5.0);
   const float coat = clearcoat * schlick(0.04, nvFresnel);
   const float3 diffuse = base * (1.0 - fresnel) * (1.0 - coat);
-  const float3 worldSpec = surroundReflectance(f0, roughness, nvFresnel) * (1.0 - coat);
+  const float3 worldSpec = surroundReflectance(f0, roughness, nvFresnel, 0.0) * (1.0 - coat);
   const float3 worldDiffuse = frame.rig.x * diffuse * sky;
   // Detect concave stud-root collar strips (vertical stud wall ng with upward-bent normal n).
   const bool isStudRoot = abs(ng.y) < 0.25 && n.y < ng.y - 0.12;

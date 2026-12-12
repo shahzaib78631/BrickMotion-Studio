@@ -37,20 +37,34 @@ impl Inventory {
     /// Reads and lays out the inventory file. Slow: run on a worker thread.
     pub fn prepare(&mut self, path: &Path) -> InventoryReport {
         let Ok(c) = CString::new(path.to_string_lossy().as_bytes()) else {
-            return InventoryReport { error: Some("The file path contains a NUL byte.".into()), ..Default::default() };
+            return InventoryReport {
+                error: Some("The file path contains a NUL byte.".into()),
+                ..Default::default()
+            };
         };
         let h = unsafe { sys::bm_inventory_prepare(self.raw, c.as_ptr()) };
         if h.is_null() {
-            return InventoryReport { error: Some("The parts inventory could not be prepared.".into()), ..Default::default() };
+            return InventoryReport {
+                error: Some("The parts inventory could not be prepared.".into()),
+                ..Default::default()
+            };
         }
         let err = borrowed(unsafe { sys::bm_inventory_report_error(h) });
         let pieces = unsafe { sys::bm_inventory_report_pieces(h) };
         let spares = unsafe { sys::bm_inventory_report_spares(h) };
         let invalid_rows = unsafe { sys::bm_inventory_report_invalid_rows(h) };
         let missing_len = unsafe { sys::bm_inventory_report_missing_len(h) };
-        let missing = (0..missing_len).map(|i| borrowed(unsafe { sys::bm_inventory_report_missing_at(h, i) })).collect();
+        let missing = (0..missing_len)
+            .map(|i| borrowed(unsafe { sys::bm_inventory_report_missing_at(h, i) }))
+            .collect();
         unsafe { sys::bm_inventory_report_free(h) };
-        InventoryReport { error: (!err.is_empty()).then_some(err), pieces, spares, invalid_rows, missing }
+        InventoryReport {
+            error: (!err.is_empty()).then_some(err),
+            pieces,
+            spares,
+            invalid_rows,
+            missing,
+        }
     }
 }
 

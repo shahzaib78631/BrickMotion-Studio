@@ -8,6 +8,7 @@
 #include <chrono>
 #include <future>
 #include <memory>
+#include <thread>
 #include <utility>
 #include <cstdio>
 #include <cstdlib>
@@ -120,7 +121,7 @@ std::vector<WorldGiSurfel> extractWorldGiSurfels(const std::vector<WorldGiChunk>
 // The cache changes when a *piece* changes, not when the camera moves. This function
 // returns false if geometry is dirty during a gesture: it is safer to use the
 // direct-only preview until a stable world-space cache has been rebuilt.
-bool Renderer::Impl::prepareWorldGi(const LightRig& rig, float worldStrength, bool interactive, bool synchronous) {
+bool Renderer::Impl::prepareWorldGi(const LightRig& rig, float worldStrength, bool interactive, bool synchronous, bool keepLast, bool movie) {
   std::array<float,17> lightKey{};
   for (int i=0;i<4;++i) {
     lightKey[i*4]=static_cast<float>(rig.toward[i].x);
@@ -133,6 +134,7 @@ bool Renderer::Impl::prepareWorldGi(const LightRig& rig, float worldStrength, bo
     for (size_t i=0;i<lightKey.size();++i) if (std::abs(lightKey[i]-worldGiLightKey[i])>0.0001f) return false;
     return true;
   }();
+  if (!movie) worldGiCache.reset();
   if (worldGiPending && worldGiJob.valid() &&
       (synchronous || worldGiJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
     // Only the render thread ever touches Metal. The worker owns a copy of all
@@ -142,15 +144,24 @@ bool Renderer::Impl::prepareWorldGi(const LightRig& rig, float worldStrength, bo
     bool matches=worldGiPendingEpoch==worldGiEpoch;
     for (size_t i=0;i<lightKey.size();++i)
       matches &= std::abs(lightKey[i]-worldGiPendingKey[i])<=0.0001f;
+    const bool sameOrigin=length(worldGiPendingOrigin-scene.origin)<1e-9;
     if (matches) {
       if (result.empty()) worldGiFailedEpoch=worldGiEpoch;
-      else return uploadWorldGi(result,worldGiEpoch,lightKey);
+      else if (sameOrigin) return uploadWorldGi(result,worldGiEpoch,lightKey);
+    } else if (keepLast && sameOrigin && !result.empty()) {
+      // Pieces moved on while it was baked: still the nearest lighting there is.
+      uploadWorldGi(result,worldGiPendingEpoch,worldGiPendingKey);
     }
   }
   if (worldGiBuilt && worldGiBuiltEpoch==worldGiEpoch && sameRig) return true;
   if (worldGiFailedEpoch==worldGiEpoch) return false;
+  // A viewer shows the last volume until the next is baked, so the lighting neither stalls the
+  // frame nor blinks out while pieces move. It is in scene-local coordinates: another origin drops it.
+  const bool last=keepLast && worldGiBuilt && length(worldGiOrigin-scene.origin)<1e-9;
   // Defer mesh extraction when moving geometry is still being edited/animated.
-  if (interactive || worldGiPending) return false;
+  if (interactive || worldGiPending) return last;
+  // Nothing to show meanwhile (a model just opened): wait for the first one.
+  if (keepLast && !last) synchronous=true;
 
   // Snapshot immutable mesh handles, material values and instance transforms.
   // A potentially expensive surface extraction and the lighting bake BOTH run
@@ -194,13 +205,19 @@ bool Renderer::Impl::prepareWorldGi(const LightRig& rig, float worldStrength, bo
     worldGiPending=true;
     worldGiPendingEpoch=worldGiEpoch;
     worldGiPendingKey=lightKey;
+    worldGiPendingOrigin=scene.origin;
+    config.threads=std::max(1u,std::thread::hardware_concurrency()/2);  // the rest draw
     worldGiJob=std::async(std::launch::async,
       [chunks=std::move(chunks),low,high,lights,worldStrength,config]() mutable {
         return bakeWorldGi(extractWorldGiSurfels(chunks),low,high,lights,worldStrength,config);
       });
-    return false;
+    return last;
   }
-  const WorldGiVolume result=bakeWorldGi(extractWorldGiSurfels(chunks),low,high,lights,worldStrength,config);
+  if (movie && (!worldGiCache || length(worldGiCacheOrigin-scene.origin)>=1e-9)) {
+    worldGiCache=std::make_unique<WorldGiCache>();
+    worldGiCacheOrigin=scene.origin;
+  }
+  const WorldGiVolume result=bakeWorldGi(extractWorldGiSurfels(chunks),low,high,lights,worldStrength,config,worldGiCache.get());
   return uploadWorldGi(result,worldGiEpoch,lightKey);
 }
 
@@ -211,7 +228,8 @@ bool Renderer::Impl::uploadWorldGi(const WorldGiVolume& result, uint64_t epoch,
     return false;
   }
   std::array<id<MTLTexture>,6> newTextures{};
-  for (int axis=0;axis<6;++axis) {
+  // Six independent volumes: converted side by side.
+  const auto oneAxis=[&](int axis) {
     MTLTextureDescriptor* d = [MTLTextureDescriptor new];
     d.textureType = MTLTextureType3D;
     d.pixelFormat = MTLPixelFormatRGBA16Float;
@@ -222,7 +240,7 @@ bool Renderer::Impl::uploadWorldGi(const WorldGiVolume& result, uint64_t epoch,
     d.storageMode=MTLStorageModeShared;
     d.usage=MTLTextureUsageShaderRead;
     id<MTLTexture> t=[device->device newTextureWithDescriptor:d];
-    if (!t) { worldGiFailedEpoch=epoch; return false; }
+    if (!t) return;
     std::vector<uint16_t> pixels(result.count()*4,0);
     for (size_t k=0;k<result.count();++k) {
       pixels[4*k]=floatToHalf(result.rgb[axis][3*k]);
@@ -235,7 +253,10 @@ bool Renderer::Impl::uploadWorldGi(const WorldGiVolume& result, uint64_t epoch,
          bytesPerRow:static_cast<NSUInteger>(result.nx)*8
          bytesPerImage:static_cast<NSUInteger>(result.nx)*result.ny*8];
     newTextures[axis]=t;
-  }
+  };
+  const auto axes=&oneAxis;
+  dispatch_apply(6,DISPATCH_APPLY_AUTO,^(size_t axis) { (*axes)(int(axis)); });
+  for (int axis=0;axis<6;++axis) if (!newTextures[axis]) { worldGiFailedEpoch=epoch; return false; }
   // Studio visibility is unorm rather than floating-point radiance: one extra
   // trilinear 3D sample per plastic fragment, <= 0.57 MiB on the M1.
   MTLTextureDescriptor* vd = [MTLTextureDescriptor new];
@@ -262,8 +283,9 @@ bool Renderer::Impl::uploadWorldGi(const WorldGiVolume& result, uint64_t epoch,
   worldGiUniforms.shapeGain=simd_make_float4(float(result.nx),float(result.ny),float(result.nz),1.0f);
   worldGiBuiltEpoch=epoch;
   worldGiLightKey=lightKey;
+  worldGiOrigin=scene.origin;
   worldGiBuilt=true;
-  std::fprintf(stderr,"bmrender: baked world GI: %u surfels, %ux%ux%u probes, %.1f LDU/cell, %.1f MiB textures\n",
+  if (std::getenv("BM_WORLD_GI_LOG")) std::fprintf(stderr,"bmrender: baked world GI: %u surfels, %ux%ux%u probes, %.1f LDU/cell, %.1f MiB textures\n",
                result.surfelCount,result.nx,result.ny,result.nz,result.step,
                (6.0*8.0+4.0)*result.count()/1048576.0);
   return true;

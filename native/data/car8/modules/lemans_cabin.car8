@@ -1,0 +1,64 @@
+# 24 Hours of Le Mans LMP1 / Endurance Hypercar Prototype — Teardrop Bubble Canopy & Venturi Sidepod Tunnels!
+# Standardized Speed Champions 3-zone seam contract (`platform` z = -70 -> `wall3` z = +50 y = -40; exports `roof_mount_narrow`).
+group cabin_mid
+
+cowlPad  = mate platform @-30 0 -70 3710 -30 8 0 r0 structure
+cowlBase = mate cowlPad -30 0 0 3010 -30 24 0 r0 structure
+
+dashBase = mate base @-50 0 -50 3666 -50 8 0 r0 trim
+dashVent = mate dashBase @-10 -8 -50 2412b -10 8 0 r0 chrome
+asymmetric {
+  if lhd {
+    steer    = mate base @-40 16 -30 3829c01 -10 8 0 r0 trim
+    dashDrv  = mate dashBase @-30 -8 -50 3070b 0 8 0 r0 trim
+    dashPass = mate dashBase @30  -8 -50 3070b 0 8 0 r0 trim
+  }
+  if rhd {
+    steer    = mate base @20 16 -30 3829c01 -10 8 0 r0 trim
+    dashDrv  = mate dashBase @30  -8 -50 3070b 0 8 0 r0 trim
+    dashPass = mate dashBase @-30 -8 -50 3070b 0 8 0 r0 trim
+  }
+}
+
+mirror {
+  seat = mate base 20 16 -10 4079 -10 8 -10 r0 interior
+}
+consoleBase = mate base @0 16 -30 3710 30 8 0 r1 trim
+consoleTile = mate consoleBase @0 8 -10 3069b 10 8 0 r1 trim
+shifter     = mate consoleBase @0 8 -30 54200 0 0 0 r2 accent
+
+wall1 = mate base @-50 0 50 3009 -50 24 0 r0 structure
+wall2 = mate wall1 -50 0 0 3666 -50 8 0 r0 structure
+wall3 = mate wall2 -50 0 0 3666 -50 8 0 r0 structure
+
+# Sleek LMP1 teardrop endurance bubble canopy + roof intake scoop / narrow roof mount!
+screen = mate cowlBase @-10 -32 -70 65633 -10 32 -100 r0 glass
+if roof_none {
+  roofAirbox = mate screen @-10 -64 30 85984 -10 0 0 r0 secondary
+}
+if !roof_none {
+  roofAnchor = mate screen @-10 -64 30 3023 -10 8 0 r0 primary
+  alias roof_mount_narrow = roofAnchor
+}
+
+# SCULPTED LE MANS PROTOTYPE UNDERCUT SIDEPODS, WHITE NUMBER PLATE & 3D CURVED VENTURI TUNNEL!
+mirror {
+  sillCarrier = mate base 64 10 -50 3021 -20 8 -10 [ 0 -1 0 0 0 -1 1 0 0 ] trim
+  intakeBack  = mate base 64 10 30  3022 -10 8 -10 [ 0 -1 0 0 0 -1 1 0 0 ] trim
+  # Carbon ground-effect lower floor bargeboard skirt!
+  sideSkirt   = mate sillCarrier @72 10 -50 6636 -50 8 0 [ 0 -1 0 0 0 -1 1 0 0 ] trim
+  # White Le Mans race-number side panel ahead of curved 11477 Venturi tunnel feeding rear intake louver!
+  raceNumPl   = mate sillCarrier @72 -10 -50 3069b -10 8 0 [ 0 -1 0 0 0 -1 1 0 0 ] 15
+  podCurve    = mate sillCarrier @72 -10 -10 11477 0 -8 10 [ 0 -1 0 -1 0 0 0 0 -1 ] secondary
+  podIntake   = mate intakeBack  @72 -10 30  2412b -10 8 0 [ 0 -1 0 0 0 -1 1 0 0 ] trim
+  # Sleek contrasting endurance sidepod upper aero blade uniting front & rear pontoons!
+  earStepF    = mate guardFR @70 -32 -70 3024 0 8 0 r0 primary
+  earStepR    = mate guardRR @70 -32 70  3024 0 8 0 r0 primary
+  beltline    = mate earStepF @70 -40 -70 4162 70 8 0 r1 primary
+  mirrorStalk = mate beltline @70 -40 -50 36840 0 0 0 r3 trim
+  wingMirror  = mate mirrorStalk 0 -2 -14 98138 0 4 0 [ 0 -1 0 1 0 0 0 0 1 ] secondary
+  doorShld1M  = mate beltline @70 -40 -30 3623 20 0 0 r1 primary
+  doorShld1R  = mate beltline @70 -40 30  3023 10 0 0 r1 primary
+  doorShld2F  = mate mirrorStalk @70 -32 -50 3710 30 0 0 r1 primary
+  doorShld2R  = mate doorShld1R  @70 -32 30  3023 10 0 0 r1 secondary
+}

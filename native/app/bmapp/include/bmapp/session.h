@@ -57,6 +57,10 @@ class Session {
   /// The document as an LDraw MPD.
   std::string mpdBytes() const;
   std::string submodelMpdBytes(const std::string& model) const;
+  /// The whole model (not only a focused submodel) as one flattened LDraw file.
+  std::string ldrBytes() const;
+  /// The document as a BrickLink Studio .io archive (its MPD inside).
+  std::string studioIoBytes() const;
   std::string submodelProjectBytes(const std::string& model) const;
   size_t pieceCount() const;
   /// The file's name without its extension.
@@ -87,6 +91,8 @@ class Session {
   std::string copy(const std::vector<uint32_t>& pieces) const;
   /// Into the root model's last step, offset in the world.
   Changed paste(const std::string& ldrawText, Vec3 offsetLdu);
+  /// As above, every piece moved by `transform` (turned about the world origin, then offset).
+  Changed pastePosed(const std::string& ldrawText, const PartPose& transform);
   /// Insert a validated pose into the focused definition. A negative step uses its last step.
   Changed placePart(const std::string& part, int color, const PartPose& pose, int step,
                     uint64_t generation, uint64_t version);
@@ -98,6 +104,8 @@ class Session {
   /// Sets pieces at these world poses as one undo step (Seat Loose Pieces). Each piece edits its
   /// own part item; a part item shared by several uses moves once, by its first piece.
   Changed seatPieces(const PieceMoves& moves, uint64_t generation, uint64_t version);
+  /// Sets pieces at these world poses as one undo step (Properties › Transform Reset). Refuses when stale.
+  Changed resetPoses(const PieceMoves& moves, uint64_t generation, uint64_t version);
   /// Assigns a named group to selected items in the active definition. Empty removes the mark.
   Changed setGroup(const PieceList& pieces, const std::string& group);
   StringList groupNames() const;
@@ -135,8 +143,16 @@ class Session {
   Changed mergeSteps(size_t first);
   /// `continuing`: part of one editing session (typing), which undoes as one step.
   Changed setStepFields(size_t at, const StepFields& fields, bool continuing);
+  /// How long the build waits after step `at`: 0 not at all; negative as the planner has it.
+  Changed setStepPause(size_t at, double seconds);
   MotionFields motionFields(MotionScope scope, size_t step, const PieceList& pieces) const;
   Changed setMotionFields(MotionScope scope, size_t step, const PieceList& pieces, const MotionFields& fields);
+  /// Whether a still camera moves in over the Intro, or orbits over the Hero (settings.video
+  /// introMove and heroOrbit; both do unless turned off).
+  bool sequenceMove(SequenceSegment segment) const;
+  Changed setSequenceMove(SequenceSegment segment, bool on);
+  HeroSettings heroSettings() const;
+  Changed setHeroSettings(const HeroSettings& hero);
   Changed setSequenceDuration(SequenceSegment segment, double seconds);
   StagingSettings stagingSettings() const;
   Changed setStagingSettings(const StagingSettings& settings);
@@ -172,6 +188,8 @@ class Session {
   /// The move leaving key `fromId`. `distance`: about how far the camera is (LDU), for slides.
   Changed chooseCameraPreset(CameraClock clock, const std::string& fromId, const std::string& presetId, double distance);
   Changed clearCameraTrack(CameraClock clock);
+  /// Takes Auto-Direct's keys and moves off the track; those made by hand stay.
+  Changed stopAutoDirect(CameraClock clock);
   /// The web's Auto-direct in a style ("reference", "showcase", "turntable", "calm", "energetic",
   /// "overhead") from the planned Build (Viewport::cameraDirectorInput), merged with the keys and
   /// moves made by hand; videos then use the track. On the Timeline clock the keys follow the
@@ -193,6 +211,20 @@ class Session {
   /// How the native planner orders and paces the build. A change replans.
   BuildSettings buildSettings() const;
   Changed setBuildSettings(const BuildSettings& settings);
+  /// Where this group is joined. `fromFile`: it is a submodel of the file, and the choice is its use's.
+  Changed setJoin(const PieceList& pieces, bool fromFile, JoinMode mode);
+  /// Creates a custom side build from 2+ pieces in the focused model (one undo step; replans).
+  Changed createSideBuild(const PieceList& pieces, JoinMode mode = JoinMode::Side);
+  /// Removes a side build (dissolves a planner group or deletes a user-created one; one undo step).
+  Changed removeSideBuild(const PieceList& pieces, bool fromFile);
+  /// Deepest submodel item id containing all `pieces` (0 when not a submodel use).
+  uint64_t submodelItemOf(const PieceList& pieces) const;
+  /// Saved join choice for `pieces` (`JoinMode::Automatic` when unset).
+  JoinMode joinChoiceOf(const PieceList& pieces, bool fromFile) const;
+  /// This group's own settings (unset when it has none). A change is one undo step; a spot or a
+  /// distance replans, a timing only retimes.
+  SideBuildSettings sideBuild(const PieceList& pieces, bool fromFile) const;
+  Changed setSideBuild(const PieceList& pieces, bool fromFile, const SideBuildSettings& settings);
   SnapMix snapMix() const;
   Changed setSnapMix(const SnapMix& mix);
   Changed turnWaitingPart(uint32_t piece, double degrees);
@@ -235,6 +267,9 @@ class Session {
   Changed editBuildFlight(uint32_t piece, const KeyList& keys, const KeyScene& scene);
   Changed returnFlightToPlanner(uint32_t piece);
   Changed useFlightInBuild(uint32_t piece, const FlightPoseList& route);
+  Changed useFlightInBuild(uint32_t piece, const FlightPoseList& route, const std::vector<double>& controlPoints);
+  /// Saved normalized control-point fractions `[0, 1]` for an edited flight sent to Build (empty when none).
+  std::vector<double> flightPoints(uint32_t piece) const;
   /// To the end of `step` (stepCount() makes a new last step). A piece inside a submodel moves
   /// only with its whole use.
   Changed moveToStep(const std::vector<uint32_t>& pieces, size_t step);
@@ -242,11 +277,22 @@ class Session {
   Changed moveToNewStep(const PieceList& pieces, size_t index);
   Changed reorderInStep(size_t step, size_t from, size_t to);
   Changed reorderArrival(size_t step, size_t from, size_t to);
+  Changed reorderArrivalInOrder(size_t step, size_t from, size_t to, const PieceList& order);
   /// Drops the selected items before the original item index, or at the end of the step.
   Changed moveArrival(const PieceList& pieces, size_t step, size_t before, bool force);
+  /// Aligns `step` to `order` (the timeline's arrival order) before inserting at `before`.
+  Changed moveArrivalInOrder(const PieceList& pieces, size_t step, size_t before, bool force, const PieceList& order);
   Changed setArrivalPinned(const PieceList& pieces, bool pinned);
+  /// When pinning, aligns the affected steps to `order` before marking the chosen items pinned.
+  Changed setArrivalPinnedInOrder(const PieceList& pieces, bool pinned, const PieceList& order);
   PieceList arrivalPins() const;
   Changed regenerateSteps(const PieceList& buildOrder);
+  /// All assembly planes (main model + every submodel use), their stored/displayed spots and overlaps.
+  AssemblyPlanesState assemblyPlanes() const;
+  /// Sets or clears (`spot == nullptr`) the assembly plane for `item` (0 = main model, else SubItem id).
+  Changed setAssemblySpot(uint64_t item, const AssemblySpot* spot, bool continuing = false);
+  /// Updates main-model assembly plane switches (`loosePiecesFollow`, `showModelAtSpot`) in one undo step.
+  Changed setAssemblySpotOptions(bool loosePiecesFollow, bool showModelAtSpot);
   // Submodels. Pieces moved between models keep where they are in the world.
 
   /// `preferred`, else "<preferred> 2", 3, ...: the first name no submodel has.
@@ -297,6 +343,8 @@ class Session {
   std::vector<uint32_t> hidden() const;
   /// The piece's own axes in the model, each made unit (the gizmo's local axes); identity for none.
   Mat3 axesOf(uint32_t piece) const;
+  // Where a piece sits in the open model: its rotation (with any scale) and position.
+  PartPose worldPoseOf(uint32_t piece) const;
   /// The pieces of the root model's use that holds `piece` (just `piece` when it is in the root).
   std::vector<uint32_t> usePieces(uint32_t piece) const;
   /// Library parts whose name and description hold every word of `query`: an exact name first,

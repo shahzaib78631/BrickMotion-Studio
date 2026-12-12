@@ -1,0 +1,154 @@
+# 16-Wide LEGO Icons Collector Scale (1:13) — Ford Sierra RS500 Cosworth Hatchback & Bi-Plane Whale-Tail Rear Module (V2 Polish)
+# Built on `icons_16w` anchors: `floorR1`, `tailAnchor`, `strutR`, `sillExtRL`/`sillExtRR`, and `roofRear`/`roofRearR`.
+# Zone: Z[+140..+380], X[-160..+160], OUTWARD-curving haunches, razor-sharp 1-plate pinstripe, full-width RS500 bi-plane whale-tail!
+group rear_assembly
+
+# 1. Rear Trunk Floor, Diffuser, Yellow UK Plate & Quad Hollow-Stud Chrome Exhaust Cannons (Z[+300..+380], X[-160..+160])
+rearBase  = mate tailAnchor @-90 0 350 3030 -90 8 10 r0 trim
+exhBrkL   = mate rearBase @-70 -8 370 99780 10 8 0 r2 trim
+exhBrkR   = mate rearBase @50  -8 370 99780 10 8 0 r2 trim
+exhPipeL1 = mate exhBrkL -10 -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+exhPipeL2 = mate exhBrkL  10 -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+exhPipeR1 = mate exhBrkR -10 -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+exhPipeR2 = mate exhBrkR  10 -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+rPlateBrk = mate rearBase @-10 -8 370 99780 10 8 0 r2 trim
+rUkPlate  = mate rPlateBrk 10 -2 -14 2431 -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] 14
+
+mirror {
+  # Rear lower bumper cheeks with matching razor-sharp 1-plate (8 LDU!) horizontal accent pinstripe at Y=-40..-48!
+  rBump1   = mate rearBase @90 -8  350 3031 -30 8  10 r0 trim
+  rBump2   = mate rBump1   @90 -16 350 3001 -30 24 10 r0 primary
+  rBump2B  = mate rBump1   @90 -16 310 3010 -30 24 0  r0 primary
+  rBumpPin = mate rBump2   @90 -40 350 3020 -30 8  10 r0 accent
+  rBumpPiB = mate rBump2B  @90 -40 310 3710 -30 8  0  r0 accent
+  rBump3   = mate rBumpPin @90 -48 350 3001 -30 24 10 r0 primary
+  rBump3B  = mate rBumpPiB @90 -48 310 3010 -30 24 0  r0 primary
+
+  # Inner rear quarter walls rising from sillExtRR, floorR1, strutR & tailAnchor up to Y=-72!
+  rPostF1  = mate sillExtRR  @110 0   130 3004 -10 24 0 r0 primary
+  rPostF2  = mate rPostF1    @110 -24 130 3004 -10 24 0 r0 primary
+  rPostF3  = mate rPostF2    @110 -48 130 3004 -10 24 0 r0 primary
+  rInF1    = mate floorR1    @90  0   150 3004 10  24 0 r1 primary
+  rInF2    = mate rInF1      @90  -24 150 3004 10  24 0 r1 primary
+  rInF3    = mate rInF2      @90  -48 150 3004 10  24 0 r1 primary
+  rTow1    = mate strutR     @90  -32 210 3004 10  24 0 r1 primary
+  rTow2    = mate rTow1      @90  -56 210 3023 10  8  0 r1 primary
+  rTow3    = mate rTow2      @90  -64 210 3023 10  8  0 r1 primary
+  rInR1    = mate tailAnchor @90  0   290 3004 -10 24 0 r1 primary
+  rInR2    = mate rInR1      @90  -24 290 3004 -10 24 0 r1 primary
+  rInR3    = mate rInR2      @90  -48 290 3004 -10 24 0 r1 primary
+  # Rear valance smooth cap tiles (ZERO exposed studs on lower rear bumper shelf!)
+  rValTile = mate rBump1     @110 -16 370 63864 -20 8 0 r0 trim
+}
+
+# 2. Sculpted Curved Rear Wheel Arches & Seamless Studless Wide Haunches (Y=-72..-96, Z[+140..+340])
+mirror {
+  rFendBr  = mate rTow3   @90  -72 210 3030  30 8 -30 r1 primary
+  rArchDrF = mate rFendBr @150 -72 150 3660 -10 0 0   r2 primary
+  rArchDrR = mate rFendBr @150 -72 290 3660  10 0 0   r0 primary
+  # OUTWARD-curving smooth upper rear haunches (r3 -> top Y=-96 FLUSH with deck, curves smoothly DOWN toward X=+160!)
+  rHaunch1 = mate rFendBr @150 -80 150 15068 -10 0 -10 r3 primary
+  rHaunch2 = mate rFendBr @150 -80 190 15068 -10 0 -10 r3 primary
+  rHaunch3 = mate rFendBr @150 -80 230 15068 -10 0 -10 r3 primary
+  rHaunch4 = mate rFendBr @150 -80 270 15068 -10 0 -10 r3 primary
+  rHaunch5 = mate rFendBr @150 -80 310 15068 -10 0 -10 r3 primary
+  # Inner rear quarter shoulder rail (X[+100..+120], Z[+140..+340], Y=-80..-88)
+  rShld1   = mate rFendBr @110 -80 150 4477  90 8 0 r1 primary
+}
+
+# 3. Full-Width Multi-Element SNOT Sierra Cosworth Rear Fascia & Taillight Bar (Z[+340..+360], Y=-8..-88!)
+rCore1  = mate rearBase @-70 -8  350 3008 -70 24 0 r0 primary
+rCore2  = mate rCore1   @-70 -32 350 3008 -70 24 0 r0 primary
+rCore3  = mate rCore2   @-70 -56 350 3034 -70 8  10 r0 primary
+rCore4  = mate rCore3   @-70 -64 350 3034 -70 8  10 r0 primary
+mirror {
+  tlBrkOut = mate rBump3 @110 -72 350 99781 10 8 0 r2 trim
+  tlAmbOut = mate tlBrkOut 10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] amber
+  tlRedOut = mate tlBrkOut -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+  tlBrkMid = mate rCore4 @70  -72 350 99781 10 8 0 r2 trim
+  tlRedMid = mate tlBrkMid 10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+  tlBrkIn  = mate rCore4 @30  -72 350 99781 10 8 0 r2 trim
+  tlClrIn  = mate tlBrkIn  10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] headlens
+  tlRedIn  = mate tlBrkIn -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+  # Rear corner cap tile above taillight housing (X=+150, Z=+350 -> ZERO exposed studs!)
+  tlCap    = mate rBump3 @150 -72 350 3070b 0 8 0 r0 primary
+}
+
+# 4. Rear Parcel Shelf / Luggage Deck bridging Left & Right `rFendBr` (X[-100..+100], Z[+140..+340], Y=-80..-96!)
+cargoDeck1 = mate rFendBr' @-90 -80 150 3033 -90 8 -50 r0 interior
+cargoDeck2 = mate rFendBr' @-90 -80 270 3030 -90 8 -30 r0 primary
+cargoTile1 = mate cargoDeck1 @-70 -88 150 87079 -30 8 -10 r0 interior
+cargoTile2 = mate cargoDeck1 @10  -88 150 87079 -30 8 -10 r0 interior
+cargoTile3 = mate cargoDeck1 @-70 -88 190 87079 -30 8 -10 r0 interior
+cargoTile4 = mate cargoDeck1 @10  -88 190 87079 -30 8 -10 r0 interior
+cargoTile5 = mate cargoDeck1 @-70 -88 230 87079 -30 8 -10 r0 interior
+cargoTile6 = mate cargoDeck1 @10  -88 230 87079 -30 8 -10 r0 interior
+rearLipCap = mate cargoDeck2 @-70 -88 290 4162  -70 8 0   r0 primary
+# Smooth deck cover across Z=+350 above taillights (X[-80..+80], Y=-80..-88)
+tailDeckT  = mate tlBrkMid' @-70 -80 350 4162 -70 8 0 r0 primary
+
+# 5. Clean Sloped Fastback Hatchback C-Pillars tucked FLUSH under Roof Trailing Edge (Z[+90..+170], Y=-88..-168, ZERO protruding studs!)
+mirror {
+  cPilBase = mate rShld1   @110 -88  170 3039 -10 24 -20 r2 primary
+  cPilMid  = mate cPilBase @110 -112 150 3039 -10 24 -20 r2 primary
+  cPilTop  = mate cPilMid  @110 -136 130 3039 -10 24 -20 r2 primary
+  # Flush tie plate sitting directly under roofSide (X=+110, Z[+80..+120], Y=-160..-168 -> ZERO exposed top stud!)
+  cPilTie  = mate cPilTop  @110 -160 110 3023 -10 8  0   r1 primary
+  # Smooth quarter window sill trim along X=+110
+  qSillR   = mate rShld1   @110 -88  210 2431  30 8  0   r1 primary
+}
+
+# 6. ICONIC FULL-WIDTH RS500 COSWORTH BI-PLANE WHALE-TAIL WING (100% Studless Sculpted Aero Foil!)
+if wing_whaletail {
+  # Lower RS500 deck lip spoiler across X[-100..+100] at Z[+310..+350], Y=-88..-96!
+  wtLowC = mate cargoDeck2 @-90 -88 310 3832 -90 8 -10 r0 primary
+  wtLowT = mate wtLowC     @-70 -96 310 4162 -70 8 0   r0 primary
+  # Twin wrap-around side wing cheeks + twin RS500 center support pylons rising to Y=-136!
+  mirror {
+    wtSide1 = mate rShld1  @110 -88  310 3004 10 24 0 r1 primary
+    wtSide2 = mate wtSide1 @110 -112 310 3004 10 24 0 r1 primary
+    wtPylon = mate wtLowC  @30  -96  330 3004 -10 24 0 r0 primary
+    wtPyl2  = mate wtPylon @30  -120 330 3023 -10 8  0 r0 primary
+    wtPyl3  = mate wtPyl2  @30  -128 330 3023 -10 8  0 r0 primary
+  }
+  # Full 12-Wide Sculpted Bi-Plane Whale-Tail Upper Foil (X[-120..+120], Z[+280..+360], Y=-136..-152, 100% STUDLESS & FLUSH!)
+  wtDeckC  = mate wtPyl3'  @-50 -136 330 3029  -50 8  10 r0 primary
+  wtFrontC = mate wtDeckC  @-30 -144 290 87079 -30 8 -10 r0 primary
+  wtRearC  = mate wtDeckC  @-30 -144 330 87079 -30 8 -10 r0 primary
+  mirror {
+    wtFrontS = mate wtDeckC @50 -144 290 87079 -30 8 -10 r0 primary
+    wtRearS  = mate wtDeckC @50 -144 330 87079 -30 8 -10 r0 primary
+  }
+}
+if wing_gt {
+  mirror {
+    gtPyl1 = mate cargoDeck2 @70 -88  310 3004 10 24 0 r1 trim
+    gtPyl2 = mate gtPyl1     @70 -112 310 3004 10 24 0 r1 trim
+  }
+  gtDeck = mate gtPyl2' @-70 -136 310 3029  -70 8 -10 r0 trim
+  gtTile = mate gtDeck  @-30 -144 310 87079 -30 8 -10 r0 trim
+  mirror {
+    gtOut = mate gtDeck @50  -144 310 87079 -30 8 -10 r0 trim
+    gtEnd = mate gtDeck @90  -144 310 15068 -10 0 -10 r1 accent
+  }
+}
+if wing_ducktail {
+  dkBase = mate cargoDeck2 @-90 -88 310 3832 -90 8 -10 r0 primary
+  dkMid1 = mate dkBase     @-30 -96 310 15068 -10 0 -10 r0 primary
+  dkMid2 = mate dkBase     @10  -96 310 15068 -10 0 -10 r0 primary
+  mirror {
+    dkOut = mate dkBase @50  -96 310 15068 -10 0 -10 r0 primary
+    dkTip = mate dkBase @90  -96 310 15068 -10 0 -10 r0 primary
+  }
+}
+if wing_rally {
+  mirror {
+    rlPyl1 = mate cargoDeck2 @90 -88  310 3004 10 24 0 r1 primary
+    rlPyl2 = mate rlPyl1     @90 -112 310 3004 10 24 0 r1 primary
+  }
+  rlTop  = mate rlPyl2' @-90 -136 310 3029  -90 8 -10 r0 primary
+  rlTile = mate rlTop   @-30 -144 310 87079 -30 8 -10 r0 secondary
+  mirror {
+    rlOut = mate rlTop  @50  -144 310 87079 -30 8 -10 r0 secondary
+  }
+}

@@ -3,6 +3,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -172,5 +173,106 @@ TEST_CASE("inventory capture, prepare and import over bmffi", "[inspection]") {
 
   std::error_code ec;
   std::filesystem::remove(csv, ec);
+  bm_session_free(s);
+}
+
+TEST_CASE("joint info and extended joint edits over bmffi", "[inspection][joints]") {
+  BmSession* s = blankSession();
+  place(s, "3937.dat", 4, {0, 0, 0});
+  place(s, "3938.dat", 14, {0, 0, 0});
+  place(s, "3001.dat", 1, {400, 0, 0});
+  BmInspection* insp = bm_inspection_capture(s);
+  REQUIRE(insp);
+
+  BmJointInfoHandle* info = bm_inspection_joint_info(insp, 0, 1, true);
+  REQUIRE(info);
+  CHECK(std::string(bm_joint_info_error(info)).empty());
+  const BmJointInfo d = bm_joint_info_data(info);
+  CHECK(d.can_turn);
+  CHECK_FALSE(d.can_slide);
+  CHECK(d.max_deg > 80);
+  CHECK(d.min_deg < 0);
+  uint32_t pieces[4] = {};
+  REQUIRE(bm_joint_info_pieces(info, pieces, 4) == 1);
+  CHECK(pieces[0] == 1);
+  CHECK_FALSE(std::string(bm_joint_info_max_blocker(info)).empty());
+  CHECK(bm_joint_info_min_blocker(info) != nullptr);
+  bm_joint_info_free(info);
+
+  BmJointInfoHandle* apart = bm_inspection_joint_info(insp, 0, 2, true);
+  CHECK(std::string(bm_joint_info_error(apart)) == "The two parts are no longer connected.");
+  bm_joint_info_free(apart);
+
+  BmJointEdit* turned = bm_inspection_change_joint_ex(insp, 0, 1, 120, 0, BmVec3{0, 0, 0}, false);
+  REQUIRE(turned);
+  CHECK(std::string(bm_joint_edit_error(turned)).empty());
+  REQUIRE(bm_joint_edit_pieces(turned, pieces, 4) == 1);
+  bm_joint_edit_free(turned);
+
+  BmJointEdit* slid = bm_inspection_change_joint_ex(insp, 0, 1, 0, 8, BmVec3{0, 0, 0}, false);
+  CHECK(std::string(bm_joint_edit_error(slid)) == "This connection cannot slide.");
+  bm_joint_edit_free(slid);
+
+  bm_joint_info_free(nullptr);
+  bm_inspection_free(insp);
+  bm_session_free(s);
+}
+
+TEST_CASE("pose readback and Fit Together over bmffi", "[inspection][p3]") {
+  BmSession* s = blankSession();
+  place(s, "3001.dat", 4, BmVec3{0, 0, 0});
+  place(s, "3001.dat", 1, BmVec3{200, -96, 40});
+
+  const BmPieceMove p = bm_session_pose_of(s, 1);
+  CHECK(p.piece == 1);
+  CHECK_THAT(p.position.x, WithinAbs(200, 1e-9));
+  CHECK_THAT(p.position.y, WithinAbs(-96, 1e-9));
+  CHECK_THAT(p.position.z, WithinAbs(40, 1e-9));
+  CHECK_THAT(p.rotation.m[0], WithinAbs(1, 1e-9));
+  CHECK_THAT(p.rotation.m[4], WithinAbs(1, 1e-9));
+
+  // Scale shows in the rotation's column lengths.
+  uint32_t one[] = {1};
+  REQUIRE(ok(bm_session_scale(s, one, 1, BmVec3{2, 1, 1}, kEye, p.position, false)));
+  const BmPieceMove scaled = bm_session_pose_of(s, 1);
+  CHECK_THAT(scaled.rotation.m[0], WithinAbs(2, 1e-9));
+  // Out of range: identity at the origin.
+  const BmPieceMove none = bm_session_pose_of(s, 99);
+  CHECK_THAT(none.rotation.m[0], WithinAbs(1, 1e-9));
+  CHECK_THAT(none.position.x, WithinAbs(0, 1e-9));
+  bm_session_free(s);
+
+  // Two plain bricks apart: Fit Together finds a seat for the second on the first.
+  BmSession* t = blankSession();
+  place(t, "3001.dat", 4, BmVec3{0, 0, 0});
+  place(t, "3001.dat", 1, BmVec3{300, -200, 0});
+  BmInspection* insp = bm_inspection_capture(t);
+  REQUIRE(insp != nullptr);
+  BmPieceMove fits[8]{};
+  const size_t n = bm_inspection_fits(insp, 1, 0, fits, 8);
+  CHECK(n >= 1);
+  CHECK(fits[0].piece == 1);
+  // A seated 2x4 sits a brick's height (24 LDU) above or below the first.
+  CHECK_THAT(std::abs(fits[0].position.y), WithinAbs(24, 1e-6));
+  CHECK(bm_inspection_fits(insp, 1, 0, nullptr, 0) == n);
+  CHECK(bm_inspection_fits(nullptr, 1, 0, fits, 8) == 0);
+  bm_inspection_free(insp);
+  bm_session_free(t);
+}
+
+TEST_CASE("reset sets a turned piece back square as one named undo step", "[inspection][transform]") {
+  BmSession* s = blankSession();
+  place(s, "3001.dat", 4, BmVec3{0, 0, 0});
+  const uint32_t one = 0;
+  REQUIRE(ok(bm_session_rotate(s, &one, 1, BmVec3{0, 1, 0}, 90, BmVec3{0, 0, 0}, false)));
+  const BmPieceMove turned = bm_session_pose_of(s, 0);
+  CHECK_THAT(turned.rotation.m[0], WithinAbs(0.0, 1e-9));
+
+  const BmPieceMove plain{0, kEye, turned.position};
+  const uint64_t gen = bm_session_generation(s), ver = bm_session_version(s);
+  CHECK_FALSE(ok(bm_session_reset_poses(s, &plain, 1, gen, ver + 1)));
+  REQUIRE(ok(bm_session_reset_poses(s, &plain, 1, gen, ver)));
+  CHECK(take(bm_session_undo_name(s)) == "Reset Transform");
+  CHECK_THAT(bm_session_pose_of(s, 0).rotation.m[0], WithinAbs(1.0, 1e-9));
   bm_session_free(s);
 }

@@ -132,7 +132,7 @@ std::optional<Mate> cylinders(const Connector& m, const Connector& f, std::strin
     }
   }
   if (clash > kMinInterference) return no("clash " + fmt(clash) + " (male " + shapeOf(m) + " in female " + shapeOf(f) + ")");
-  if (grip < kMinGrip) return no("grip " + fmt(grip) + " (male " + shapeOf(m) + " at " + fmt(lo) + ".." + fmt(hi) + " in female " + shapeOf(f) + ")");
+  if (grip < kMinGrip - 1e-6) return no("grip " + fmt(grip) + " (male " + shapeOf(m) + " at " + fmt(lo) + ".." + fmt(hi) + " in female " + shapeOf(f) + ")");
   Mate out;
   out.grip = grip;
   out.freedom.rotates = !keyed;
@@ -170,17 +170,18 @@ std::optional<Mate> cylinders(const Connector& m, const Connector& f, std::strin
 }
 
 std::optional<Mate> barInClip(const Connector& bar, const Connector& clip) {
-  if (!parallel(bar.axis, clip.axis) || offLine(bar.start, clip.start, clip.axis) > kAxisOffset) return std::nullopt;
+  const double clipLength = std::max(clip.length, kMinClipLength);
+  const Vec3 clipMid = clip.start + clip.axis * (clipLength / 2);
+  if (std::abs(dot(bar.axis, clip.axis)) < kClipParallel || offLine(clipMid, bar.start, bar.axis) > kAxisOffset) return std::nullopt;
   const double sign = dot(bar.axis, clip.axis) > 0 ? 1 : -1;
   const double t0 = dot(bar.start - clip.start, clip.axis);
-  const double clipLength = std::max(clip.length, kMinClipLength);
   double grip = 0;
   for (const ProfileSection& s : bar.profile) {
     if (s.shape != 'R' || std::abs(s.radius - clip.radius) > kRadiusSlack) continue;
     const double a = t0 + sign * s.start, b = t0 + sign * (s.start + s.length);
     grip += std::max(0.0, overlap(std::min(a, b), std::max(a, b), 0, clipLength));
   }
-  if (grip < kMinGrip) return std::nullopt;
+  if (grip < kMinGrip - 1e-6) return std::nullopt;
   Mate out;
   out.grip = grip;
   out.freedom = {true, bar.slide || clip.slide, false, clip.start + clip.axis * (clipLength / 2), clip.axis, true, {}, false};
@@ -230,7 +231,7 @@ std::optional<Mate> fingers(const Connector& a, const Connector& b) {
   };
   if (shared(solidA, solidB) > kMinInterference) return std::nullopt;
   const double meshed = shared(solidA, gapB) + shared(solidB, gapA);
-  if (meshed < kMinGrip) return std::nullopt;
+  if (meshed < kMinGrip - 1e-6) return std::nullopt;
   Mate out;
   out.grip = meshed;
   out.freedom = {true, false, false, a.start + a.axis * (a.length / 2), a.axis, false, {}, false};

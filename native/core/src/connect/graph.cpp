@@ -61,18 +61,58 @@ std::vector<uint32_t> twins(const Model& model) {
   return out;
 }
 
-bool hasWord(std::string text, const char* word) {
-  for (char& c : text)
+std::string lowerAscii(std::string_view s) {
+  std::string out(s);
+  for (char& c : out)
     if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-  return text.find(word) != std::string::npos;
+  return out;
+}
+
+bool hasWord(std::string_view text, const char* word) {
+  return lowerAscii(text).find(word) != std::string::npos;
+}
+
+std::string embeddedName(const std::string& name) {
+  const size_t at = name.rfind(" - ");
+  return at == std::string::npos ? name : name.substr(at + 3);
+}
+
+bool isStickerFile(const ldraw::File* file, const ldraw::Library& lib, int depth = 0) {
+  if (!file || depth >= 8) return false;
+  const std::string cat = lowerAscii(file->category);
+  if (cat == "sticker shortcut") return false;
+  if (cat == "sticker") return true;
+  const std::string& d = file->description;
+  if (d.rfind("~Moved to", 0) == 0) {
+    for (const ldraw::Command& c : file->cmds)
+      if (c.type == ldraw::Cmd::Ref) return isStickerFile(lib.find(c.file), lib, depth + 1);
+    return false;
+  }
+  std::string dl = lowerAscii(d);
+  size_t s = 0;
+  while (s < dl.size() && (dl[s] == '~' || dl[s] == '_' || dl[s] == ' ')) s++;
+  if (dl.compare(s, 8, "sticker ") == 0 || dl.compare(s, dl.size() - s, "sticker") == 0) return true;
+  for (const ldraw::Command& c : file->cmds)
+    if (c.type == ldraw::Cmd::Ref && lowerAscii(c.file).rfind("s/stickerback", 0) == 0) return true;
+  return false;
+}
+
+bool stickerPart(const std::string& part, const ldraw::Library& lib) {
+  if (isStickerFile(lib.find(part), lib)) return true;
+  if (lib.isInline(part)) {
+    const std::string base = embeddedName(part);
+    if (base != part && isStickerFile(lib.find(base), lib)) return true;
+  }
+  return false;
 }
 
 /// Whether a placed "part" is really a stretch of a flexible element or a bare primitive.
 /// The library says so itself: a primitive lives under p/, and a part that is not meant to
 /// be used alone has a description starting with '~' ("~Hose Flexible Segment",
-/// "~Electric Cable 3LDU Twin"). Files
-/// that tools generate inside a model for bent hoses and cables are named by their segment
-/// type ("LS60", "...wireseg"). A "~Moved to X" file is judged by what it moved to.
+/// "~Electric Cable 3LDU Twin"), excluding obsolete rigid parts ("~... (Obsolete)") and
+/// bare stickers. Files that tools generate inside a model for bent hoses and cables are
+/// named by their segment type ("LS60", "...wireseg"). A "~Moved to X" file is judged by
+/// what it moved to.
 bool segmentPart(const std::string& part, const ldraw::Library& lib, int depth = 0) {
   const ldraw::File* file = lib.find(part);
   if (!file) return false;
@@ -88,6 +128,8 @@ bool segmentPart(const std::string& part, const ldraw::Library& lib, int depth =
       if (c.type == ldraw::Cmd::Ref) return depth < 8 && segmentPart(c.file, lib, depth + 1);
     return false;
   }
+  if (hasWord(file->category, "obsolete") || hasWord(d, "(obsolete)")) return false;
+  if (isStickerFile(file, lib, depth)) return false;
   if (!d.empty() && d[0] == '~') return true;
   if (hasWord(d, "segment") || hasWord(part, "wireseg")) return true;
   if (lib.isInline(part)) {
@@ -98,6 +140,247 @@ bool segmentPart(const std::string& part, const ldraw::Library& lib, int depth =
     if (lsynth(tail) || lsynth(d)) return true;
   }
   return false;
+}
+
+double pointEdgeSq(Vec3 p, Vec3 a, Vec3 b) {
+  const Vec3 ab = b - a;
+  const double len2 = dot(ab, ab);
+  const double u = len2 > 1e-20 ? std::clamp(dot(p - a, ab) / len2, 0.0, 1.0) : 0.0;
+  const Vec3 d = p - (a + ab * u);
+  return dot(d, d);
+}
+
+double pointTriSq(Vec3 p, Vec3 a, Vec3 b, Vec3 c, Vec3 n) {
+  const double dist = dot(p - a, n);
+  const Vec3 q = p - n * dist;
+  if (dot(n, cross(b - a, q - a)) >= -1e-9 && dot(n, cross(c - b, q - b)) >= -1e-9 && dot(n, cross(a - c, q - c)) >= -1e-9)
+    return dist * dist;
+  return std::min({pointEdgeSq(p, a, b), pointEdgeSq(p, b, c), pointEdgeSq(p, c, a)});
+}
+
+bool boxesMeetPadded(const Box& a, const Box& b, double pad) {
+  return !a.empty() && !b.empty() &&
+         a.min.x - pad <= b.max.x && b.min.x - pad <= a.max.x &&
+         a.min.y - pad <= b.max.y && b.min.y - pad <= a.max.y &&
+         a.min.z - pad <= b.max.z && b.min.z - pad <= a.max.z;
+}
+
+MateZone stickerZone(const Box& box) {
+  const Vec3 c = (box.min + box.max) * 0.5;
+  const Vec3 s = box.max - box.min;
+  const double e[3] = {s.x, s.y, s.z};
+  int major = 0;
+  if (e[1] > e[major]) major = 1;
+  if (e[2] > e[major]) major = 2;
+  const double crossR = 0.5 * std::hypot(e[(major + 1) % 3], e[(major + 2) % 3]);
+  const double halfSpan = std::max(0.0, 0.5 * e[major] - crossR);
+  Vec3 axis{};
+  if (major == 0) axis.x = 1;
+  else if (major == 1) axis.y = 1;
+  else axis.z = 1;
+  return {c - axis * halfSpan, c + axis * halfSpan, crossR + collide::kZonePad};
+}
+
+/// Bonds bare sticker parts (those with no mechanical connectors) to the rigid part(s) whose
+/// outer surface directly underlies the sticker's interior area.
+void bondStickers(const Model& model, const std::vector<uint32_t>& twin, ldraw::PartCache* parts, Graph& g) {
+  const std::vector<Piece>& pieces = model.pieces();
+  const uint32_t n = static_cast<uint32_t>(pieces.size());
+  std::vector<uint8_t> isSticker(n, 0);
+  std::vector<uint32_t> stickers;
+  {
+    std::unordered_map<std::string, bool> known;
+    for (uint32_t i = 0; i < n; i++) {
+      auto it = known.find(pieces[i].part);
+      if (it == known.end()) it = known.emplace(pieces[i].part, stickerPart(pieces[i].part, model.library())).first;
+      isSticker[i] = it->second;
+      if (it->second && !g.hasConnectors[i] && !g.isSegment[i]) stickers.push_back(i);
+    }
+  }
+  if (stickers.empty()) return;
+
+  std::unordered_map<std::string, std::shared_ptr<const ldraw::Mesh>> localMeshes;
+  auto meshOf = [&](const std::string& part) -> std::shared_ptr<const ldraw::Mesh> {
+    if (parts) return model.mesh(part, *parts);
+    auto it = localMeshes.find(part);
+    if (it != localMeshes.end()) return it->second;
+    auto m = std::make_shared<ldraw::Mesh>(ldraw::flatten(part, model.library()));
+    return localMeshes.emplace(part, std::move(m)).first->second;
+  };
+
+  std::vector<std::shared_ptr<const ldraw::Mesh>> meshes(n);
+  std::vector<Box> worldBoxes(n);
+  for (uint32_t i = 0; i < n; i++) {
+    if (g.isSegment[i]) continue;
+    meshes[i] = meshOf(pieces[i].part);
+    if (meshes[i] && !meshes[i]->bounds.empty()) worldBoxes[i] = meshes[i]->bounds.transformed(pieces[i].world);
+  }
+
+  struct Sample {
+    Vec3 point;
+    double weight;
+  };
+  struct Tri {
+    Vec3 a, b, c, n;
+    Box box;
+  };
+  struct Candidate {
+    uint32_t host = 0;
+    std::vector<double> distSq;
+    double coveredArea = 0;
+    double meanDist = 1e30;
+  };
+
+  const double primarySq = kStickerGap * kStickerGap;
+  const double secondarySq = kStickerSecondaryGap * kStickerSecondaryGap;
+  const double boxPad = kStickerGap + 0.25;
+
+  std::vector<Sample> samples;
+  std::vector<Tri> hostTris;
+  std::vector<Candidate> candidates;
+
+  for (uint32_t s : stickers) {
+    const auto& sm = meshes[s];
+    if (!sm || sm->triangles.empty() || worldBoxes[s].empty()) continue;
+    samples.clear();
+    const size_t triCount = sm->triangles.size() / 3;
+    const size_t vCount = sm->positions.size() / 3;
+    const bool threePerTri = triCount <= 64;
+    const size_t stride = triCount > 256 ? (triCount + 255) / 256 : 1;
+    double totalArea = 0;
+    auto vOf = [&](const ldraw::Mesh& m, uint32_t idx, const Xform& xf) {
+      return xf.apply({m.positions[idx * 3], m.positions[idx * 3 + 1], m.positions[idx * 3 + 2]});
+    };
+    for (size_t t = 0; t < triCount; t += stride) {
+      const uint32_t i0 = sm->triangles[t * 3], i1 = sm->triangles[t * 3 + 1], i2 = sm->triangles[t * 3 + 2];
+      if (i0 >= vCount || i1 >= vCount || i2 >= vCount) continue;
+      const Vec3 a = vOf(*sm, i0, pieces[s].world);
+      const Vec3 b = vOf(*sm, i1, pieces[s].world);
+      const Vec3 c = vOf(*sm, i2, pieces[s].world);
+      const double area = 0.5 * length(cross(b - a, c - a));
+      if (!(area > 1e-6)) continue;
+      totalArea += area;
+      if (threePerTri) {
+        const double w = area / 3.0;
+        samples.push_back({a * 0.5 + b * 0.25 + c * 0.25, w});
+        samples.push_back({a * 0.25 + b * 0.5 + c * 0.25, w});
+        samples.push_back({a * 0.25 + b * 0.25 + c * 0.5, w});
+      } else {
+        samples.push_back({(a + b + c) * (1.0 / 3.0), area});
+      }
+    }
+    if (samples.empty() || !(totalArea > 1e-6)) continue;
+
+    candidates.clear();
+    for (uint32_t h = 0; h < n; h++) {
+      if (h == s || g.isSegment[h] || isSticker[h] || twin[h] == twin[s]) continue;
+      if (!boxesMeetPadded(worldBoxes[s], worldBoxes[h], boxPad)) continue;
+      const auto& hm = meshes[h];
+      if (!hm || hm->triangles.empty()) continue;
+      hostTris.clear();
+      const size_t hTriCount = hm->triangles.size() / 3;
+      const size_t hVCount = hm->positions.size() / 3;
+      for (size_t t = 0; t < hTriCount; t++) {
+        const uint32_t i0 = hm->triangles[t * 3], i1 = hm->triangles[t * 3 + 1], i2 = hm->triangles[t * 3 + 2];
+        if (i0 >= hVCount || i1 >= hVCount || i2 >= hVCount) continue;
+        const Vec3 a = vOf(*hm, i0, pieces[h].world);
+        const Vec3 b = vOf(*hm, i1, pieces[h].world);
+        const Vec3 c = vOf(*hm, i2, pieces[h].world);
+        Box tb;
+        tb.grow(a);
+        tb.grow(b);
+        tb.grow(c);
+        if (!boxesMeetPadded(worldBoxes[s], tb, boxPad)) continue;
+        const Vec3 cr = cross(b - a, c - a);
+        const double nl = length(cr);
+        if (!(nl > 1e-9)) continue;
+        hostTris.push_back({a, b, c, cr * (1.0 / nl), tb});
+      }
+      if (hostTris.empty()) continue;
+
+      Candidate cand;
+      cand.host = h;
+      cand.distSq.assign(samples.size(), 1e30);
+      double covered = 0, weightedDist = 0;
+      for (size_t k = 0; k < samples.size(); k++) {
+        const Vec3& p = samples[k].point;
+        double bestSq = 1e30;
+        for (const Tri& tr : hostTris) {
+          if (p.x < tr.box.min.x - kStickerGap || p.x > tr.box.max.x + kStickerGap ||
+              p.y < tr.box.min.y - kStickerGap || p.y > tr.box.max.y + kStickerGap ||
+              p.z < tr.box.min.z - kStickerGap || p.z > tr.box.max.z + kStickerGap) continue;
+          const double d2 = pointTriSq(p, tr.a, tr.b, tr.c, tr.n);
+          if (d2 < bestSq) bestSq = d2;
+        }
+        cand.distSq[k] = bestSq;
+        if (bestSq <= primarySq) {
+          covered += samples[k].weight;
+          weightedDist += samples[k].weight * std::sqrt(bestSq);
+        }
+      }
+      if (covered >= kStickerMinCoverage * totalArea) {
+        cand.coveredArea = covered;
+        cand.meanDist = weightedDist / covered;
+        candidates.push_back(std::move(cand));
+      }
+    }
+    if (candidates.empty()) continue;
+
+    // Pick the primary host covering the most sticker area (closest surface breaks ties),
+    // then add any secondary host covering significant remaining uncovered area (for multi-part
+    // stickers) without falsely bonding adjacent non-host bricks that merely touch a seam.
+    std::vector<uint8_t> claimed(samples.size(), 0);
+    std::vector<uint8_t> used(candidates.size(), 0);
+    const MateZone zone = stickerZone(worldBoxes[s]);
+    auto addBond = [&](uint32_t host) {
+      Connection c;
+      c.a = std::min(s, host);
+      c.b = std::max(s, host);
+      c.joint.kind = JointKind::Fixed;
+      c.joint.point = (worldBoxes[s].min + worldBoxes[s].max) * 0.5;
+      c.joint.axis = {0, -1, 0};
+      c.mates = 1;
+      c.grip = 1.0;
+      c.firstZone = static_cast<uint32_t>(g.zones.size());
+      c.zoneCount = 1;
+      g.zones.push_back(zone);
+      Release rel;
+      rel.kind = ReleaseKind::Any;
+      g.releases.push_back(rel);
+      g.connections.push_back(c);
+    };
+
+    for (int pass = 0; pass < 3; pass++) {
+      const double threshSq = pass == 0 ? primarySq : secondarySq;
+      size_t bestIdx = candidates.size();
+      double bestCov = 0, bestMean = 1e30;
+      for (size_t ci = 0; ci < candidates.size(); ci++) {
+        if (used[ci]) continue;
+        double cov = 0, wdist = 0;
+        for (size_t k = 0; k < samples.size(); k++) {
+          if (claimed[k]) continue;
+          const double d2 = candidates[ci].distSq[k];
+          if (d2 <= threshSq) {
+            cov += samples[k].weight;
+            wdist += samples[k].weight * std::sqrt(d2);
+          }
+        }
+        if (cov < kStickerMinCoverage * totalArea) continue;
+        const double mean = wdist / cov;
+        if (bestIdx == candidates.size() || cov > bestCov + 1e-6 * totalArea ||
+            (std::abs(cov - bestCov) <= 1e-6 * totalArea && mean < bestMean)) {
+          bestIdx = ci;
+          bestCov = cov;
+          bestMean = mean;
+        }
+      }
+      if (bestIdx == candidates.size()) break;
+      used[bestIdx] = 1;
+      addBond(candidates[bestIdx].host);
+      for (size_t k = 0; k < samples.size(); k++)
+        if (candidates[bestIdx].distSq[k] <= threshSq) claimed[k] = 1;
+    }
+  }
 }
 
 /// Where the teeth of a mesh interleave: the lens the two tip circles share, the length of
@@ -137,7 +420,7 @@ MateZone mateZone(const Connector& x, const Connector& y) {
   return {shorter.start, shorter.start + shorter.axis * shorter.length, std::max(x.radius, y.radius) + collide::kZonePad};
 }
 
-Graph buildGraph(const Model& model, ConnectorDb& db, const kin::GearDb* gears) {
+Graph buildGraph(const Model& model, ConnectorDb& db, const kin::GearDb* gears, ldraw::PartCache* parts) {
   const std::vector<Piece>& pieces = model.pieces();
   const uint32_t n = static_cast<uint32_t>(pieces.size());
   Graph g;
@@ -322,6 +605,7 @@ Graph buildGraph(const Model& model, ConnectorDb& db, const kin::GearDb* gears) 
     i = last + 1;
   }
 
+  bondStickers(model, twin, parts, g);
   regroup(g);
   if (gears) {
     g.meshes = kin::findMeshes(model, *gears);

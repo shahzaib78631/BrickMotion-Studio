@@ -1,8 +1,10 @@
 #include "bm/connect/connectors.h"
 #include "bm/connect/studio.h"
 #include "bm/connect/tolerances.h"
+#include "bm/ldraw/mesh.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <mutex>
 #include <shared_mutex>
@@ -15,6 +17,7 @@ namespace {
 
 constexpr size_t kMaxDepth = 64;
 constexpr size_t kMaxIncludeDepth = 8;
+constexpr double kSameBody = 1.0;  // LDU; print layers sit a little proud of the part they are on
 constexpr size_t kMaxConnectorsPerPart = 20000;  // a runaway reference pattern stops here
 
 /// A unit vector perpendicular to `axis`, as close to `hint` as possible.
@@ -174,11 +177,24 @@ struct ConnectorDb::State {
       return out;
     }
     stack.push_back(name);
+    // A "~Moved to" stub that rotates or shifts its target has already inherited (and
+    // transformed) its target's Studio connectors; merging Studio data under the old stub
+    // name would overlay connectors from the pre-move orientation.
+    const bool movedStub = file->description.rfind("~Moved to", 0) == 0;
+    bool movedWithTransform = false;
     for (const ldraw::Command& c : file->cmds) {
       if (c.type != ldraw::Cmd::Ref) continue;
       if (std::find(stack.begin(), stack.end(), c.file) != stack.end()) {
         cut = true;
         continue;
+      }
+      if (movedStub) {
+        const Mat3& r = c.xf.r;
+        const bool nonIdentity = length(c.xf.t) > 1e-4 ||
+                                 std::abs(r.m[0] - 1) > 1e-4 || std::abs(r.m[1]) > 1e-4 || std::abs(r.m[2]) > 1e-4 ||
+                                 std::abs(r.m[3]) > 1e-4 || std::abs(r.m[4] - 1) > 1e-4 || std::abs(r.m[5]) > 1e-4 ||
+                                 std::abs(r.m[6]) > 1e-4 || std::abs(r.m[7]) > 1e-4 || std::abs(r.m[8] - 1) > 1e-4;
+        if (nonIdentity) movedWithTransform = true;
       }
       const auto child = resolve(c.file, lib, stack, cut);
       for (const Connector& inherited : *child) {
@@ -187,8 +203,11 @@ struct ConnectorDb::State {
         out->push_back(transformed(inherited, c.xf));
       }
     }
+    if (!movedWithTransform) {
+      mergeStudio(dataName, *out);
+      mergePlainPart(dataName, name, lib, stack, cut, *out);
+    }
     stack.pop_back();
-    mergeStudio(dataName, *out);
     return out;
   }
 
@@ -212,13 +231,37 @@ struct ConnectorDb::State {
   }
 
   void mergeStudio(const std::string& dataName, std::vector<Connector>& out) const {
-    if (!studio) return;
-    const auto extra = studio->find(dataName);
+    if (studio) addMissing(*studio->find(dataName), out);
+  }
+
+  /// Adds the connectors of `extra` that `out` does not have yet.
+  static void addMissing(const std::vector<Connector>& extra, std::vector<Connector>& out) {
     // Checked against what the part had before, so a Studio grid is taken whole or cell by cell.
-    const size_t before = out.size();
-    for (const Connector& c : *extra) {
-      const std::vector<Connector> existing(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(before));
+    const std::vector<Connector> existing = out;
+    for (const Connector& c : extra)
       if (!covered(c, existing) && out.size() < kMaxConnectorsPerPart) out.push_back(c);
+  }
+
+  /// A printed part connects the way its plain part does, but the connector sources mostly file
+  /// only the plain one. LDraw names a print after its plain part (78522p03 is printed on
+  /// 78522; "bl_" marks a part taken from BrickLink), so whatever the print lacks comes from
+  /// there, as long as the two really are the same body in the same place: some printed parts
+  /// have their origin elsewhere, or are whole assemblies.
+  void mergePlainPart(const std::string& dataName, const std::string& name, const ldraw::Library& lib, std::vector<std::string>& stack, bool& cut, std::vector<Connector>& out) {
+    if (dataName.find('/') != std::string::npos) return;  // subparts and primitives
+    const size_t from = dataName.rfind("bl_", 0) == 0 ? 3 : 0;
+    for (size_t at = dataName.find('p', from + 1); at != std::string::npos; at = dataName.find('p', at + 1)) {
+      const std::string stem = dataName.substr(from, at - from), plain = stem + ".dat";
+      // The "p" of a print follows the part's number, or its one-letter mould variant.
+      const auto digit = [&](size_t i) { return i < stem.size() && std::isdigit(static_cast<unsigned char>(stem[i])); };
+      if (!digit(stem.size() - 1) && !digit(stem.size() - 2)) continue;
+      if (dataName.compare(at, std::string::npos, "p.dat") == 0 || !lib.find(plain)) continue;
+      if (std::find(stack.begin(), stack.end(), plain) != stack.end()) return;
+      const auto data = resolve(plain, lib, stack, cut);
+      if (std::all_of(data->begin(), data->end(), [&](const Connector& c) { return covered(c, out); })) return;
+      const Box a = ldraw::flatten(name, lib).body, b = ldraw::flatten(plain, lib).body;
+      if (length(a.min - b.min) <= kSameBody && length(a.max - b.max) <= kSameBody) addMissing(*data, out);
+      return;
     }
   }
 

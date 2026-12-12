@@ -9,6 +9,7 @@
 #include "animation_authoring.h"
 #include "animation_keys.h"
 #include "bmapp/assembly_inspection.h"
+#include "bmapp/build_lanes.h"
 #include "bmapp/viewport.h"
 #include "session_impl.h"
 
@@ -414,6 +415,82 @@ TEST_CASE("edited flight poses hand back to Build and preserve the installed sea
   CHECK(model.keyTracks().front().baked);
 }
 
+TEST_CASE("baking, editing, and sending a flight back to Build replays the edited arc on a long timeline", "[bmapp][animation][viewport]") {
+  bmapp::Session model;
+  blankWithParts(model);
+  bmapp::Viewport viewport(model);
+  if (!viewport.ok()) SKIP("no Metal device");
+  viewport.resize(200, 150, 1);
+  viewport.setPreferences({});
+  viewport.requestPlan();
+  finishPlan(viewport);
+
+  // Use the top piece (mated onto piece 0) and extend the key scene far past the build end so
+  // baked keys include long motionless waiting/post-landing spans, matching a full movie timeline.
+  const uint32_t piece = 1;
+  auto scene = model.keyScene();
+  scene.buildLinked = true;
+  scene.buildStart = scene.first;
+  scene.last = scene.first + 1800;
+  const auto keys = viewport.bakeFlightInScene(piece, scene);
+  REQUIRE_FALSE(keys.empty());
+  REQUIRE(model.editBuildFlight(piece, keys, scene).keyframesOnly);
+
+  // Find the active flight's midpoint and reshape it distinctly higher & sideways.
+  const auto origRoute = viewport.editedFlightRoute(piece);
+  REQUIRE(origRoute.size() >= 10);
+  const auto track = model.keyTracks().front();
+  int firstMove = -1, lastMove = -1;
+  double startX = bmapp::sampleKeys(track, bmapp::KeyChannel::PositionX, scene.first);
+  double startY = bmapp::sampleKeys(track, bmapp::KeyChannel::PositionY, scene.first);
+  double startZ = bmapp::sampleKeys(track, bmapp::KeyChannel::PositionZ, scene.first);
+  for (int f = scene.first; f <= scene.last; ++f) {
+    if (bmapp::sampleKeys(track, bmapp::KeyChannel::Visibility, f) < 0.5) continue;
+    const double dx = bmapp::sampleKeys(track, bmapp::KeyChannel::PositionX, f) - startX;
+    const double dy = bmapp::sampleKeys(track, bmapp::KeyChannel::PositionY, f) - startY;
+    const double dz = bmapp::sampleKeys(track, bmapp::KeyChannel::PositionZ, f) - startZ;
+    if (firstMove < 0 && std::hypot(dx, std::hypot(dy, dz)) > 1e-3) firstMove = f;
+    if (std::hypot(bmapp::sampleKeys(track, bmapp::KeyChannel::PositionX, f),
+                   std::hypot(bmapp::sampleKeys(track, bmapp::KeyChannel::PositionY, f),
+                              bmapp::sampleKeys(track, bmapp::KeyChannel::PositionZ, f))) > 1e-3)
+      lastMove = f;
+  }
+  REQUIRE(firstMove > 0);
+  REQUIRE(lastMove > firstMove);
+  const int midFrame = (firstMove + lastMove) / 2;
+  REQUIRE(model.addFlightPathPoint(piece, midFrame).refused.empty());
+  REQUIRE(model.setFlightPathPoint(piece, midFrame, {2.5, 6.0, -3.0}, false).refused.empty());
+
+  const auto edited = viewport.editedFlightRoute(piece);
+  REQUIRE(edited.size() >= 10);
+  // The extracted route must preserve the reshaped high mid-flight pose (not step over it due to scene.last).
+  double peakUp = 0;
+  for (const auto& pose : edited) peakUp = std::max(peakUp, -pose.position.y);
+  CHECK(peakUp > 100.0);  // 6 studs = 120 LDU up
+
+  REQUIRE(model.useFlightInBuild(piece, edited).refused.empty());
+  CHECK(model.keyTracks().empty());
+
+  viewport.requestPlan();
+  finishPlan(viewport);
+  const auto tl = viewport.buildTimeline();
+  const auto row = std::find_if(tl.flights.begin(), tl.flights.end(), [&](const auto& f) { return f.piece == piece; });
+  REQUIRE(row != tl.flights.end());
+  CHECK(row->end > row->start + 0.1);  // did not collapse to 0-frame pop-in
+  CHECK(row->flag.empty());            // not falsely flagged as authored-crossing
+
+  // Scrubbing from before start -> mid-flight -> end renders three distinct frames (waiting -> flying -> seated).
+  viewport.seek(std::max(0.0, row->start - 0.1));
+  const auto before = viewport.capture();
+  viewport.seek(0.5 * (row->start + row->end));
+  const auto mid = viewport.capture();
+  viewport.seek(row->end + 0.05);
+  const auto after = viewport.capture();
+  CHECK(before.rgba != mid.rgba);
+  CHECK(mid.rgba != after.rgba);
+  CHECK(before.rgba != after.rgba);
+}
+
 TEST_CASE("waiting orientation round-trips without changing the seated transform", "[bmapp][animation]") {
   bmapp::Session session;
   blankWithParts(session);
@@ -626,6 +703,11 @@ TEST_CASE("a waiting spot dragged across the floor: the web's floorShift, laid o
   viewport.requestPlan();
   finishPlan(viewport);
   viewport.seek(0);
+  // At 0:00, even the first piece to fly (startFrame == 0) is still sitting on the floor and movable.
+  const auto order = viewport.buildOrder();
+  REQUIRE(!order.empty());
+  CHECK(viewport.canMoveWaitingPart(order.front()));
+  CHECK(viewport.waitingBlock(order.front()) == 0);
   int waiting = -1;
   for (double t = 0; t < viewport.length() && waiting < 0; t += 0.1) {
     viewport.seek(t);
@@ -729,4 +811,225 @@ TEST_CASE("a flight path's points are added, moved and deleted as the web's", "[
   CHECK(model.keyValue(0, C::PositionY, 25) == Catch::Approx(1));
   model.undo();
   CHECK(model.keyValue(0, C::PositionY, 25) == Catch::Approx(5));
+}
+
+TEST_CASE("the staging turn carries the pieces of a group joined at the model, and not the group") {
+  std::vector<bm::Piece> pieces(2);
+  pieces[0].world.t = {-100, 0, 0}, pieces[1].world.t = {100, 0, 40};
+  const bm::Model model(bm::Model::Data{std::move(pieces), {}, {}, bm::ldraw::Library(std::filesystem::path(BM_FIXTURES) / "lib"), {}});
+  const auto timeline = [&](bool member) {
+    bm::plan::Timeline t;
+    bm::plan::Flight f;
+    f.startFrame = 10, f.frames = 10, f.seatAt = 8;
+    f.staging.t = {300, 0, 50};
+    if (member) {
+      bm::plan::Flight group = f;
+      group.startFrame = 30;
+      group.atModel = true;
+      group.staging.t = {20, -60, 0};
+      f.staging.t = f.staging.t - group.staging.t;
+      f.parent = 1, f.depth = 1;
+      f.waypoints = {f.staging, bm::Xform{}}, f.at = {0, 1};
+      group.waypoints = {group.staging, bm::Xform{}}, group.at = {0, 1};
+      t.flights = {f, group};
+    } else {
+      f.waypoints = {f.staging, bm::Xform{}}, f.at = {0, 1};
+      t.flights = {f};
+    }
+    bmapp::swingStaging(model, t, 90);
+    return t;
+  };
+  const auto loose = timeline(false), joined = timeline(true);
+  const bm::Vec3 want = bm::plan::motionAt(loose, 0, 0).t, got = bm::plan::motionAt(joined, 0, 0).t;
+  CHECK(bm::length(want - got) < 1e-9);  // it waits where any other piece there would
+  CHECK(bm::length(bm::plan::motionAt(joined, 1, 0).t - bm::Vec3{20, -60, 0}) < 1e-9);
+}
+
+TEST_CASE("createSideBuild and removeSideBuild round-trip with undo and save", "[bmapp][animation]") {
+  bmapp::Session session;
+  REQUIRE(session.newBlank().ok);
+  REQUIRE(session.placePart("3005.dat", 4, {{}, {0, -24, 0}}, 0, session.generation(), session.version()).refused.empty());
+  REQUIRE(session.placePart("3005.dat", 14, {{}, {0, -48, 0}}, 0, session.generation(), session.version()).refused.empty());
+  REQUIRE(session.placePart("3005.dat", 1, {{}, {60, -24, 0}}, 0, session.generation(), session.version()).refused.empty());
+  bmapp::Viewport viewport(session);
+  if (!viewport.ok()) SKIP("no Metal device");
+
+  const auto depth0 = session.undoDepth();
+  REQUIRE(session.createSideBuild({0, 1}, bmapp::JoinMode::Side).refused.empty());
+  CHECK(session.undoDepth() == depth0 + 1);
+  viewport.regeneratePlan();
+  finishPlan(viewport);
+
+  const auto hasCustom = [&](bmapp::Viewport& vp, bmapp::Session& s) {
+    const auto lanes = bmapp::buildLanes(vp.buildTimeline(), &s);
+    for (const auto& g : lanes.submodels) {
+      if (g.scheduled && !g.fromFile && g.custom && g.pieces == bmapp::PieceList{0, 1}) return true;
+    }
+    return false;
+  };
+  REQUIRE(hasCustom(viewport, session));
+
+  // Save and reopen preserves the custom side build.
+  const auto path = std::filesystem::temp_directory_path() /
+      ("bmapp-custom-sb-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".brickmotion");
+  std::ofstream(path) << session.projectBytes();
+  bmapp::Session reopened;
+  REQUIRE(reopened.open(path.string()).ok);
+  std::filesystem::remove(path);
+  bmapp::Viewport vpReopened(reopened);
+  vpReopened.regeneratePlan();
+  finishPlan(vpReopened);
+  CHECK(hasCustom(vpReopened, reopened));
+
+  // Removing it dissolves it; undo restores it.
+  REQUIRE(session.removeSideBuild({0, 1}, false).refused.empty());
+  CHECK(session.undoDepth() == depth0 + 2);
+  viewport.regeneratePlan();
+  finishPlan(viewport);
+  CHECK_FALSE(hasCustom(viewport, session));
+
+  session.undo();
+  viewport.regeneratePlan();
+  finishPlan(viewport);
+  CHECK(hasCustom(viewport, session));
+}
+
+TEST_CASE("editedFlightRoute handles long holds with rounded keys and gimbal lock, and preserves keypoints across rebake",
+          "[bmapp][animation][flight-path]") {
+  bmapp::Session session;
+  blankWithParts(session);
+  bmapp::Viewport viewport(session);
+  if (!viewport.ok()) SKIP("no Metal device");
+
+  using C = bmapp::KeyChannel;
+  using I = bmapp::KeyInterpolation;
+  bmapp::KeyScene scene = session.keyScene();
+  scene.first = 1;
+  scene.last = 4000;
+  scene.fps = 24;
+  session.setKeyScene(scene);
+
+  // Mimic a long timeline baked flight with:
+  // - leading visibility appear frame at 2000
+  // - slightly rounded start hold (0.0004 studs = 0.008 LDU drift) between frame 1 and 2500
+  // - gimbal-lock rotation at rotY = -90 deg
+  // - 20-frame edited flight (2500..2520) arching 6 studs up at frame 2510
+  // - long post-landing hold (2520..3600) with tiny 0.3 deg rotation drift
+  REQUIRE(session.setBakedKeys(0, {
+      {C::Visibility, 1, 0, I::Hold},
+      {C::Visibility, 2000, 1, I::Hold},
+      {C::PositionX, 1, 3.0004, I::Linear},
+      {C::PositionY, 1, 0.0, I::Linear},
+      {C::PositionZ, 1, 0.0, I::Linear},
+      {C::RotationY, 1, -90.0, I::Linear},
+      {C::RotationX, 1, 10.0, I::Linear},
+      {C::RotationZ, 1, 10.0, I::Linear},
+      {C::PositionX, 2500, 3.0, I::Linear},
+      {C::PositionY, 2500, 0.0, I::Linear},
+      {C::PositionZ, 2500, 0.0, I::Linear},
+      {C::RotationY, 2500, -90.0, I::Linear},
+      {C::RotationX, 2500, 10.0, I::Linear},
+      {C::RotationZ, 2500, 10.0, I::Linear},
+      {C::PositionX, 2505, 2.25, I::Linear},
+      {C::PositionY, 2505, 3.0, I::Linear},
+      {C::PositionZ, 2505, 0.0, I::Linear},
+      {C::PositionX, 2510, 1.5, I::Linear},
+      {C::PositionY, 2510, 6.0, I::Linear},
+      {C::PositionZ, 2510, 0.0, I::Linear},
+      {C::PositionX, 2520, 0.0, I::Linear},
+      {C::PositionY, 2520, 0.0, I::Linear},
+      {C::PositionZ, 2520, 0.0, I::Linear},
+      {C::RotationX, 2520, 0.0, I::Linear},
+      {C::RotationY, 2520, 0.0, I::Linear},
+      {C::RotationZ, 2520, 0.0, I::Linear},
+      {C::PositionX, 3600, 0.0, I::Linear},
+      {C::PositionY, 3600, 0.0, I::Linear},
+      {C::PositionZ, 3600, 0.0, I::Linear},
+      {C::RotationX, 3600, 0.3, I::Linear},
+      {C::RotationY, 3600, 0.0, I::Linear},
+      {C::RotationZ, 3600, 0.0, I::Linear},
+  }).keyframesOnly);
+
+  const auto span = viewport.editedFlightSpan(0);
+  CHECK(span.first == 2500);
+  CHECK(span.second == 2520);
+
+  const auto route = viewport.editedFlightRoute(0);
+  REQUIRE(route.size() >= 3);
+  double minY = 0.0;
+  for (const auto& pose : route) minY = std::min(minY, pose.position.y);
+  // 6 studs up is -120 LDU in Y.
+  CHECK(minY < -100.0);
+
+  const std::vector<double> controlPoints = {0.0, 0.25, 0.5, 1.0};
+  REQUIRE(session.useFlightInBuild(0, route, controlPoints).refused.empty());
+  CHECK(session.flightPoints(0) == controlPoints);
+
+  viewport.regeneratePlan();
+  finishPlan(viewport);
+  // Rebake and verify pinned control point frames exist and edited bend is preserved.
+  std::unique_ptr<bmapp::FlightBake> bake(viewport.captureFlightBake({0}, false));
+  REQUIRE(bake != nullptr);
+  const auto res = bake->prepare();
+  REQUIRE(res.error.empty());
+  REQUIRE(session.applyFlightBake(bake.get()).refused.empty());
+  const auto path = viewport.flightPath(0);
+  REQUIRE_FALSE(path.empty());
+  double bakedMinY = path.keys.back().at.y;
+  for (const auto& k : path.keys) bakedMinY = std::min(bakedMinY, k.at.y);
+  CHECK(bakedMinY - path.keys.back().at.y < -100.0);
+
+  // Returning to planner clears both flight and flightPoints.
+  REQUIRE(session.returnFlightToPlanner(0).refused.empty());
+  CHECK(session.flightPoints(0).empty());
+}
+
+TEST_CASE("buildLanes gives scheduled file submodels a non-zero item id and marks unscheduled submodels adjustable",
+          "[bmapp][animation]") {
+  bmapp::Session session;
+  REQUIRE(session.newBlank().ok);
+  REQUIRE(session.placePart("3005.dat", 4, {{}, {0, -24, 0}}, 0, session.generation(), session.version()).refused.empty());
+  REQUIRE(session.placePart("3005.dat", 14, {{}, {0, -48, 0}}, 0, session.generation(), session.version()).refused.empty());
+  REQUIRE(session.placePart("3005.dat", 1, {{}, {0, -72, 0}}, 0, session.generation(), session.version()).refused.empty());
+  REQUIRE(session.makeSubmodel({1, 2}, "TowerTop").refused.empty());
+
+  auto bs = session.buildSettings();
+  bs.order = bmapp::BuildOrder::BottomUp;
+  REQUIRE(session.setBuildSettings(bs).refused.empty());
+
+  bmapp::Viewport viewport(session);
+  if (!viewport.ok()) SKIP("no Metal device");
+  viewport.regeneratePlan();
+  finishPlan(viewport);
+
+  const auto planes = viewport.assemblyPlanes();
+  uint64_t expectedItem = 0;
+  for (const auto& r : planes.rows) {
+    if (!r.main && r.submodel.find("TowerTop") != std::string::npos) expectedItem = r.item;
+  }
+  REQUIRE(expectedItem != 0);
+
+  // Built in place: appears on Submodels lane (scheduled == false) with adjustable == true and item == expectedItem.
+  auto lanes = bmapp::buildLanes(viewport.buildTimeline(), &session);
+  const bmapp::LaneSubmodel* sub = nullptr;
+  for (const auto& g : lanes.submodels) {
+    if (g.fromFile) sub = &g;
+  }
+  REQUIRE(sub != nullptr);
+  CHECK_FALSE(sub->scheduled);
+  CHECK(sub->adjustable);
+  CHECK(sub->item == expectedItem);
+
+  // Switching to At the Side moves it to Side builds (scheduled == true) AND keeps item == expectedItem (never 0!).
+  REQUIRE(session.setJoin(sub->pieces, true, bmapp::JoinMode::Side).refused.empty());
+  viewport.regeneratePlan();
+  finishPlan(viewport);
+  lanes = bmapp::buildLanes(viewport.buildTimeline(), &session);
+  const bmapp::LaneSubmodel* scheduledSub = nullptr;
+  for (const auto& g : lanes.submodels) {
+    if (g.fromFile && g.scheduled) scheduledSub = &g;
+  }
+  REQUIRE(scheduledSub != nullptr);
+  CHECK(scheduledSub->joined == bmapp::JoinMode::Side);
+  CHECK(scheduledSub->item == expectedItem);
 }

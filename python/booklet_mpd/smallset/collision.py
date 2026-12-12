@@ -9,7 +9,7 @@ ROOT=Path(__file__).resolve().parents[3]
 
 class LocalOracle(Oracle):
     def __init__(self):
-        self.p=subprocess.Popen([str(ROOT/'node_modules/.bin/tsx'),'scripts/lab-oracle.ts'],cwd=ROOT,
+        self.p=subprocess.Popen(['node','--import','tsx','scripts/lab-oracle.ts'],cwd=ROOT,
             stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,bufsize=1)
         selector=selectors.DefaultSelector();selector.register(self.p.stdout,selectors.EVENT_READ)
         ready=selector.select(45);selector.close()

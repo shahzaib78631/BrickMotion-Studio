@@ -6,7 +6,10 @@ use brickmotion::{BrickMotionApp, Tool, run};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 
-const HELI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../samples/helicopter/helicopter.mpd");
+const HELI: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../samples/helicopter/helicopter.mpd"
+);
 
 fn heli_harness() -> Harness<'static, BrickMotionApp> {
     let mut h = Harness::builder()
@@ -30,7 +33,10 @@ fn library_shows_common_parts() {
     let common = bm::library::common_parts();
     assert!(!common.is_empty());
     let first = short_name(&common[0].name);
-    assert!(h.query_by_label(first).is_some(), "expected tile for {first}");
+    assert!(
+        h.query_by_label(first).is_some(),
+        "expected tile for {first}"
+    );
 }
 
 #[test]
@@ -41,7 +47,10 @@ fn search_shows_results() {
     h.get_by_label("Filter models and parts").click();
     h.get_by_label("Filter models and parts").type_text("3001");
     h.run_steps(2);
-    assert_eq!(h.state().library.results().first().map(|p| p.name.as_str()), Some("3001.dat"));
+    assert_eq!(
+        h.state().library.results().first().map(|p| p.name.as_str()),
+        Some("3001.dat")
+    );
     assert!(h.query_by_label("3001").is_some());
 }
 
@@ -62,7 +71,10 @@ fn add_part_opens_library_search() {
     assert!(run(h.state_mut(), "model.add_part"));
     h.run_steps(2);
     assert_eq!(h.state().browser_tab, 3);
-    assert!(h.state().text_focus, "filter should have focus after model.add_part");
+    assert!(
+        h.state().text_focus,
+        "filter should have focus after model.add_part"
+    );
 }
 
 #[test]
@@ -75,7 +87,10 @@ fn library_requests_only_visible_previews() {
     assert!(total > 40, "expected many Brick parts, got {total}");
     let asked = h.state().previews.requested_this_frame();
     // 380-pt viewport holds ~5 rows of 4 tiles (20 tiles) + 1 buffer row = 24 tiles max.
-    assert!(asked > 0 && asked <= 28, "expected only visible tiles to request previews, asked {asked} of {total}");
+    assert!(
+        asked > 0 && asked <= 28,
+        "expected only visible tiles to request previews, asked {asked} of {total}"
+    );
 }
 
 #[test]
@@ -101,17 +116,24 @@ fn library_scroll_stays_under_16ms_in_release() {
         slowest = slowest.max(h.state().library.last_show);
     }
     eprintln!("library scroll slowest layout: {slowest:?}");
-    assert!(slowest < Duration::from_millis(16), "library scroll too slow: {slowest:?}");
+    assert!(
+        slowest < Duration::from_millis(16),
+        "library scroll too slow: {slowest:?}"
+    );
 }
 
 #[test]
 fn typing_in_library_search_does_not_edit() {
     let mut h = heli_harness();
-    h.state_mut().doc.session().select(&[0], bm::SelectMode::Replace);
+    h.state_mut()
+        .doc
+        .session()
+        .select(&[0], bm::SelectMode::Replace);
     assert!(run(h.state_mut(), "model.add_part"));
     h.run_steps(2);
     let v = h.state().session().version();
-    h.get_by_label("Filter models and parts").type_text("pmceqr");
+    h.get_by_label("Filter models and parts")
+        .type_text("pmceqr");
     h.run_steps(2);
     assert_eq!(h.state().session().version(), v);
     assert_eq!(h.state().edit.tool, Tool::Select);
@@ -120,9 +142,16 @@ fn typing_in_library_search_does_not_edit() {
 #[test]
 fn replace_swaps_the_part_and_keeps_colour() {
     let mut h = heli_harness();
-    h.state_mut().doc.session().select(&[0], bm::SelectMode::Replace);
+    h.state_mut()
+        .doc
+        .session()
+        .select(&[0], bm::SelectMode::Replace);
     let orig = h.state().session().snapshot().described[0].clone();
-    let target = if orig.part == "3001.dat" { "3003" } else { "3001" };
+    let target = if orig.part == "3001.dat" {
+        "3003"
+    } else {
+        "3001"
+    };
     let target_dat = format!("{target}.dat");
 
     assert!(run(h.state_mut(), "model.replace"));
@@ -155,7 +184,10 @@ fn replace_needs_a_selection() {
 #[test]
 fn cancel_changes_nothing() {
     let mut h = heli_harness();
-    h.state_mut().doc.session().select(&[0], bm::SelectMode::Replace);
+    h.state_mut()
+        .doc
+        .session()
+        .select(&[0], bm::SelectMode::Replace);
     let v = h.state().session().version();
     assert!(run(h.state_mut(), "model.replace"));
     h.run_steps(2);

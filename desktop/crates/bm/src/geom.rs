@@ -18,7 +18,10 @@ impl Vec2 {
     }
 
     pub(crate) fn to_raw(self) -> sys::BmVec2 {
-        sys::BmVec2 { x: self.x, y: self.y }
+        sys::BmVec2 {
+            x: self.x,
+            y: self.y,
+        }
     }
 
     pub(crate) fn from_raw(v: sys::BmVec2) -> Self {
@@ -34,14 +37,22 @@ pub struct Vec3 {
 }
 
 impl Vec3 {
-    pub const ZERO: Self = Self { x: 0.0, y: 0.0, z: 0.0 };
+    pub const ZERO: Self = Self {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    };
 
     pub const fn new(x: f64, y: f64, z: f64) -> Self {
         Self { x, y, z }
     }
 
     pub fn scale(self, s: f64) -> Self {
-        Self { x: self.x * s, y: self.y * s, z: self.z * s }
+        Self {
+            x: self.x * s,
+            y: self.y * s,
+            z: self.z * s,
+        }
     }
 
     pub fn is_zero(self) -> bool {
@@ -49,25 +60,41 @@ impl Vec3 {
     }
 
     pub(crate) fn to_raw(self) -> sys::BmVec3 {
-        sys::BmVec3 { x: self.x, y: self.y, z: self.z }
+        sys::BmVec3 {
+            x: self.x,
+            y: self.y,
+            z: self.z,
+        }
     }
 
     pub(crate) fn from_raw(v: sys::BmVec3) -> Self {
-        Self { x: v.x, y: v.y, z: v.z }
+        Self {
+            x: v.x,
+            y: v.y,
+            z: v.z,
+        }
     }
 }
 
 impl std::ops::Add for Vec3 {
     type Output = Self;
     fn add(self, rhs: Self) -> Self {
-        Self { x: self.x + rhs.x, y: self.y + rhs.y, z: self.z + rhs.z }
+        Self {
+            x: self.x + rhs.x,
+            y: self.y + rhs.y,
+            z: self.z + rhs.z,
+        }
     }
 }
 
 impl std::ops::Sub for Vec3 {
     type Output = Self;
     fn sub(self, other: Self) -> Self {
-        Self { x: self.x - other.x, y: self.y - other.y, z: self.z - other.z }
+        Self {
+            x: self.x - other.x,
+            y: self.y - other.y,
+            z: self.z - other.z,
+        }
     }
 }
 
@@ -78,7 +105,9 @@ pub struct Mat3 {
 }
 
 impl Mat3 {
-    pub const IDENTITY: Self = Self { m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0] };
+    pub const IDENTITY: Self = Self {
+        m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    };
 
     pub(crate) fn to_raw(self) -> sys::BmMat3 {
         sys::BmMat3 { m: self.m }

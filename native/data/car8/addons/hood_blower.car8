@@ -1,0 +1,17 @@
+# Universal Plug-In Add-On: Towering Chrome V8 Supercharger Bug-Catcher Blower!
+# Automatically attaches onto ANY front module that exports `hood_mount` (2x4 plate at center hood).
+group addon_hood
+if has hood_mount {
+  # Tall cast-aluminum supercharger compressor housing rising cleanly through the hood!
+  blowerCore = mate hood_mount -10 0 -10 3003 -10 24 -10 r0 engine
+  # Matte-black supercharger drive plate + cast-aluminum rear housing cap
+  blowerBelt = mate blowerCore -10 0 -10 3023 -10 8 0 r0 trim
+  blowerBack = mate blowerCore -10 0 10  3023 -10 8 0 r0 engine
+  # Forward-facing SNOT intake scoop bracket carrying twin bright RED butterfly throttle valves!
+  blowerBrk  = mate blowerBelt -10 0 0 99780 -10 8 0 r0 chrome
+  butterflyL = mate blowerBrk -10 -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] 4
+  butterflyR = mate blowerBrk 10  -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] 4
+  # Sculpted metallic chrome bug-catcher top scoop fairing!
+  blowerLidF = mate blowerBrk  -10 0 0 3069b -10 8 0 r0 chrome
+  blowerLidB = mate blowerBack -10 0 0 85984 10 0 0 r2 chrome
+}

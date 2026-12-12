@@ -1,0 +1,28 @@
+# 06 — American Track Muscle Coupe with Dual Racing Stripes (target archetype: Mustang GT350R)
+vehicle "Shelby Track 350" (platform=speed_champ, mudguard=18974, wheel_face=18978b):
+    palette(primary=15, secondary=272, trim=0, structure=72, interior=0,
+            glass=40, head_lens=47, tail_lens=36, accent=14, rim=0)
+
+    underbody(end=front, splitter=protruding, colour=trim)
+    underbody(end=rear,  splitter=finned, exhaust=quad_round, colour=trim, accent_colour=structure)
+
+    fascia(end=front, tier=low,  pattern=grille_4_cheeks_2,  recess=flush,
+           colour=trim, flank_colour=primary, carrier_colour=trim)
+    fascia(end=front, tier=high, pattern=grille_4_lamp_turn, recess=flush,
+           colour=trim, flank_colour=head_lens, accent_colour=accent, carrier_colour=trim)
+    fascia(end=rear,  tier=low,  pattern=diffuser_4_lamps_2, recess=flush,
+           colour=trim, flank_colour=primary, carrier_colour=trim)
+    fascia(end=rear,  tier=high, pattern=taillight_bar,      recess=flush,
+           colour=trim, flank_colour=tail_lens, carrier_colour=trim)
+
+    with mirror(plane=x=0, exceptions=[steering_wheel]):
+        fender_arch(end=front, profile=curved,        shoulder=flush)
+        fender_arch(end=rear,  profile=haunch_curved, shoulder=flush)
+        side_body(sill=contrast_trim, door=curved_sweep, intake=front_louver,
+                  beltline=backed, wing_mirror=aero)
+
+    deck(zone=hood, height_plates=5, profile=flat_tile, livery=center_stripe)
+    deck(zone=rear, height_plates=5, profile=flat_tile, livery=center_stripe)
+    cockpit(drive=lhd, dash=auto, firewall_plates=5)
+    greenhouse(style=canopy_gt, roof_finish=striped)
+    aero_wing(style=pedestal_gt, height_plates=2, span=6, colour=trim, strut_colour=trim)

@@ -18,7 +18,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr char kMagic[4] = {'B', 'M', 'P', '1'};
-constexpr uint32_t kVersion = 3;  // 2: Mesh::lowError; 3: Mesh::underside and bottom, the underside last
+constexpr uint32_t kVersion = 5;  // 2: Mesh::lowError; 3: Mesh::underside and bottom, the underside last; 5: Mesh::pictures
 
 // File layout, little-endian (the only byte order this engine runs on):
 //   Header, then the payload: dependency table, missing-name table, bounds, the four arrays.
@@ -119,6 +119,14 @@ std::string encode(const Mesh& m) {
   w.put(m.lowError);
   w.put(m.underside);
   w.put(m.bottom);
+  w.put(static_cast<uint32_t>(m.pictures.size()));
+  for (const Picture& p : m.pictures) {
+    w.array(p.points);
+    w.array(p.triangles);
+    w.array(p.colors);
+    w.put(p.lost);
+  }
+  w.array(m.pictured);
   return std::move(w.out);
 }
 
@@ -146,6 +154,15 @@ bool decode(const unsigned char* data, size_t size, Mesh& m) {
   m.lowError = r.get<float>();
   m.underside = r.get<uint32_t>();
   m.bottom = r.get<float>();
+  const uint32_t pictures = r.get<uint32_t>();
+  for (uint32_t i = 0; r.ok && i < pictures; i++) {
+    Picture& p = m.pictures.emplace_back();
+    r.array(p.points);
+    r.array(p.triangles);
+    r.array(p.colors);
+    p.lost = r.get<float>();
+  }
+  r.array(m.pictured);
   if (!r.ok || r.at != r.end) return false;
   // Indices must point at real vertices: a mesh that decodes but indexes out of range would
   // crash its users later.
@@ -153,6 +170,13 @@ bool decode(const unsigned char* data, size_t size, Mesh& m) {
   if (m.positions.size() % 3 || m.triangles.size() % 3 || m.edges.size() % 6 || m.triColor.size() != m.triangles.size() / 3 || m.underside > m.triColor.size()) return false;
   for (uint32_t i : m.triangles)
     if (i >= vertices) return false;
+  for (const Picture& p : m.pictures) {
+    if (p.points.size() % 2 || p.triangles.size() != p.colors.size() * 3) return false;
+    for (uint32_t i : p.triangles)
+      if (i >= p.points.size() / 2) return false;
+  }
+  for (const Pictured& p : m.pictured)
+    if (p.picture >= m.pictures.size() || p.corner[0] >= vertices || p.corner[1] >= vertices || p.corner[2] >= vertices) return false;
   return true;
 }
 

@@ -176,3 +176,58 @@ TEST_CASE("gears in mesh are a coupling, not a joint", "[graph][meshes]") {
   REQUIRE(g.group[0] != g.group[1]);  // each gear is held by its own shaft
   REQUIRE(buildGraph(model, w.db).meshes.empty());
 }
+
+TEST_CASE("obsolete tilde parts are rigid parts, not flexible segments", "[graph][segments]") {
+  World w;
+  const std::string mpd =
+      "0 FILE main.ldr\n"
+      "1 4 0 0 0 1 0 0 0 1 0 0 0 1 c1x1.dat\n"
+      "1 4 10 0 0 1 0 0 0 1 0 0 0 1 obs_desc.dat\n"
+      "1 4 20 0 0 1 0 0 0 1 0 0 0 1 obs_cat.dat\n"
+      "1 4 30 0 0 1 0 0 0 1 0 0 0 1 seg.dat\n"
+      "0 FILE obs_desc.dat\n"
+      "0 ~Plate 1 x 1 (Obsolete)\n"
+      "3 16 0 0 0 1 0 0 0 0 1\n"
+      "0 FILE obs_cat.dat\n"
+      "0 ~Legacy Part\n"
+      "0 !CATEGORY Obsolete\n"
+      "3 16 0 0 0 1 0 0 0 0 1\n";
+  const Graph g = w.graph(mpd);
+  REQUIRE(g.isSegment == std::vector<uint8_t>{0, 0, 0, 1});
+  REQUIRE(g.segments == 1);
+  // Only the true flexible segment gets a flexible edge; obsolete parts must not.
+  for (const Connection& c : g.connections) {
+    if (c.joint.kind == JointKind::Flexible) REQUIRE((c.a == 3 || c.b == 3));
+  }
+}
+
+TEST_CASE("bare stickers bond to their host surface without welding touching neighbours", "[graph][stickers]") {
+  World w;
+  // Two adjacent 1x1 bricks (c1x1: x in [-10..10], y in [0..24], z in [-10..10]), brick 0 at x=0,
+  // brick 1 touching it at x=20. Sticker A sits flush on the front wall (z=-10) of brick 0;
+  // Sticker B floats 3 LDU in front of brick 0 (z=-13).
+  const std::string mpd =
+      "0 FILE main.ldr\n"
+      "1 4 0 0 0 1 0 0 0 1 0 0 0 1 c1x1.dat\n"
+      "1 4 20 0 0 1 0 0 0 1 0 0 0 1 c1x1.dat\n"
+      "1 15 0 12 -10 1 0 0 0 1 0 0 0 1 test_sticker.dat\n"
+      "1 15 0 12 -13 1 0 0 0 1 0 0 0 1 test_sticker.dat\n"
+      "0 FILE test_sticker.dat\n"
+      "0 Sticker 1 x 1 Test\n"
+      "0 !CATEGORY Sticker\n"
+      "4 16 -8 -8 0 8 -8 0 8 8 0 -8 8 0\n"
+      "4 16 -8 8 -0.25 8 8 -0.25 8 -8 -0.25 -8 -8 -0.25\n";
+  const Graph g = w.graph(mpd);
+  REQUIRE(g.isSegment == std::vector<uint8_t>{0, 0, 0, 0});
+  REQUIRE(g.connections.size() == 1);
+  REQUIRE(g.connections[0].a == 0);
+  REQUIRE(g.connections[0].b == 2);
+  REQUIRE(g.connections[0].joint.kind == JointKind::Fixed);
+  REQUIRE(g.connections[0].zoneCount == 1);
+  REQUIRE(g.releases.size() == g.zones.size());
+  REQUIRE(g.releases[g.connections[0].firstZone].kind == ReleaseKind::Any);
+  REQUIRE(g.group[0] == g.group[2]);  // sticker bonded to host brick 0
+  REQUIRE(g.body[0] == g.body[2]);    // rigid body with host
+  REQUIRE(g.group[0] != g.group[1]);  // touching neighbour brick 1 not welded
+  REQUIRE(g.group[3] != g.group[0]);  // floating sticker stays unjoined
+}

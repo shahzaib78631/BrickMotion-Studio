@@ -1,0 +1,2002 @@
+{
+  "version": 1,
+  "mocs_mined": 79,
+  "edges_scanned": 21002,
+  "elapsed_s": 2.13,
+  "macros": {
+    "headlight_pod": {
+      "zone": "headlights",
+      "socket": "stud_up_2x1",
+      "mined_subgraphs": [
+        {
+          "pair": [
+            "3023",
+            "54200"
+          ],
+          "count": 8,
+          "median_offset_ldu": [
+            -9.8,
+            0.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            156,
+            246
+          ]
+        },
+        {
+          "pair": [
+            "2412b",
+            "6141"
+          ],
+          "count": 6,
+          "median_offset_ldu": [
+            -6.0,
+            0.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            202,
+            204
+          ]
+        },
+        {
+          "pair": [
+            "6141",
+            "6636"
+          ],
+          "count": 6,
+          "median_offset_ldu": [
+            0.0,
+            6.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            204,
+            203
+          ]
+        },
+        {
+          "pair": [
+            "6141",
+            "85861"
+          ],
+          "count": 6,
+          "median_offset_ldu": [
+            0.0,
+            -8.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            204,
+            159
+          ]
+        },
+        {
+          "pair": [
+            "11610",
+            "98138"
+          ],
+          "count": 4,
+          "median_offset_ldu": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            0,
+            176
+          ]
+        },
+        {
+          "pair": [
+            "35480",
+            "98138"
+          ],
+          "count": 4,
+          "median_offset_ldu": [
+            0.0,
+            0.0,
+            -6.0
+          ],
+          "atlas_mocs": [
+            158,
+            176
+          ]
+        },
+        {
+          "pair": [
+            "3010",
+            "98138"
+          ],
+          "count": 4,
+          "median_offset_ldu": [
+            -14.0,
+            0.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            135,
+            176
+          ]
+        },
+        {
+          "pair": [
+            "18674",
+            "98138"
+          ],
+          "count": 2,
+          "median_offset_ldu": [
+            0.0,
+            1.6,
+            -5.8
+          ],
+          "atlas_mocs": [
+            61,
+            176
+          ]
+        },
+        {
+          "pair": [
+            "44728",
+            "98138"
+          ],
+          "count": 2,
+          "median_offset_ldu": [
+            -14.0,
+            -8.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            104,
+            176
+          ]
+        },
+        {
+          "pair": [
+            "2420",
+            "54200"
+          ],
+          "count": 2,
+          "median_offset_ldu": [
+            0.0,
+            -10.0,
+            -9.8
+          ],
+          "atlas_mocs": [
+            240,
+            246
+          ]
+        },
+        {
+          "pair": [
+            "6141",
+            "98138"
+          ],
+          "count": 2,
+          "median_offset_ldu": [
+            0.0,
+            0.0,
+            -6.0
+          ],
+          "atlas_mocs": [
+            204,
+            176
+          ]
+        },
+        {
+          "pair": [
+            "2540",
+            "54200"
+          ],
+          "count": 2,
+          "median_offset_ldu": [
+            0.0,
+            -9.8,
+            8.0
+          ],
+          "atlas_mocs": [
+            43,
+            246
+          ]
+        }
+      ],
+      "executable_templates": [
+        {
+          "id": "sc_clear_amber_sloped_pod",
+          "socket": "stud_up_2x1",
+          "parts": [
+            {
+              "part": "54200",
+              "role": "headlens",
+              "dx": 0.0,
+              "dy": 0.0,
+              "dz": 0.0,
+              "yaw": 0.0
+            },
+            {
+              "part": "54200",
+              "role": "amber",
+              "dx": 1.0,
+              "dy": 0.0,
+              "dz": 0.0,
+              "yaw": 0.0
+            }
+          ]
+        },
+        {
+          "id": "sc_snot_bracket_drl",
+          "socket": "snot_front_2x1",
+          "parts": [
+            {
+              "part": "3069b",
+              "role": "headlens",
+              "dx": 0.0,
+              "dy": 0.0,
+              "dz": 0.0,
+              "studs_dir": "-z"
+            }
+          ]
+        }
+      ]
+    },
+    "grille_bar": {
+      "zone": "front_bumper",
+      "socket": "snot_front_2x1",
+      "mined_subgraphs": [
+        {
+          "pair": [
+            "3023",
+            "99780"
+          ],
+          "count": 21,
+          "median_offset_ldu": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            156,
+            206
+          ]
+        },
+        {
+          "pair": [
+            "3666",
+            "99207"
+          ],
+          "count": 17,
+          "median_offset_ldu": [
+            1.4,
+            -10.0,
+            4.0
+          ],
+          "atlas_mocs": [
+            251,
+            190
+          ]
+        },
+        {
+          "pair": [
+            "4073",
+            "99780"
+          ],
+          "count": 14,
+          "median_offset_ldu": [
+            0.0,
+            0.0,
+            10.0
+          ],
+          "atlas_mocs": [
+            30,
+            206
+          ]
+        },
+        {
+          "pair": [
+            "3023",
+            "99781"
+          ],
+          "count": 13,
+          "median_offset_ldu": [
+            8.8,
+            11.6,
+            0.0
+          ],
+          "atlas_mocs": [
+            156,
+            163
+          ]
+        },
+        {
+          "pair": [
+            "2412b",
+            "44728"
+          ],
+          "count": 12,
+          "median_offset_ldu": [
+            -14.0,
+            2.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            202,
+            104
+          ]
+        },
+        {
+          "pair": [
+            "3794b",
+            "99207"
+          ],
+          "count": 12,
+          "median_offset_ldu": [
+            -5.0,
+            -9.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            37,
+            190
+          ]
+        },
+        {
+          "pair": [
+            "2412b",
+            "3020"
+          ],
+          "count": 12,
+          "median_offset_ldu": [
+            -6.0,
+            10.0,
+            6.0
+          ],
+          "atlas_mocs": [
+            202,
+            253
+          ]
+        },
+        {
+          "pair": [
+            "25269",
+            "99780"
+          ],
+          "count": 12,
+          "median_offset_ldu": [
+            0.0,
+            14.0,
+            -9.9
+          ],
+          "atlas_mocs": [
+            167,
+            206
+          ]
+        },
+        {
+          "pair": [
+            "27263",
+            "99780"
+          ],
+          "count": 12,
+          "median_offset_ldu": [
+            0.0,
+            2.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            67,
+            206
+          ]
+        },
+        {
+          "pair": [
+            "3710",
+            "99780"
+          ],
+          "count": 12,
+          "median_offset_ldu": [
+            0.0,
+            -4.0,
+            20.0
+          ],
+          "atlas_mocs": [
+            272,
+            206
+          ]
+        },
+        {
+          "pair": [
+            "2412b",
+            "99206"
+          ],
+          "count": 12,
+          "median_offset_ldu": [
+            -10.0,
+            -8.0,
+            -2.0
+          ],
+          "atlas_mocs": [
+            202,
+            145
+          ]
+        },
+        {
+          "pair": [
+            "6141",
+            "99780"
+          ],
+          "count": 10,
+          "median_offset_ldu": [
+            -16.0,
+            0.0,
+            -10.0
+          ],
+          "atlas_mocs": [
+            204,
+            206
+          ]
+        }
+      ],
+      "executable_templates": [
+        {
+          "id": "sc_recessed_grille_louver",
+          "socket": "snot_front_2x1",
+          "parts": [
+            {
+              "part": "2412b",
+              "role": "trim",
+              "dx": 0.0,
+              "dy": 0.0,
+              "dz": 0.0,
+              "studs_dir": "-z"
+            }
+          ]
+        }
+      ]
+    },
+    "side_vent": {
+      "zone": "door_flank",
+      "socket": "snot_side_2x1",
+      "mined_subgraphs": [
+        {
+          "pair": [
+            "3710",
+            "4070"
+          ],
+          "count": 46,
+          "median_offset_ldu": [
+            5.0,
+            -16.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            272,
+            167
+          ]
+        },
+        {
+          "pair": [
+            "30029",
+            "4070"
+          ],
+          "count": 42,
+          "median_offset_ldu": [
+            30.0,
+            -21.0,
+            -30.0
+          ],
+          "atlas_mocs": [
+            54,
+            167
+          ]
+        },
+        {
+          "pair": [
+            "3666",
+            "4070"
+          ],
+          "count": 29,
+          "median_offset_ldu": [
+            -12.0,
+            0.0,
+            5.0
+          ],
+          "atlas_mocs": [
+            251,
+            167
+          ]
+        },
+        {
+          "pair": [
+            "3024",
+            "4070"
+          ],
+          "count": 18,
+          "median_offset_ldu": [
+            0.0,
+            16.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            275,
+            167
+          ]
+        },
+        {
+          "pair": [
+            "87087",
+            "87609"
+          ],
+          "count": 16,
+          "median_offset_ldu": [
+            0.0,
+            -8.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            157,
+            27
+          ]
+        },
+        {
+          "pair": [
+            "54200",
+            "99780"
+          ],
+          "count": 12,
+          "median_offset_ldu": [
+            -10.0,
+            0.0,
+            -7.0
+          ],
+          "atlas_mocs": [
+            246,
+            206
+          ]
+        },
+        {
+          "pair": [
+            "2420",
+            "4070"
+          ],
+          "count": 11,
+          "median_offset_ldu": [
+            -10.0,
+            -16.0,
+            -10.0
+          ],
+          "atlas_mocs": [
+            240,
+            167
+          ]
+        },
+        {
+          "pair": [
+            "3024",
+            "54200"
+          ],
+          "count": 10,
+          "median_offset_ldu": [
+            0.0,
+            -9.8,
+            0.0
+          ],
+          "atlas_mocs": [
+            275,
+            246
+          ]
+        },
+        {
+          "pair": [
+            "54200",
+            "88292"
+          ],
+          "count": 8,
+          "median_offset_ldu": [
+            0.0,
+            -5.8,
+            0.0
+          ],
+          "atlas_mocs": [
+            246,
+            10
+          ]
+        },
+        {
+          "pair": [
+            "2420",
+            "87087"
+          ],
+          "count": 8,
+          "median_offset_ldu": [
+            0.0,
+            16.0,
+            -1.5
+          ],
+          "atlas_mocs": [
+            240,
+            157
+          ]
+        },
+        {
+          "pair": [
+            "22885",
+            "3023"
+          ],
+          "count": 8,
+          "median_offset_ldu": [
+            0.0,
+            -6.0,
+            -6.0
+          ],
+          "atlas_mocs": [
+            55,
+            156
+          ]
+        },
+        {
+          "pair": [
+            "4070",
+            "51739"
+          ],
+          "count": 8,
+          "median_offset_ldu": [
+            0.0,
+            -16.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            167,
+            28
+          ]
+        }
+      ],
+      "executable_templates": [
+        {
+          "id": "sc_door_louver_scoop",
+          "socket": "snot_side_2x1",
+          "parts": [
+            {
+              "part": "2412b",
+              "role": "secondary",
+              "dx": 0.0,
+              "dy": 0.0,
+              "dz": 0.0,
+              "studs_dir": "+x"
+            }
+          ]
+        },
+        {
+          "id": "sc_fender_cheese_gill",
+          "socket": "stud_up_1x1",
+          "parts": [
+            {
+              "part": "54200",
+              "role": "secondary",
+              "dx": 0.0,
+              "dy": 0.0,
+              "dz": 0.0,
+              "yaw": 90.0
+            }
+          ]
+        }
+      ]
+    },
+    "taillight_bar": {
+      "zone": "rear_fascia",
+      "socket": "snot_rear_2x1",
+      "mined_subgraphs": [
+        {
+          "pair": [
+            "18974",
+            "4073"
+          ],
+          "count": 14,
+          "median_offset_ldu": [
+            -30.0,
+            -8.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            48,
+            30
+          ]
+        },
+        {
+          "pair": [
+            "4073",
+            "6541"
+          ],
+          "count": 14,
+          "median_offset_ldu": [
+            -12.0,
+            -0.5,
+            0.0
+          ],
+          "atlas_mocs": [
+            30,
+            70
+          ]
+        },
+        {
+          "pair": [
+            "3666",
+            "4073"
+          ],
+          "count": 14,
+          "median_offset_ldu": [
+            0.0,
+            -8.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            251,
+            30
+          ]
+        },
+        {
+          "pair": [
+            "3023",
+            "4073"
+          ],
+          "count": 14,
+          "median_offset_ldu": [
+            10.0,
+            -8.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            156,
+            30
+          ]
+        },
+        {
+          "pair": [
+            "3023",
+            "3069b"
+          ],
+          "count": 9,
+          "median_offset_ldu": [
+            0.0,
+            -6.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            156,
+            271
+          ]
+        },
+        {
+          "pair": [
+            "35789",
+            "6141"
+          ],
+          "count": 8,
+          "median_offset_ldu": [
+            22.4,
+            -4.0,
+            14.9
+          ],
+          "atlas_mocs": [
+            33,
+            204
+          ]
+        },
+        {
+          "pair": [
+            "3023",
+            "54200"
+          ],
+          "count": 8,
+          "median_offset_ldu": [
+            -9.8,
+            0.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            156,
+            246
+          ]
+        },
+        {
+          "pair": [
+            "4070",
+            "99781"
+          ],
+          "count": 8,
+          "median_offset_ldu": [
+            0.0,
+            4.0,
+            18.0
+          ],
+          "atlas_mocs": [
+            167,
+            163
+          ]
+        },
+        {
+          "pair": [
+            "2431",
+            "4070"
+          ],
+          "count": 8,
+          "median_offset_ldu": [
+            0.0,
+            -14.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            228,
+            167
+          ]
+        },
+        {
+          "pair": [
+            "3387",
+            "6141"
+          ],
+          "count": 8,
+          "median_offset_ldu": [
+            0.0,
+            6.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            23,
+            204
+          ]
+        },
+        {
+          "pair": [
+            "3069b",
+            "3622"
+          ],
+          "count": 6,
+          "median_offset_ldu": [
+            -14.0,
+            0.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            271,
+            103
+          ]
+        },
+        {
+          "pair": [
+            "3069b",
+            "36840"
+          ],
+          "count": 6,
+          "median_offset_ldu": [
+            -2.0,
+            0.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            271,
+            157
+          ]
+        }
+      ],
+      "executable_templates": [
+        {
+          "id": "sc_fullwidth_led_tail",
+          "socket": "snot_rear_2x1",
+          "parts": [
+            {
+              "part": "3069b",
+              "role": "taillens",
+              "dx": 0.0,
+              "dy": 0.0,
+              "dz": 0.0,
+              "studs_dir": "+z"
+            },
+            {
+              "part": "3070b",
+              "role": "amber",
+              "dx": 1.5,
+              "dy": 0.0,
+              "dz": 0.0,
+              "studs_dir": "+z"
+            }
+          ]
+        }
+      ]
+    },
+    "rear_diffuser": {
+      "zone": "diffuser",
+      "socket": "snot_rear_2x1",
+      "mined_subgraphs": [
+        {
+          "pair": [
+            "18974",
+            "4073"
+          ],
+          "count": 55,
+          "median_offset_ldu": [
+            -30.0,
+            -6.4,
+            -14.9
+          ],
+          "atlas_mocs": [
+            48,
+            30
+          ]
+        },
+        {
+          "pair": [
+            "35789",
+            "6141"
+          ],
+          "count": 28,
+          "median_offset_ldu": [
+            14.9,
+            -4.0,
+            -14.9
+          ],
+          "atlas_mocs": [
+            33,
+            204
+          ]
+        },
+        {
+          "pair": [
+            "3024",
+            "54200"
+          ],
+          "count": 18,
+          "median_offset_ldu": [
+            0.0,
+            9.8,
+            0.0
+          ],
+          "atlas_mocs": [
+            275,
+            246
+          ]
+        },
+        {
+          "pair": [
+            "3623",
+            "6141"
+          ],
+          "count": 18,
+          "median_offset_ldu": [
+            0.0,
+            -6.1,
+            -5.1
+          ],
+          "atlas_mocs": [
+            235,
+            204
+          ]
+        },
+        {
+          "pair": [
+            "4073",
+            "50746"
+          ],
+          "count": 16,
+          "median_offset_ldu": [
+            0.0,
+            -9.8,
+            0.0
+          ],
+          "atlas_mocs": [
+            30,
+            37
+          ]
+        },
+        {
+          "pair": [
+            "4073",
+            "99780"
+          ],
+          "count": 14,
+          "median_offset_ldu": [
+            0.0,
+            0.0,
+            10.0
+          ],
+          "atlas_mocs": [
+            30,
+            206
+          ]
+        },
+        {
+          "pair": [
+            "2412b",
+            "44728"
+          ],
+          "count": 12,
+          "median_offset_ldu": [
+            -14.0,
+            2.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            202,
+            104
+          ]
+        },
+        {
+          "pair": [
+            "2420",
+            "54200"
+          ],
+          "count": 12,
+          "median_offset_ldu": [
+            10.0,
+            -9.8,
+            0.0
+          ],
+          "atlas_mocs": [
+            240,
+            246
+          ]
+        },
+        {
+          "pair": [
+            "2412b",
+            "3020"
+          ],
+          "count": 12,
+          "median_offset_ldu": [
+            -6.0,
+            10.0,
+            6.0
+          ],
+          "atlas_mocs": [
+            202,
+            253
+          ]
+        },
+        {
+          "pair": [
+            "6141",
+            "85861"
+          ],
+          "count": 12,
+          "median_offset_ldu": [
+            0.0,
+            -8.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            204,
+            159
+          ]
+        },
+        {
+          "pair": [
+            "2412b",
+            "99206"
+          ],
+          "count": 12,
+          "median_offset_ldu": [
+            -10.0,
+            -8.0,
+            -2.0
+          ],
+          "atlas_mocs": [
+            202,
+            145
+          ]
+        },
+        {
+          "pair": [
+            "6141",
+            "99780"
+          ],
+          "count": 10,
+          "median_offset_ldu": [
+            -16.0,
+            0.0,
+            -10.0
+          ],
+          "atlas_mocs": [
+            204,
+            206
+          ]
+        }
+      ],
+      "executable_templates": [
+        {
+          "id": "sc_quad_exhaust_diffuser",
+          "socket": "snot_rear_2x1",
+          "parts": [
+            {
+              "part": "3062b",
+              "role": "chrome",
+              "dx": 0.0,
+              "dy": 0.0,
+              "dz": 0.0,
+              "studs_dir": "+z"
+            }
+          ]
+        }
+      ]
+    },
+    "wing_spoiler": {
+      "zone": "rear_deck_wing",
+      "socket": "stud_up_2x1",
+      "mined_subgraphs": [
+        {
+          "pair": [
+            "3023",
+            "3024"
+          ],
+          "count": 64,
+          "median_offset_ldu": [
+            0.0,
+            0.0,
+            8.0
+          ],
+          "atlas_mocs": [
+            156,
+            275
+          ]
+        },
+        {
+          "pair": [
+            "2420",
+            "3023"
+          ],
+          "count": 62,
+          "median_offset_ldu": [
+            -10.0,
+            -8.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            240,
+            156
+          ]
+        },
+        {
+          "pair": [
+            "3022",
+            "3023"
+          ],
+          "count": 53,
+          "median_offset_ldu": [
+            0.0,
+            -8.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            249,
+            156
+          ]
+        },
+        {
+          "pair": [
+            "18974",
+            "3023"
+          ],
+          "count": 50,
+          "median_offset_ldu": [
+            -40.0,
+            -24.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            48,
+            156
+          ]
+        },
+        {
+          "pair": [
+            "3024",
+            "3710"
+          ],
+          "count": 47,
+          "median_offset_ldu": [
+            0.0,
+            -4.3,
+            0.0
+          ],
+          "atlas_mocs": [
+            275,
+            272
+          ]
+        },
+        {
+          "pair": [
+            "3020",
+            "3023"
+          ],
+          "count": 41,
+          "median_offset_ldu": [
+            0.0,
+            -8.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            253,
+            156
+          ]
+        },
+        {
+          "pair": [
+            "18974",
+            "3710"
+          ],
+          "count": 41,
+          "median_offset_ldu": [
+            -30.0,
+            -8.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            48,
+            272
+          ]
+        },
+        {
+          "pair": [
+            "3023",
+            "3710"
+          ],
+          "count": 40,
+          "median_offset_ldu": [
+            0.0,
+            -8.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            156,
+            272
+          ]
+        },
+        {
+          "pair": [
+            "11477",
+            "3024"
+          ],
+          "count": 39,
+          "median_offset_ldu": [
+            0.0,
+            -2.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            237,
+            275
+          ]
+        },
+        {
+          "pair": [
+            "3023",
+            "99206"
+          ],
+          "count": 39,
+          "median_offset_ldu": [
+            -2.0,
+            10.3,
+            0.0
+          ],
+          "atlas_mocs": [
+            156,
+            145
+          ]
+        },
+        {
+          "pair": [
+            "2420",
+            "3710"
+          ],
+          "count": 36,
+          "median_offset_ldu": [
+            10.0,
+            -8.0,
+            -6.0
+          ],
+          "atlas_mocs": [
+            240,
+            272
+          ]
+        },
+        {
+          "pair": [
+            "3020",
+            "3710"
+          ],
+          "count": 34,
+          "median_offset_ldu": [
+            0.0,
+            -8.0,
+            10.0
+          ],
+          "atlas_mocs": [
+            253,
+            272
+          ]
+        }
+      ],
+      "executable_templates": [
+        {
+          "id": "sc_gt_pedestal_wing",
+          "socket": "stud_up_2x1",
+          "parts": [
+            {
+              "part": "3023",
+              "role": "secondary",
+              "dx": 2.5,
+              "dy": 0.0,
+              "dz": 0.0,
+              "yaw": 90.0
+            },
+            {
+              "part": "2431",
+              "role": "secondary",
+              "dx": 0.0,
+              "dy": 1.0,
+              "dz": 0.0,
+              "yaw": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    "mirror_stalk": {
+      "zone": "a_pillar_mirror",
+      "socket": "stud_up_1x2",
+      "mined_subgraphs": [
+        {
+          "pair": [
+            "3024",
+            "3070b"
+          ],
+          "count": 20,
+          "median_offset_ldu": [
+            0.0,
+            3.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            275,
+            246
+          ]
+        },
+        {
+          "pair": [
+            "54200",
+            "99780"
+          ],
+          "count": 14,
+          "median_offset_ldu": [
+            -10.0,
+            0.0,
+            -7.0
+          ],
+          "atlas_mocs": [
+            246,
+            206
+          ]
+        },
+        {
+          "pair": [
+            "3024",
+            "54200"
+          ],
+          "count": 14,
+          "median_offset_ldu": [
+            0.0,
+            -4.9,
+            0.0
+          ],
+          "atlas_mocs": [
+            275,
+            246
+          ]
+        },
+        {
+          "pair": [
+            "3070b",
+            "99207"
+          ],
+          "count": 10,
+          "median_offset_ldu": [
+            10.0,
+            -10.0,
+            10.0
+          ],
+          "atlas_mocs": [
+            246,
+            190
+          ]
+        },
+        {
+          "pair": [
+            "4286",
+            "54200"
+          ],
+          "count": 10,
+          "median_offset_ldu": [
+            20.0,
+            -17.8,
+            0.0
+          ],
+          "atlas_mocs": [
+            47,
+            246
+          ]
+        },
+        {
+          "pair": [
+            "3070b",
+            "3710"
+          ],
+          "count": 10,
+          "median_offset_ldu": [
+            0.0,
+            -6.0,
+            -10.0
+          ],
+          "atlas_mocs": [
+            246,
+            272
+          ]
+        },
+        {
+          "pair": [
+            "36840",
+            "54200"
+          ],
+          "count": 10,
+          "median_offset_ldu": [
+            0.0,
+            0.0,
+            8.9
+          ],
+          "atlas_mocs": [
+            157,
+            246
+          ]
+        },
+        {
+          "pair": [
+            "15712",
+            "23443"
+          ],
+          "count": 10,
+          "median_offset_ldu": [
+            -2.7,
+            -14.2,
+            0.0
+          ],
+          "atlas_mocs": [
+            160,
+            89
+          ]
+        },
+        {
+          "pair": [
+            "54200",
+            "88292"
+          ],
+          "count": 8,
+          "median_offset_ldu": [
+            0.0,
+            -5.8,
+            0.0
+          ],
+          "atlas_mocs": [
+            246,
+            10
+          ]
+        },
+        {
+          "pair": [
+            "3070b",
+            "3666"
+          ],
+          "count": 8,
+          "median_offset_ldu": [
+            50.0,
+            -6.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            246,
+            251
+          ]
+        },
+        {
+          "pair": [
+            "44728",
+            "54200"
+          ],
+          "count": 8,
+          "median_offset_ldu": [
+            10.0,
+            -8.0,
+            -10.0
+          ],
+          "atlas_mocs": [
+            104,
+            246
+          ]
+        },
+        {
+          "pair": [
+            "24201",
+            "3070b"
+          ],
+          "count": 8,
+          "median_offset_ldu": [
+            10.0,
+            0.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            127,
+            246
+          ]
+        }
+      ],
+      "executable_templates": [
+        {
+          "id": "sc_bar_clip_mirror",
+          "socket": "stud_up_1x2",
+          "parts": [
+            {
+              "part": "2540",
+              "role": "secondary",
+              "dx": 0.0,
+              "dy": 0.0,
+              "dz": 0.0,
+              "yaw": 90.0
+            },
+            {
+              "part": "15712",
+              "role": "primary",
+              "dx": 0.5,
+              "dy": 0.0,
+              "dz": 0.0,
+              "yaw": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    "hood_scoop": {
+      "zone": "hood",
+      "socket": "stud_up_2x2",
+      "mined_subgraphs": [
+        {
+          "pair": [
+            "11477",
+            "3024"
+          ],
+          "count": 66,
+          "median_offset_ldu": [
+            0.0,
+            -2.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            237,
+            275
+          ]
+        },
+        {
+          "pair": [
+            "11477",
+            "3710"
+          ],
+          "count": 33,
+          "median_offset_ldu": [
+            -2.0,
+            0.0,
+            -2.0
+          ],
+          "atlas_mocs": [
+            237,
+            272
+          ]
+        },
+        {
+          "pair": [
+            "2420",
+            "54200"
+          ],
+          "count": 30,
+          "median_offset_ldu": [
+            9.8,
+            -9.8,
+            0.1
+          ],
+          "atlas_mocs": [
+            240,
+            246
+          ]
+        },
+        {
+          "pair": [
+            "3024",
+            "54200"
+          ],
+          "count": 26,
+          "median_offset_ldu": [
+            0.0,
+            9.8,
+            0.0
+          ],
+          "atlas_mocs": [
+            275,
+            246
+          ]
+        },
+        {
+          "pair": [
+            "15068",
+            "3023"
+          ],
+          "count": 26,
+          "median_offset_ldu": [
+            -5.0,
+            2.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            216,
+            156
+          ]
+        },
+        {
+          "pair": [
+            "11477",
+            "3023"
+          ],
+          "count": 26,
+          "median_offset_ldu": [
+            15.0,
+            -2.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            237,
+            156
+          ]
+        },
+        {
+          "pair": [
+            "3023",
+            "85984"
+          ],
+          "count": 24,
+          "median_offset_ldu": [
+            10.0,
+            -9.8,
+            5.0
+          ],
+          "atlas_mocs": [
+            156,
+            237
+          ]
+        },
+        {
+          "pair": [
+            "11477",
+            "18974"
+          ],
+          "count": 24,
+          "median_offset_ldu": [
+            -20.0,
+            -26.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            237,
+            48
+          ]
+        },
+        {
+          "pair": [
+            "15068",
+            "3024"
+          ],
+          "count": 23,
+          "median_offset_ldu": [
+            -9.6,
+            -3.2,
+            -10.0
+          ],
+          "atlas_mocs": [
+            216,
+            275
+          ]
+        },
+        {
+          "pair": [
+            "15068",
+            "3021"
+          ],
+          "count": 21,
+          "median_offset_ldu": [
+            1.4,
+            -5.8,
+            -15.0
+          ],
+          "atlas_mocs": [
+            216,
+            238
+          ]
+        },
+        {
+          "pair": [
+            "15068",
+            "3666"
+          ],
+          "count": 19,
+          "median_offset_ldu": [
+            -10.0,
+            6.8,
+            -12.4
+          ],
+          "atlas_mocs": [
+            216,
+            251
+          ]
+        },
+        {
+          "pair": [
+            "15068",
+            "3710"
+          ],
+          "count": 18,
+          "median_offset_ldu": [
+            -10.0,
+            2.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            216,
+            272
+          ]
+        }
+      ],
+      "executable_templates": [
+        {
+          "id": "sc_naca_hood_vent",
+          "socket": "stud_up_2x1",
+          "parts": [
+            {
+              "part": "2412b",
+              "role": "secondary",
+              "dx": 0.0,
+              "dy": 0.0,
+              "dz": 0.0,
+              "yaw": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    "cockpit_seat": {
+      "zone": "interior",
+      "socket": "stud_up_2x2",
+      "mined_subgraphs": [
+        {
+          "pair": [
+            "65634",
+            "85984"
+          ],
+          "count": 14,
+          "median_offset_ldu": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            31,
+            237
+          ]
+        },
+        {
+          "pair": [
+            "3666",
+            "85984"
+          ],
+          "count": 12,
+          "median_offset_ldu": [
+            -10.0,
+            -9.8,
+            0.0
+          ],
+          "atlas_mocs": [
+            251,
+            237
+          ]
+        },
+        {
+          "pair": [
+            "85984",
+            "99781"
+          ],
+          "count": 12,
+          "median_offset_ldu": [
+            0.0,
+            2.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            237,
+            163
+          ]
+        },
+        {
+          "pair": [
+            "3795",
+            "4079"
+          ],
+          "count": 10,
+          "median_offset_ldu": [
+            7.5,
+            26.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            207,
+            12
+          ]
+        },
+        {
+          "pair": [
+            "30029",
+            "3829c01"
+          ],
+          "count": 8,
+          "median_offset_ldu": [
+            -50.1,
+            -30.4,
+            0.0
+          ],
+          "atlas_mocs": [
+            54,
+            40
+          ]
+        },
+        {
+          "pair": [
+            "85984",
+            "87609"
+          ],
+          "count": 8,
+          "median_offset_ldu": [
+            0.0,
+            12.0,
+            40.0
+          ],
+          "atlas_mocs": [
+            237,
+            27
+          ]
+        },
+        {
+          "pair": [
+            "3795",
+            "85984"
+          ],
+          "count": 8,
+          "median_offset_ldu": [
+            0.0,
+            -9.8,
+            -10.0
+          ],
+          "atlas_mocs": [
+            207,
+            237
+          ]
+        },
+        {
+          "pair": [
+            "2436a",
+            "85984"
+          ],
+          "count": 8,
+          "median_offset_ldu": [
+            0.0,
+            2.0,
+            0.0
+          ],
+          "atlas_mocs": [
+            13,
+            237
+          ]
+        },
+        {
+          "pair": [
+            "3003",
+            "3829c01"
+          ],
+          "count": 7,
+          "median_offset_ldu": [
+            -9.9,
+            -33.4,
+            0.0
+          ],
+          "atlas_mocs": [
+            60,
+            40
+          ]
+        },
+        {
+          "pair": [
+            "3023",
+            "85984"
+          ],
+          "count": 7,
+          "median_offset_ldu": [
+            0.0,
+            -9.8,
+            0.0
+          ],
+          "atlas_mocs": [
+            156,
+            237
+          ]
+        },
+        {
+          "pair": [
+            "30029",
+            "85984"
+          ],
+          "count": 7,
+          "median_offset_ldu": [
+            -30.0,
+            1.2,
+            0.0
+          ],
+          "atlas_mocs": [
+            54,
+            237
+          ]
+        },
+        {
+          "pair": [
+            "85984",
+            "99207"
+          ],
+          "count": 6,
+          "median_offset_ldu": [
+            -20.5,
+            -8.9,
+            0.0
+          ],
+          "atlas_mocs": [
+            237,
+            190
+          ]
+        }
+      ],
+      "executable_templates": [
+        {
+          "id": "sc_bucket_and_wheel",
+          "socket": "stud_up_2x2",
+          "parts": [
+            {
+              "part": "4079",
+              "role": "interior",
+              "dx": 0.0,
+              "dy": 0.0,
+              "dz": 0.0,
+              "yaw": 180.0
+            },
+            {
+              "part": "30663",
+              "role": "secondary",
+              "dx": 0.0,
+              "dy": 1.0,
+              "dz": -2.0,
+              "yaw": 0.0
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

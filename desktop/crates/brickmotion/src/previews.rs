@@ -66,29 +66,34 @@ impl Previews {
         let worker_shared = shared.clone();
         let (tx, rx) = mpsc::channel();
         let wake = ctx.clone();
-        let _ = std::thread::Builder::new().name("bm-previews".into()).spawn(move || {
-            let mut renderer = bm::library::PartPreview::new();
-            let (lock, cv) = &*worker_shared;
-            loop {
-                let key = {
-                    let mut q = lock.lock().unwrap();
-                    while q.pending.is_empty() && !q.closed {
-                        q = cv.wait(q).unwrap();
-                    }
-                    if q.closed {
+        let _ = std::thread::Builder::new()
+            .name("bm-previews".into())
+            .spawn(move || {
+                let mut renderer = bm::library::PartPreview::new();
+                let (lock, cv) = &*worker_shared;
+                loop {
+                    let key = {
+                        let mut q = lock.lock().unwrap();
+                        while q.pending.is_empty() && !q.closed {
+                            q = cv.wait(q).unwrap();
+                        }
+                        if q.closed {
+                            break;
+                        }
+                        q.pending.pop_front()
+                    };
+                    let Some((part, color)) = key else { continue };
+                    let frame = renderer.as_mut().and_then(|r| r.render(&part, color, true));
+                    if tx.send(((part, color), frame)).is_err() {
                         break;
                     }
-                    q.pending.pop_front()
-                };
-                let Some((part, color)) = key else { continue };
-                let frame = renderer.as_mut().and_then(|r| r.render(&part, color, true));
-                if tx.send(((part, color), frame)).is_err() {
-                    break;
+                    wake.request_repaint();
                 }
-                wake.request_repaint();
-            }
+            });
+        self.worker = Some(Worker {
+            shared,
+            results: rx,
         });
-        self.worker = Some(Worker { shared, results: rx });
     }
 
     /// Call once at the start of each frame before UI tiles ask for previews.
@@ -150,7 +155,10 @@ impl Previews {
             self.in_flight.remove(&key);
             match frame {
                 Some(f) if f.width > 0 && f.height > 0 => {
-                    let image = ColorImage::from_rgba_unmultiplied([f.width as usize, f.height as usize], &f.rgba);
+                    let image = ColorImage::from_rgba_unmultiplied(
+                        [f.width as usize, f.height as usize],
+                        &f.rgba,
+                    );
                     let name = format!("part:{}:{}", key.0, key.1);
                     let handle = ctx.load_texture(name, image, TextureOptions::LINEAR);
                     self.tick += 1;
@@ -169,7 +177,11 @@ impl Previews {
 
     fn evict_lru(&mut self) {
         while self.textures.len() > MAX_TEXTURES {
-            let oldest = self.textures.iter().min_by_key(|(_, (_, stamp))| *stamp).map(|(k, _)| k.clone());
+            let oldest = self
+                .textures
+                .iter()
+                .min_by_key(|(_, (_, stamp))| *stamp)
+                .map(|(k, _)| k.clone());
             if let Some(k) = oldest {
                 self.textures.remove(&k);
             } else {
@@ -212,7 +224,13 @@ mod tests {
                 }
             }
         });
-        Previews { worker: Some(Worker { shared, results: rx }), ..Default::default() }
+        Previews {
+            worker: Some(Worker {
+                shared,
+                results: rx,
+            }),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -230,7 +248,11 @@ mod tests {
                 open = cv.wait(open).unwrap();
             }
             c2.fetch_add(1, Ordering::SeqCst);
-            Some(bm::Frame { width: 2, height: 2, rgba: vec![255; 16] })
+            Some(bm::Frame {
+                width: 2,
+                height: 2,
+                rgba: vec![255; 16],
+            })
         });
         let ctx = Context::default();
 

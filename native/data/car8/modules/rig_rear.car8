@@ -1,0 +1,48 @@
+# Non-Rigid Concept #21: Heavy-Duty 6x6 Cab-Over Semi-Truck Hauler Rig — Chrome Saddle Tanks, Catwalk & Tandem Fifth-Wheel Hitch!
+# Built on `offroad_6x6` (`base` Z[-100..+100], `deckR` Z[+100..+180], `deckR2` Z[+180..+220], top y = 0).
+group rear_assembly
+
+# 1. Heavy-Duty Tractor Frame Deck spanning BOTH tandem rear axles (z = +50..+210, X[-60..+60], top y = -8)
+rigDeck1  = mate base   @-50 0 50  3032 -50 8 -30 r0 trim
+rigDeck2  = mate deckR  @-50 0 130 3032 -50 8 -30 r0 trim
+rigDeck3  = mate deckR2 @-50 0 210 3666 -50 8  0  r0 trim
+
+# 2. Gleaming Chrome Saddle Diesel Fuel Tanks & Checkered Silver Behind-Cab Catwalk (z = +50..+70)!
+catwalk1  = mate rigDeck1 @-30 -8 50 2412b -10 8 0 r0 chrome
+catwalk2  = mate rigDeck1 @10  -8 50 2412b -10 8 0 r0 chrome
+catwalk3  = mate rigDeck1 @-30 -8 70 2412b -10 8 0 r0 chrome
+catwalk4  = mate rigDeck1 @10  -8 70 2412b -10 8 0 r0 chrome
+# Vertical headache-rack safety frame behind sleeper cab!
+rackBaseL = mate rigDeck1 @-50 -8 50 3005 0 24 0 r0 trim
+rackBaseR = mate rigDeck1 @50  -8 50 3005 0 24 0 r0 trim
+mirror {
+  # Gleaming horizontal chrome saddle fuel tanks along x = +-50 (z = +70..+90)!
+  tankBody = mate rigDeck1 @50 -8  70  3004  10 24 0 r1 chrome
+  tankCap  = mate tankBody @50 -32 70  3069b 10 8  0 r1 chrome
+  # Low armored tandem rear wheel mudguard fenders spanning cleanly over BOTH rear axles (z = +110..+190)!
+  mudStep1 = mate rigDeck1 @50 -8  110 3023  10 8  0 r1 secondary
+  mudCap1  = mate mudStep1 @50 -16 110 3069b 10 8  0 r1 primary
+  mudStep2 = mate rigDeck2 @50 -8  150 3023  10 8  0 r1 secondary
+  mudCap2  = mate mudStep2 @50 -16 150 3069b 10 8  0 r1 primary
+  mudStep3 = mate rigDeck2 @50 -8  190 3024  0  8  0 r0 secondary
+  mudCap3  = mate mudStep3 @50 -16 190 3070b 0  8  0 r0 primary
+}
+
+# 3. ICONIC HEAVY-DUTY FIFTH-WHEEL TRAILER HITCH COUPLING PLATE centered between the tandem axles (z = +130..+170)!
+hitchBase = mate rigDeck2  @-30 -8  130 3031 -30 8 -30 r0 trim
+hitchPadL = mate hitchBase @-30 -16 130 3069b 10 8 0 r1 structure
+hitchPadR = mate hitchBase @30  -16 130 3069b 10 8 0 r1 structure
+hitchLock = mate hitchBase @-10 -16 130 3068b -10 8 -10 r0 trim
+hitchVeeL = mate hitchBase @-30 -16 170 3070b 0 8 0 r0 structure
+hitchVeeR = mate hitchBase @30  -16 170 3070b 0 8 0 r0 structure
+hitchPin  = mate hitchBase @-10 -16 170 2412b -10 8 0 r0 chrome
+
+# 4. Rear Heavy-Duty ICC Safety Bumper & Quad Glowing Red Semi Taillight Clusters (z = +210)!
+rearCore  = mate rigDeck3  @-50 -8  210 3666  -50 8 0 r0 trim
+tailBrkL  = mate rearCore  @-50 -16 210 99780 10  8 0 r2 trim
+tailBrkM  = mate rearCore  @-10 -16 210 99780 10  8 0 r2 trim
+tailBrkR  = mate rearCore  @30  -16 210 99780 10  8 0 r2 trim
+tailLmpL  = mate tailBrkL  10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+tailPlate = mate tailBrkM  10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+tailLmpR  = mate tailBrkR  10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+rearCap   = mate tailBrkL  @-50 -24 210 6636  -50 8 0 r0 secondary

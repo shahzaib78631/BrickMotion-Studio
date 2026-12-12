@@ -1,10 +1,13 @@
 # Writes OUT, a C++ file that defines `const char* const bmr::kShaderSource[]`: the text of
-# common.metal followed by every other .metal file in SHADER_DIR in name order, as string
+# common.metal, then the shared headers (*.h, also included by the host), followed by every other .metal file in SHADER_DIR in name order, as string
 # literals ending with a null pointer. The offline Metal compiler is not needed: the text is
 # compiled when the program starts. Run as: cmake -DSHADER_DIR=... -DOUT=... -P embed_shaders.cmake
 file(GLOB files "${SHADER_DIR}/*.metal")
 list(SORT files)
-set(ordered "${SHADER_DIR}/common.metal")
+# Shared host/shader headers (*.h) come right after common.metal, before any shader that uses them.
+file(GLOB headers "${SHADER_DIR}/*.h")
+list(SORT headers)
+set(ordered "${SHADER_DIR}/common.metal" ${headers})
 foreach(f ${files})
   if(NOT f STREQUAL "${SHADER_DIR}/common.metal")
     list(APPEND ordered "${f}")

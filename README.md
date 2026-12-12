@@ -791,3 +791,65 @@ npm run brickheadz:fit -- clip.mp4 tests/fixtures/brickheadz/inventory.json
 ```
 
 See [docs/brickheadz/PHASE6_IMAGE_TO_MODEL.md](docs/brickheadz/PHASE6_IMAGE_TO_MODEL.md).
+
+### Trained LEGO Art booklet reader
+
+The numbered charts in the Iron Man (31199) and Marilyn Monroe (31197) booklets
+can be reconstructed locally. From the repository root, run the solver with a
+booklet PDF and the letter of the portrait printed in the booklet.
+
+```sh
+PYTHONPATH=python python/.venv/bin/python -m booklet_mpd.solve \
+  .cache/instructions/omr-catalog/pdf/31199-6332227.pdf \
+  --art-variant A --out iron-man.mpd
+```
+
+To export every variant and its page-level recognition counts, use
+`python -m booklet_mpd.art_mosaic BOOKLET.pdf --out-dir OUTPUT` in the same
+environment. The reader uses the digital PDF's vector circles to locate cells,
+a trained softmax classifier to read the rasterized numerals, and booklet
+swatches and text to check colors. The palette, panel order and common frame
+assembly are reviewed profiles. It selects the booklet's round-piece option
+for the signature area. Each framed portrait contains 2,488 pieces.
+
+The supplied numeral weights can be reproduced with
+`python/.venv/bin/python scripts/train_art_digits.py PATH_TO_31199_PDF`.
+Training uses 4,862 cell and legend examples from the first two portraits. The
+third Iron Man portrait yielded 2,296/2,296 correct chart numerals. On the
+separate Marilyn Monroe PDF the classifier read 9,138/9,184 correctly before
+correction. Both booklets were used during development. Physical pose
+verification is a separate measurement. Run
+`python/.venv/bin/python scripts/score_art_mosaic.py MODEL.mpd REFERENCE.mpd`
+to compare part centers, colors and transformed mesh vertices. The report
+states when the reference chart aligns under reflection.
+
+The general 3D placement experiment can be reproduced with
+`python/.venv/bin/python scripts/train_layout_ranker.py --out RANKER.json`
+using the existing layout-comparator training crops. Set
+`BOOKLET_LAYOUT_RANKER` to the resulting file to enable it in the general PDF
+solver. Its six-set development benchmark supplies candidate placements,
+the prior assembly and a reference-fitted camera. Top-choice accuracy was
+84.1% across 157 decisions versus 83.9% for the geometric score.
+
+### Tracked lighthouse reconstruction
+
+For the nine-step 30023 booklet, the small-set solver can track the base across
+successive crops and use four reviewed layer relationships for the platform,
+lantern and cap. The input manifest supplies part identities, cropped step
+images and those relationships. Search computes the placements from LDraw
+geometry. To reproduce the measured run from the first step:
+
+```sh
+python/.venv/bin/python scripts/solve_small_booklet.py --beam 2 \
+  --track-base --reviewed-layers --out-dir output/booklet-3d-evaluation/fresh
+python/.venv/bin/python scripts/score_small_booklet.py \
+  --model output/booklet-3d-evaluation/fresh/model.json
+```
+
+All 25 part origins matched after rigid registration and the documented
+inventory color correction. Nineteen poses matched the reference exactly,
+and 21 passed the external-surface and connector comparison. Raw exact
+agreement was 18/25. Four round tower bricks differed in orientation under the
+external comparison. Two transparent round bricks passed that comparison but
+differed under the exact CAD comparison. The independent PDF-only run found
+no part callouts in this booklet and produced an empty, incomplete model.

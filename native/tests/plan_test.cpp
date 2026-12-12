@@ -499,6 +499,162 @@ TEST_CASE("pinned order and the author's own flight are kept", "[plan][constrain
   REQUIRE(bad.authoredFlight);
   REQUIRE(bad.path.size() == 3);
   REQUIRE(bad.flag == Flag::AuthoredCrossing);
+  // Even a flagged authored crossing still flies along the author's route rather than popping in with 0 frames.
+  const Timeline badTl = buildTimeline(*s.model, s.parts, crossing);
+  const auto badOwners = owners(badTl, crossing, s.model->pieces().size());
+  REQUIRE(badOwners[mid] >= 0);
+  const Flight& badFlight = badTl.flights[static_cast<size_t>(badOwners[mid])];
+  CHECK(badFlight.authored);
+  CHECK(badFlight.frames > 0);
+  CHECK(badFlight.waypoints.size() == 3);
+}
+
+TEST_CASE("dense rotating authored flight onto a mated stud stays clear and plays its edited route", "[plan][constraints]") {
+  Scene s;
+  const uint32_t base = s.add(0, 0, 0);
+  const uint32_t top = s.add(0, -24, 0);
+  s.stud(base, top);
+  s.finish();
+  // Dense 41-pose rotating arc from a waiting spot on the floor (y=0 -> offset +24 in y),
+  // arcing high up (-120 in y), turning 90 deg around its pivot, and sliding the last 8 LDU
+  // straight down onto the mated stud with multiple samples inside the 4 LDU engagement zone.
+  const Box topBox = s.model->mesh(s.model->pieces()[top].part, s.parts)->bounds.transformed(s.model->pieces()[top].world);
+  const Vec3 pivot = (topBox.min + topBox.max) * 0.5;
+  Constraints authored;
+  authored.flight.resize(2);
+  constexpr int kSamples = 41;
+  for (int i = 0; i < kSamples; ++i) {
+    const double u = static_cast<double>(i) / (kSamples - 1);
+    Vec3 offset{};
+    double angle = 0;
+    if (u < 0.75) {
+      const double t = u / 0.75;
+      offset = {120.0 * (1.0 - t), 24.0 * (1.0 - t) - 120.0 * std::sin(M_PI * t) - 10.0 * t, 40.0 * std::sin(M_PI * t)};
+      angle = (1.0 - t) * (M_PI * 0.5);
+    } else {
+      const double t = (u - 0.75) / 0.25;
+      offset = {0.0, -10.0 * (1.0 - t), 0.0};
+      angle = 0.0;
+    }
+    const double c = std::cos(angle), sn = std::sin(angle);
+    Mat3 r{{c, 0, sn, 0, 1, 0, -sn, 0, c}};
+    Xform xf{r, pivot + offset - r * pivot};
+    authored.flight[top].push_back(xf);
+  }
+  authored.flight[top].back() = Xform{};
+  Options options;
+  options.authored = &authored;
+  const Plan p = s.plan(options);
+  const std::vector<uint32_t> built = order(p);
+  const auto it = std::find(built.begin(), built.end(), top);
+  REQUIRE(it != built.end());
+  const Move& m = p.moves[static_cast<size_t>(it - built.begin())];
+  REQUIRE(m.authoredFlight);
+  REQUIRE(m.flag == Flag::None);
+  REQUIRE(m.path.size() == static_cast<size_t>(kSamples));
+
+  const Timeline tl = buildTimeline(*s.model, s.parts, p);
+  const auto own = owners(tl, p, s.model->pieces().size());
+  REQUIRE(own[top] >= 0);
+  const Flight& f = tl.flights[static_cast<size_t>(own[top])];
+  CHECK(f.authored);
+  CHECK(f.frames > 0);
+  CHECK(f.flag == Flag::None);
+  CHECK(f.appearFrame <= f.startFrame);  // starts on the floor: staged cleanly
+  // Starts at the authored waiting spot, passes through the authored arc at mid-flight, and seats at Identity.
+  const Vec3 startPos = poseAt(f, f.startFrame).apply(pivot);
+  CHECK_THAT(startPos.x - pivot.x, WithinAbs(120.0, 1e-4));
+  CHECK_THAT(startPos.y - pivot.y, WithinAbs(24.0, 1e-4));
+  const Vec3 midPos = poseAt(f, f.startFrame + f.frames * 0.375).apply(pivot);
+  CHECK(midPos.y < pivot.y - 80.0);  // high on the authored arc, not rerouted or squished
+  CHECK_THAT(midPos.z - pivot.z, WithinAbs(40.0, 2.0));
+  const Vec3 endPos = poseAt(f, f.startFrame + f.frames).apply(pivot);
+  CHECK_THAT(length(endPos - pivot), WithinAbs(0.0, 1e-6));
+}
+
+TEST_CASE("individual arrival pins read into ordered buckets and forced roots", "[plan][constraints]") {
+  const ldraw::Library lib(fs::path(BM_FIXTURES) / "lib");
+  ldraw::PartCache parts(lib, fs::temp_directory_path() / "bm_plan_cache");
+  const io::PlanDoc doc = io::readPlan(R"({"format":"brickmotion-plan","version":1,"name":"t","steps":[
+    {"pieces":[
+      {"id":"a","part":"3005","color":4,"ldu":[0,0,0],"matrix":[1,0,0,0,1,0,0,0,1]},
+      {"id":"b","part":"3005","color":4,"ldu":[40,0,0],"matrix":[1,0,0,0,1,0,0,0,1],"assembly":{"root":true}},
+      {"id":"c","part":"3005","color":4,"ldu":[80,0,0],"matrix":[1,0,0,0,1,0,0,0,1],"assembly":{"root":true}},
+      {"id":"d","part":"3005","color":4,"ldu":[120,0,0],"matrix":[1,0,0,0,1,0,0,0,1]},
+      {"id":"e","part":"3005","color":4,"ldu":[160,0,0],"matrix":[1,0,0,0,1,0,0,0,1]}]}]})");
+  const Model model = io::fromPlan(doc, lib, parts);
+  REQUIRE(model.pieces().size() == 5);
+  const Constraints c = readConstraints(doc, model);
+  REQUIRE(c.pinned.empty());
+  REQUIRE(c.after.empty());
+  REQUIRE(c.forced == std::vector<uint32_t>{1, 2});
+  REQUIRE(c.ordered == std::vector<std::vector<std::vector<uint32_t>>>{{{0}, {1}, {2}, {3, 4}}});
+}
+
+TEST_CASE("individual arrival pins are honored in reverse and forward planners", "[plan][constraints]") {
+  // Four bricks on a base: pin [midR, midL] between `left` and `right`.
+  Scene s;
+  const uint32_t b0 = s.add(-40, 0, 0), b1 = s.add(-20, 0, 0), b2 = s.add(0, 0, 0), b3 = s.add(20, 0, 0);
+  s.stud(b0, b1, {1, 0, 0}), s.stud(b1, b2, {1, 0, 0}), s.stud(b2, b3, {1, 0, 0});
+  s.step();
+  const uint32_t left = s.add(-40, -24, 0), midL = s.add(-20, -24, 0), midR = s.add(0, -24, 0), right = s.add(20, -24, 0);
+  s.stud(b0, left), s.stud(b1, midL), s.stud(b2, midR), s.stud(b3, right);
+  s.finish();
+
+  Constraints authored;
+  authored.forced = {midR, midL};
+  authored.ordered = {{{left}, {midR}, {midL}, {right}}};
+  for (Order ord : {Order::Reverse, Order::Forward}) {
+    Options opts;
+    opts.order = ord;
+    opts.authored = &authored;
+    const Plan p = s.plan(opts);
+    const std::vector<uint32_t> built = order(p);
+    auto when = [&](uint32_t piece) { return std::find(built.begin(), built.end(), piece) - built.begin(); };
+    REQUIRE(when(left) < when(midR));
+    REQUIRE(when(midR) < when(midL));
+    REQUIRE(when(midL) < when(right));
+  }
+}
+
+TEST_CASE("forced pinned order before support is kept without inverting earlier steps", "[plan][constraints]") {
+  // Step 0: base on table. Step 1: `bottom` on `base`, `top` on `bottom`; author forces `top` before `bottom`.
+  Scene s;
+  const uint32_t base = s.add(0, 0, 0);
+  s.step();
+  const uint32_t bottom = s.add(0, -24, 0);
+  const uint32_t top = s.add(0, -48, 0);
+  s.stud(base, bottom), s.stud(bottom, top);
+  s.finish();
+
+  Constraints authored;
+  authored.forced = {top, bottom};
+  authored.ordered = {{{top}, {bottom}}};
+  for (Order ord : {Order::Reverse, Order::Forward}) {
+    Options opts;
+    opts.order = ord;
+    opts.authored = &authored;
+    const Plan p = s.plan(opts);
+    const std::vector<uint32_t> built = order(p);
+    auto when = [&](uint32_t piece) { return std::find(built.begin(), built.end(), piece) - built.begin(); };
+    REQUIRE(when(base) < when(top));
+    REQUIRE(when(top) < when(bottom));
+  }
+}
+
+TEST_CASE("pinned order works across disconnected pieces", "[plan][constraints]") {
+  Scene s;
+  const uint32_t a = s.add(0, 0, 0), b = s.add(80, 0, 0), c = s.add(160, 0, 0);
+  s.finish();
+  Constraints authored;
+  authored.pinned = {{c, a, b}};
+  for (Order ord : {Order::Reverse, Order::Forward}) {
+    Options opts;
+    opts.order = ord;
+    opts.authored = &authored;
+    const Plan p = s.plan(opts);
+    REQUIRE(order(p) == std::vector<uint32_t>{c, a, b});
+  }
 }
 
 #include "bm/connect/studio.h"
@@ -1129,4 +1285,580 @@ TEST_CASE("a katana in a seat its scabbard's file documents slides out by its gr
   CHECK(!m.path.empty());
   CHECK(dot(m.insertion, Vec3{0.01745, 0, -0.99985}) > 0.999);
   CHECK(certify(model, graph, parts, shapes, p).ok());
+}
+
+TEST_CASE("forward order places floor pieces before upper plates in the same step", "[plan][forward][floor]") {
+  Scene s;
+  const uint32_t f1 = s.add(0, 0, 0);
+  const uint32_t p1 = s.add(0, -24, 0);
+  const uint32_t p2 = s.add(20, -24, 0);
+  const uint32_t f2 = s.add(20, 0, 0);
+  s.stud(f1, p1);
+  // Across Z lets p2 drop vertically onto f2 while still joined to p1.
+  {
+    connect::Connection c;
+    c.a = p1, c.b = p2;
+    c.joint.kind = connect::JointKind::Fixed;
+    c.firstZone = static_cast<uint32_t>(s.graph.zones.size());
+    c.zoneCount = 1;
+    s.graph.zones.push_back({s.at[p1], s.at[p2], 4});
+    connect::Release r;
+    r.kind = connect::ReleaseKind::Across;
+    r.axis = {0, 0, 1};
+    r.travel = 4;
+    s.graph.releases.push_back(r);
+    s.graph.connections.push_back(c);
+  }
+  s.stud(f2, p2);
+  Options opts;
+  opts.order = Order::Forward;
+  const Plan p = s.plan(opts);
+  REQUIRE(p.complete);
+  const std::vector<uint32_t> o = order(p);
+  auto when = [&](uint32_t piece) { return std::find(o.begin(), o.end(), piece) - o.begin(); };
+  REQUIRE(when(f2) < when(p2));
+  REQUIRE(p.subs.empty());
+  REQUIRE(s.certify(p).ok());
+  const PlayCheck k = played(s, p);
+  REQUIRE(k.crossings == 0);
+  REQUIRE(k.underFloor == 0);
+  REQUIRE(k.strictCrossings == 0);
+}
+
+TEST_CASE("forward order splices a later-step floor piece before the upper piece that would trap it", "[plan][forward][floor]") {
+  Scene s;
+  const uint32_t f1 = s.add(0, 0, 0);
+  const uint32_t p1 = s.add(0, -24, 0);
+  const uint32_t p2 = s.add(20, -24, 0);
+  s.step();
+  const uint32_t f2 = s.add(20, 0, 0);
+  s.stud(f1, p1);
+  {
+    connect::Connection c;
+    c.a = p1, c.b = p2;
+    c.joint.kind = connect::JointKind::Fixed;
+    c.firstZone = static_cast<uint32_t>(s.graph.zones.size());
+    c.zoneCount = 1;
+    s.graph.zones.push_back({s.at[p1], s.at[p2], 4});
+    connect::Release r;
+    r.kind = connect::ReleaseKind::Across;
+    r.axis = {0, 0, 1};
+    r.travel = 4;
+    s.graph.releases.push_back(r);
+    s.graph.connections.push_back(c);
+  }
+  s.stud(f2, p2);
+  Options opts;
+  opts.order = Order::Forward;
+  const Plan p = s.plan(opts);
+  REQUIRE(p.complete);
+  const std::vector<uint32_t> o = order(p);
+  auto when = [&](uint32_t piece) { return std::find(o.begin(), o.end(), piece) - o.begin(); };
+  REQUIRE(when(f2) < when(p2));
+  REQUIRE(p.subs.empty());
+  REQUIRE(s.certify(p).ok());
+  const PlayCheck k = played(s, p);
+  REQUIRE(k.crossings == 0);
+  REQUIRE(k.underFloor == 0);
+  REQUIRE(k.strictCrossings == 0);
+}
+
+TEST_CASE("forward order merges conflicting sideways-and-vertical pieces into a clean subassembly", "[plan][forward]") {
+  // p1 and p2 are joined sideways (+X) while sitting on f1 and f2 vertically (-Y): neither can
+  // drop alone once the other and its base are placed, so forward mode merges them into a clean unit.
+  Scene s;
+  const uint32_t f1 = s.add(0, 0, 0);
+  const uint32_t f2 = s.add(20, 0, 0);
+  const uint32_t p1 = s.add(0, -24, 0);
+  const uint32_t p2 = s.add(20, -24, 0);
+  s.stud(f1, p1);
+  s.stud(f2, p2);
+  s.stud(p1, p2, {1, 0, 0});
+  Options opts;
+  opts.order = Order::Forward;
+  const Plan p = s.plan(opts);
+  REQUIRE(p.complete);
+  REQUIRE(s.certify(p).ok());
+  REQUIRE(!p.subs.empty());
+  const PlayCheck k = played(s, p);
+  REQUIRE(k.crossings == 0);
+  REQUIRE(k.underFloor == 0);
+  REQUIRE(k.strictCrossings == 0);
+}
+
+TEST_CASE("a group is joined where the author says, or not at all", "[plan][forward][join]") {
+  Scene s;
+  const uint32_t f1 = s.add(0, 0, 0), f2 = s.add(20, 0, 0), p1 = s.add(0, -24, 0), p2 = s.add(20, -24, 0);
+  s.stud(f1, p1);
+  s.stud(f2, p2);
+  s.stud(p1, p2, {1, 0, 0});
+  Options opts;
+  opts.order = Order::Forward;
+  const Plan p = s.plan(opts);
+  const auto group = std::find_if(p.moves.begin(), p.moves.end(), [](const Move& m) { return m.unit.pieces.size() > 1; });
+  REQUIRE(group != p.moves.end());
+  CHECK(std::binary_search(group->unit.pieces.begin(), group->unit.pieces.end(), group->stuck));
+  CHECK(group->stuckWhy != Flag::None);
+  const JoinChoice model{group->unit.pieces, Join::Model, group->source == UnitSource::Authored};
+  const auto joined = [](const Timeline& t) { return std::find_if(t.flights.begin(), t.flights.end(), [](const Flight& f) { return f.pieces.size() > 1; }); };
+  Style style;
+  CHECK(!joined(buildTimeline(*s.model, s.parts, p, style))->atModel);
+  style.joins = {model};
+  const Timeline t = buildTimeline(*s.model, s.parts, p, style);
+  const auto f = joined(t);
+  REQUIRE(f != t.flights.end());
+  CHECK(f->atModel);
+  CHECK(!f->fallback);
+  // Pushed straight along its way in, from near its seat.
+  CHECK(length(f->staging.t) < 120);
+  CHECK(length(normalized(f->staging.t) + f->insertion) < 1e-6);
+  // Taken apart: never grouped, and the piece with no way in still flies.
+  Constraints apart;
+  apart.joins = {{model.pieces, Join::Apart, model.use}};
+  opts.authored = &apart;
+  const Plan alone = s.plan(opts);
+  for (const Move& m : alone.moves) CHECK(m.unit.pieces.size() == 1);
+  style.joins = apart.joins;
+  for (const Flight& one : buildTimeline(*s.model, s.parts, alone, style).flights) CHECK(one.frames > 0);
+}
+
+TEST_CASE("forward order defers conflicting earlier mates and their dependents when a piece has no direction", "[plan][forward]") {
+  // Step 0 builds a bridge over (20,-24,0) with a cap on top; step 1 places the floor brick
+  // beneath (20,-24,0); step 2 places the trapped inner brick whose support was placed after the lid.
+  Scene s;
+  const uint32_t baseL = s.add(0, 0, 0);
+  const uint32_t postL = s.add(0, -24, 0);
+  const uint32_t lidL = s.add(0, -48, 0);
+  const uint32_t lid = s.add(20, -48, 0);
+  const uint32_t cap = s.add(20, -72, 0);
+  s.step();
+  const uint32_t baseR = s.add(20, 0, 0);
+  s.step();
+  const uint32_t inner = s.add(20, -24, 0);
+  s.stud(baseL, postL);
+  s.stud(postL, lidL);
+  // Across Z lets lid enter downward onto inner as well as join lidL sideways.
+  {
+    connect::Connection c;
+    c.a = lidL, c.b = lid;
+    c.joint.kind = connect::JointKind::Fixed;
+    c.firstZone = static_cast<uint32_t>(s.graph.zones.size());
+    c.zoneCount = 1;
+    s.graph.zones.push_back({s.at[lidL], s.at[lid], 4});
+    connect::Release r;
+    r.kind = connect::ReleaseKind::Across;
+    r.axis = {0, 0, 1};
+    r.travel = 4;
+    s.graph.releases.push_back(r);
+    s.graph.connections.push_back(c);
+  }
+  s.stud(lid, cap);
+  s.stud(baseL, baseR, {1, 0, 0});
+  s.stud(baseR, inner);
+  s.stud(inner, lid);
+  Options opts;
+  opts.order = Order::Forward;
+  const Plan p = s.plan(opts);
+  REQUIRE(p.complete);
+  const Certificate cert = s.certify(p);
+  REQUIRE(cert.ok());
+  const std::vector<uint32_t> o = order(p);
+  auto when = [&](uint32_t piece) { return std::find(o.begin(), o.end(), piece) - o.begin(); };
+  REQUIRE(when(baseR) < when(inner));
+  REQUIRE(when(inner) < when(lid));
+  REQUIRE(when(lid) < when(cap));
+  const PlayCheck k = played(s, p);
+  REQUIRE(k.crossings == 0);
+  REQUIRE(k.underFloor == 0);
+  REQUIRE(k.strictCrossings == 0);
+}
+
+TEST_CASE("forward order enters a submodel anchored in a later sub-step before later root steps", "[plan][forward][steps]") {
+  Scene s;
+  const uint32_t a = s.add(0, 0, 0);
+  const uint32_t a1 = s.add(0, -24, 0);
+  const uint32_t s0 = s.addIn(20, -48, 0);  // sub-step 0: not yet connected to a1
+  s.subStep();
+  const uint32_t s1 = s.addIn(20, -24, 0);  // sub-step 1: connects submodel to a1
+  s.step();
+  const uint32_t roof = s.add(20, -72, 0);  // root step 1: sits on top of s0
+  s.stud(a, a1);
+  s.stud(a1, s1, {1, 0, 0});
+  s.stud(s1, s0);
+  s.stud(s0, roof);
+  Options opts;
+  opts.order = Order::Forward;
+  const Plan p = s.plan(opts);
+  REQUIRE(p.complete);
+  REQUIRE(s.certify(p).ok());
+  const std::vector<uint32_t> o = order(p);
+  auto when = [&](uint32_t piece) { return std::find(o.begin(), o.end(), piece) - o.begin(); };
+  REQUIRE(when(s1) < when(s0));
+  REQUIRE(when(s0) < when(roof));
+}
+
+TEST_CASE("an elevated second group has zero floating moves in forward and reverse order", "[plan][ground]") {
+  Scene s;
+  const uint32_t g0a = s.add(0, 0, 0), g0b = s.add(20, 0, 0);
+  // Group 1 stands well above the model floor (y = -100 vs y = 0).
+  const uint32_t g1a = s.add(0, -100, 0), g1c = s.add(40, -100, 0);
+  s.step();
+  const uint32_t g1b = s.add(20, -100, 0), g1d = s.add(20, -124, 0);
+  s.stud(g0a, g0b, {1, 0, 0});
+  s.stud(g1a, g1b, {1, 0, 0});
+  s.stud(g1b, g1c, {1, 0, 0});
+  s.stud(g1b, g1d);
+  for (Order ord : {Order::Reverse, Order::Forward}) {
+    Options opts;
+    opts.order = ord;
+    const Plan p = s.plan(opts);
+    REQUIRE(p.complete);
+    const Certificate cert = s.certify(p);
+    REQUIRE(cert.floating == 0);
+    REQUIRE(cert.crossings == 0);
+    REQUIRE(cert.ok());
+    REQUIRE(played(s, p).crossings == 0);
+  }
+}
+
+TEST_CASE("reverse order deadlock victim prefers the overlap culprit over healthy floor pieces", "[plan][floor]") {
+  // `bad` overlaps both `t1` and `t2` in the rest state; `floorLate` sits on the floor in a later
+  // step. Only `bad` should be flagged to break the deadlock, leaving `t1`, `t2`, and `floorLate` flown.
+  Scene s;
+  const uint32_t b0 = s.add(0, 0, 0);
+  const uint32_t b1 = s.add(0, 0, 40);
+  const uint32_t b2 = s.add(0, 0, -40);
+  s.step();
+  const uint32_t bad = s.add(0, -24, 0);    // overlaps both t1 (z=+15) and t2 (z=-15)
+  const uint32_t t1 = s.add(0, -24, 15);
+  const uint32_t t2 = s.add(0, -24, -15);
+  s.step();
+  const uint32_t floorLate = s.add(20, 0, 0);
+  s.stud(b0, bad);
+  s.stud(b1, t1);
+  s.stud(b2, t2);
+  s.stud(b0, b1, {0, 0, 1});
+  s.stud(b0, b2, {0, 0, -1});
+  s.stud(b0, floorLate, {1, 0, 0});
+  Options opts;
+  opts.order = Order::Reverse;
+  const Plan p = s.plan(opts);
+  REQUIRE(p.complete);
+  const Certificate cert = s.certify(p);
+  REQUIRE(cert.floating == 0);
+  REQUIRE(cert.crossings == 0);
+  REQUIRE(cert.flagged == 1);
+  for (const Move& m : p.moves) {
+    if (m.flag != Flag::None) REQUIRE(m.unit.pieces == std::vector<uint32_t>{bad});
+  }
+}
+
+TEST_CASE("animateFlagged stages and flies flagged moves without entering through the floor", "[plan][timeline]") {
+  Scene s;
+  const uint32_t a = s.add(0, 0, 0), b = s.add(0, -24, 0), c = s.add(0, -48, 0), d = s.add(20, 0, 0);
+  s.stud(a, b), s.stud(b, c), s.stud(a, d, {1, 0, 0});
+  Plan p = s.plan();
+  REQUIRE(p.moves.size() == 4);
+  // Turn three moves into different kinds of flagged moves:
+  // - move 1: Blocked with empty path and downward insertion
+  p.moves[1].flag = Flag::Blocked;
+  p.moves[1].path.clear();
+  p.moves[1].insertion = {0, 1, 0};
+  // - move 2: NoDirection with empty path and zero insertion
+  p.moves[2].flag = Flag::NoDirection;
+  p.moves[2].path.clear();
+  p.moves[2].insertion = {};
+  // - move 3: NoExit whose attempted insertion pointed upward from under the floor
+  p.moves[3].flag = Flag::NoExit;
+  p.moves[3].path.clear();
+  p.moves[3].insertion = {0, -1, 0};
+
+  // Default (off): flagged moves do not animate or stage.
+  Style off;
+  off.fps = 30, off.piecesPerSecond = 2, off.floorSort = staging::Sort::All;
+  const Timeline tOff = buildTimeline(*s.model, s.parts, p, off);
+  REQUIRE(tOff.flights.size() == 4);
+  REQUIRE(tOff.flights[0].frames > 0);
+  REQUIRE(tOff.flights[1].frames == 0);
+  REQUIRE(tOff.flights[2].frames == 0);
+  REQUIRE(tOff.flights[3].frames == 0);
+
+  // Enabled: every piece stages on the floor from frame 0 and flies cleanly into its seat.
+  Style on = off;
+  on.animateFlagged = true;
+  const Timeline tOn = buildTimeline(*s.model, s.parts, p, on);
+  REQUIRE(tOn.flights.size() == 4);
+  for (size_t i = 0; i < 4; i++) {
+    const Flight& f = tOn.flights[i];
+    REQUIRE(f.frames >= 13);
+    REQUIRE(f.appearFrame == 0);
+    REQUIRE(f.route.size() >= 2);
+    REQUIRE(poseAt(f, f.startFrame + f.frames).t == Vec3{});
+    REQUIRE_THAT(length(poseAt(f, f.startFrame).t - f.staging.t), WithinAbs(0, 1e-9));
+    // Waits on the floor (y = 24), clear of the model.
+    const double bottom = s.at[p.moves[i].unit.pieces[0]].y + 24 + f.staging.t.y;
+    REQUIRE_THAT(bottom, WithinAbs(24, 1e-6));
+    // Never enters upward through the floor.
+    REQUIRE(f.insertion.y >= -0.1);
+  }
+  // Original diagnostic flags stay intact on the flights.
+  CHECK(tOn.flights[1].flag == Flag::Blocked);
+  CHECK(tOn.flights[2].flag == Flag::NoDirection);
+  CHECK(tOn.flights[3].flag == Flag::NoExit);
+  // Flights do not overlap in time and unflagged flights remain strictly collision-free.
+  for (size_t i = 1; i < 4; i++)
+    REQUIRE(tOn.flights[i].startFrame >= tOn.flights[i - 1].startFrame + tOn.flights[i - 1].frames);
+  const PlayCheck play = certifyPlay(*s.model, s.graph, s.parts, s.shapes, p, tOn);
+  CHECK(play.crossings == 0);
+  CHECK(play.underFloor == 0);
+  CHECK(play.strictCrossings == 0);
+}
+
+TEST_CASE("assemblySpot shifts the scene with loosePiecesFollow and shifts only the seat without it", "[plan][timeline]") {
+  Scene s;
+  const uint32_t a = s.add(0, 0, 0), b = s.add(0, -24, 0);
+  s.stud(a, b);
+  const Plan p = s.plan();
+
+  Style base;
+  base.fps = 30;
+  base.piecesPerSecond = 2;
+  const Timeline tBase = buildTimeline(*s.model, s.parts, p, base);
+  REQUIRE(tBase.flights.size() == 2);
+
+  Style follow = base;
+  follow.hasAssemblySpot = true;
+  follow.assemblySpot = {10.0, -5.0, 90.0};
+  follow.loosePiecesFollow = true;
+  const Timeline tFollow = buildTimeline(*s.model, s.parts, p, follow);
+  REQUIRE(tFollow.flights.size() == 2);
+
+  // With loosePiecesFollow, sceneTransform transforms both seated (end) and waiting (frame 0) poses.
+  const Xform expectedSeat = tFollow.sceneTransform;
+  REQUIRE(length(expectedSeat.t) > 10.0);
+  for (size_t i = 0; i < 2; i++) {
+    const Xform atEnd = motionAt(tFollow, i, tFollow.frames);
+    REQUIRE_THAT(length(atEnd.t - expectedSeat.t), WithinAbs(0.0, 1e-6));
+    const Xform atStart = motionAt(tFollow, i, 0);
+    const Xform expectedStart = tFollow.sceneTransform * tBase.flights[i].staging;
+    REQUIRE_THAT(length(atStart.t - expectedStart.t), WithinAbs(0.0, 1e-6));
+  }
+
+  // Without loosePiecesFollow, floorLayoutOverride keeps waiting pieces laid out around the
+  // original footprint while seatTransform shifts seated poses onto the chosen assembly spot.
+  Box origBox;
+  for (const Piece& pc : s.model->pieces()) {
+    const auto mesh = s.model->mesh(pc.part, s.parts);
+    REQUIRE(mesh);
+    origBox.merge(mesh->bounds.transformed(pc.world));
+  }
+  Style stay = base;
+  stay.hasAssemblySpot = true;
+  stay.assemblySpot = {10.0, -5.0, 90.0};
+  stay.loosePiecesFollow = false;
+  stay.hasFloorLayoutOverride = true;
+  stay.floorLayoutOverride = {origBox.min.x, origBox.min.z, origBox.max.x, origBox.max.z};
+  Timeline tStay = buildTimeline(*s.model, s.parts, p, stay);
+  tStay.seatTransform = expectedSeat;
+  REQUIRE_THAT(length(tStay.sceneTransform.t), WithinAbs(0.0, 1e-9));
+  for (size_t i = 0; i < 2; i++) {
+    const Xform atStart = motionAt(tStay, i, 0);
+    const Xform expectedStart = tStay.flights[i].staging * expectedSeat;
+    REQUIRE_THAT(length(atStart.t - expectedStart.t), WithinAbs(0.0, 1e-6));
+    const Xform atEnd = motionAt(tStay, i, tStay.frames);
+    REQUIRE_THAT(length(atEnd.t - expectedSeat.t), WithinAbs(0.0, 1e-6));
+  }
+}
+
+TEST_CASE("submodel buildSpot places authored submodel staging on the chosen floor spot", "[plan][timeline]") {
+  Scene s;
+  const uint32_t baseBrick = s.add(0, 0, 0);
+  const uint32_t a = s.addIn(0, -24, 0), b = s.addIn(0, -48, 0);
+  s.stud(baseBrick, a);
+  s.stud(a, b);
+  const Plan p = s.plan();
+  REQUIRE(p.complete);
+
+  // Find the authored submodel move and derive its flattened prefix from its pieces.
+  std::string subKey;
+  for (const Move& m : p.moves) {
+    if (m.source == UnitSource::Authored && m.sub >= 0 && !m.unit.pieces.empty()) {
+      const std::string& pid = s.model->pieces()[m.unit.pieces.front()].id;
+      const size_t slash = pid.find('/');
+      if (slash != std::string::npos) subKey = pid.substr(0, slash);
+    }
+  }
+  REQUIRE_FALSE(subKey.empty());
+
+  Style style;
+  style.buildSpots[subKey] = {14.0, -8.0, 90.0};
+  const Timeline t = buildTimeline(*s.model, s.parts, p, style);
+
+  const Flight* unit = nullptr;
+  for (const Flight& f : t.flights) {
+    if (f.pieces.size() == 2) unit = &f;
+  }
+  REQUIRE(unit != nullptr);
+
+  // Compute the placed unit's footprint center on the floor: it must land at (14*20, -8*20).
+  Box unitRaw;
+  for (uint32_t idx : unit->pieces) {
+    const auto mesh = s.model->mesh(s.model->pieces()[idx].part, s.parts);
+    REQUIRE(mesh);
+    unitRaw.merge(mesh->bounds.transformed(s.model->pieces()[idx].world));
+  }
+  const Box placed = unitRaw.transformed(unit->staging);
+  const double cx = (placed.min.x + placed.max.x) * 0.5;
+  const double cz = (placed.min.z + placed.max.z) * 0.5;
+  REQUIRE_THAT(cx, WithinAbs(14.0 * 20.0, 1e-4));
+  REQUIRE_THAT(cz, WithinAbs(-8.0 * 20.0, 1e-4));
+  // 90° yaw rotates (0,0,1) to (1,0,0).
+  const Vec3 fwd = unit->staging.r * Vec3{0, 0, 1};
+  REQUIRE_THAT(fwd.x, WithinAbs(1.0, 1e-6));
+  REQUIRE_THAT(fwd.z, WithinAbs(0.0, 1e-6));
+}
+
+TEST_CASE("bottom-up order honors explicit file submodel and custom side build joins", "[plan][sequence][timeline]") {
+  Scene s;
+  const uint32_t base = s.add(0, 0, 0);
+  const uint32_t sa = s.addIn(0, -24, 0), sb = s.addIn(0, -48, 0);
+  const uint32_t ca = s.add(20, 0, 0), cb = s.add(20, -24, 0);
+  s.stud(base, sa);
+  s.stud(sa, sb);
+  s.stud(ca, cb);
+
+  // Default Bottom-Up: file submodels are built in place (no scheduled side build unit).
+  Options opt;
+  opt.order = Order::Forward;
+  const Plan plain = s.plan(opt);
+  REQUIRE(plain.complete);
+  for (const Move& m : plain.moves) {
+    CHECK(m.sub < 0);
+    CHECK(m.unit.pieces.size() == 1);
+  }
+
+  // Requesting Join::Side on the file submodel and creating a custom Join::Model side build.
+  Constraints auth;
+  JoinChoice subChoice;
+  subChoice.pieces = {sa, sb};
+  subChoice.join = Join::Side;
+  subChoice.use = true;
+  subChoice.custom = false;
+  subChoice.explicitJoin = true;
+  auth.joins.push_back(subChoice);
+
+  JoinChoice customChoice;
+  customChoice.pieces = {ca, cb};
+  customChoice.join = Join::Model;
+  customChoice.use = false;
+  customChoice.custom = true;
+  customChoice.explicitJoin = true;
+  auth.joins.push_back(customChoice);
+
+  opt.authored = &auth;
+  const Plan planned = s.plan(opt);
+  REQUIRE(planned.complete);
+
+  bool foundSub = false, foundCustom = false;
+  for (const Move& m : planned.moves) {
+    std::vector<uint32_t> ps = m.unit.pieces;
+    std::sort(ps.begin(), ps.end());
+    if (ps == std::vector<uint32_t>{sa, sb}) {
+      foundSub = true;
+      CHECK(m.sub >= 0);
+      CHECK(m.source == UnitSource::Authored);
+    }
+    if (ps == std::vector<uint32_t>{ca, cb}) {
+      foundCustom = true;
+      CHECK(m.sub >= 0);
+    }
+  }
+  REQUIRE(foundSub);
+  REQUIRE(foundCustom);
+
+  Style style;
+  style.joins = auth.joins;
+  const Timeline t = buildTimeline(*s.model, s.parts, planned, style);
+  bool subAtSide = false, customAtModel = false;
+  for (const Flight& f : t.flights) {
+    std::vector<uint32_t> ps = f.pieces;
+    std::sort(ps.begin(), ps.end());
+    if (ps == std::vector<uint32_t>{sa, sb}) subAtSide = !f.atModel;
+    if (ps == std::vector<uint32_t>{ca, cb}) customAtModel = f.atModel;
+  }
+  CHECK(subAtSide);
+  CHECK(customAtModel);
+
+  const PlayCheck play = certifyPlay(*s.model, s.graph, s.parts, s.shapes, planned, t);
+  CHECK(play.crossings == 0);
+  CHECK(play.underFloor == 0);
+}
+
+TEST_CASE("inFront extends past a short exit path so roof groups can join at the model", "[plan][timeline]") {
+  Scene s;
+  // Base brick + a 2-brick group right on top: its take-apart path exits the bounding box in ~24 LDU,
+  // which is shorter than the minimum front standoff (44 LDU).
+  const uint32_t base = s.add(0, 0, 0);
+  const uint32_t topA = s.add(0, -24, 0), topB = s.add(0, -48, 0);
+  s.stud(base, topA);
+  s.stud(topA, topB);
+
+  Constraints auth;
+  JoinChoice c;
+  c.pieces = {topA, topB};
+  c.join = Join::Model;
+  c.use = false;
+  c.custom = true;
+  c.explicitJoin = true;
+  auth.joins.push_back(c);
+
+  Options opt;
+  opt.authored = &auth;
+  const Plan p = s.plan(opt);
+  REQUIRE(p.complete);
+
+  Style style;
+  style.joins = auth.joins;
+  const Timeline t = buildTimeline(*s.model, s.parts, p, style);
+  const Flight* group = nullptr;
+  for (const Flight& f : t.flights) {
+    if (f.pieces.size() == 2) group = &f;
+  }
+  REQUIRE(group != nullptr);
+  CHECK(group->atModel);
+  CHECK(group->staging.t.y < -30.0);
+
+  const PlayCheck play = certifyPlay(*s.model, s.graph, s.parts, s.shapes, p, t);
+  CHECK(play.crossings == 0);
+  CHECK(play.underFloor == 0);
+}
+
+TEST_CASE("authored flight applies inside sub-plans", "[plan][sequence]") {
+  Scene s;
+  const uint32_t base = s.add(0, 0, 0);
+  const uint32_t sa = s.addIn(0, -24, 0), sb = s.addIn(0, -48, 0);
+  s.stud(base, sa);
+  s.stud(sa, sb);
+
+  Constraints auth;
+  auth.flight.resize(3);
+  auth.flight[sb] = {
+      Xform{Mat3::identity(), Vec3{0, -140, 80}},
+      Xform{Mat3::identity(), Vec3{0, -80, 40}},
+      Xform{Mat3::identity(), Vec3{0, 0, 0}},
+  };
+  Options opt;
+  opt.authored = &auth;
+  const Plan p = s.plan(opt);
+  REQUIRE(p.complete);
+
+  bool foundAuthoredInSub = false;
+  for (const Plan& sub : p.subs) {
+    for (const Move& m : sub.moves) {
+      if (m.unit.pieces.size() == 1 && m.unit.pieces[0] == sb) {
+        foundAuthoredInSub = m.authoredFlight && m.path.size() == 3;
+      }
+    }
+  }
+  CHECK(foundAuthoredInSub);
 }

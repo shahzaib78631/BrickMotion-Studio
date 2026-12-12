@@ -34,6 +34,13 @@ KeyList bakeFlightKeys(uint32_t piece, const KeyScene& scene, const bmr::Scene& 
 bm::Vec3 keyPivot(const bmr::Scene& geometry, uint32_t piece, const bm::Xform& rest);
 KeyList bakeFlightKeys(size_t leaf, bm::Vec3 pivot, const KeyScene& scene,
                        const bm::plan::Timeline& timeline, double buildFPS);
+struct FlightRouteSample {
+  FlightPoseList poses;
+  int firstFrame = -1, lastFrame = -1;
+  std::vector<double> points;  ///< normalized `[0, 1]` fractions of notable keyframes in `[firstFrame, lastFrame]`
+};
+FlightRouteSample flightRouteSampleFromKeys(const KeyTrack& track, const bmr::Scene& geometry, const bm::Model& model,
+                                            const bm::Xform& sceneTransform = {});
 FlightPoseList flightRouteFromKeys(const KeyTrack& track, const bmr::Scene& geometry, const bm::Model& model);
 /// The path a baked single-piece track flies (FlightPath), in the model's frame.
 FlightPath flightPathFromKeys(const KeyTrack& track, const bmr::Scene& geometry, const bm::Model& model);

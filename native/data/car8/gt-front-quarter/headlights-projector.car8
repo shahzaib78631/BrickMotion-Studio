@@ -1,0 +1,4 @@
+# Round optics on a black surround, with a round blank on the outer stud.
+headBrk  = mate noseWall2 @50 -32 -170 99781 -10 8 0 r0 trim
+headMain = mate headBrk -10 10 -14 98138 0 4 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+headBlank = mate headBrk 10 10 -14 98138 0 4 0 [ 1 0 0 0 0 -1 0 1 0 ] trim

@@ -1,0 +1,131 @@
+# 16-Wide LEGO Icons Collector Scale (1:13) — Ford Sierra RS500 Cosworth Front Module (V2 Collector Polish)
+# Built on `icons_16w` anchors: `floorF1`, `noseAnchor`, `strutF`, `sillExtFL`/`sillExtFR`.
+# Zone: Z[-380..-140], X[-160..+160], beltline Y=-88, hood top Y=-96, 100% studless tiled bodywork!
+group front_assembly
+
+# 1. Front Chin Splitter, Lower Intercooler Air Dam & Yellow UK Plate (Z[-380..-300], X[-160..+160])
+chinBase = mate noseAnchor @-90 0 -350 3030 -90 8 -10 r0 trim
+icCore   = mate chinBase @-50 -8 -350 3009 -50 24 0 r0 engine
+icBrkL   = mate chinBase @-30 -8 -370 99780 -10 8 0 r0 trim
+icBrkR   = mate chinBase @10  -8 -370 99780 -10 8 0 r0 trim
+# Classic UK Yellow front license plate (LDraw 14) centered on lower intercooler!
+ukPlate  = mate icBrkL -10 -2 -14 2431 -30 8 0 [ 1 0 0 0 0 -1 0 1 0 ] 14
+
+mirror {
+  # Wide outer bumper wing ahead of front wheel well (X[+80..+160], Z[-380..-300], Y=-16..-8)
+  chinSide   = mate chinBase   @90  -8  -350 3031 -30 8 -10 r0 trim
+  bumpCheek1 = mate chinSide   @90  -16 -350 3001 -30 24 -10 r0 primary
+  bumpCheekB = mate chinSide   @90  -16 -310 3010 -30 24 0   r0 primary
+  # Razor-sharp 1-plate (8 LDU!) contrasting accent pinstripe wrap on lower bumper side!
+  bumpPin1   = mate bumpCheek1 @90  -40 -350 3020 -30 8 -10 r0 primary
+  bumpPinB   = mate bumpCheekB @90  -40 -310 3710 -30 8 0   r0 accent
+  bumpCheek2 = mate bumpPin1   @90  -48 -350 3001 -30 24 -10 r0 primary
+  bumpCheekC = mate bumpPinB   @90  -48 -310 3010 -30 24 0   r0 primary
+  # Recessed lower fog & amber turn-signal lamps in front bumper!
+  bumpFogBrk = mate chinSide   @110 -16 -370 99780 -10 8 0 r0 trim
+  bumpFogAmb = mate bumpFogBrk  10 -2 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+  bumpFogClr = mate bumpFogBrk -10 -2 -14 3070b 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+}
+
+# Mid bumper cross-beam & Cosworth recessed center nose slot (Y=-32..-72, Z[-360..-320])
+midBeamF = mate icCore   @-50 -32 -350 3795 -50 8 -10 r0 trim
+noseSlot = mate midBeamF @-30 -40 -330 3010 -30 24 0 r0 trim
+noseCap  = mate noseSlot @-30 -64 -330 3710 -30 8 0 r0 primary
+radBrk   = mate midBeamF @-10 -40 -350 99780 -10 8 0 r0 trim
+radGril  = mate radBrk   -10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+# Recessed black front grille slats flanking center Cosworth air slot
+mirror {
+  noseSideS = mate midBeamF @50 -40 -350 3023 -10 8 0 r0 trim
+  noseSideB = mate noseSideS @50 -48 -350 3004 -10 24 0 r0 trim
+}
+
+# 2. Inner Engine Bay (Cosworth YB Turbo Block!) & Structural Fender Towers (X[-100..+100], Y=0..-72)
+engBlock = mate strutF   @-30 -32 -230 3001 -30 24 -10 r0 engine
+engHead  = mate engBlock @-30 -56 -230 3020 -30 8 -10 r0 accent
+engValvL = mate engHead  @-30 -64 -230 2412b -10 8 0 r0 chrome
+engValvR = mate engHead  @10  -64 -230 2412b -10 8 0 r0 chrome
+
+mirror {
+  bayWallF  = mate noseAnchor @90 0   -290 3004 10 24 0 r1 primary
+  bayWall1  = mate bayWallF   @90 -24 -290 3004 10 24 0 r1 primary
+  bayWall2  = mate bayWall1   @90 -48 -290 3004 10 24 0 r1 primary
+  towerBrk  = mate strutF     @90 -32 -230 3004 10 24 0 r1 primary
+  towerPl1  = mate towerBrk   @90 -56 -230 3023 10 8  0 r1 primary
+  towerPl2  = mate towerPl1   @90 -64 -230 3023 10 8  0 r1 primary
+  cowlPost1 = mate floorF1    @90 0   -150 3004 10 24 0 r1 primary
+  cowlPost2 = mate cowlPost1  @90 -24 -150 3004 10 24 0 r1 primary
+  cowlPost3 = mate cowlPost2  @90 -48 -150 3004 10 24 0 r1 primary
+  # Seamless fender-to-door vertical wheel-arch bulkhead right behind front tyre (Z[-140..-120], X[+100..+140])!
+  archRear1 = mate sillExtFR  @110 0   -130 3004 -10 24 0 r0 primary
+  archRear2 = mate archRear1  @110 -24 -130 3004 -10 24 0 r0 primary
+  archRear3 = mate archRear2  @110 -48 -130 3004 -10 24 0 r0 primary
+}
+
+# 3. Sculpted Curved Brick-Built Front Wheel Arches & Seamless Studless 16-Wide Fenders (Y=-72..-96, Z[-360..-140])
+mirror {
+  # Strong continuous 4x10 fender bridge over front wheel well (X[+80..+160], Z[-340..-140], Y=-72..-80 -> clears Y=-70 tyre!)
+  fendBridge = mate towerPl2 @90 -72 -230 3030 -10 8 -30 r1 primary
+
+  # Sculpted 45-deg wheel-arch corners framing the circular tyre opening (0 pivots!)
+  archDropF  = mate fendBridge @150 -72 -290 3660 -10 0 0 r2 primary
+  archDropR  = mate fendBridge @150 -72 -150 3660  10 0 0 r0 primary
+
+  # Smooth Curved Upper Fender Crown sloping OUTWARD toward X=+160 (r3, top Y=-96 = 0.0 LDU FLUSH with hood tiles!)
+  fendCrown1 = mate fendBridge @150 -80 -330 15068 -10 0 -10 r3 primary
+  fendCrown2 = mate fendBridge @150 -80 -290 15068 -10 0 -10 r3 primary
+  fendCrown3 = mate fendBridge @150 -80 -250 15068 -10 0 -10 r3 primary
+  fendCrown4 = mate fendBridge @150 -80 -210 15068 -10 0 -10 r3 primary
+  fendCrown5 = mate fendBridge @150 -80 -170 15068 -10 0 -10 r3 primary
+
+  # Inner fender shoulder step-up rail (X[+100..+120], Z[-340..-140], Y=-80..-88) + 100% SMOOTH STUDLESS TOP TILES (Y=-96)!
+  fendShld1  = mate fendBridge @110 -80 -330 4477 90 8 0 r1 primary
+  fendCapF   = mate fendShld1  @110 -88 -330 6636 50 8 0 r1 primary
+  fendCapR   = mate fendShld1  @110 -88 -210 2431 30 8 0 r1 primary
+
+  # Iconic Cossie Sloped Clear Quad Headlights tucked cleanly into nose (Z[-360..-340], r0 = sloping forward to -Z!)
+  hlBase     = mate bumpCheek2 @90  -72 -350 3710  -30 8 0 r0 71
+  hlLensOut  = mate hlBase     @110 -80 -350 85984 -10 0 0 r0 headlens
+  hlLensIn   = mate hlBase     @90  -80 -350 54200 0   0 0 r0 headlens
+  hlSideAmb  = mate hlBase     @150 -80 -350 54200 0   0 0 r0 amber
+}
+
+# 4. Full-Width 100% Studless Tiled Cosworth Hood with FLUSH Forward Brow & Twin Louver Vents (X[-100..+100], Z[-340..-140])
+# Front hood drop-bay (Z[-340..-300], top Y=-80) lets 15068 curved brow finish at Y=-96 = 0.0 LDU FLUSH with hood tiles!
+hoodPl1   = mate fendBridge' @-90 -80 -290 3030 -90 8 -30 r0 primary
+hoodPl2   = mate fendBridge' @-90 -80 -210 3030 -90 8 -30 r0 primary
+# Flush front nose brow beam between Left & Right fendBridge at Y=-72..-80 (X[-80..+80], Z[-340..-300])!
+browBeam  = mate noseCap     @-30 -72 -330 3034 -30 8 -10 r0 primary
+browL1    = mate browBeam    @-70 -80 -330 15068 -10 0 -10 r0 primary
+browL2    = mate browBeam    @-30 -80 -330 15068 -10 0 -10 r0 primary
+browR1    = mate browBeam    @10  -80 -330 15068 -10 0 -10 r0 primary
+browR2    = mate browBeam    @50  -80 -330 15068 -10 0 -10 r0 primary
+# Smooth front lower lip tiles on chinBase (ZERO exposed studs on front chin!)
+chinTileL = mate chinBase    @-70 -8  -370 3069b -10 8 0 r0 trim
+chinTileR = mate chinBase    @50  -8  -370 3069b -10 8 0 r0 trim
+
+# Center hood glossy tiles (with optional racing stripe!)
+if livery_stripe {
+  hoodStrF = mate hoodPl1 @-30 -88 -290 87079 -30 8 -10 r0 secondary
+  hoodStrM = mate hoodPl1 @-30 -88 -250 87079 -30 8 -10 r0 secondary
+  hoodStrR = mate hoodPl2 @-30 -88 -210 87079 -30 8 -10 r0 secondary
+  hoodStrE = mate hoodPl2 @-30 -88 -170 87079 -30 8 -10 r0 secondary
+}
+else {
+  hoodCtrF = mate hoodPl1 @-30 -88 -290 87079 -30 8 -10 r0 primary
+  hoodCtrM = mate hoodPl1 @-30 -88 -250 87079 -30 8 -10 r0 primary
+  hoodCtrR = mate hoodPl2 @-30 -88 -210 87079 -30 8 -10 r0 primary
+  hoodCtrE = mate hoodPl2 @-30 -88 -170 87079 -30 8 -10 r0 primary
+}
+mirror {
+  # Outer hood glossy tiles + twin recessed RS500 Cosworth louver cooling vents (2412b)!
+  hoodOutF  = mate hoodPl1 @50 -88 -290 3068b -10 8 -10 r0 primary
+  hoodVent1 = mate hoodPl1 @50 -88 -250 2412b -10 8 0   r0 primary
+  hoodVent2 = mate hoodPl1 @50 -88 -230 2412b -10 8 0   r0 primary
+  hoodOutR  = mate hoodPl2 @50 -88 -210 87079  30 8 -10 r1 primary
+  # Flush side-hood tiles along X=+90 (ZERO exposed studs anywhere on hood!)
+  hoodEdgeF = mate hoodPl1 @90 -88 -290 2431   30 8 0   r1 primary
+  hoodEdgeR = mate hoodPl2 @90 -88 -210 2431   30 8 0   r1 primary
+  hoodBrowS = mate fendBridge @90 -80 -330 11477 0 0 -10 r0 primary
+  # Smooth front bumper cheek lip tiles (ZERO exposed studs on front splitter!)
+  chinOutT  = mate chinSide @150 -16 -370 3070b 0 8 0   r0 trim
+}

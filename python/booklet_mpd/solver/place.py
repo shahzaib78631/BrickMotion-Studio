@@ -28,7 +28,7 @@ from .edges import DEPTH_TOL, NEAR_INK, part_edges, sample_segments, visible_poi
 from .picture import BACKGROUND, UNKNOWN
 from .render import View, mesh, rasterize, render, world_triangles
 
-DELTAS = (0.0, 16.0, 32.0, 40.0, 48.0, 64.0, 80.0, 96.0, 120.0, 150.0)
+DELTAS = (0.0, 16.0, 24.0, 32.0, 40.0, 48.0, 56.0, 64.0, 72.0, 80.0, 88.0, 96.0, 108.0, 120.0, 136.0, 152.0)
 FILL_DELTAS = (0.0, 8.0, 16.0, 24.0, 32.0, 40.0, 48.0, 56.0, 64.0, 72.0)   # exact 1..9 plate stack heights
 FILL = os.environ.get("BOOKLET_SOLVER_FILL", "1") != "0"   # floating parts over a gap the step fills (_filled_stacks)
 FILL_DEPTH = 4

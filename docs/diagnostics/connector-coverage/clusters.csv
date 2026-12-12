@@ -1,0 +1,390 @@
+cluster_key,kind,family,file,missing,parts,shortcuts,redirect_aliases,usage_instances,usage_model_pairs,share_of_gap_instances,top_parts,statuses,action
+primitive/clip/clip16.dat,primitive,clip,clip16.dat,,24,9,2,0,0,0.0%,11055(0) 11055d01(0) 11055d02(0) 11055d03(0) 11055d04(0) 11055d05(0),inheritance gap,"Add or repair SNAP annotations on clip16.dat (clip); verify both genders, CLEAR/INCL and inheritance."
+primitive/hinge/clh-finger.dat,primitive,hinge,clh-finger.dat,,18,1,0,0,0,0.0%,21709(0) 21709a(0) 30298(0) 30394(0) 30625(0) 42602(0),inheritance gap,"Add or repair SNAP annotations on clh-finger.dat (hinge); verify both genders, CLEAR/INCL and inheritance."
+primitive/axle-hole/axlehol9.dat,primitive,axle-hole,axlehol9.dat,,9,0,2,0,0,0.0%,32199(0) 32200(0) 32201(0) 32202(0) 32235(0) 32580(0),inheritance gap,"Add or repair SNAP annotations on axlehol9.dat (axle-hole); verify both genders, CLEAR/INCL and inheritance."
+primitive/axle-hole/wpinhol2.dat,primitive,axle-hole,wpinhol2.dat,,7,3,3,0,0,0.0%,6014b(0) 6014bc01(0) 6014bc02(0) 6014bc03(0) bl_6014bc02(0) bl_6014bc03(0),inheritance gap,"Add or repair SNAP annotations on wpinhol2.dat (axle-hole); verify both genders, CLEAR/INCL and inheritance."
+primitive/hinge/dhingepin1.dat,primitive,hinge,dhingepin1.dat,,7,0,0,0,0,0.0%,13359(0) 13359p01(0) 16686(0) 19451(0) 19663(0) 3574(0),inheritance gap,"Add or repair SNAP annotations on dhingepin1.dat (hinge); verify both genders, CLEAR/INCL and inheritance."
+primitive/stud/studa.dat,primitive,stud,studa.dat,,7,0,0,0,0,0.0%,277(0) 4091(0) 41850(0) 4739b(0) 4745(0) 65783(0),inheritance gap,"Add or repair SNAP annotations on studa.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+primitive/hinge/dhingepin2.dat,primitive,hinge,dhingepin2.dat,,6,0,0,0,0,0.0%,15449(0) 16703(0) 17178(0) 21996(0) 65082(0) 65082p01(0),inheritance gap,"Add or repair SNAP annotations on dhingepin2.dat (hinge); verify both genders, CLEAR/INCL and inheritance."
+primitive/hinge/dhingesocket.dat,primitive,hinge,dhingesocket.dat,,6,0,0,0,0,0.0%,13355(0) 13358(0) 15450(0) 25548(0) 65084(0) 65085(0),inheritance gap,"Add or repair SNAP annotations on dhingesocket.dat (hinge); verify both genders, CLEAR/INCL and inheritance."
+primitive/stud/stud28.dat,primitive,stud,stud28.dat,,6,0,0,0,0,0.0%,15327(0) 24807(0) 3118(0) 41759(0) 51703(0) 51708(0),inheritance gap,"Add or repair SNAP annotations on stud28.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+primitive/axle-hole/axlehol0.dat,primitive,axle-hole,axlehol0.dat,,5,1,0,0,0,0.0%,5057(0) 53500(0) 54359(0) 7343(0) 93575(0),inheritance gap,"Add or repair SNAP annotations on axlehol0.dat (axle-hole); verify both genders, CLEAR/INCL and inheritance."
+primitive/joint/joint8socket3.dat,primitive,joint,joint8socket3.dat,,5,2,0,0,0,0.0%,14418(0) 14704(0) 23922(0) 23922c01(0) 23922c02(0),inheritance gap,"Add or repair SNAP annotations on joint8socket3.dat (joint); verify both genders, CLEAR/INCL and inheritance."
+primitive/pin/connectcollar3.dat,primitive,pin,connectcollar3.dat,,5,0,0,0,0,0.0%,24204(0) 49153(0) 51274(0) 5156(0) 65093(0),inheritance gap,"Add or repair SNAP annotations on connectcollar3.dat (pin); verify both genders, CLEAR/INCL and inheritance."
+primitive/stud/zstud.dat,primitive,stud,zstud.dat,,5,1,1,0,0,0.0%,32211(0) 32212(0) 32221(0) 32228(0) 76319(0),inheritance gap,"Add or repair SNAP annotations on zstud.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+primitive/clip/clip9.dat,primitive,clip,clip9.dat,,4,0,0,0,0,0.0%,15210p01(0) 15210pc0(0) 15210pc1(0) 15210pde7(0),inheritance gap,"Add or repair SNAP annotations on clip9.dat (clip); verify both genders, CLEAR/INCL and inheritance."
+primitive/pin/confricrib1.dat,primitive,pin,confricrib1.dat,,4,0,0,0,0,0.0%,42924(0) 61332(0) 65304(0) 80477(0),inheritance gap,"Add or repair SNAP annotations on confricrib1.dat (pin); verify both genders, CLEAR/INCL and inheritance."
+primitive/pin/connectcollar1.dat,primitive,pin,connectcollar1.dat,,4,2,0,0,0,0.0%,100943(0) 100943p01(0) 3465a(0) 3465ac01(0),inheritance gap,"Add or repair SNAP annotations on connectcollar1.dat (pin); verify both genders, CLEAR/INCL and inheritance."
+primitive/axle-hole/axl3hol3.dat,primitive,axle-hole,axl3hol3.dat,,3,0,0,0,0,0.0%,1744(0) 30361dpsm(0) 5686(0),inheritance gap,"Add or repair SNAP annotations on axl3hol3.dat (axle-hole); verify both genders, CLEAR/INCL and inheritance."
+primitive/axle-hole/axleend2hole.dat,primitive,axle-hole,axleend2hole.dat,,3,1,1,0,0,0.0%,2839a(0) u9374(0) u9374c01(0),inheritance gap,"Add or repair SNAP annotations on axleend2hole.dat (axle-hole); verify both genders, CLEAR/INCL and inheritance."
+primitive/joint/joint8socket2.dat,primitive,joint,joint8socket2.dat,,3,0,0,0,0,0.0%,30842(0) 63082(0) 98263(0),inheritance gap,"Add or repair SNAP annotations on joint8socket2.dat (joint); verify both genders, CLEAR/INCL and inheritance."
+primitive/peghole/peghole5.dat,primitive,peghole,peghole5.dat,,3,1,0,0,0,0.0%,19079(0) u9325(0) u9325c01(0),inheritance gap,"Add or repair SNAP annotations on peghole5.dat (peghole); verify both genders, CLEAR/INCL and inheritance."
+primitive/stud/mstud3.dat,primitive,stud,mstud3.dat,,3,0,0,0,0,0.0%,u7019(0) u7020(0) u7021(0),inheritance gap,"Add or repair SNAP annotations on mstud3.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+primitive/axle-hole/axl3hol2.dat,primitive,axle-hole,axl3hol2.dat,,2,0,0,0,0,0.0%,10288(0) 86208(0),inheritance gap,"Add or repair SNAP annotations on axl3hol2.dat (axle-hole); verify both genders, CLEAR/INCL and inheritance."
+primitive/bar/handle3.dat,primitive,bar,handle3.dat,,2,0,0,0,0,0.0%,4972(0) 4972p01(0),inheritance gap,"Add or repair SNAP annotations on handle3.dat (bar); verify both genders, CLEAR/INCL and inheritance."
+primitive/hinge/clh6c.dat,primitive,hinge,clh6c.dat,,2,0,1,0,0,0.0%,44568(0) 65133(0),inheritance gap,"Add or repair SNAP annotations on clh6c.dat (hinge); verify both genders, CLEAR/INCL and inheritance."
+primitive/stud/hipstuda.dat,primitive,stud,hipstuda.dat,,2,0,0,0,0,0.0%,98376(0) 98376p01(0),inheritance gap,"Add or repair SNAP annotations on hipstuda.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+primitive/stud/stud27.dat,primitive,stud,stud27.dat,,2,0,0,0,0,0.0%,4839(0) u9491(0),inheritance gap,"Add or repair SNAP annotations on stud27.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+primitive/stud/stud27a.dat,primitive,stud,stud27a.dat,,2,0,0,0,0,0.0%,4375(0) 4378a(0),inheritance gap,"Add or repair SNAP annotations on stud27a.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+primitive/clip/clip10.dat,primitive,clip,clip10.dat,,1,0,0,0,0,0.0%,6089(0),inheritance gap,"Add or repair SNAP annotations on clip10.dat (clip); verify both genders, CLEAR/INCL and inheritance."
+primitive/hinge/clh15.dat,primitive,hinge,clh15.dat,,1,0,0,0,0,0.0%,53923(0),inheritance gap,"Add or repair SNAP annotations on clh15.dat (hinge); verify both genders, CLEAR/INCL and inheritance."
+primitive/peghole/peghole2.dat,primitive,peghole,peghole2.dat,,1,0,0,0,0,0.0%,42938(0),inheritance gap,"Add or repair SNAP annotations on peghole2.dat (peghole); verify both genders, CLEAR/INCL and inheritance."
+primitive/pin/connectcollar5.dat,primitive,pin,connectcollar5.dat,,1,0,0,0,0,0.0%,39888(0),inheritance gap,"Add or repair SNAP annotations on connectcollar5.dat (pin); verify both genders, CLEAR/INCL and inheritance."
+primitive/pin/wpin4.dat,primitive,pin,wpin4.dat,,1,0,0,0,0,0.0%,10042(0),inheritance gap,"Add or repair SNAP annotations on wpin4.dat (pin); verify both genders, CLEAR/INCL and inheritance."
+primitive/stud/clikitsstud.dat,primitive,stud,clikitsstud.dat,,1,0,0,0,0,0.0%,45481(0),inheritance gap,"Add or repair SNAP annotations on clikitsstud.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+primitive/stud/stud28a.dat,primitive,stud,stud28a.dat,,1,0,0,0,0,0.0%,12602(0),inheritance gap,"Add or repair SNAP annotations on stud28a.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+primitive/stud/studxa.dat,primitive,stud,studxa.dat,,1,1,0,0,0,0.0%,43123(0),inheritance gap,"Add or repair SNAP annotations on studxa.dat (stud); verify both genders, CLEAR/INCL and inheritance."
+annotation/cyl-m/pin+stud,annotation,pin+stud,,cyl M,6,2,2,99,18,44.0%,4274(99) 501a(0) 501b(0) 501bc01(0) 501c(0) 501cc01(0),inheritance gap,"Inspect cyl M with families pin+stud; likely a dropped/consolidated snap, not a missing primitive."
+annotation/cyl-f/conn-hole+peghole,annotation,conn-hole+peghole,,cyl F,5,0,2,24,3,10.7%,2850a(24) 2850b(0) 35186(0) 44137(0) 51342(0),inheritance gap,"Inspect cyl F with families conn-hole+peghole; likely a dropped/consolidated snap, not a missing primitive."
+annotation/cyl-m/stud,annotation,stud,,cyl M,3,1,2,19,15,8.4%,64567a(19) 243c02(0) 3838(0),inheritance gap,"Inspect cyl M with families stud; likely a dropped/consolidated snap, not a missing primitive."
+annotation/cyl-f/axle-hole+conn-hole+peghole+stud,annotation,axle-hole+conn-hole+peghole+stud,,cyl F,1,0,0,12,5,5.3%,3651(12),inheritance gap,"Inspect cyl F with families axle-hole+conn-hole+peghole+stud; likely a dropped/consolidated snap, not a missing primitive."
+annotation/cyl-m/axle-hole+stud,annotation,axle-hole+stud,,cyl M,2,0,0,4,1,1.8%,32494(4) 32165(0),inheritance gap,"Inspect cyl M with families axle-hole+stud; likely a dropped/consolidated snap, not a missing primitive."
+annotation/cyl-f/pin+stud,annotation,pin+stud,,cyl F,2,0,1,1,1,0.4%,70358a(1) 2894(0),inheritance gap,"Inspect cyl F with families pin+stud; likely a dropped/consolidated snap, not a missing primitive."
+annotation/cyl-m/axle-hole+peghole+stud,annotation,axle-hole+peghole+stud,,cyl M,2,2,0,0,0,0.0%,58120(0) 58120c01(0),inheritance gap,"Inspect cyl M with families axle-hole+peghole+stud; likely a dropped/consolidated snap, not a missing primitive."
+annotation/cyl-m/axle+peghole,annotation,axle+peghole,,cyl M,2,0,0,0,0,0.0%,336(0) 337(0),inheritance gap,"Inspect cyl M with families axle+peghole; likely a dropped/consolidated snap, not a missing primitive."
+annotation/cyl-m/peghole+stud,annotation,peghole+stud,,cyl M,2,1,0,0,0,0.0%,59143(0) 59143c01(0),inheritance gap,"Inspect cyl M with families peghole+stud; likely a dropped/consolidated snap, not a missing primitive."
+annotation/cyl-f/antistud+stud,annotation,antistud+stud,,cyl F,1,0,0,0,0,0.0%,93563(0),inheritance gap,"Inspect cyl F with families antistud+stud; likely a dropped/consolidated snap, not a missing primitive."
+annotation/cyl-f/axle+axle-hole+conn-hole+peghole,annotation,axle+axle-hole+conn-hole+peghole,,cyl F,1,0,0,0,0,0.0%,40340(0),inheritance gap,"Inspect cyl F with families axle+axle-hole+conn-hole+peghole; likely a dropped/consolidated snap, not a missing primitive."
+annotation/cyl-f/conn-hole+peghole+pin,annotation,conn-hole+peghole+pin,,cyl F,1,0,0,0,0,0.0%,32577(0),inheritance gap,"Inspect cyl F with families conn-hole+peghole+pin; likely a dropped/consolidated snap, not a missing primitive."
+annotation/cyl-f/peghole,annotation,peghole,,cyl F,1,0,2,0,0,0.0%,75535(0),inheritance gap,"Inspect cyl F with families peghole; likely a dropped/consolidated snap, not a missing primitive."
+annotation/cyl-m-cyl-f/conn-hole+peghole+stud,annotation,conn-hole+peghole+stud,,cyl M+cyl F,1,0,0,0,0,0.0%,u9148(0),inheritance gap,"Inspect cyl M+cyl F with families conn-hole+peghole+stud; likely a dropped/consolidated snap, not a missing primitive."
+annotation/cyl-m-cyl-f/pin+stud,annotation,pin+stud,,cyl M+cyl F,1,1,0,0,0,0.0%,501ac01(0),inheritance gap,"Inspect cyl M+cyl F with families pin+stud; likely a dropped/consolidated snap, not a missing primitive."
+annotation/cyl-m-cyl-f/stud,annotation,stud,,cyl M+cyl F,1,0,0,0,0,0.0%,867(0),inheritance gap,"Inspect cyl M+cyl F with families stud; likely a dropped/consolidated snap, not a missing primitive."
+annotation/cyl-m/antistud+conn-hole+peghole+stud,annotation,antistud+conn-hole+peghole+stud,,cyl M,1,0,0,0,0,0.0%,11290(0),inheritance gap,"Inspect cyl M with families antistud+conn-hole+peghole+stud; likely a dropped/consolidated snap, not a missing primitive."
+annotation/cyl-m/antistud+stud,annotation,antistud+stud,,cyl M,1,0,0,0,0,0.0%,43086(0),inheritance gap,"Inspect cyl M with families antistud+stud; likely a dropped/consolidated snap, not a missing primitive."
+geometry/wheel,geometry,Wheel,,,47,10,6,10,1,4.4%,70720c01(10) 11140(0) 12588(0) 12589(0) 12589c01(0) 12589c02(0),geometry-only gap,No connector primitive evidence; hand-measure this Wheel family or classify it as non-connecting.
+geometry/technic,geometry,Technic,,,174,4,13,4,1,1.8%,22977(4) 103671-f1(0) 127(0) 128(0) 14653-f1(0) 14657-f1(0),geometry-only gap,No connector primitive evidence; hand-measure this Technic family or classify it as non-connecting.
+geometry/obsolete,geometry,Obsolete,,,9,0,1,4,1,1.8%,70023(4) 10177(0) 108(0) 30155c01(0) 975(0) 976(0),geometry-only gap,No connector primitive evidence; hand-measure this Obsolete family or classify it as non-connecting.
+geometry/electric,geometry,Electric,,,395,23,5,0,0,0.0%,10091(0) 10092(0) 10132(0) 10134(0) 104928(0) 109369(0),geometry-only gap,No connector primitive evidence; hand-measure this Electric family or classify it as non-connecting.
+geometry/metadata-missing,geometry,metadata-missing,,,253,0,0,0,0,0.0%,1148(0) 3361(0) 3560(0) 5033(0) 5342(0) 5648(0),geometry-only gap,No connector primitive evidence; hand-measure this metadata-missing family or classify it as non-connecting.
+geometry/minifig-accessory,geometry,Minifig Accessory,,,209,1,9,0,0,0.0%,11092(0) 11107(0) 112073(0) 11439(0) 11439p01(0) 11439p02(0),geometry-only gap,No connector primitive evidence; hand-measure this Minifig Accessory family or classify it as non-connecting.
+geometry/minifig-headwear,geometry,Minifig Headwear,,,202,0,4,0,0,0.0%,10056(0) 10056p01(0) 10164(0) 10164p01(0) 10168(0) 10168p01(0),geometry-only gap,No connector primitive evidence; hand-measure this Minifig Headwear family or classify it as non-connecting.
+geometry/train,geometry,Train,,,118,11,6,0,0,0.0%,129(0) 2344(0) 2860(0) 2860a(0) 2860ac01(0) 2860b(0),geometry-only gap,No connector primitive evidence; hand-measure this Train family or classify it as non-connecting.
+geometry/minifig,geometry,Minifig,,,113,2,4,0,0,0.0%,100662p02(0) 10177b(0) 103912(0) 105181p01(0) 107032p01(0) 12607p02(0),geometry-only gap,No connector primitive evidence; hand-measure this Minifig family or classify it as non-connecting.
+geometry/animal,geometry,Animal,,,83,0,0,0,0,0.0%,11100(0) 11327(0) 115497(0) 11568p02(0) 11575p01(0) 11575p02(0),geometry-only gap,No connector primitive evidence; hand-measure this Animal family or classify it as non-connecting.
+geometry/minifig-neckwear,geometry,Minifig Neckwear,,,79,1,0,0,0,0.0%,10052(0) 10065(0) 101658(0) 101658c01(0) 10183(0) 10183p01(0),geometry-only gap,No connector primitive evidence; hand-measure this Minifig Neckwear family or classify it as non-connecting.
+geometry/figure-accessory,geometry,Figure Accessory,,,64,1,5,0,0,0.0%,2044(0) 25866(0) 25866p01(0) 25866p02(0) 25866p03(0) 31042(0),geometry-only gap,No connector primitive evidence; hand-measure this Figure Accessory family or classify it as non-connecting.
+geometry/vehicle,geometry,Vehicle,,,42,0,4,0,0,0.0%,13756(0) 15709(0) 2574a(0) 3096-f1(0) 3431(0) 36934(0),geometry-only gap,No connector primitive evidence; hand-measure this Vehicle family or classify it as non-connecting.
+geometry/constraction,geometry,Constraction,,,39,0,0,0,0,0.0%,20474(0) 21561(0) 21561p01(0) 24203(0) 24203p01(0) 3171(0),geometry-only gap,No connector primitive evidence; hand-measure this Constraction family or classify it as non-connecting.
+geometry/window,geometry,Window,,,36,9,0,0,0,0.0%,31022(0) 4809(0) 90265(0) u8016(0) u8016c01(0) u8017(0),geometry-only gap,No connector primitive evidence; hand-measure this Window family or classify it as non-connecting.
+geometry/figure,geometry,Figure,,,28,1,0,0,0,0.0%,100937(0) 24943(0) 25727(0) 2715(0) 28614p01(0) 35608p05(0),geometry-only gap,No connector primitive evidence; hand-measure this Figure family or classify it as non-connecting.
+geometry/door,geometry,Door,,,27,1,3,0,0,0.0%,15582(0) 18816(0) 2294(0) 27382(0) 31023(0) 31171(0),geometry-only gap,No connector primitive evidence; hand-measure this Door family or classify it as non-connecting.
+geometry/tile,geometry,Tile,,,27,0,0,0,0,0.0%,102349(0) 102349p01(0) 102349p02(0) 1751p00(0) 1751p01(0) 1751p02(0),geometry-only gap,No connector primitive evidence; hand-measure this Tile family or classify it as non-connecting.
+geometry/duplo,geometry,Duplo,,,25,0,0,0,0,0.0%,31195(0) 31204(0) 31452(0) 4077c01(0) 4545(0) 4547(0),geometry-only gap,No connector primitive evidence; hand-measure this Duplo family or classify it as non-connecting.
+geometry/minifig-head,geometry,Minifig Head,,,24,0,0,0,0,0.0%,107032(0) 12611(0) 15662(0) 21970(0) 26049(0) 57579(0),geometry-only gap,No connector primitive evidence; hand-measure this Minifig Head family or classify it as non-connecting.
+geometry/garage,geometry,Garage,,,20,8,2,0,0,0.0%,822a(0) 822ac01(0) 822b(0) 822bc01(0) 822bc02(0) 822bp01(0),geometry-only gap,No connector primitive evidence; hand-measure this Garage family or classify it as non-connecting.
+geometry/tyre,geometry,Tyre,,,19,0,0,0,0,0.0%,2346b(0) 2491(0) 4084b(0) 4456(0) 5809(0) 5810(0),geometry-only gap,No connector primitive evidence; hand-measure this Tyre family or classify it as non-connecting.
+geometry/bar,geometry,Bar,,,17,0,0,0,0,0.0%,16768(0) 16768p01(0) 35649(0) 3917(0) 40942(0) 66237(0),geometry-only gap,No connector primitive evidence; hand-measure this Bar family or classify it as non-connecting.
+geometry/container,geometry,Container,,,16,1,0,0,0,0.0%,18742(0) 29630(0) 29630p01(0) 29632(0) 29632p01(0) 449(0),geometry-only gap,No connector primitive evidence; hand-measure this Container family or classify it as non-connecting.
+geometry/magnet,geometry,Magnet,,,13,4,2,0,0,0.0%,2609b(0) 2609bc01(0) 2609c(0) 2609cc01(0) 2609d(0) 2609dc01(0),geometry-only gap,No connector primitive evidence; hand-measure this Magnet family or classify it as non-connecting.
+geometry/brick,geometry,Brick,,,11,0,2,0,0,0.0%,4146(0) 4147(0) 7134(0) 92011(0) t43111(0) t43135(0),geometry-only gap,No connector primitive evidence; hand-measure this Brick family or classify it as non-connecting.
+geometry/constraction-accessory,geometry,Constraction Accessory,,,11,0,0,0,0,0.0%,1995(0) 1995p01(0) 1995p02(0) 1995p03(0) 1995p04(0) 1995p05(0),geometry-only gap,No connector primitive evidence; hand-measure this Constraction Accessory family or classify it as non-connecting.
+geometry/minifig-hipwear,geometry,Minifig Hipwear,,,11,0,0,0,0,0.0%,14295c01(0) 16820c01(0) 18200c01(0) 27145(0) 600880c01(0) 600880p01c01(0),geometry-only gap,No connector primitive evidence; hand-measure this Minifig Hipwear family or classify it as non-connecting.
+geometry/outer,geometry,Outer,,,11,0,0,0,0,0.0%,55668(0) 55676(0) 58856(0) 60166(0) 61356(0) 62530(0),geometry-only gap,No connector primitive evidence; hand-measure this Outer family or classify it as non-connecting.
+geometry/plant,geometry,Plant,,,11,1,0,0,0,0.0%,1578k03(0) 1747(0) 2297(0) 2298(0) 30131(0) 6017(0),geometry-only gap,No connector primitive evidence; hand-measure this Plant family or classify it as non-connecting.
+geometry/monorail,geometry,Monorail,,,8,1,0,0,0,0.0%,2682(0) 2684(0) 2686(0) 2686c02(0) 2773(0) 2882(0),geometry-only gap,No connector primitive evidence; hand-measure this Monorail family or classify it as non-connecting.
+geometry/scala,geometry,Scala,,,8,0,0,0,0,0.0%,33063(0) 33064(0) 33232(0) 33234(0) 6808(0) 6809(0),geometry-only gap,No connector primitive evidence; hand-measure this Scala family or classify it as non-connecting.
+geometry/turntable,geometry,Turntable,,,8,0,0,0,0,0.0%,3404c(0) 3404e(0) 4842(0) 4875(0) 65146(0) 92005(0),geometry-only gap,No connector primitive evidence; hand-measure this Turntable family or classify it as non-connecting.
+geometry/cylinder,geometry,Cylinder,,,5,0,0,0,0,0.0%,1974(0) 61287p01(0) 61287p02(0) 61287p03(0) 61287p04(0),geometry-only gap,No connector primitive evidence; hand-measure this Cylinder family or classify it as non-connecting.
+geometry/mini,geometry,Mini,,,5,0,0,0,0,0.0%,11597(0) 15066(0) 18645(0) 18679(0) 35182(0),geometry-only gap,No connector primitive evidence; hand-measure this Mini family or classify it as non-connecting.
+geometry/propeller,geometry,Propeller,,,5,0,0,0,0,0.0%,15211(0) 30332(0) 4617a(0) 50899(0) t1111(0),geometry-only gap,No connector primitive evidence; hand-measure this Propeller family or classify it as non-connecting.
+geometry/windscreen,geometry,Windscreen,,,5,0,0,0,0,0.0%,115551(0) 115551p01(0) 27262(0) 8009(0) 98878(0),geometry-only gap,No connector primitive evidence; hand-measure this Windscreen family or classify it as non-connecting.
+geometry/boat,geometry,Boat,,,4,0,0,0,0,0.0%,4657(0) 4658(0) 4788(0) 47983(0),geometry-only gap,No connector primitive evidence; hand-measure this Boat family or classify it as non-connecting.
+geometry/sphere,geometry,Sphere,,,4,0,5,0,0,0.0%,22119(0) 6908p01(0) 86500p01(0) 86500p02(0),geometry-only gap,No connector primitive evidence; hand-measure this Sphere family or classify it as non-connecting.
+geometry/torso,geometry,Torso,,,4,0,0,0,0,0.0%,60918(0) 87794(0) 87801(0) 87807(0),geometry-only gap,No connector primitive evidence; hand-measure this Torso family or classify it as non-connecting.
+geometry/ball,geometry,Ball,,,3,0,0,0,0,0.0%,92534(0) 92534p01(0) 92534p02(0),geometry-only gap,No connector primitive evidence; hand-measure this Ball family or classify it as non-connecting.
+geometry/conveyor,geometry,Conveyor,,,3,0,0,0,0,0.0%,635(0) 636(0) 92716(0),geometry-only gap,No connector primitive evidence; hand-measure this Conveyor family or classify it as non-connecting.
+geometry/crane,geometry,Crane,,,3,0,1,0,0,0.0%,519(0) 519c01(0) 70278(0),geometry-only gap,No connector primitive evidence; hand-measure this Crane family or classify it as non-connecting.
+geometry/dish,geometry,Dish,,,3,0,0,0,0,0.0%,27372(0) 30210(0) 31333(0),geometry-only gap,No connector primitive evidence; hand-measure this Dish family or classify it as non-connecting.
+geometry/hand,geometry,Hand,,,3,0,0,0,0,0.0%,11106(0) 71594(0) 85059(0),geometry-only gap,No connector primitive evidence; hand-measure this Hand family or classify it as non-connecting.
+geometry/minifigure,geometry,Minifigure,,,3,0,0,0,0,0.0%,2781(0) 2782(0) 69948(0),geometry-only gap,No connector primitive evidence; hand-measure this Minifigure family or classify it as non-connecting.
+geometry/rock,geometry,Rock,,,3,0,0,0,0,0.0%,105311(0) 105311p01(0) 64783(0),geometry-only gap,No connector primitive evidence; hand-measure this Rock family or classify it as non-connecting.
+geometry/shell,geometry,Shell,,,3,0,0,0,0,0.0%,60917(0) 92202(0) 92215(0),geometry-only gap,No connector primitive evidence; hand-measure this Shell family or classify it as non-connecting.
+geometry/wampa,geometry,Wampa,,,3,0,0,0,0,0.0%,87564(0) 87565(0) 89752(0),geometry-only gap,No connector primitive evidence; hand-measure this Wampa family or classify it as non-connecting.
+geometry/winch,geometry,Winch,,,3,0,1,0,0,0.0%,3752(0) 761(0) u9069(0),geometry-only gap,No connector primitive evidence; hand-measure this Winch family or classify it as non-connecting.
+geometry/wing,geometry,Wing,,,3,0,0,0,0,0.0%,15105(0) 23989(0) 48284(0),geometry-only gap,No connector primitive evidence; hand-measure this Wing family or classify it as non-connecting.
+geometry/arch,geometry,Arch,,,2,0,0,0,0,0.0%,19086b(0) 6806(0),geometry-only gap,No connector primitive evidence; hand-measure this Arch family or classify it as non-connecting.
+geometry/arm-leg,geometry,Arm/leg,,,2,0,0,0,0,0.0%,60896(0) 60900(0),geometry-only gap,No connector primitive evidence; hand-measure this Arm/leg family or classify it as non-connecting.
+geometry/blade,geometry,Blade,,,2,0,0,0,0,0.0%,15621(0) 23861(0),geometry-only gap,No connector primitive evidence; hand-measure this Blade family or classify it as non-connecting.
+geometry/cockpit,geometry,Cockpit,,,2,0,0,0,0,0.0%,15353(0) 85962(0),geometry-only gap,No connector primitive evidence; hand-measure this Cockpit family or classify it as non-connecting.
+geometry/cone,geometry,Cone,,,2,0,0,0,0,0.0%,4378b(0) 8064(0),geometry-only gap,No connector primitive evidence; hand-measure this Cone family or classify it as non-connecting.
+geometry/creature,geometry,Creature,,,2,0,0,0,0,0.0%,12614(0) 15367(0),geometry-only gap,No connector primitive evidence; hand-measure this Creature family or classify it as non-connecting.
+geometry/exhaust,geometry,Exhaust,,,2,0,3,0,0,0.0%,14682(0) 40620(0),geometry-only gap,No connector primitive evidence; hand-measure this Exhaust family or classify it as non-connecting.
+geometry/foot,geometry,Foot,,,2,0,0,0,0,0.0%,60902(0) 74699(0),geometry-only gap,No connector primitive evidence; hand-measure this Foot family or classify it as non-connecting.
+geometry/glass,geometry,Glass,,,2,0,0,0,0,0.0%,46103(0) 6164(0),geometry-only gap,No connector primitive evidence; hand-measure this Glass family or classify it as non-connecting.
+geometry/hind,geometry,Hind,,,2,0,0,0,0,0.0%,62436(0) 62438(0),geometry-only gap,No connector primitive evidence; hand-measure this Hind family or classify it as non-connecting.
+geometry/homemaker,geometry,Homemaker,,,2,0,1,0,0,0.0%,457a(0) 457b(0),geometry-only gap,No connector primitive evidence; hand-measure this Homemaker family or classify it as non-connecting.
+geometry/leg,geometry,Leg,,,2,0,0,0,0,0.0%,45165(0) 87798(0),geometry-only gap,No connector primitive evidence; hand-measure this Leg family or classify it as non-connecting.
+geometry/ms,geometry,Ms,,,2,0,0,0,0,0.0%,74042(0) 74043(0),geometry-only gap,No connector primitive evidence; hand-measure this Ms family or classify it as non-connecting.
+geometry/arm,geometry,Arm,,,1,0,0,0,0,0.0%,15101(0),geometry-only gap,No connector primitive evidence; hand-measure this Arm family or classify it as non-connecting.
+geometry/axle,geometry,Axle,,,1,0,0,0,0,0.0%,57051(0),geometry-only gap,No connector primitive evidence; hand-measure this Axle family or classify it as non-connecting.
+geometry/base,geometry,Base,,,1,0,0,0,0,0.0%,90661(0),geometry-only gap,No connector primitive evidence; hand-measure this Base family or classify it as non-connecting.
+geometry/bear,geometry,Bear,,,1,0,0,0,0,0.0%,98294(0),geometry-only gap,No connector primitive evidence; hand-measure this Bear family or classify it as non-connecting.
+geometry/belville,geometry,Belville,,,1,0,0,0,0,0.0%,33160(0),geometry-only gap,No connector primitive evidence; hand-measure this Belville family or classify it as non-connecting.
+geometry/car,geometry,Car,,,1,0,0,0,0,0.0%,u9070(0),geometry-only gap,No connector primitive evidence; hand-measure this Car family or classify it as non-connecting.
+geometry/caterpillar,geometry,Caterpillar,,,1,0,0,0,0,0.0%,53992(0),geometry-only gap,No connector primitive evidence; hand-measure this Caterpillar family or classify it as non-connecting.
+geometry/chain,geometry,Chain,,,1,0,0,0,0,0.0%,92338(0),geometry-only gap,No connector primitive evidence; hand-measure this Chain family or classify it as non-connecting.
+geometry/claw,geometry,Claw,,,1,0,0,0,0,0.0%,87837(0),geometry-only gap,No connector primitive evidence; hand-measure this Claw family or classify it as non-connecting.
+geometry/clikits,geometry,Clikits,,,1,0,0,0,0,0.0%,45472(0),geometry-only gap,No connector primitive evidence; hand-measure this Clikits family or classify it as non-connecting.
+geometry/design,geometry,Design,,,1,0,0,0,0,0.0%,92223(0),geometry-only gap,No connector primitive evidence; hand-measure this Design family or classify it as non-connecting.
+geometry/engine,geometry,Engine,,,1,0,0,0,0,0.0%,92026(0),geometry-only gap,No connector primitive evidence; hand-measure this Engine family or classify it as non-connecting.
+geometry/fence,geometry,Fence,,,1,0,0,0,0,0.0%,2214(0),geometry-only gap,No connector primitive evidence; hand-measure this Fence family or classify it as non-connecting.
+geometry/flame,geometry,Flame,,,1,0,0,0,0,0.0%,11302(0),geometry-only gap,No connector primitive evidence; hand-measure this Flame family or classify it as non-connecting.
+geometry/flicking,geometry,Flicking,,,1,0,0,0,0,0.0%,62695(0),geometry-only gap,No connector primitive evidence; hand-measure this Flicking family or classify it as non-connecting.
+geometry/func,geometry,Func.,,,1,0,0,0,0,0.0%,59158(0),geometry-only gap,No connector primitive evidence; hand-measure this Func. family or classify it as non-connecting.
+geometry/h-klip-monst-midi-arm-mont-2,geometry,H.klip.monst.midi.arm.mont.2,,,1,0,0,0,0,0.0%,89670(0),geometry-only gap,No connector primitive evidence; hand-measure this H.klip.monst.midi.arm.mont.2 family or classify it as non-connecting.
+geometry/half,geometry,Half,,,1,0,0,0,0,0.0%,60934(0),geometry-only gap,No connector primitive evidence; hand-measure this Half family or classify it as non-connecting.
+geometry/head,geometry,Head,,,1,0,0,0,0,0.0%,92208(0),geometry-only gap,No connector primitive evidence; hand-measure this Head family or classify it as non-connecting.
+geometry/hinge,geometry,Hinge,,,1,0,1,0,0,0.0%,650k03(0),geometry-only gap,No connector primitive evidence; hand-measure this Hinge family or classify it as non-connecting.
+geometry/holder,geometry,Holder,,,1,0,0,0,0,0.0%,3490(0),geometry-only gap,No connector primitive evidence; hand-measure this Holder family or classify it as non-connecting.
+geometry/hoved,geometry,Hoved,,,1,0,0,0,0,0.0%,64262(0),geometry-only gap,No connector primitive evidence; hand-measure this Hoved family or classify it as non-connecting.
+geometry/jewel,geometry,Jewel,,,1,0,0,0,0,0.0%,98379(0),geometry-only gap,No connector primitive evidence; hand-measure this Jewel family or classify it as non-connecting.
+geometry/key,geometry,Key,,,1,0,0,0,0,0.0%,87750(0),geometry-only gap,No connector primitive evidence; hand-measure this Key family or classify it as non-connecting.
+geometry/l,geometry,L,,,1,0,0,0,0,0.0%,89669(0),geometry-only gap,No connector primitive evidence; hand-measure this L family or classify it as non-connecting.
+geometry/ladder,geometry,Ladder,,,1,0,0,0,0,0.0%,87913(0),geometry-only gap,No connector primitive evidence; hand-measure this Ladder family or classify it as non-connecting.
+geometry/minifig-arm,geometry,Minifig Arm,,,1,0,0,0,0,0.0%,21969(0),geometry-only gap,No connector primitive evidence; hand-measure this Minifig Arm family or classify it as non-connecting.
+geometry/minifig-footwear,geometry,Minifig Footwear,,,1,0,0,0,0,0.0%,15447(0),geometry-only gap,No connector primitive evidence; hand-measure this Minifig Footwear family or classify it as non-connecting.
+geometry/minifig-hand,geometry,Minifig Hand,,,1,0,0,0,0,0.0%,5059(0),geometry-only gap,No connector primitive evidence; hand-measure this Minifig Hand family or classify it as non-connecting.
+geometry/minifig-leg,geometry,Minifig Leg,,,1,0,0,0,0,0.0%,105181(0),geometry-only gap,No connector primitive evidence; hand-measure this Minifig Leg family or classify it as non-connecting.
+geometry/minifigur,geometry,Minifigur,,,1,0,0,0,0,0.0%,13250(0),geometry-only gap,No connector primitive evidence; hand-measure this Minifigur family or classify it as non-connecting.
+geometry/motor,geometry,Motor,,,1,0,0,0,0,0.0%,89536(0),geometry-only gap,No connector primitive evidence; hand-measure this Motor family or classify it as non-connecting.
+geometry/power,geometry,Power,,,1,0,0,0,0,0.0%,22412(0),geometry-only gap,No connector primitive evidence; hand-measure this Power family or classify it as non-connecting.
+geometry/rifle,geometry,Rifle,,,1,0,0,0,0,0.0%,99809(0),geometry-only gap,No connector primitive evidence; hand-measure this Rifle family or classify it as non-connecting.
+geometry/rim,geometry,Rim,,,1,0,0,0,0,0.0%,85969(0),geometry-only gap,No connector primitive evidence; hand-measure this Rim family or classify it as non-connecting.
+geometry/screw,geometry,Screw,,,1,0,0,0,0,0.0%,u9389(0),geometry-only gap,No connector primitive evidence; hand-measure this Screw family or classify it as non-connecting.
+geometry/shell-hand,geometry,Shell/hand,,,1,0,0,0,0,0.0%,92233(0),geometry-only gap,No connector primitive evidence; hand-measure this Shell/hand family or classify it as non-connecting.
+geometry/skeleton,geometry,Skeleton,,,1,0,0,0,0,0.0%,93060(0),geometry-only gap,No connector primitive evidence; hand-measure this Skeleton family or classify it as non-connecting.
+geometry/small,geometry,Small,,,1,0,0,0,0,0.0%,58845(0),geometry-only gap,No connector primitive evidence; hand-measure this Small family or classify it as non-connecting.
+geometry/spiral,geometry,Spiral,,,1,0,0,0,0,0.0%,64230(0),geometry-only gap,No connector primitive evidence; hand-measure this Spiral family or classify it as non-connecting.
+geometry/stud,geometry,Stud,,,1,0,0,0,0,0.0%,98090(0),geometry-only gap,No connector primitive evidence; hand-measure this Stud family or classify it as non-connecting.
+geometry/suitcase,geometry,Suitcase,,,1,0,0,0,0,0.0%,33007(0),geometry-only gap,No connector primitive evidence; hand-measure this Suitcase family or classify it as non-connecting.
+geometry/support,geometry,Support,,,1,0,0,0,0,0.0%,33267a(0),geometry-only gap,No connector primitive evidence; hand-measure this Support family or classify it as non-connecting.
+geometry/tail,geometry,Tail,,,1,0,0,0,0,0.0%,11101(0),geometry-only gap,No connector primitive evidence; hand-measure this Tail family or classify it as non-connecting.
+geometry/three-wheeled,geometry,Three-wheeled,,,1,0,0,0,0,0.0%,76040(0),geometry-only gap,No connector primitive evidence; hand-measure this Three-wheeled family or classify it as non-connecting.
+geometry/tractor,geometry,Tractor,,,1,0,0,0,0,0.0%,779(0),geometry-only gap,No connector primitive evidence; hand-measure this Tractor family or classify it as non-connecting.
+geometry/troll,geometry,Troll,,,1,0,0,0,0,0.0%,41984(0),geometry-only gap,No connector primitive evidence; hand-measure this Troll family or classify it as non-connecting.
+geometry/tube,geometry,Tube,,,1,0,0,0,0,0.0%,87826(0),geometry-only gap,No connector primitive evidence; hand-measure this Tube family or classify it as non-connecting.
+geometry/wall,geometry,Wall,,,1,0,0,0,0,0.0%,6139(0),geometry-only gap,No connector primitive evidence; hand-measure this Wall family or classify it as non-connecting.
+geometry/weapon,geometry,Weapon,,,1,0,0,0,0,0.0%,57564(0),geometry-only gap,No connector primitive evidence; hand-measure this Weapon family or classify it as non-connecting.
+geometry/wrecking,geometry,Wrecking,,,1,0,0,0,0,0.0%,20582(0),geometry-only gap,No connector primitive evidence; hand-measure this Wrecking family or classify it as non-connecting.
+geometry/znap,geometry,Znap,,,1,0,0,0,0,0.0%,32227(0),geometry-only gap,No connector primitive evidence; hand-measure this Znap family or classify it as non-connecting.
+triage/flexible-candidate,flexible-candidate,Minifig Neckwear,,,131,2,3,0,0,0.0%,103435c01(0) 103435c02(0) 13783(0) 22921(0) 23222(0) 23924(0),geometry-only gap; unknown,Confirm flexible classification from title/category; exclude from rigid-connector review only after sign-off.
+unknown/glass,unknown,Glass,,,33,0,3,36,8,16.0%,4036(20) 4034(14) 2918(2) 11297(0) 15537(0) 2494p02(0),unknown,"Triage this Glass family: classify as decorative, flexible, or connector-bearing."
+unknown/electric,unknown,Electric,,,152,3,5,8,2,3.6%,u9269(6) 2919(2) 10361(0) 103683(0) 11013(0) 11014(0),unknown,"Triage this Electric family: classify as decorative, flexible, or connector-bearing."
+unknown/exhaust,unknown,Exhaust,,,2,0,1,4,2,1.8%,71137(4) 2956(0),unknown,"Triage this Exhaust family: classify as decorative, flexible, or connector-bearing."
+unknown/metadata-missing,unknown,metadata-missing,,,1489,0,0,0,0,0.0%,_1000268(0) _1000270(0) _1002929(0) _1006085(0) _1006110(0) _1013609(0),unknown,"Repair the LDraw header (!LDRAW_ORG, leading 0 FILE) before connector triage."
+unknown/animal,unknown,Animal,,,166,1,0,0,0,0.0%,11329(0) 11435(0) 11435p01(0) 11435p02(0) 11568(0) 11568p01(0),unknown,"Triage this Animal family: classify as decorative, flexible, or connector-bearing."
+unknown/mini,unknown,Mini,,,144,0,0,0,0,0.0%,10166(0) 11219(0) 11257(0) 11258(0) 11259(0) 11260(0),unknown,"Triage this Mini family: classify as decorative, flexible, or connector-bearing."
+unknown/figure,unknown,Figure,,,126,1,1,0,0,0.0%,100937p01(0) 100937p02(0) 100937p03(0) 100937p04(0) 100937p05(0) 100937p06(0),unknown,"Triage this Figure family: classify as decorative, flexible, or connector-bearing."
+unknown/minifig,unknown,Minifig,,,94,13,4,0,0,0.0%,100662(0) 100662p01(0) 100662p02-bl(0) 100662p03-bl(0) 12607(0) 12607p01(0),unknown,"Triage this Minifig family: classify as decorative, flexible, or connector-bearing."
+unknown/flag,unknown,Flag,,,58,0,1,0,0,0.0%,15793(0) 3596(0) 3596p01(0) 3596p02(0) 3596p03(0) 3596p04(0),unknown,"Triage this Flag family: classify as decorative, flexible, or connector-bearing."
+unknown/weapon,unknown,Weapon,,,40,0,0,0,0,0.0%,11336(0) 11338(0) 15368(0) 17011(0) 18734(0) 20479(0),unknown,"Triage this Weapon family: classify as decorative, flexible, or connector-bearing."
+unknown/constraction,unknown,Constraction,,,37,0,2,0,0,0.0%,21560(0) 28220(0) 32533p212(0) 32533p225(0) 32533p226(0) 32533p234(0),unknown,"Triage this Constraction family: classify as decorative, flexible, or connector-bearing."
+unknown/duplo,unknown,Duplo,,,37,0,1,0,0,0.0%,11854(0) 11854p01(0) 16702(0) 20302-f1(0) 20302-f2(0) 20302k01(0),unknown,"Triage this Duplo family: classify as decorative, flexible, or connector-bearing."
+unknown/brick,unknown,Brick,,,35,0,1,0,0,0.0%,14222(0) 18603(0) 24599p00(0) 3664p07(0) 4045b(0) 42025(0),unknown,"Triage this Brick family: classify as decorative, flexible, or connector-bearing."
+unknown/head,unknown,Head,,,35,0,0,0,0,0.0%,11589(0) 11591(0) 11592(0) 11593(0) 11594(0) 11595(0),unknown,"Triage this Head family: classify as decorative, flexible, or connector-bearing."
+unknown/slope,unknown,Slope,,,31,0,0,0,0,0.0%,1762(0) 1942(0) 29303(0) 30602p01(0) 4569(0) 5654(0),unknown,"Triage this Slope family: classify as decorative, flexible, or connector-bearing."
+unknown/minifigure,unknown,Minifigure,,,30,0,0,0,0,0.0%,13249(0) 15597(0) 15603(0) 2006(0) 2019(0) 3157(0),unknown,"Triage this Minifigure family: classify as decorative, flexible, or connector-bearing."
+unknown/tile,unknown,Tile,,,26,0,0,0,0,0.0%,1751(0) 27507p01(0) 27925p01(0) 27925p02(0) 27925ph0(0) 2832(0),unknown,"Triage this Tile family: classify as decorative, flexible, or connector-bearing."
+unknown/mask,unknown,Mask,,,23,0,0,0,0,0.0%,11282(0) 11288(0) 11294(0) 11296(0) 11298(0) 11691(0),unknown,"Triage this Mask family: classify as decorative, flexible, or connector-bearing."
+unknown/helmet,unknown,Helmet,,,22,0,0,0,0,0.0%,10909(0) 11275(0) 11277(0) 11278(0) 11279(0) 11620(0),unknown,"Triage this Helmet family: classify as decorative, flexible, or connector-bearing."
+unknown/obsolete,unknown,Obsolete,,,20,0,1,0,0,0.0%,30090(0) 30406(0) 4045(0) 572b(0) 572c(0) 6637b(0),unknown,"Triage this Obsolete family: classify as decorative, flexible, or connector-bearing."
+unknown/screw,unknown,Screw,,,20,0,1,0,0,0.0%,6051a(0) 64420(0) 69702(0) u9013(0) u9020(0) u9021(0),unknown,"Triage this Screw family: classify as decorative, flexible, or connector-bearing."
+unknown/modulex,unknown,Modulex,,,17,0,0,0,0,0.0%,u7026(0) u7028(0) u7029(0) u7035(0) u7036(0) u7037(0),unknown,"Triage this Modulex family: classify as decorative, flexible, or connector-bearing."
+unknown/rock,unknown,Rock,,,17,0,0,0,0,0.0%,10178(0) 10178p01(0) 10178p02(0) 10178p03(0) 10178p04(0) 10178p05(0),unknown,"Triage this Rock family: classify as decorative, flexible, or connector-bearing."
+unknown/plant,unknown,Plant,,,16,0,0,0,0,0.0%,16981k01(0) 16981k02(0) 16981k04(0) 73828(0) 73828k01(0) 73828k02(0),unknown,"Triage this Plant family: classify as decorative, flexible, or connector-bearing."
+unknown/shell,unknown,Shell,,,15,0,0,0,0,0.0%,11334(0) 15369(0) 15738(0) 53562(0) 53568(0) 54177(0),unknown,"Triage this Shell family: classify as decorative, flexible, or connector-bearing."
+unknown/ladder,unknown,Ladder,,,14,6,1,0,0,0.0%,15118(0) 420(0) 4207b(0) 420c01-f1(0) 420c01-f2(0) 421(0),unknown,"Triage this Ladder family: classify as decorative, flexible, or connector-bearing."
+unknown/boat,unknown,Boat,,,13,0,0,0,0,0.0%,18913(0) 2372(0) 23997(0) 28533(0) 50821(0) 54100(0),unknown,"Triage this Boat family: classify as decorative, flexible, or connector-bearing."
+unknown/door,unknown,Door,,,12,0,2,0,0,0.0%,2874(0) 40241(0) 4486(0) 4511(0) 4511p01(0) 5032(0),unknown,"Triage this Door family: classify as decorative, flexible, or connector-bearing."
+unknown/window,unknown,Window,,,12,0,0,0,0,0.0%,3082(0) 3979(0) 3980(0) 4824(0) 844(0) 845(0),unknown,"Triage this Window family: classify as decorative, flexible, or connector-bearing."
+unknown/creature,unknown,Creature,,,11,0,0,0,0,0.0%,11164(0) 13196(0) 13197(0) 13498(0) 15307(0) 17013(0),unknown,"Triage this Creature family: classify as decorative, flexible, or connector-bearing."
+unknown/top,unknown,Top,,,10,0,0,0,0,0.0%,11110(0) 11111(0) 11112(0) 11113(0) 11122(0) 15074(0),unknown,"Triage this Top family: classify as decorative, flexible, or connector-bearing."
+unknown/armour,unknown,Armour,,,9,0,0,0,0,0.0%,13813(0) 13986(0) 15618(0) 18398(0) 18961(0) 20566(0),unknown,"Triage this Armour family: classify as decorative, flexible, or connector-bearing."
+unknown/container,unknown,Container,,,9,0,0,0,0,0.0%,2648(0) 33031(0) 33031c01(0) 34993(0) 35014(0) 35017(0),unknown,"Triage this Container family: classify as decorative, flexible, or connector-bearing."
+unknown/windscreen,unknown,Windscreen,,,9,0,0,0,0,0.0%,103918(0) 103918p01(0) 17457(0) 28782(0) 6345(0) 7812(0),unknown,"Triage this Windscreen family: classify as decorative, flexible, or connector-bearing."
+unknown/conveyor,unknown,Conveyor,,,8,2,0,0,0,0.0%,630(0) 631(0) 632(0) 633(0) 637(0) 92713c01(0),unknown,"Triage this Conveyor family: classify as decorative, flexible, or connector-bearing."
+unknown/scala,unknown,Scala,,,8,1,0,0,0,0.0%,33008(0) 33267ac01(0) 33267b(0) 33267bc01(0) 33279(0) 6693(0),unknown,"Triage this Scala family: classify as decorative, flexible, or connector-bearing."
+unknown/train,unknown,Train,,,8,0,0,0,0,0.0%,2870(0) 316(0) 317(0) 318(0) 505(0) 815(0),unknown,"Triage this Train family: classify as decorative, flexible, or connector-bearing."
+unknown/crane,unknown,Crane,,,7,2,2,0,0,0.0%,3492(0) 3492c01(0) 3492c02(0) 3493(0) 3997(0) 91347(0),unknown,"Triage this Crane family: classify as decorative, flexible, or connector-bearing."
+unknown/wig,unknown,Wig,,,7,0,0,0,0,0.0%,11420(0) 11421(0) 11423(0) 15485(0) 15488(0) 18842(0),unknown,"Triage this Wig family: classify as decorative, flexible, or connector-bearing."
+unknown/dragon,unknown,Dragon,,,6,0,0,0,0,0.0%,59222(0) 59227(0) 93070(0) 93071(0) 93072(0) 93173(0),unknown,"Triage this Dragon family: classify as decorative, flexible, or connector-bearing."
+unknown/homemaker,unknown,Homemaker,,,6,1,0,0,0,0.0%,838(0) 839(0) 840(0) 842(0) 843(0) u9243(0),unknown,"Triage this Homemaker family: classify as decorative, flexible, or connector-bearing."
+unknown/clikits,unknown,Clikits,,,5,0,0,0,0,0.0%,45473(0) 46296(0) u8300(0) u8301(0) u8302(0),unknown,"Triage this Clikits family: classify as decorative, flexible, or connector-bearing."
+unknown/foot,unknown,Foot,,,5,0,0,0,0,0.0%,15090(0) 87791(0) 87797(0) 87841(0) 98597(0),unknown,"Triage this Foot family: classify as decorative, flexible, or connector-bearing."
+unknown/garage,unknown,Garage,,,5,0,0,0,0,0.0%,722(0) 821a(0) 821b(0) 822e(0) u9340(0),unknown,"Triage this Garage family: classify as decorative, flexible, or connector-bearing."
+unknown/roadsign,unknown,Roadsign,,,5,0,0,0,0,0.0%,723(0) u454(0) u454p01(0) u454p02(0) u454p03(0),unknown,"Triage this Roadsign family: classify as decorative, flexible, or connector-bearing."
+unknown/sword,unknown,Sword,,,5,0,0,0,0,0.0%,18950(0) 18957(0) 19858(0) 23984(0) 95350(0),unknown,"Triage this Sword family: classify as decorative, flexible, or connector-bearing."
+unknown/visor,unknown,Visor,,,5,0,0,0,0,0.0%,23851(0) 48485(0) 48486(0) 48487(0) 48488(0),unknown,"Triage this Visor family: classify as decorative, flexible, or connector-bearing."
+unknown/cape,unknown,Cape,,,4,0,0,0,0,0.0%,10904(0) 12857(0) 16479(0) 90542(0),unknown,"Triage this Cape family: classify as decorative, flexible, or connector-bearing."
+unknown/crown,unknown,Crown,,,4,0,0,0,0,0.0%,98342(0) 98343(0) 98344(0) 98345(0),unknown,"Triage this Crown family: classify as decorative, flexible, or connector-bearing."
+unknown/design,unknown,Design,,,4,0,0,0,0,0.0%,61805(0) 73914(0) 92222(0) 92235(0),unknown,"Triage this Design family: classify as decorative, flexible, or connector-bearing."
+unknown/func,unknown,Func.,,,4,0,0,0,0,0.0%,18868(0) 19981(0) 59165(0) 59510(0),unknown,"Triage this Func. family: classify as decorative, flexible, or connector-bearing."
+unknown/gold,unknown,Gold,,,4,0,0,0,0,0.0%,57503(0) 57504(0) 57505(0) 57506(0),unknown,"Triage this Gold family: classify as decorative, flexible, or connector-bearing."
+unknown/hat,unknown,Hat,,,4,0,0,0,0,0.0%,11422(0) 13748(0) 13761(0) 15541(0),unknown,"Triage this Hat family: classify as decorative, flexible, or connector-bearing."
+unknown/sh,unknown,Sh,,,4,0,0,0,0,0.0%,24224(0) 24225(0) 24233(0) 24234(0),unknown,"Triage this Sh family: classify as decorative, flexible, or connector-bearing."
+unknown/snake,unknown,Snake,,,4,0,0,0,0,0.0%,85942(0) 98134(0) 99778(0) 99818(0),unknown,"Triage this Snake family: classify as decorative, flexible, or connector-bearing."
+unknown/alien,unknown,Alien,,,3,0,0,0,0,0.0%,95201(0) 95202(0) 95203(0),unknown,"Triage this Alien family: classify as decorative, flexible, or connector-bearing."
+unknown/breast,unknown,Breast,,,3,0,0,0,0,0.0%,62408(0) 87843(0) 92201(0),unknown,"Triage this Breast family: classify as decorative, flexible, or connector-bearing."
+unknown/clone,unknown,Clone,,,3,0,0,0,0,0.0%,50995(0) 64802(0) 87557(0),unknown,"Triage this Clone family: classify as decorative, flexible, or connector-bearing."
+unknown/plane,unknown,Plane,,,3,0,0,0,0,0.0%,18907(0) 18908(0) 54703(0),unknown,"Triage this Plane family: classify as decorative, flexible, or connector-bearing."
+unknown/staircase,unknown,Staircase,,,3,1,0,0,0,0.0%,40243(0) 40243c01(0) u9215(0),unknown,"Triage this Staircase family: classify as decorative, flexible, or connector-bearing."
+unknown/wedge,unknown,Wedge,,,3,0,0,0,0,0.0%,5382(0) 5382p01(0) 5382p02(0),unknown,"Triage this Wedge family: classify as decorative, flexible, or connector-bearing."
+unknown/bear,unknown,Bear,,,2,0,0,0,0,0.0%,98290(0) 98292(0),unknown,"Triage this Bear family: classify as decorative, flexible, or connector-bearing."
+unknown/beard,unknown,Beard,,,2,0,0,0,0,0.0%,11911(0) 95224(0),unknown,"Triage this Beard family: classify as decorative, flexible, or connector-bearing."
+unknown/belville,unknown,Belville,,,2,0,0,0,0,0.0%,bl_72514p00(0) x899(0),unknown,"Triage this Belville family: classify as decorative, flexible, or connector-bearing."
+unknown/corrugated,unknown,Corrugated,,,2,0,0,0,0,0.0%,71984(0) 71985(0),unknown,"Triage this Corrugated family: classify as decorative, flexible, or connector-bearing."
+unknown/crab,unknown,Crab,,,2,0,0,0,0,0.0%,92944(0) 92945(0),unknown,"Triage this Crab family: classify as decorative, flexible, or connector-bearing."
+unknown/flame,unknown,Flame,,,2,0,0,0,0,0.0%,15404(0) 87957(0),unknown,"Triage this Flame family: classify as decorative, flexible, or connector-bearing."
+unknown/foam,unknown,Foam,,,2,0,0,0,0,0.0%,58842(0) 59492(0),unknown,"Triage this Foam family: classify as decorative, flexible, or connector-bearing."
+unknown/foreleg,unknown,Foreleg,,,2,0,0,0,0,0.0%,62577(0) 62578(0),unknown,"Triage this Foreleg family: classify as decorative, flexible, or connector-bearing."
+unknown/hopping,unknown,Hopping,,,2,0,0,0,0,0.0%,15354(0) 15355(0),unknown,"Triage this Hopping family: classify as decorative, flexible, or connector-bearing."
+unknown/horse,unknown,Horse,,,2,0,0,0,0,0.0%,13745(0) 89524(0),unknown,"Triage this Horse family: classify as decorative, flexible, or connector-bearing."
+unknown/monster,unknown,Monster,,,2,0,0,0,0,0.0%,10227(0) 10302(0),unknown,"Triage this Monster family: classify as decorative, flexible, or connector-bearing."
+unknown/mosasaur,unknown,Mosasaur,,,2,0,0,0,0,0.0%,40387(0) 40388(0),unknown,"Triage this Mosasaur family: classify as decorative, flexible, or connector-bearing."
+unknown/outercable,unknown,Outercable,,,2,0,0,0,0,0.0%,60676(0) 76302(0),unknown,"Triage this Outercable family: classify as decorative, flexible, or connector-bearing."
+unknown/panel,unknown,Panel,,,2,0,0,0,0,0.0%,30650(0) 3130(0),unknown,"Triage this Panel family: classify as decorative, flexible, or connector-bearing."
+unknown/polar,unknown,Polar,,,2,0,0,0,0,0.0%,30289(0) 30291(0),unknown,"Triage this Polar family: classify as decorative, flexible, or connector-bearing."
+unknown/rack,unknown,Rack,,,2,0,0,0,0,0.0%,2426(0) 2427(0),unknown,"Triage this Rack family: classify as decorative, flexible, or connector-bearing."
+unknown/rebel,unknown,Rebel,,,2,0,0,0,0,0.0%,64803(0) 87555(0),unknown,"Triage this Rebel family: classify as decorative, flexible, or connector-bearing."
+unknown/shark,unknown,Shark,,,2,0,0,0,0,0.0%,62604(0) 93170(0),unknown,"Triage this Shark family: classify as decorative, flexible, or connector-bearing."
+unknown/small,unknown,Small,,,2,0,0,0,0,0.0%,58844(0) 95327(0),unknown,"Triage this Small family: classify as decorative, flexible, or connector-bearing."
+unknown/toghjul,unknown,Toghjul,,,2,0,0,0,0,0.0%,85557(0) 85558(0),unknown,"Triage this Toghjul family: classify as decorative, flexible, or connector-bearing."
+unknown/twitch,unknown,Twitch,,,2,0,0,0,0,0.0%,90192(0) 90193(0),unknown,"Triage this Twitch family: classify as decorative, flexible, or connector-bearing."
+unknown/wing,unknown,Wing,,,2,0,0,0,0,0.0%,15370(0) 88065(0),unknown,"Triage this Wing family: classify as decorative, flexible, or connector-bearing."
+unknown/ahsoka,unknown,Ahsoka,,,1,0,0,0,0,0.0%,61195(0),unknown,"Triage this Ahsoka family: classify as decorative, flexible, or connector-bearing."
+unknown/ant,unknown,Ant,,,1,0,0,0,0,0.0%,62575(0),unknown,"Triage this Ant family: classify as decorative, flexible, or connector-bearing."
+unknown/arf,unknown,Arf,,,1,0,0,0,0,0.0%,92742(0),unknown,"Triage this Arf family: classify as decorative, flexible, or connector-bearing."
+unknown/armor,unknown,Armor,,,1,0,0,0,0,0.0%,23983(0),unknown,"Triage this Armor family: classify as decorative, flexible, or connector-bearing."
+unknown/aurra,unknown,Aurra,,,1,0,0,0,0,0.0%,92741(0),unknown,"Triage this Aurra family: classify as decorative, flexible, or connector-bearing."
+unknown/bag,unknown,Bag,,,1,0,0,0,0,0.0%,6203(0),unknown,"Triage this Bag family: classify as decorative, flexible, or connector-bearing."
+unknown/barding,unknown,Barding,,,1,0,0,0,0,0.0%,13744(0),unknown,"Triage this Barding family: classify as decorative, flexible, or connector-bearing."
+unknown/bay,unknown,Bay,,,1,0,0,0,0,0.0%,76029(0),unknown,"Triage this Bay family: classify as decorative, flexible, or connector-bearing."
+unknown/bearing,unknown,Bearing,,,1,0,0,0,0,0.0%,74784(0),unknown,"Triage this Bearing family: classify as decorative, flexible, or connector-bearing."
+unknown/belt,unknown,Belt,,,1,0,0,0,0,0.0%,92713(0),unknown,"Triage this Belt family: classify as decorative, flexible, or connector-bearing."
+unknown/big,unknown,Big,,,1,0,0,0,0,0.0%,95222(0),unknown,"Triage this Big family: classify as decorative, flexible, or connector-bearing."
+unknown/birdcage,unknown,Birdcage,,,1,0,0,0,0,0.0%,76247(0),unknown,"Triage this Birdcage family: classify as decorative, flexible, or connector-bearing."
+unknown/boy,unknown,Boy,,,1,0,0,0,0,0.0%,95226(0),unknown,"Triage this Boy family: classify as decorative, flexible, or connector-bearing."
+unknown/bribe,unknown,Bribe,,,1,0,0,0,0,0.0%,85979(0),unknown,"Triage this Bribe family: classify as decorative, flexible, or connector-bearing."
+unknown/broom,unknown,Broom,,,1,0,0,0,0,0.0%,30107(0),unknown,"Triage this Broom family: classify as decorative, flexible, or connector-bearing."
+unknown/bucket,unknown,Bucket,,,1,0,0,0,0,0.0%,3489(0),unknown,"Triage this Bucket family: classify as decorative, flexible, or connector-bearing."
+unknown/bue,unknown,Bue,,,1,0,0,0,0,0.0%,10258(0),unknown,"Triage this Bue family: classify as decorative, flexible, or connector-bearing."
+unknown/buffer,unknown,Buffer,,,1,0,0,0,0,0.0%,91966(0),unknown,"Triage this Buffer family: classify as decorative, flexible, or connector-bearing."
+unknown/carnosaur,unknown,Carnosaur,,,1,0,0,0,0,0.0%,40390(0),unknown,"Triage this Carnosaur family: classify as decorative, flexible, or connector-bearing."
+unknown/carrot,unknown,Carrot,,,1,0,0,0,0,0.0%,20086(0),unknown,"Triage this Carrot family: classify as decorative, flexible, or connector-bearing."
+unknown/ceratops,unknown,Ceratops,,,1,0,0,0,0,0.0%,40389(0),unknown,"Triage this Ceratops family: classify as decorative, flexible, or connector-bearing."
+unknown/character,unknown,Character,,,1,0,0,0,0,0.0%,15409(0),unknown,"Triage this Character family: classify as decorative, flexible, or connector-bearing."
+unknown/chest,unknown,Chest,,,1,0,0,0,0,0.0%,98569(0),unknown,"Triage this Chest family: classify as decorative, flexible, or connector-bearing."
+unknown/cockpit,unknown,Cockpit,,,1,0,0,0,0,0.0%,30649(0),unknown,"Triage this Cockpit family: classify as decorative, flexible, or connector-bearing."
+unknown/coffin,unknown,Coffin,,,1,0,0,0,0,0.0%,42447(0),unknown,"Triage this Coffin family: classify as decorative, flexible, or connector-bearing."
+unknown/compy,unknown,Compy,,,1,0,0,0,0,0.0%,54125(0),unknown,"Triage this Compy family: classify as decorative, flexible, or connector-bearing."
+unknown/conch,unknown,Conch,,,1,0,0,0,0,0.0%,95223(0),unknown,"Triage this Conch family: classify as decorative, flexible, or connector-bearing."
+unknown/cone,unknown,Cone,,,1,0,0,0,0,0.0%,4742p01(0),unknown,"Triage this Cone family: classify as decorative, flexible, or connector-bearing."
+unknown/connecting,unknown,Connecting,,,1,0,0,0,0,0.0%,6101(0),unknown,"Triage this Connecting family: classify as decorative, flexible, or connector-bearing."
+unknown/counterweight,unknown,Counterweight,,,1,0,0,0,0,0.0%,73843(0),unknown,"Triage this Counterweight family: classify as decorative, flexible, or connector-bearing."
+unknown/currycomb-comb,unknown,Currycomb/comb,,,1,0,0,0,0,0.0%,33170(0),unknown,"Triage this Currycomb/comb family: classify as decorative, flexible, or connector-bearing."
+unknown/diadem,unknown,Diadem,,,1,0,0,0,0,0.0%,25974(0),unknown,"Triage this Diadem family: classify as decorative, flexible, or connector-bearing."
+unknown/dinghy,unknown,Dinghy,,,1,0,0,0,0,0.0%,33129(0),unknown,"Triage this Dinghy family: classify as decorative, flexible, or connector-bearing."
+unknown/dino,unknown,Dino,,,1,0,0,0,0,0.0%,40393(0),unknown,"Triage this Dino family: classify as decorative, flexible, or connector-bearing."
+unknown/drone,unknown,Drone,,,1,0,0,0,0,0.0%,98589(0),unknown,"Triage this Drone family: classify as decorative, flexible, or connector-bearing."
+unknown/eeth,unknown,Eeth,,,1,0,0,0,0,0.0%,92760(0),unknown,"Triage this Eeth family: classify as decorative, flexible, or connector-bearing."
+unknown/elephant,unknown,Elephant,,,1,0,0,0,0,0.0%,44608(0),unknown,"Triage this Elephant family: classify as decorative, flexible, or connector-bearing."
+unknown/ewok,unknown,Ewok,,,1,0,0,0,0,0.0%,92750(0),unknown,"Triage this Ewok family: classify as decorative, flexible, or connector-bearing."
+unknown/exploding,unknown,Exploding,,,1,0,0,0,0,0.0%,15073(0),unknown,"Triage this Exploding family: classify as decorative, flexible, or connector-bearing."
+unknown/figur,unknown,Figur,,,1,0,0,0,0,0.0%,98108(0),unknown,"Triage this Figur family: classify as decorative, flexible, or connector-bearing."
+unknown/flowerhead,unknown,Flowerhead,,,1,0,0,0,0,0.0%,56750(0),unknown,"Triage this Flowerhead family: classify as decorative, flexible, or connector-bearing."
+unknown/foot-claw,unknown,Foot/claw,,,1,0,0,0,0,0.0%,61804(0),unknown,"Triage this Foot/claw family: classify as decorative, flexible, or connector-bearing."
+unknown/frenzy,unknown,Frenzy,,,1,0,0,0,0,0.0%,85946(0),unknown,"Triage this Frenzy family: classify as decorative, flexible, or connector-bearing."
+unknown/friends,unknown,Friends,,,1,0,0,0,0,0.0%,4039(0),unknown,"Triage this Friends family: classify as decorative, flexible, or connector-bearing."
+unknown/geonosian,unknown,Geonosian,,,1,0,0,0,0,0.0%,92751(0),unknown,"Triage this Geonosian family: classify as decorative, flexible, or connector-bearing."
+unknown/grab,unknown,Grab,,,1,0,0,0,0,0.0%,19540(0),unknown,"Triage this Grab family: classify as decorative, flexible, or connector-bearing."
+unknown/grease,unknown,Grease,,,1,0,0,0,0,0.0%,43903(0),unknown,"Triage this Grease family: classify as decorative, flexible, or connector-bearing."
+unknown/gun,unknown,Gun,,,1,0,0,0,0,0.0%,13562(0),unknown,"Triage this Gun family: classify as decorative, flexible, or connector-bearing."
+unknown/h,unknown,H,,,1,0,0,0,0,0.0%,92199(0),unknown,"Triage this H family: classify as decorative, flexible, or connector-bearing."
+unknown/hammer,unknown,Hammer,,,1,0,0,0,0,0.0%,92943(0),unknown,"Triage this Hammer family: classify as decorative, flexible, or connector-bearing."
+unknown/handcuffs,unknown,Handcuffs,,,1,0,0,0,0,0.0%,97927(0),unknown,"Triage this Handcuffs family: classify as decorative, flexible, or connector-bearing."
+unknown/headtop,unknown,Headtop,,,1,0,0,0,0,0.0%,93068(0),unknown,"Triage this Headtop family: classify as decorative, flexible, or connector-bearing."
+unknown/heart,unknown,Heart,,,1,0,0,0,0,0.0%,87799(0),unknown,"Triage this Heart family: classify as decorative, flexible, or connector-bearing."
+unknown/helper,unknown,Helper,,,1,0,0,0,0,0.0%,light(0),unknown,"Triage this Helper family: classify as decorative, flexible, or connector-bearing."
+unknown/henchman,unknown,Henchman,,,1,0,0,0,0,0.0%,92553(0),unknown,"Triage this Henchman family: classify as decorative, flexible, or connector-bearing."
+unknown/hologram,unknown,Hologram,,,1,0,0,0,0,0.0%,16478(0),unknown,"Triage this Hologram family: classify as decorative, flexible, or connector-bearing."
+unknown/hood,unknown,Hood,,,1,0,0,0,0,0.0%,98011(0),unknown,"Triage this Hood family: classify as decorative, flexible, or connector-bearing."
+unknown/hoplite,unknown,Hoplite,,,1,0,0,0,0,0.0%,90392(0),unknown,"Triage this Hoplite family: classify as decorative, flexible, or connector-bearing."
+unknown/icecage,unknown,Icecage,,,1,0,0,0,0,0.0%,15091(0),unknown,"Triage this Icecage family: classify as decorative, flexible, or connector-bearing."
+unknown/ki,unknown,Ki,,,1,0,0,0,0,0.0%,92753(0),unknown,"Triage this Ki family: classify as decorative, flexible, or connector-bearing."
+unknown/kit,unknown,Kit,,,1,0,0,0,0,0.0%,88616(0),unknown,"Triage this Kit family: classify as decorative, flexible, or connector-bearing."
+unknown/kitchen,unknown,Kitchen,,,1,0,0,0,0,0.0%,20179(0),unknown,"Triage this Kitchen family: classify as decorative, flexible, or connector-bearing."
+unknown/knuckl,unknown,Knuckl,,,1,0,0,0,0,0.0%,98602(0),unknown,"Triage this Knuckl family: classify as decorative, flexible, or connector-bearing."
+unknown/laptop,unknown,Laptop,,,1,0,0,0,0,0.0%,62698(0),unknown,"Triage this Laptop family: classify as decorative, flexible, or connector-bearing."
+unknown/lattice,unknown,Lattice,,,1,0,0,0,0,0.0%,57893(0),unknown,"Triage this Lattice family: classify as decorative, flexible, or connector-bearing."
+unknown/led-for,unknown,Led-for,,,1,0,0,0,0,0.0%,91996(0),unknown,"Triage this Led-for family: classify as decorative, flexible, or connector-bearing."
+unknown/left,unknown,Left,,,1,0,0,0,0,0.0%,47899(0),unknown,"Triage this Left family: classify as decorative, flexible, or connector-bearing."
+unknown/light,unknown,Light,,,1,0,0,0,0,0.0%,64567(0),unknown,"Triage this Light family: classify as decorative, flexible, or connector-bearing."
+unknown/lightning,unknown,Lightning,,,1,0,0,0,0,0.0%,98588(0),unknown,"Triage this Lightning family: classify as decorative, flexible, or connector-bearing."
+unknown/long,unknown,Long,,,1,0,0,0,0,0.0%,30410(0),unknown,"Triage this Long family: classify as decorative, flexible, or connector-bearing."
+unknown/lower,unknown,Lower,,,1,0,0,0,0,0.0%,16737(0),unknown,"Triage this Lower family: classify as decorative, flexible, or connector-bearing."
+unknown/magdna,unknown,Magdna,,,1,0,0,0,0,0.0%,61193(0),unknown,"Triage this Magdna family: classify as decorative, flexible, or connector-bearing."
+unknown/maggot,unknown,Maggot,,,1,0,0,0,0,0.0%,13757(0),unknown,"Triage this Maggot family: classify as decorative, flexible, or connector-bearing."
+unknown/maske,unknown,Maske,,,1,0,0,0,0,0.0%,64321(0),unknown,"Triage this Maske family: classify as decorative, flexible, or connector-bearing."
+unknown/medical,unknown,Medical,,,1,0,0,0,0,0.0%,89974(0),unknown,"Triage this Medical family: classify as decorative, flexible, or connector-bearing."
+unknown/microphone,unknown,Microphone,,,1,0,0,0,0,0.0%,90393(0),unknown,"Triage this Microphone family: classify as decorative, flexible, or connector-bearing."
+unknown/monorail,unknown,Monorail,,,1,0,0,0,0,0.0%,2890(0),unknown,"Triage this Monorail family: classify as decorative, flexible, or connector-bearing."
+unknown/ms,unknown,Ms,,,1,0,0,0,0,0.0%,74665(0),unknown,"Triage this Ms family: classify as decorative, flexible, or connector-bearing."
+unknown/neck,unknown,Neck,,,1,0,0,0,0,0.0%,59220(0),unknown,"Triage this Neck family: classify as decorative, flexible, or connector-bearing."
+unknown/nullbrick,unknown,NullBrick,,,1,0,0,0,0,0.0%,null(0),unknown,"Triage this NullBrick family: classify as decorative, flexible, or connector-bearing."
+unknown/nute,unknown,Nute,,,1,0,0,0,0,0.0%,64797(0),unknown,"Triage this Nute family: classify as decorative, flexible, or connector-bearing."
+unknown/output,unknown,Output,,,1,0,0,0,0,0.0%,54757(0),unknown,"Triage this Output family: classify as decorative, flexible, or connector-bearing."
+unknown/paintball,unknown,Paintball,,,1,0,0,0,0,0.0%,12898(0),unknown,"Triage this Paintball family: classify as decorative, flexible, or connector-bearing."
+unknown/panaka,unknown,Panaka,,,1,0,0,0,0,0.0%,92762(0),unknown,"Triage this Panaka family: classify as decorative, flexible, or connector-bearing."
+unknown/patr,unknown,Patr,,,1,0,0,0,0,0.0%,18833(0),unknown,"Triage this Patr family: classify as decorative, flexible, or connector-bearing."
+unknown/plate,unknown,Plate,,,1,0,0,0,0,0.0%,15440(0),unknown,"Triage this Plate family: classify as decorative, flexible, or connector-bearing."
+unknown/plumes,unknown,Plumes,,,1,0,0,0,0,0.0%,12886(0),unknown,"Triage this Plumes family: classify as decorative, flexible, or connector-bearing."
+unknown/rein,unknown,Rein,,,1,0,0,0,0,0.0%,86059(0),unknown,"Triage this Rein family: classify as decorative, flexible, or connector-bearing."
+unknown/rifle,unknown,Rifle,,,1,0,0,0,0,0.0%,15445(0),unknown,"Triage this Rifle family: classify as decorative, flexible, or connector-bearing."
+unknown/right,unknown,Right,,,1,0,0,0,0,0.0%,73194(0),unknown,"Triage this Right family: classify as decorative, flexible, or connector-bearing."
+unknown/ring,unknown,Ring,,,1,0,0,0,0,0.0%,10067(0),unknown,"Triage this Ring family: classify as decorative, flexible, or connector-bearing."
+unknown/rj12,unknown,Rj12,,,1,0,0,0,0,0.0%,60410(0),unknown,"Triage this Rj12 family: classify as decorative, flexible, or connector-bearing."
+unknown/robot,unknown,Robot,,,1,0,0,0,0,0.0%,98103(0),unknown,"Triage this Robot family: classify as decorative, flexible, or connector-bearing."
+unknown/rocket,unknown,Rocket,,,1,0,0,0,0,0.0%,60930(0),unknown,"Triage this Rocket family: classify as decorative, flexible, or connector-bearing."
+unknown/roof,unknown,Roof,,,1,0,0,0,0,0.0%,76033(0),unknown,"Triage this Roof family: classify as decorative, flexible, or connector-bearing."
+unknown/roof-top,unknown,Roof/top,,,1,0,0,0,0,0.0%,18052(0),unknown,"Triage this Roof/top family: classify as decorative, flexible, or connector-bearing."
+unknown/rosette,unknown,Rosette,,,1,0,0,0,0,0.0%,33175(0),unknown,"Triage this Rosette family: classify as decorative, flexible, or connector-bearing."
+unknown/round,unknown,Round,,,1,0,0,0,0,0.0%,98571(0),unknown,"Triage this Round family: classify as decorative, flexible, or connector-bearing."
+unknown/saesee,unknown,Saesee,,,1,0,0,0,0,0.0%,92744(0),unknown,"Triage this Saesee family: classify as decorative, flexible, or connector-bearing."
+unknown/sharkhead,unknown,Sharkhead,,,1,0,0,0,0,0.0%,87756(0),unknown,"Triage this Sharkhead family: classify as decorative, flexible, or connector-bearing."
+unknown/shell-foot,unknown,Shell/foot,,,1,0,0,0,0,0.0%,53542(0),unknown,"Triage this Shell/foot family: classify as decorative, flexible, or connector-bearing."
+unknown/shell-spi,unknown,Shell/spi.,,,1,0,0,0,0,0.0%,92234(0),unknown,"Triage this Shell/spi. family: classify as decorative, flexible, or connector-bearing."
+unknown/ship,unknown,Ship,,,1,0,0,0,0,0.0%,47992(0),unknown,"Triage this Ship family: classify as decorative, flexible, or connector-bearing."
+unknown/shooter,unknown,Shooter,,,1,0,0,0,0,0.0%,98563(0),unknown,"Triage this Shooter family: classify as decorative, flexible, or connector-bearing."
+unknown/shurican,unknown,Shurican,,,1,0,0,0,0,0.0%,614410(0),unknown,"Triage this Shurican family: classify as decorative, flexible, or connector-bearing."
+unknown/single,unknown,Single,,,1,0,0,0,0,0.0%,71606(0),unknown,"Triage this Single family: classify as decorative, flexible, or connector-bearing."
+unknown/skeletonhead,unknown,Skeletonhead,,,1,0,0,0,0,0.0%,90322(0),unknown,"Triage this Skeletonhead family: classify as decorative, flexible, or connector-bearing."
+unknown/skunk,unknown,Skunk,,,1,0,0,0,0,0.0%,24066(0),unknown,"Triage this Skunk family: classify as decorative, flexible, or connector-bearing."
+unknown/slizer,unknown,Slizer,,,1,0,0,0,0,0.0%,85944(0),unknown,"Triage this Slizer family: classify as decorative, flexible, or connector-bearing."
+unknown/snowboard,unknown,Snowboard,,,1,0,0,0,0,0.0%,46203(0),unknown,"Triage this Snowboard family: classify as decorative, flexible, or connector-bearing."
+unknown/space,unknown,Space,,,1,0,0,0,0,0.0%,71966(0),unknown,"Triage this Space family: classify as decorative, flexible, or connector-bearing."
+unknown/spiral,unknown,Spiral,,,1,0,0,0,0,0.0%,6211(0),unknown,"Triage this Spiral family: classify as decorative, flexible, or connector-bearing."
+unknown/square,unknown,Square,,,1,0,0,0,0,0.0%,98592(0),unknown,"Triage this Square family: classify as decorative, flexible, or connector-bearing."
+unknown/squidhead,unknown,Squidhead,,,1,0,0,0,0,0.0%,87757(0),unknown,"Triage this Squidhead family: classify as decorative, flexible, or connector-bearing."
+unknown/stingray,unknown,Stingray,,,1,0,0,0,0,0.0%,87758(0),unknown,"Triage this Stingray family: classify as decorative, flexible, or connector-bearing."
+unknown/super,unknown,Super,,,1,0,0,0,0,0.0%,98603(0),unknown,"Triage this Super family: classify as decorative, flexible, or connector-bearing."
+unknown/swordholder,unknown,Swordholder,,,1,0,0,0,0,0.0%,15725(0),unknown,"Triage this Swordholder family: classify as decorative, flexible, or connector-bearing."
+unknown/tactical,unknown,Tactical,,,1,0,0,0,0,0.0%,89973(0),unknown,"Triage this Tactical family: classify as decorative, flexible, or connector-bearing."
+unknown/talz,unknown,Talz,,,1,0,0,0,0,0.0%,87560(0),unknown,"Triage this Talz family: classify as decorative, flexible, or connector-bearing."
+unknown/tassel,unknown,Tassel,,,1,0,0,0,0,0.0%,25375(0),unknown,"Triage this Tassel family: classify as decorative, flexible, or connector-bearing."
+unknown/tipper,unknown,Tipper,,,1,0,0,0,0,0.0%,57781(0),unknown,"Triage this Tipper family: classify as decorative, flexible, or connector-bearing."
+unknown/tommy,unknown,Tommy,,,1,0,0,0,0,0.0%,85973(0),unknown,"Triage this Tommy family: classify as decorative, flexible, or connector-bearing."
+unknown/tractor,unknown,Tractor,,,1,0,0,0,0,0.0%,872(0),unknown,"Triage this Tractor family: classify as decorative, flexible, or connector-bearing."
+unknown/triangle,unknown,Triangle,,,1,0,0,0,0,0.0%,88049(0),unknown,"Triage this Triangle family: classify as decorative, flexible, or connector-bearing."
+unknown/trident,unknown,Trident,,,1,0,0,0,0,0.0%,87753(0),unknown,"Triage this Trident family: classify as decorative, flexible, or connector-bearing."
+unknown/troll,unknown,Troll,,,1,0,0,0,0,0.0%,41982(0),unknown,"Triage this Troll family: classify as decorative, flexible, or connector-bearing."
+unknown/tube,unknown,Tube,,,1,0,0,0,0,0.0%,58947(0),unknown,"Triage this Tube family: classify as decorative, flexible, or connector-bearing."
+unknown/twilek,unknown,Twilek,,,1,0,0,0,0,0.0%,87571(0),unknown,"Triage this Twilek family: classify as decorative, flexible, or connector-bearing."
+unknown/undercarriage,unknown,Undercarriage,,,1,0,0,0,0,0.0%,19798(0),unknown,"Triage this Undercarriage family: classify as decorative, flexible, or connector-bearing."
+unknown/upper,unknown,Upper,,,1,0,0,0,0,0.0%,14740(0),unknown,"Triage this Upper family: classify as decorative, flexible, or connector-bearing."
+unknown/vehicle,unknown,Vehicle,,,1,0,0,0,0,0.0%,4086(0),unknown,"Triage this Vehicle family: classify as decorative, flexible, or connector-bearing."
+unknown/weapon-flame,unknown,Weapon/flame,,,1,0,0,0,0,0.0%,64297(0),unknown,"Triage this Weapon/flame family: classify as decorative, flexible, or connector-bearing."
+unknown/weapon-wing,unknown,Weapon/wing,,,1,0,0,0,0,0.0%,92221(0),unknown,"Triage this Weapon/wing family: classify as decorative, flexible, or connector-bearing."
+unknown/web,unknown,Web,,,1,0,0,0,0,0.0%,25895(0),unknown,"Triage this Web family: classify as decorative, flexible, or connector-bearing."
+unknown/whip,unknown,Whip,,,1,0,0,0,0,0.0%,30064(0),unknown,"Triage this Whip family: classify as decorative, flexible, or connector-bearing."
+unknown/winch,unknown,Winch,,,1,0,0,0,0,0.0%,762(0),unknown,"Triage this Winch family: classify as decorative, flexible, or connector-bearing."

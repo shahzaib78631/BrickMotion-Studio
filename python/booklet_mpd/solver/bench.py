@@ -130,8 +130,9 @@ def parts_set(set_number: str, force: bool = False) -> dict:
     from .pipeline import inventory_fallback
     index = element_index()
     client = rebrickable_client()
+    doc = pymupdf.open(str(pairs()[set_number].pdf))
     steps, report = read_parts(lib, extract, folder, index, client,
-                               fallback=inventory_fallback(lib, pymupdf.open(str(pairs()[set_number].pdf)), extract, index, client))
+                               fallback=inventory_fallback(lib, doc, extract, index, client), doc=doc)
     rows = []
     for case in cases(set_number, with_images=False):
         read = steps[case.booklet_step] if case.booklet_step < len(steps) else None
@@ -304,6 +305,8 @@ def _load(mode: str) -> dict[str, dict]:
         if path.name.startswith("._"):
             continue
         r = json.loads(path.read_text())
+        if not isinstance(r, dict) or "set" not in r:
+            continue
         out[r["set"]] = r
     return out
 

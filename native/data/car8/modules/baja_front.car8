@@ -1,0 +1,38 @@
+# Non-Rigid Concept #20: Extreme Dakar / Ultra-4 Open-Wheel Desert Trophy Buggy — Narrow Tapered Nose, Skid Plate & Exposed Shock Towers!
+# Built on `parametric` (`wheelStyle = offroad, wheelbaseStuds = 10, rideHeightPlates = 1`: `base` Z[-100..+100], `deckF` Z[-180..-100]).
+# Strictly 4-stud tapered open-wheel nose leaving the giant front 92402 mud-terrain tyres 100% exposed! Exports `hood_mount`.
+group front_assembly
+
+# 1. Narrow armored desert nose frame & matte-black steel bash-bar (z = -170..-90, X[-40..+40])
+bashBase  = mate deckF    @-30 0   -170 3020  -30 8  -10 r0 trim
+bashBar   = mate bashBase @-30 -8  -170 99780 -10 8   0  r0 trim
+bashBarR  = mate bashBase @10  -8  -170 99780 -10 8   0  r0 trim
+# Twin bright Baja desert fog lamps mounted directly on the front steel bash bar!
+fogL      = mate bashBar  -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+fogR      = mate bashBarR -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+bashTop   = mate bashBar  @-30 -16 -170 2431  -30 8   0  r0 trim
+
+# 2. Tapered 4-wide Baja Trophy Hood sloping cleanly back to the roll-cage cowl (z = -150..-90)!
+noseCore1 = mate bashBase  @-30 -8  -150 3010 -30 24 0 r0 primary
+noseCore2 = mate deckF     @-30 0   -130 3001 -30 24 -10 r0 primary
+noseCore3 = mate base      @-30 0   -90  3010 -30 24 0 r0 primary
+hoodDeck  = mate noseCore2 @-30 -24 -130 3020 -30 8 -10 r0 primary
+alias hood_mount = hoodDeck
+# Sloped desert nose louvers & flush racing stripes (zero gaps!)
+noseSlpL  = mate noseCore1 @-30 -32 -150 85984 -10 0 0 r0 secondary
+noseSlpR  = mate noseCore1 @10  -32 -150 85984 -10 0 0 r0 secondary
+hoodEdgeL = mate hoodDeck  @-30 -32 -130 3069b 10 8 0 r1 primary
+hoodEdgeR = mate hoodDeck  @30  -32 -130 3069b 10 8 0 r1 primary
+if hood_stock {
+  hoodVent1 = mate hoodDeck @-10 -32 -130 2412b -10 8 0 r0 trim
+  hoodVent2 = mate hoodDeck @-10 -32 -110 2412b -10 8 0 r0 trim
+}
+# Cowl air-intake lip rising smoothly into the open roll-cage windscreen frame (z = -90)
+cowlStep  = mate noseCore3 @-30 -24 -90 3710 -30 8 0 r0 secondary
+cowlCap   = mate cowlStep  @-30 -32 -90 2431 -30 8 0 r0 primary
+
+# 3. Exposed Coil-Over Suspension Shock Towers flanking the open front wheels (x = +-50, z = -130..-110)!
+mirror {
+  shockBase = mate deckF     @50 0   -130 3004  10 24 0 r1 trim
+  shockCap  = mate shockBase @50 -24 -130 3069b 10 8  0 r1 accent
+}

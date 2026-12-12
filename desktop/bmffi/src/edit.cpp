@@ -123,10 +123,29 @@ BmChange bm_session_paste(BmSession* s, const char* ldraw_text, BmVec3 offset) {
   return change(s, [&] { return s->s->paste(ldraw_text, to_vec3(offset)); });
 }
 
+BmChange bm_session_paste_posed(BmSession* s, const char* ldraw_text, BmMat3 rotation, BmVec3 position) {
+  if (!ldraw_text || ldraw_text[0] == '\0') {
+    BmChange out{false, s ? bm_session_version(s) : 0, make("nothing to paste")};
+    return out;
+  }
+  return change(s, [&] {
+    bmapp::PartPose pose;
+    pose.rotation = to_mat3(rotation);
+    pose.position = to_vec3(position);
+    return s->s->pastePosed(ldraw_text, pose);
+  });
+}
+
 BmCamera bm_viewport_camera(const BmViewport* v) {
   BmCamera empty{0, 0, 0, {0, 0, 0}, false, 0.6};
   if (!v) return empty;
   return guard(empty, [&] { return from_camera(v->v->camera()); });
+}
+
+BmCamera bm_viewport_shot_camera(const BmViewport* v) {
+  BmCamera empty{0, 0, 0, {0, 0, 0}, false, 0.6};
+  if (!v) return empty;
+  return guard(empty, [&] { return from_camera(v->v->shotCamera()); });
 }
 
 BmVec3 bm_viewport_selection_center(BmViewport* v) {

@@ -2,6 +2,7 @@
 #pragma once
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
+#include "rtpt_core/telemetry.h"
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -120,7 +121,9 @@ struct CasterMap {
 
 struct Pipelines {
   id<MTLRenderPipelineState> height = nil, brick = nil, glass = nil, glassDepth = nil, glassPreview = nil, transparent = nil, floor = nil, edges = nil, shadow = nil, composite = nil, mask = nil, ids = nil, ao = nil, aoBlur = nil, sspt = nil, ssptBlur = nil, rmidtFront = nil, rmidtBack = nil, rmidtResolve = nil, pathResolve = nil, lens = nil;
+  id<MTLRenderPipelineState> rtptGbufOpaque = nil, rtptGbufGlass = nil, rtptGbufFloor = nil, rtptMsaaOpaque = nil, rtptMsaaGlass = nil, rtptMsaaFloor = nil, rtptPresent = nil;
   id<MTLComputePipelineState> pathTrace = nil, hybridRtGlass = nil, hybridRtGiRefl = nil, hybridRtTemporal = nil, neuralFeatures = nil, neuralInfer = nil;
+  id<MTLComputePipelineState> rtptSharcResolve = nil, rtptSurfCacheResolve = nil, rtptDirectPass = nil, rtptSnapGbuffer = nil, rtptReuseCensus = nil, rtptFloorPlateBake = nil, rtptFloorPlateAbsorb = nil, rtptFloorPlateCommit = nil, rtptFloorPlateFilter = nil, rtptTraceFloorDeltaHalf = nil, rtptFilterFloorDeltaHalf = nil, rtptTraceFloor = nil, rtptTraceGiQuarter = nil, rtptUpsampleGi = nil, rtptTraceSpec = nil, rtptTraceGlass = nil, rtptTraceGlassNoDiag = nil, rtptSvgfTemporal = nil, rtptSvgfAtrous = nil, rtptSvgfAtrousDiff = nil, rtptMovieSpecBlur = nil, rtptResolveTaa = nil, rtptReModulateTrace = nil, rtptResolveTaau = nil;
   id<MTLDepthStencilState> depthWrite = nil, depthWriteLess = nil, depthRead = nil, depthNone = nil, shadowDepth = nil;
   id<MTLSamplerState> smooth = nil, shadowSampler = nil;
   bool ok = false;
@@ -132,7 +135,9 @@ struct Renderer::Impl {
   Device* device = nullptr;
   const bm::Model* model = nullptr;
   bm::ldraw::PartCache* full = nullptr;
+  bm::ldraw::PartCache* low = nullptr;
   std::unique_ptr<MeshLibrary> meshes;
+  Rounding rounding;
   Scene scene;
   Pipelines pipelines;
 
@@ -173,6 +178,8 @@ struct Renderer::Impl {
   id<MTLTexture> giHist[2] = {nil, nil}, ssrHist[2] = {nil, nil}, rtDepthHist[2] = {nil, nil};  // hybrid RT temporal history, half size
   simd_float4x4 hybridPrevViewProj = matrix_identity_float4x4;
   bool hybridHasHistory = false;
+  float hybridBg[3] = {1, 1, 1};
+  bool hybridFloor = true, hybridLightsFollow = false, hybridShadows = true, hybridAo = true;
   uint32_t hybridFrameIdx = 0;
   uint32_t hybridStillFrames = 0;
   id<MTLTexture> glassFront = nil, glassMat = nil, glassBackNear = nil, glassBackFar = nil, glassDepthTex = nil, glassResolved = nil;  // RMIDT glass, full size
@@ -219,6 +226,9 @@ struct Renderer::Impl {
   WorldGiUniforms worldGiUniforms{};
   uint64_t worldGiEpoch = 1, worldGiBuiltEpoch = 0;
   bool worldGiBuilt = false;
+  std::unique_ptr<WorldGiCache> worldGiCache;  ///< while a movie is written
+  bm::Vec3 worldGiCacheOrigin;                 ///< the Scene::origin it is local to
+  bm::Vec3 worldGiOrigin, worldGiPendingOrigin;  ///< Scene::origin each volume is local to
   std::array<float, 17> worldGiLightKey{};
   std::future<WorldGiVolume> worldGiJob;
   bool worldGiPending = false;
@@ -226,7 +236,7 @@ struct Renderer::Impl {
   std::array<float, 17> worldGiPendingKey{};
   id<MTLTexture> worldGiFallback = nil;
   bool uploadWorldGi(const WorldGiVolume& result, uint64_t epoch, const std::array<float, 17>& key);
-  bool prepareWorldGi(const LightRig& rig, float worldStrength, bool interactive, bool synchronous);
+  bool prepareWorldGi(const LightRig& rig, float worldStrength, bool interactive, bool synchronous, bool keepLast, bool movie);
 
   // Persistent progressive hardware-RT path-tracing state (exact bmexport quality live in viewport).
   std::unique_ptr<PathScene> ptScene;
@@ -242,6 +252,68 @@ struct Renderer::Impl {
   float ptBg[3] = {1, 1, 1};
   FrameStats drawPathTraced(const Camera& camera, const FrameOptions& options, id<CAMetalDrawable> drawable);
 
+  // Real-Time Path Tracing (Adaptive Control-Variate Studio RT + SHaRC + Dual-Lobe VNDF + Demodulated SVGF + Halton TAA/Progressive).
+  id<MTLTexture> rtptDepth = nil, rtptMsaaId = nil, rtptMsaaDepth = nil;
+  id<MTLTexture> rtptPosId[2] = {nil, nil}, rtptNorm[2] = {nil, nil};
+  id<MTLTexture> rtptMat = nil, rtptMotion = nil;
+  id<MTLTexture> rtptDi[2] = {nil, nil}, rtptGiQuarter = nil;
+  id<MTLTexture> rtptDiffRaw = nil, rtptSpecRaw = nil;
+  id<MTLTexture> rtptDiffHist[2] = {nil, nil}, rtptSpecHist[2] = {nil, nil};
+  id<MTLTexture> rtptMoments[2] = {nil, nil}, rtptHLen[2] = {nil, nil};
+  id<MTLTexture> rtptDiffPing = nil, rtptSpecPing = nil, rtptDiffPong = nil, rtptSpecPong = nil;
+  id<MTLTexture> rtptVisPing = nil, rtptVisPong = nil, rtptFloorDeltaHalf[2] = {nil, nil};
+  id<MTLTexture> rtptTaa[2] = {nil, nil};
+  // Dual-tier World-Space Floor Plate (settled scene only: r=lightsVis, g=skyVis, b=weight, a=covered).
+  id<MTLTexture> rtptFloorPlateInner = nil, rtptFloorPlateOuter = nil;
+  id<MTLTexture> rtptFloorPlateInnerTmp = nil, rtptFloorPlateOuterTmp = nil;
+  id<MTLTexture> rtptFloorPlateInnerFilt = nil, rtptFloorPlateOuterFilt = nil;
+  id<MTLTexture> rtptFloorPlateStageInner = nil, rtptFloorPlateStageOuter = nil;
+  struct RtptPrebakeSeat {
+    bool active = false;
+    int seatFrame = -1;
+    int phaseDone = 0;
+    std::vector<uint32_t> pieces;
+    std::vector<std::pair<std::string, std::array<float, 12>>> instances;
+    bm::Box box;
+  };
+  RtptPrebakeSeat rtptPrebake;
+  double rtptLastTimelineFrame = -1e9;
+  bool rtptHasTimelineFrame = false;
+  bool rtptFloorPlateValid = false;
+  uint32_t rtptFloorPlateFrame = 0;
+  uint32_t rtptPlateRefineLeft = 0;  ///< frames of strided plate refinement still owed (converges at weight 128)
+  float rtptPlateInnerMin[2] = {0, 0}, rtptPlateInnerMax[2] = {0, 0};
+  float rtptPlateOuterMin[2] = {0, 0}, rtptPlateOuterMax[2] = {0, 0};
+  float rtptPlateFloorY = 0.0f;
+  bm::Vec3 rtptPlateLights[4] = {};
+  bm::Vec3 rtptLastRig[4] = {};  ///< last frame's light directions (lights-follow turns them with the heading)
+  std::vector<uint8_t> rtptPieceMask;  // 0x01=mover, 0x02=settled, 0x04=seating (absorbing into plate)
+  id<MTLBuffer> rtptSharcAccum = nil, rtptSharcResolved = nil;
+  id<MTLBuffer> rtptSurfAccum = nil, rtptSurfResolved = nil;
+  bool rtptSurfCacheValid = false;
+  bool rtptSharcInitPending = false;
+  std::shared_ptr<RtptCoreFrameLog> rtptCoreLog;
+  id<MTLBuffer> rtptTileIndirect = nil, rtptTileIndirectZero = nil;
+  id<MTLBuffer> rtptGlassTiles = nil, rtptOpaqueTiles = nil, rtptFloorTiles = nil, rtptSpecTiles = nil;
+  id<MTLBuffer> rtptPoses[3] = {nil, nil, nil};
+  std::vector<uint8_t> rtptPrevVisible;
+  uint32_t rtptPoseCapacity = 0;
+  uint32_t rtptPrevPoseCount = 0;
+  int rtptPrevPoseSlot = -1;
+  bool rtptHasPrevPose = false;
+  int rtptW = 0, rtptH = 0;
+  int rtptTraceW = 0, rtptTraceH = 0;
+  uint32_t rtptFrameIdx = 0;
+  uint32_t rtptStillFrames = 0;
+  bool rtptHasHistory = false;
+  uint64_t rtptLastChange = UINT64_MAX;
+  simd_float4x4 rtptPrevViewProj = matrix_identity_float4x4;
+  float rtptPrevJitter[2] = {0, 0};
+  Camera rtptLastCamera;
+  bool rtptLastFloor = true, rtptLastLightsFollow = false, rtptLastClay = false;
+  float rtptLastBg[3] = {1, 1, 1};
+  FrameStats drawRealtimePathTraced(const Camera& camera, const FrameOptions& options, id<CAMetalDrawable> drawable);
+
   FrameBuffer frameUniforms, drawUniforms, visible, floorBins;
   id<MTLBuffer> neuralWeightsBuffer = nil;
   NeuralWeights neuralWeightsCpu = defaultNeuralWeights();
@@ -253,6 +325,12 @@ struct Renderer::Impl {
   dispatch_semaphore_t inFlight = nil;
   std::atomic<double> gpuMs{0};  // written when a frame finishes, on Metal's thread
   bool drewOffscreen = false;
+  struct Kept {
+    id<MTLBuffer> pixels = nil;
+    id<MTLCommandBuffer> commands = nil;
+    int width = 0, height = 0;
+  };
+  std::array<Kept, 2> kept;  ///< FrameOptions::keepAs
 
   FrameStats draw(const Camera& camera, const FrameOptions& options, id<CAMetalDrawable> drawable);
 };

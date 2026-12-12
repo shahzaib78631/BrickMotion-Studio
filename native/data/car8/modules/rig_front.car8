@@ -1,0 +1,59 @@
+# Non-Rigid Concept #21: Heavy-Duty 6x6 Cab-Over Semi-Truck Hauler Rig — Flat COE Nose & Massive Chrome Radiator Grille!
+# Built on `offroad_6x6` (or `offroad_4x4`!) (`base` Z[-100..+100], `deckF` Z[-180..-100], top y = 0). Exports `hood_mount`.
+group front_assembly
+
+# 1. Heavy-Duty Chrome Steel Wrap-Around Semi Bumper & Front Deck (z = -170..-90, top y = -8)
+fFloor1   = mate deckF    @-50 0   -170 3032 -50 8 -30 r0 trim
+fFloor2   = mate base     @-50 0   -90  3666 -50 8  0  r0 trim
+# Gleaming full-width chrome semi front bumper sitting cleanly below the towering chrome radiator grille (z = -170)!
+bumpCore1 = mate fFloor1   @-50 -8  -170 3666 -50 8 0 r0 chrome
+bumpCore2 = mate bumpCore1 @-50 -16 -170 3666 -50 8 0 r0 chrome
+bumpFlare = mate bumpCore2 @-50 -24 -170 3460 -50 8 0 r0 chrome
+bumpCapL  = mate bumpFlare @-70 -32 -170 3069b -10 8 0 r0 primary
+bumpCapM  = mate bumpFlare @-30 -32 -170 2431  -30 8 0 r0 chrome
+bumpCapR  = mate bumpFlare @50  -32 -170 3069b -10 8 0 r0 primary
+
+# 2. Towering Flat-Nose Cab-Over-Engine (COE) Radiator Face & Massive 4-Wide Chrome Grille (z = -150..-90)!
+coeBase   = mate fFloor1  @-30 -8  -150 3001 -30 24 -10 r0 primary
+coeStep1  = mate coeBase  @-30 -32 -150 3020 -30 8  -10 r0 primary
+coeMid    = mate coeStep1 @-30 -40 -130 3010 -30 24  0  r0 primary
+# Tall SNOT chrome horizontal-bar semi radiator grille proudly above the chrome bumper (z = -150, y = -40..-64)!
+grlBrkL1  = mate coeStep1 @-30 -40 -150 99780 -10 8 0 r0 trim
+grlBrkR1  = mate coeStep1 @10  -40 -150 99780 -10 8 0 r0 trim
+coeBack   = mate fFloor1  @-30 -8  -110 3001 -30 24 -10 r0 structure
+coeUpper  = mate coeBack  @-30 -32 -110 3001 -30 24 -10 r0 primary
+hoodDeck  = mate coeUpper @-30 -56 -110 3020 -30 8  -10 r0 primary
+alias hood_mount = hoodDeck
+# Massive vertical chrome grille bars facing straight forward at z = -150!
+grilleL   = mate grlBrkL1 -10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] chrome
+grilleR   = mate grlBrkR1 -10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] chrome
+grlStep   = mate grlBrkL1 @-30 -48 -150 3710 -30 8  0 r0 primary
+grlStep2  = mate grlStep  @-30 -56 -150 3710 -30 8  0 r0 primary
+grlTopL   = mate grlStep2 @-30 -64 -150 3069b -10 8 0 r0 secondary
+grlTopR   = mate grlStep2 @10  -64 -150 3069b -10 8 0 r0 secondary
+# Smooth flat COE upper nose cowl bridging cleanly to the cab windscreen!
+coeCapF   = mate coeMid   @-30 -64 -130 2431 -30 8 0 r0 primary
+if hood_stock {
+  coeCapM = mate hoodDeck @-30 -64 -110 2431 -30 8 0 r0 primary
+  coeCapB = mate hoodDeck @-30 -64 -90  2431 -30 8 0 r0 secondary
+}
+if !hood_stock {
+  coeCapB = mate hoodDeck @-30 -64 -90  2431 -30 8 0 r0 secondary
+}
+
+# 3. Muscular 8-Wide Semi-Truck Front Cab Fenders, Quad Headlights & Heavy Wheel Steps (x = +-50..+-70)!
+mirror {
+  fendWall1 = mate fFloor1   @50 -8  -150 3010 30 24 0 r1 primary
+  fendStep1 = mate fendWall1 @50 -32 -150 3020 30 8 -10 r1 primary
+  # Outer 8-wide semi wheel-arch flare & headlight housing!
+  fendSkin  = mate fendStep1 @70 -32 -150 3010 30 0  0  r1 primary
+  headBrk   = mate fendStep1 @50 -40 -150 99780 -10 8 0 r0 primary
+  headLamp  = mate headBrk  -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+  fendWall2 = mate fendStep1 @50 -40 -130 3622 20 24 0 r1 primary
+  fendOut2  = mate fendWall2 @50 -64 -130 3021 20 8 -10 r1 primary
+  fendSk2   = mate fendOut2  @70 -64 -130 3622 20 0  0  r1 primary
+  fendTopF  = mate headBrk   @50 -48 -150 3069b -10 8 0 r0 amber
+  fendTop1  = mate fendOut2  @50 -72 -130 3069b 10 8 0 r1 primary
+  fendTop2  = mate fendOut2  @70 -72 -130 3069b 10 8 0 r1 secondary
+  fendTop3  = mate fendOut2  @50 -72 -90  3069b -10 8 0 r0 primary
+}

@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace bmr {
@@ -38,6 +39,7 @@ struct WorldGiConfig {
   // Deterministic soft visibility from a world-space occupancy volume.
   // This is baked when geometry/lights change; no viewport rays or temporal history.
   bool studioVisibility = true;
+  uint32_t threads = 0;  // 0: one per core. The result is the same for any number.
 };
 
 struct WorldGiVolume {
@@ -57,11 +59,26 @@ struct WorldGiVolume {
   bool empty() const { return !nx || !ny || !nz || rgb[0].empty(); }
 };
 
+/// What one bake leaves for the next of the same scene, for a movie: the grid stays on one lattice
+/// (so a piece flying past the model's bounds does not resample everyone's light), and only the
+/// light paths near a piece that moved are worked out again. The result is the same as without it
+/// but for the lattice. Not for sharing between threads.
+struct WorldGiCache {
+  WorldGiCache();
+  ~WorldGiCache();
+  WorldGiCache(const WorldGiCache&) = delete;
+  WorldGiCache& operator=(const WorldGiCache&) = delete;
+  struct Paths;
+  std::unique_ptr<Paths> paths;
+  uint32_t reused = 0;  ///< sources whose paths the last bake took over
+};
+
 WorldGiVolume bakeWorldGi(const std::vector<WorldGiSurfel>& surfaces,
                           WorldGiVec3 low, WorldGiVec3 high,
                           const std::array<WorldGiLight, 4>& lights,
                           float whiteWorldStrength,
-                          const WorldGiConfig& config = {});
+                          const WorldGiConfig& config = {},
+                          WorldGiCache* cache = nullptr);
 
 // Deterministic normal-weighted trilinear lookup; used by the portable tests and
 // by the secondary-bounce source update. The Metal shader mirrors this equation.

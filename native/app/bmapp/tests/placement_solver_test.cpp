@@ -231,3 +231,138 @@ TEST_CASE("placement index and queries on 10030 x4", "[bmapp][placement][.slow]"
   WARN("index " << buildMs << " ms, candidate p95 " << p95 << " ms");
   CHECK(p95 < 8.33);
 }
+
+TEST_CASE("a stud held over a through-hole seats in the hole, seen from above", "[bmapp][placement][aim]") {
+  // A 1x1 round plate turned upside down, its stud over the hole at the end of a 3x2 plate with
+  // hole: the hole is open at both ends, so its top can be entered from above.
+  Library lib;
+  auto holed = brick("holed", {});
+  holed.part = "3176.dat";
+  const auto model = lib.model({holed});
+  PlacementSolver solver(model, lib.parts, lib.connectors, lib.shapes);
+  const bm::Vec3 hole{0, 0, -30};
+  for (const bm::Vec3 eye : {bm::Vec3{0, -300, -30}, bm::Vec3{0, -300, -200}, bm::Vec3{200, -250, -150}, bm::Vec3{-150, -200, 100}}) {
+    INFO("eye " << eye.x << " " << eye.y << " " << eye.z);
+    const bm::Vec3 dir = bm::normalized(hole - eye);
+    // The hand holds the plate's middle (its own frame), which hangs 12 LDU up the ray.
+    const bm::Vec3 held{0, 4, 0};
+    bm::Xform flipped;
+    flipped.r.m[4] = flipped.r.m[8] = -1;
+    flipped.t = hole - dir * 12.0 - flipped.r * held;
+    PlacementRequest request{.part = "85861.dat", .freePose = flipped, .point = hole, .reach = 16,
+                             .grip = {}, .retainedSite = {}, .moving = {}};
+    request.aim = PlacementAim{.from = eye, .dir = dir, .hitDepth = bm::length(hole - eye), .held = held};
+    const auto placement = solver.solve(request);
+    REQUIRE(placement);
+    const auto* snap = std::get_if<PlacedOnConnector>(&*placement);
+    REQUIRE(snap);
+    CHECK(snap->pose.t.x == Catch::Approx(0).margin(1e-6));
+    CHECK(snap->pose.t.z == Catch::Approx(-30).margin(1e-6));
+    INFO("y " << snap->pose.t.y << " grip " << snap->grip);
+    CHECK(snap->pose.r.m[4] == Catch::Approx(-1));
+  }
+}
+
+TEST_CASE("placement seats a stud whose profile starts below its base (6141 round plate)", "[bmapp][placement]") {
+  // 6141's stud profile is a plate-body ring (R10x3) then the stud (R6x4): the seat lines the
+  // stud section, not the profile start, up with the socket's mouth.
+  Library lib;
+  {
+    bm::Piece base;
+    base.id = "round";
+    base.part = "6141.dat";
+    const auto model = lib.model({base});
+    PlacementSolver solver(model, lib.parts, lib.connectors, lib.shapes);
+    PlacementRequest request{.part = "87087.dat", .freePose = {{}, {0.5, -26, 0.5}}, .point = {0, -4, 0}, .reach = 10};
+    const auto placed = solver.solve(request);
+    REQUIRE(placed);
+    const auto* snap = std::get_if<PlacedOnConnector>(&*placed);
+    REQUIRE(snap);
+    CHECK(snap->pose.t.y == Catch::Approx(-24).margin(1e-6));
+    CHECK(snap->pose.t.x == Catch::Approx(0).margin(1e-6));
+    CHECK(snap->pose.t.z == Catch::Approx(0).margin(1e-6));
+  }
+  {
+    bm::Piece top;
+    top.id = "brick";
+    top.part = "87087.dat";
+    top.world.t = {0, -24, 0};
+    const auto model = lib.model({top});
+    PlacementSolver solver(model, lib.parts, lib.connectors, lib.shapes);
+    PlacementRequest request{.part = "6141.dat", .freePose = {{}, {0.5, 2, 0.5}}, .point = {0, 0, 0}, .reach = 10};
+    const auto placed = solver.solve(request);
+    REQUIRE(placed);
+    const auto* snap = std::get_if<PlacedOnConnector>(&*placed);
+    REQUIRE(snap);
+    CHECK(snap->pose.t.y == Catch::Approx(0).margin(1e-6));
+    CHECK(snap->pose.t.x == Catch::Approx(0).margin(1e-6));
+    CHECK(snap->pose.t.z == Catch::Approx(0).margin(1e-6));
+  }
+}
+
+
+namespace {
+// 54200 cheese slopes on their sides, bottom to bottom: the base's bottom face is the plane
+// z = 0 facing -Z; the moving one (turned the other way) has its bottom facing +Z.
+const bm::Mat3 kBottomBack{{1, 0, 0, 0, 0, 1, 0, -1, 0}};   // X -90°: local +Y -> world -Z
+const bm::Mat3 kBottomFront{{1, 0, 0, 0, 0, -1, 0, 1, 0}};  // X +90°: local +Y -> world +Z
+
+/// Aimed as the viewport aims: from the camera, with the depth the ray really first meets a piece.
+PlacementRequest cheeseAgainstCheese(const PlacementSolver& solver, Vec3 free, double heldX = 0) {
+  PlacementRequest request{.part = "54200.dat", .freePose = {kBottomFront, free}, .point = {free.x, free.y, 0}, .reach = 10};
+  const Vec3 from{free.x, free.y, -100};
+  const auto hit = solver.frontSurface(from, {free.x, free.y, 100}, {}, {});
+  REQUIRE(hit);
+  request.aim = PlacementAim{from, {0, 0, 1}, hit->point.z - from.z, {heldX, -8, 0}};
+  return request;
+}
+
+bm::Model cheeseBase(const Library& lib) {
+  bm::Piece base;
+  base.id = "base";
+  base.part = "54200.dat";
+  base.world.r = kBottomBack;
+  return lib.model({base});
+}
+}  // namespace
+
+TEST_CASE("face snap lands a part flush and centred on the face under the pointer", "[bmapp][placement][face]") {
+  Library lib;
+  const auto model = cheeseBase(lib);
+  PlacementSolver solver(model, lib.parts, lib.connectors, lib.shapes);
+  const auto placed = solver.solve(cheeseAgainstCheese(solver, {3, 2, -5}));
+  REQUIRE(placed);
+  const auto* free = std::get_if<PlacedFreely>(&*placed);
+  REQUIRE(free);
+  CHECK(free->pose.t.x == Catch::Approx(0).margin(1e-6));
+  CHECK(free->pose.t.y == Catch::Approx(0).margin(1e-6));
+  CHECK(free->pose.t.z == Catch::Approx(0).margin(1e-6));
+  CHECK(bm::determinant(free->pose.r) == Catch::Approx(1));
+}
+
+TEST_CASE("face snap steps half a stud on the target's grid when off centre", "[bmapp][placement][face]") {
+  Library lib;
+  const auto model = cheeseBase(lib);
+  PlacementSolver solver(model, lib.parts, lib.connectors, lib.shapes);
+  const auto placed = solver.solve(cheeseAgainstCheese(solver, {8, 0, -5}, -6));  // held 6 LDU off: arrives at x = 14
+  REQUIRE(placed);
+  const auto* free = std::get_if<PlacedFreely>(&*placed);
+  REQUIRE(free);
+  CHECK(free->pose.t.x == Catch::Approx(10).margin(1e-6));
+  CHECK(free->pose.t.y == Catch::Approx(0).margin(1e-6));
+  CHECK(free->pose.t.z == Catch::Approx(0).margin(1e-6));
+}
+
+TEST_CASE("face snap is off with snapping off", "[bmapp][placement][face]") {
+  Library lib;
+  const auto model = cheeseBase(lib);
+  PlacementSolver solver(model, lib.parts, lib.connectors, lib.shapes);
+  auto request = cheeseAgainstCheese(solver, {3, 2, -5});
+  request.snap = false;
+  const auto placed = solver.solve(request);
+  REQUIRE(placed);
+  const auto* free = std::get_if<PlacedFreely>(&*placed);
+  REQUIRE(free);
+  CHECK(free->pose.t.x == Catch::Approx(3));
+  CHECK(free->pose.t.z == Catch::Approx(-5));
+}

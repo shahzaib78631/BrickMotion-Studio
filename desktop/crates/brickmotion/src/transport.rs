@@ -1,6 +1,6 @@
 //! Playback transport, planner status, cached Build timeline and lanes.
 //! Mirrors `AnimationWorkspace.swift`: never mixes lanes from one plan version with a newer state.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use bm::playback::{AssemblyPreview, PlanStage, PlanState, PlaybackState};
@@ -58,6 +58,11 @@ pub struct Transport {
     pub staging_preview_at: Option<u64>,
     generation: Option<u64>,
     pins_version: Option<u64>,
+    /// `(item_id, offset_in_item)` captured for each piece at `self.version`, so stale timeline
+    /// clips stay mapped to their current session piece indices while a replan runs.
+    timeline_identities: HashMap<u32, (u64, usize)>,
+    piece_remap: HashMap<u32, u32>,
+    remap_version: Option<u64>,
     pending_change: Option<bm::Changed>,
     /// Test seam: forces a Failed plan state with this error message.
     #[doc(hidden)]
@@ -88,6 +93,9 @@ impl Default for Transport {
             staging_preview_at: None,
             generation: None,
             pins_version: None,
+            timeline_identities: HashMap::new(),
+            piece_remap: HashMap::new(),
+            remap_version: None,
             pending_change: None,
             forced_failure: None,
         }
@@ -118,7 +126,11 @@ impl Transport {
             return !was;
         }
         if self.clock == Clock::Build && next.plan == PlanState::Ready {
-            self.last_build_time = if next.at_rest { next.duration } else { next.seconds };
+            self.last_build_time = if next.at_rest {
+                next.duration
+            } else {
+                next.seconds
+            };
         }
         let status_changed = next.plan != self.state.plan
             || next.version != self.state.version
@@ -145,7 +157,11 @@ impl Transport {
             }
         }
 
-        let error = if next.plan == PlanState::Failed { vp.plan_error() } else { String::new() };
+        let error = if next.plan == PlanState::Failed {
+            vp.plan_error()
+        } else {
+            String::new()
+        };
         if self.failure != error {
             self.failure = error;
             changed = true;
@@ -165,7 +181,8 @@ impl Transport {
             self.pins_version = Some(cur_ver);
         }
 
-        if next.plan == PlanState::Ready && self.version != Some(next.version)
+        if next.plan == PlanState::Ready
+            && self.version != Some(next.version)
             && let Some(tl) = vp.build_timeline()
         {
             let tl_version = tl.version;
@@ -175,6 +192,13 @@ impl Transport {
             self.lanes = Some(Rc::new(lanes));
             self.pins = session.arrival_pins().into_iter().collect();
             self.pins_version = Some(cur_ver);
+            if tl_version == cur_ver {
+                self.timeline_identities = Self::snapshot_identities(session);
+                self.piece_remap.clear();
+                self.remap_version = Some(cur_ver);
+            } else {
+                self.remap_version = None;
+            }
             changed = true;
 
             // Each request waits for the plan of the version it was made at: an older plan that
@@ -198,7 +222,11 @@ impl Transport {
                 }
             }
             if let Some(expected) = self.rebuild_steps_at {
-                let d = if cur_ver == expected { due(expected, tl_version) } else { Due::Dropped };
+                let d = if cur_ver == expected {
+                    due(expected, tl_version)
+                } else {
+                    Due::Dropped
+                };
                 if d != Due::Later {
                     self.rebuild_steps_at = None;
                 }
@@ -211,8 +239,65 @@ impl Transport {
             }
         }
 
+        if self.version.is_some()
+            && self.version != Some(cur_ver)
+            && self.remap_version != Some(cur_ver)
+        {
+            if !self.timeline_identities.is_empty() {
+                let mut current_by_key: HashMap<(u64, usize), u32> =
+                    HashMap::with_capacity(self.timeline_identities.len());
+                for s in 0..session.steps().len() {
+                    for it in session.step_items(s) {
+                        for (off, &p) in it.pieces.iter().enumerate() {
+                            current_by_key.insert((it.item, off), p);
+                        }
+                    }
+                }
+                self.piece_remap.clear();
+                for (&old_p, &key) in &self.timeline_identities {
+                    if let Some(&new_p) = current_by_key.get(&key) {
+                        self.piece_remap.insert(old_p, new_p);
+                    }
+                }
+            }
+            self.remap_version = Some(cur_ver);
+        }
+
         self.update_playhead_run();
         changed
+    }
+
+    fn snapshot_identities(session: &bm::Session) -> HashMap<u32, (u64, usize)> {
+        let mut out = HashMap::new();
+        for s in 0..session.steps().len() {
+            for it in session.step_items(s) {
+                for (off, &p) in it.pieces.iter().enumerate() {
+                    out.insert(p, (it.item, off));
+                }
+            }
+        }
+        out
+    }
+
+    /// Maps a piece index from the cached `timeline` to its current index in `session`.
+    pub fn current_piece(&self, timeline_piece: u32) -> u32 {
+        if self.piece_remap.is_empty() {
+            timeline_piece
+        } else {
+            self.piece_remap
+                .get(&timeline_piece)
+                .copied()
+                .unwrap_or(timeline_piece)
+        }
+    }
+
+    /// Changes whenever `piece_remap` updates, so cached layouts can invalidate pin widths.
+    pub fn remap_tag(&self) -> u64 {
+        if self.piece_remap.is_empty() {
+            0
+        } else {
+            self.remap_version.unwrap_or(0)
+        }
     }
 
     pub fn take_changed(&mut self) -> Option<bm::Changed> {
@@ -241,7 +326,11 @@ impl Transport {
 
     /// Seconds of the key scene: `(last − first) / fps`.
     pub fn scene_length(scene: &bm::keys::KeyScene) -> f64 {
-        if scene.fps <= 0 { 0.0 } else { f64::from(scene.last - scene.first) / f64::from(scene.fps) }
+        if scene.fps <= 0 {
+            0.0
+        } else {
+            f64::from(scene.last - scene.first) / f64::from(scene.fps)
+        }
     }
 
     /// The scene frame under the playhead: `first + round(time × fps)`.
@@ -317,14 +406,26 @@ impl Transport {
 
     pub fn duration(&self) -> f64 {
         if self.clock == Clock::Keyframes {
-            return if self.scene_shows_time() { self.state.duration } else { 0.0 };
+            return if self.scene_shows_time() {
+                self.state.duration
+            } else {
+                0.0
+            };
         }
-        if self.stale_shown() { self.build_duration() } else { self.state.duration }
+        if self.stale_shown() {
+            self.build_duration()
+        } else {
+            self.state.duration
+        }
     }
 
     pub fn time(&self) -> f64 {
         if self.clock == Clock::Keyframes {
-            return if self.scene_shows_time() && !self.state.at_rest { self.state.seconds } else { 0.0 };
+            return if self.scene_shows_time() && !self.state.at_rest {
+                self.state.seconds
+            } else {
+                0.0
+            };
         }
         if self.stale_shown() {
             self.last_build_time
@@ -395,12 +496,44 @@ impl Transport {
         let frame = (seconds.clamp(0.0, dur) * fps).round() / fps;
         vp.seek(frame);
         self.state = vp.playback_state();
-        self.last_build_time = if self.state.at_rest { self.state.duration } else { self.state.seconds };
+        self.last_build_time = if self.state.at_rest {
+            self.state.duration
+        } else {
+            self.state.seconds
+        };
+        self.update_playhead_run();
+    }
+
+    /// While the playhead is dragged the Build shows the exact time under the pointer: whole frames
+    /// are wide steps on a zoomed-in timeline. `seek` on release lands on a frame. The Keyframes
+    /// clock always steps by frames, which keys are placed on.
+    pub fn scrub(&mut self, vp: &mut bm::Viewport, seconds: f64) {
+        if self.clock == Clock::Keyframes {
+            self.seek_scene(vp, seconds);
+            return;
+        }
+        if !self.ready() {
+            return;
+        }
+        self.focused_step = None;
+        self.step_preview = None;
+        vp.seek(seconds.clamp(0.0, self.duration().max(0.0)));
+        self.state = vp.playback_state();
+        self.last_build_time = if self.state.at_rest {
+            self.state.duration
+        } else {
+            self.state.seconds
+        };
         self.update_playhead_run();
     }
 
     pub fn select_run(&mut self, vp: &mut bm::Viewport, run_index: usize) {
-        let Some(run) = self.lanes.as_ref().and_then(|l| l.runs.get(run_index)).copied() else {
+        let Some(run) = self
+            .lanes
+            .as_ref()
+            .and_then(|l| l.runs.get(run_index))
+            .copied()
+        else {
             return;
         };
         self.seek(vp, run.end);
@@ -418,13 +551,23 @@ impl Transport {
     }
 
     pub fn travel(&mut self, vp: &mut bm::Viewport, forward: bool) {
-        let Some(t) = self.lanes.as_ref().map(|l| l.travel(self.time(), self.duration(), forward)) else {
+        let Some(t) = self
+            .lanes
+            .as_ref()
+            .map(|l| l.travel(self.time(), self.duration(), forward))
+        else {
             return;
         };
         self.seek(vp, t);
     }
 
-    pub fn play_step(&mut self, vp: &mut bm::Viewport, session: &bm::Session, step: usize, through_end: bool) {
+    pub fn play_step(
+        &mut self,
+        vp: &mut bm::Viewport,
+        session: &bm::Session,
+        step: usize,
+        through_end: bool,
+    ) {
         self.focused_step = Some(step);
         self.step_preview = None;
         let ver = session.version();
@@ -484,7 +627,11 @@ impl Transport {
         }
     }
 
-    pub fn regenerate_steps(&mut self, session: &bm::Session, vp: &mut bm::Viewport) -> Option<bm::Changed> {
+    pub fn regenerate_steps(
+        &mut self,
+        session: &bm::Session,
+        vp: &mut bm::Viewport,
+    ) -> Option<bm::Changed> {
         let ver = session.version();
         if self.ready() && self.version == Some(ver) {
             let order = vp.build_order();
@@ -529,6 +676,9 @@ impl Transport {
         self.rebuild_steps_at = None;
         self.staging_preview_at = None;
         self.pins_version = None;
+        self.timeline_identities.clear();
+        self.piece_remap.clear();
+        self.remap_version = None;
         self.pending_change = None;
     }
 }

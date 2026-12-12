@@ -55,6 +55,16 @@ export const connectorLibrary: readonly SupplementaryConnector[] = [
     note: 'Tyre 61254: the inner bore is r≈20-22 at |z| <= 4 and opens to r=22..24.7 toward the sidewalls.',
   },
   {
+    part: '61254a',
+    group: 'rim61254_13971',
+    gender: 'F',
+    position: [0, 0, 0],
+    axis: [0, 0, 1],
+    length: 8,
+    radius: 21,
+    note: 'Tyre 61254a (canonical 61254): the inner bore is r≈20-22 at |z| <= 4 and opens to r=22..24.7 toward the sidewalls.',
+  },
+  {
     part: '13971',
     group: 'rim61254_13971',
     gender: 'M',
@@ -101,6 +111,7 @@ export type RimSeat = {
 export const rimSeats: readonly RimSeat[] = [
   { tyre: '51011', rim: '42610', group: 'rim51011_42610', radius: 14, axis: [0, 0, 1], tolerance: 1, note: 'Small aircraft/technic wheel: 51011 tyre on 42610 rim.' },
   { tyre: '61254', rim: '13971', group: 'rim61254_13971', radius: 21, axis: [0, 0, 1], tolerance: 1, note: 'Large 61254 tyre on 13971 rim.' },
+  { tyre: '61254a', rim: '13971', group: 'rim61254_13971', radius: 21, axis: [0, 0, 1], tolerance: 1, note: 'Large 61254a tyre on 13971 rim.' },
 ];
 
 export function supplementarySnapsFor(part: string): Snap[] {

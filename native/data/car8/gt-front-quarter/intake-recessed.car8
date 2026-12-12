@@ -1,0 +1,5 @@
+# A 2x2 edge-studded tile backs the opening with a flush black surface.
+# Its lower studs support the rocker at the same station as the stock cove.
+coveBack    = mate base 64 10 -50 33909 10 8 10 [ 0 -1 0 0 0 1 -1 0 0 ] trim
+sillCarrier = mate base 64 10 10  3021 -20 8 -10 [ 0 -1 0 0 0 -1 1 0 0 ] primary
+sideSkirt   = mate coveBack @72 10 -50 6636 -50 8 0 [ 0 -1 0 0 0 -1 1 0 0 ] trim

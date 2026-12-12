@@ -27,6 +27,7 @@ bmapp::Shading toShading(int32_t s) {
     case 3: return bmapp::Shading::HybridRT;
     case 4: return bmapp::Shading::ScreenSpaceGI;
     case 5: return bmapp::Shading::PathTraced;
+    case 6: return bmapp::Shading::RealTimePathTraced;
     default: return bmapp::Shading::Standard;
   }
 }
@@ -43,6 +44,10 @@ bmapp::RenderLook toLook(const BmRenderLook& l) {
   out.worldGiOcclusion = l.world_gi_occlusion;
   out.lightsFollowCamera = l.lights_follow_camera;
   out.pathSamples = l.path_samples;
+  out.smoothCurves = l.smooth_curves;
+  out.roundedEdges = l.rounded_edges;
+  out.softStudRoots = l.soft_stud_roots;
+  out.studLogos = l.stud_logos;
   return out;
 }
 
@@ -52,7 +57,7 @@ E pick(int32_t v, int32_t count, E fallback) {
 }
 
 bmapp::ViewAngles toAngles(const BmViewAngles& a) {
-  return {a.present, a.yaw_deg, a.pitch_deg, a.fov_deg, a.orthographic};
+  return {a.present, a.yaw_deg, a.pitch_deg, a.fov_deg, a.orthographic, a.framed, {a.target[0], a.target[1], a.target[2]}, a.distance};
 }
 
 bmapp::MovieChoice toMovie(const BmMovieChoice& c) {
@@ -60,17 +65,19 @@ bmapp::MovieChoice toMovie(const BmMovieChoice& c) {
   out.source = pick(c.source, 3, bmapp::MovieSource::Build);
   out.shape = pick(c.shape, 4, bmapp::FrameShape::Landscape);
   out.resolution = pick(c.resolution, 3, bmapp::MovieResolution::Standard);
-  out.quality = pick(c.quality, 3, bmapp::MovieQuality::Standard);
+  out.quality = pick(c.quality, 5, bmapp::MovieQuality::Standard);
   out.fps = c.fps;
   out.turntableSeconds = c.turntable_seconds;
   out.camera = pick(c.camera, 4, bmapp::MovieCamera::Director);
   out.sceneCameraId = str(c.scene_camera_id);
   out.snapAudio = c.snap_audio;
   out.standardPreview = c.standard_preview;
+  out.fullTrace = c.full_trace;
   out.angles = toAngles(c.angles);
   for (size_t i = 0; c.model_path && i < c.model_path_len; ++i) out.modelPath.push_back(str(c.model_path[i]));
   out.logo = str(c.logo);
   out.logoCorner = pick(c.logo_corner, 4, bmapp::LogoCorner::BottomRight);
+  out.device = pick(c.device, 3, bmapp::MovieDevice::Desktop);
   return out;
 }
 
@@ -100,7 +107,8 @@ BmRenderLook bm_session_render_look(const BmSession* s) {
   if (s) bmffi::guardVoid([&] { cached = s->s->renderLook(); });
   return BmRenderLook{cached.scene.c_str(), static_cast<int32_t>(cached.shading), cached.edges, cached.shadows,
                       cached.ambientOcclusion, cached.floor, cached.raytracedGlass, cached.worldGiOcclusion,
-                      cached.lightsFollowCamera, cached.pathSamples};
+                      cached.lightsFollowCamera, cached.pathSamples, cached.smoothCurves, cached.roundedEdges,
+                      cached.softStudRoots, cached.studLogos};
 }
 
 BmChange bm_session_set_render_look(BmSession* s, BmRenderLook look) {
@@ -136,6 +144,15 @@ BmString bm_session_submodel_project_bytes(const BmSession* s, const char* model
   return guard<BmString>(make(""), [&] { return make(s->s->submodelProjectBytes(str(model))); });
 }
 
+BmString bm_session_ldr_bytes(const BmSession* s) {
+  if (!s) return make("");
+  return guard<BmString>(make(""), [&] { return make(s->s->ldrBytes()); });
+}
+BmString bm_session_studio_io_bytes(const BmSession* s) {
+  if (!s) return make("");
+  return guard<BmString>(make(""), [&] { return make(s->s->studioIoBytes()); });
+}
+
 BmFrameSize bm_movie_size(int32_t shape, int32_t resolution) {
   const auto size = bmapp::movieSize(pick(shape, 4, bmapp::FrameShape::Landscape),
                                      pick(resolution, 3, bmapp::MovieResolution::Standard));
@@ -146,11 +163,11 @@ BmFrameSize bm_still_size(int32_t shape, bool large) {
   return BmFrameSize{size.width, size.height};
 }
 int32_t bm_movie_bit_rate(int32_t width, int32_t height, int32_t fps, int32_t quality) {
-  return bmapp::movieBitRate(width, height, fps, pick(quality, 3, bmapp::MovieQuality::Standard));
+  return bmapp::movieBitRate(width, height, fps, pick(quality, 5, bmapp::MovieQuality::Standard));
 }
 BmViewAngles bm_view_angles(BmCamera camera) {
   const auto a = bmapp::viewAngles(bmffi::to_camera(camera));
-  return BmViewAngles{a.present, a.yawDeg, a.pitchDeg, a.fovDeg, a.orthographic};
+  return BmViewAngles{a.present, a.yawDeg, a.pitchDeg, a.fovDeg, a.orthographic, a.framed, {a.target.x, a.target.y, a.target.z}, a.distance};
 }
 
 BmStrings* bm_movie_arguments(BmMovieChoice choice) {

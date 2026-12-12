@@ -91,6 +91,50 @@ TEST_CASE("the look is saved with the web's keys and undoes as one step", "[bmap
   CHECK_FALSE(session.setRenderLook(unknown).refused.empty());
 }
 
+TEST_CASE("rounding is on by default, saved under the native look, and reopened", "[bmapp][look]") {
+  bmapp::Session session;
+  blankWithParts(session);
+  const auto original = session.renderLook();
+  CHECK(original.smoothCurves);
+  CHECK(original.roundedEdges);
+  CHECK(original.softStudRoots);
+  CHECK_FALSE(settingsOf(session)["native"]["look"].contains("smoothCurves"));  // old projects read as all on
+
+  auto look = original;
+  look.smoothCurves = false;
+  look.roundedEdges = false;
+  look.softStudRoots = false;
+  REQUIRE(session.setRenderLook(look).refused.empty());
+  const auto settings = settingsOf(session);
+  CHECK(settings["native"]["look"]["smoothCurves"] == false);
+  CHECK(settings["native"]["look"]["roundedEdges"] == false);
+  CHECK(settings["native"]["look"]["softStudRoots"] == false);
+
+  bmapp::Session reopened;
+  REQUIRE(reopened.openBytes(session.projectBytes(), "rounding.brickmotion").ok);
+  CHECK_FALSE(reopened.renderLook().smoothCurves);
+  CHECK_FALSE(reopened.renderLook().roundedEdges);
+  CHECK_FALSE(reopened.renderLook().softStudRoots);
+  REQUIRE(session.undo().refused.empty());
+  CHECK(session.renderLook().smoothCurves);
+}
+
+TEST_CASE("stud logos are on like the web, saved in the web's materials, and reopened", "[bmapp][look]") {
+  bmapp::Session session;
+  blankWithParts(session);
+  CHECK(session.renderLook().studLogos);  // the web turns them on when the key is missing
+  auto look = session.renderLook();
+  look.studLogos = false;
+  REQUIRE(session.setRenderLook(look).refused.empty());
+  const auto settings = settingsOf(session);
+  CHECK(settings["video"]["materials"]["studLogos"] == false);
+  bmapp::Session reopened;
+  REQUIRE(reopened.openBytes(session.projectBytes(), "logos.brickmotion").ok);
+  CHECK_FALSE(reopened.renderLook().studLogos);
+  REQUIRE(session.undo().refused.empty());
+  CHECK(session.renderLook().studLogos);
+}
+
 TEST_CASE("a scene without a floor turns the floor off until one is asked for", "[bmapp][look]") {
   bmapp::Session session;
   blankWithParts(session);
@@ -145,6 +189,7 @@ TEST_CASE("build settings are saved only where they differ and replan the build"
   auto build = session.buildSettings();
   build.order = bmapp::BuildOrder::BottomUp;
   build.flight = bmapp::FlightShape::Arc;
+  build.animateFlagged = true;
   build.piecesPerSecond = 0.5;  // flights at their longest (0.9 s)
   build.stepPause = 1;          // two step changes, each held 0.75 s longer
   REQUIRE(session.setBuildSettings(build).refused.empty());
@@ -152,6 +197,7 @@ TEST_CASE("build settings are saved only where they differ and replan the build"
   const auto saved = settingsOf(session)["native"]["build"];
   CHECK(saved["order"] == "bottom-up");
   CHECK(saved["flight"] == "arc");
+  CHECK(saved["animateFlagged"] == true);
   CHECK(saved["piecesPerSecond"] == 0.5);
   CHECK_FALSE(saved.contains("gap"));
 
@@ -167,6 +213,7 @@ TEST_CASE("build settings are saved only where they differ and replan the build"
   bmapp::Session reopened;
   REQUIRE(reopened.openBytes(session.projectBytes(), "build.brickmotion").ok);
   CHECK(reopened.buildSettings().order == bmapp::BuildOrder::BottomUp);
+  CHECK(reopened.buildSettings().animateFlagged);
   bmapp::Viewport fresh(reopened);
   fresh.resize(200, 150, 1);
   fresh.setPreferences({});
@@ -212,7 +259,7 @@ TEST_CASE("the viewport draws the project's scene backdrop, or the editor's when
   viewport.setPreferences(editor);
   CHECK(corner()[0] > 230);
   viewport.setPreferences({});
-  session.undo();
+  REQUIRE(session.undo().refused.empty());
   CHECK(corner()[0] > 230);
 }
 
@@ -243,8 +290,36 @@ TEST_CASE("loose pieces are found off their studs and seated as one undo step", 
   REQUIRE(session.seatPieces(moves, session.generation(), session.version()).refused.empty());
   CHECK(session.undoName() == "Seat Loose Piece");
   CHECK(session.impl().model->pieces()[1].world.t.x == Catch::Approx(0).margin(1e-6));
-  session.undo();
+  REQUIRE(session.undo().refused.empty());
   CHECK(session.impl().model->pieces()[1].world.t.x == Catch::Approx(3));
+}
+
+TEST_CASE("reset sets pieces back to plain poses as one named undo step", "[bmapp][transform]") {
+  bmapp::Session session;
+  REQUIRE(session.newBlank().ok);
+  REQUIRE(session.placePart("3001.dat", 4, {{}, {0, 0, 0}}, 0, session.generation(), session.version()).refused.empty());
+  REQUIRE(session.placePart("3001.dat", 1, {{}, {200, 0, 0}}, 0, session.generation(), session.version()).refused.empty());
+  REQUIRE(session.rotate({0, 1}, {0, 1, 0}, 90, {0, 0, 0}, false).refused.empty());
+  REQUIRE(session.scale({0}, {2, 2, 2}, {}, {0, 0, 0}, false).refused.empty());
+  const auto turned = session.impl().model->pieces()[0].world;
+  const auto depth = session.undoName();
+
+  bmapp::PieceMoves plain{{0, {{}, {turned.t.x, turned.t.y, turned.t.z}}}};
+  CHECK_FALSE(session.resetPoses(plain, session.generation(), session.version() + 1).refused.empty());  // stale
+  REQUIRE(session.resetPoses(plain, session.generation(), session.version()).refused.empty());
+  CHECK(session.undoName() == "Reset Transform");
+  const auto& reset = session.impl().model->pieces()[0].world;
+  CHECK(reset.r.m[0] == Catch::Approx(1).margin(1e-9));
+  CHECK(reset.r.m[8] == Catch::Approx(1).margin(1e-9));
+  CHECK(reset.t.x == Catch::Approx(turned.t.x).margin(1e-9));
+  REQUIRE(session.undo().refused.empty());
+  CHECK(session.undoName() == depth);  // one step back undoes the whole reset
+  CHECK(session.impl().model->pieces()[0].world.r.m[0] == Catch::Approx(turned.r.m[0]).margin(1e-9));
+
+  const auto other = session.impl().model->pieces()[1].world;
+  bmapp::PieceMoves both{{0, {{}, {turned.t.x, turned.t.y, turned.t.z}}}, {1, {{}, {other.t.x, other.t.y, other.t.z}}}};
+  REQUIRE(session.resetPoses(both, session.generation(), session.version()).refused.empty());
+  CHECK(session.undoName() == "Reset 2 Transforms");
 }
 
 TEST_CASE("every shading draws its own picture of the model", "[bmapp][look][viewport][shading]") {
@@ -275,7 +350,8 @@ TEST_CASE("every shading draws its own picture of the model", "[bmapp][look][vie
   const auto standard = picture(bmapp::Shading::Standard);
   REQUIRE(standard.size() == 160u * 120 * 4);
   for (const auto shading : {bmapp::Shading::Studio, bmapp::Shading::Neural, bmapp::Shading::HybridRT,
-                             bmapp::Shading::ScreenSpaceGI, bmapp::Shading::PathTraced}) {
+                             bmapp::Shading::ScreenSpaceGI, bmapp::Shading::PathTraced,
+                             bmapp::Shading::RealTimePathTraced}) {
     INFO("shading " << static_cast<int>(shading));
     const auto drawn = picture(shading);
     REQUIRE(drawn.size() == standard.size());
@@ -563,4 +639,63 @@ TEST_CASE("Build Staging's Apply is one undo step for the layout, the turn and s
   REQUIRE(session.applyStaging(gallery, 30, true).refused.empty());
   CHECK(session.undoDepth() == unchangedDepth);
   CHECK_FALSE(session.applyStaging(gallery, NAN, false).refused.empty());
+}
+
+TEST_CASE("turning rounding off redraws the model in place without replanning", "[bmapp][look][viewport]") {
+  bmapp::Session session;
+  blankWithParts(session);
+  bmapp::Viewport viewport(session);
+  if (!viewport.ok()) SKIP("no Metal device");
+  viewport.resize(160, 120, 1);
+  viewport.setPreferences({});
+  viewport.view(bmapp::ViewPreset::Front);
+  viewport.requestPlan();
+  finishPlan(viewport);
+  const uint64_t planned = viewport.plannedVersion();
+  REQUIRE(planned != 0);
+  session.select({0}, bmapp::SelectMode::Replace);
+  viewport.draw(nullptr);
+  const auto rounded = viewport.readback().rgba;
+
+  auto look = session.renderLook();
+  look.smoothCurves = look.roundedEdges = look.softStudRoots = false;
+  REQUIRE(session.setRenderLook(look).refused.empty());
+  viewport.draw(nullptr);
+  const auto square = viewport.readback().rgba;
+  REQUIRE(square.size() == rounded.size());
+  CHECK(std::memcmp(square.data(), rounded.data(), rounded.size()) != 0);
+  // A look change keeps the plan: no planning run, the same plan carried to the new version.
+  CHECK(viewport.planState() == bmapp::PlanState::Ready);
+  CHECK(viewport.plannedVersion() == session.version());
+  CHECK(viewport.plannedVersion() > planned);
+  CHECK(session.selection() == std::vector<uint32_t>{0});
+}
+
+TEST_CASE("a custom backdrop colour is kept in the native look and a web scene replaces it", "[bmapp][look]") {
+  bmapp::Session session;
+  blankWithParts(session);
+  auto look = session.renderLook();
+  look.scene = "#F0E6D2";
+  REQUIRE(session.setRenderLook(look).refused.empty());
+  auto settings = settingsOf(session);
+  CHECK(settings["native"]["look"]["background"] == "#f0e6d2");
+  CHECK_FALSE(settings["video"].contains("studioLook"));  // the web never sees an id it does not list
+  CHECK(session.renderLook().scene == "#f0e6d2");
+  CHECK(session.renderLook().floor);
+
+  bmapp::Session reopened;
+  REQUIRE(reopened.openBytes(session.projectBytes(), "custom.brickmotion").ok);
+  CHECK(reopened.renderLook().scene == "#f0e6d2");
+
+  look = session.renderLook();
+  look.scene = "sage";
+  REQUIRE(session.setRenderLook(look).refused.empty());
+  settings = settingsOf(session);
+  CHECK(settings["video"]["studioLook"] == "sage");
+  CHECK_FALSE(settings["native"]["look"].contains("background"));
+  REQUIRE(session.undo().refused.empty());
+  CHECK(session.renderLook().scene == "#f0e6d2");
+
+  look.scene = "#12345g";
+  CHECK_FALSE(session.setRenderLook(look).refused.empty());
 }

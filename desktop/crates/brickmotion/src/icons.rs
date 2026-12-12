@@ -20,7 +20,7 @@ macro_rules! icons {
 
 icons! {
     Brick => "brick", Plus => "plus", Minus => "minus", Import => "import", Inventory => "inventory",
-    Move => "move", Rotate => "rotate", Paint => "paint", Replace => "replace", Copy => "copy",
+    Move => "move", Rotate => "rotate", Scale => "scale", Paint => "paint", Replace => "replace", Copy => "copy",
     Group => "group", Extract => "extract", Step => "step", Seat => "seat", Search => "search",
     Eye => "eye", EyeOff => "eyeoff", Sliders => "sliders", Home => "home", Undo => "undo",
     Redo => "redo", Close => "close", Gear => "gear", Help => "help", Grip => "grip",
@@ -50,7 +50,9 @@ fn white(i: Icon) -> &'static [u8] {
 }
 
 pub fn image(i: Icon, size: f32, tint: Color32) -> Image<'static> {
-    Image::from_bytes(format!("bytes://icon/{}.svg", i.name()), white(i)).fit_to_exact_size(Vec2::splat(size)).tint(tint)
+    Image::from_bytes(format!("bytes://icon/{}.svg", i.name()), white(i))
+        .fit_to_exact_size(Vec2::splat(size))
+        .tint(tint)
 }
 
 pub fn icon(ui: &mut Ui, i: Icon, size: f32, tint: Color32) -> Response {

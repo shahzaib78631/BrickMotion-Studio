@@ -1,0 +1,416 @@
+
+> plan · big-pickle
+
+$ ls /private/tmp/claude-501/s/953854800287/scratchpad; echo "---"; ls /private/tmp/claude-501/s/953854800287 2>/dev/null | head
+76897-dedup.mpd
+cal0.txt
+cal1.txt
+cal2.txt
+cal3.txt
+cal4.txt
+faults.sh
+mech.txt
+ov.txt
+pickle_brief.md
+pickle_review.txt
+pickle_review2.txt
+pickle_review3.txt
+plan.txt
+probe.pid
+probe.txt
+proposal.md
+write_spec.py
+---
+scratchpad
+
+✱ Glob "**/docs/superpowers/specs/2026-12-06-8wide-car-engine-proposal.md" 0 matches
+
+$ wc -l /private/tmp/claude-501/s/953854800287/scratchpad/*.txt /private/tmp/claude-501/s/953854800287/scratchpad/*.md 2>/dev/null
+180 /private/tmp/claude-501/s/953854800287/scratchpad/cal0.txt
+     610 /private/tmp/claude-501/s/953854800287/scratchpad/cal1.txt
+     346 /private/tmp/claude-501/s/953854800287/scratchpad/cal2.txt
+     178 /private/tmp/claude-501/s/953854800287/scratchpad/cal3.txt
+      54 /private/tmp/claude-501/s/953854800287/scratchpad/cal4.txt
+      18 /private/tmp/claude-501/s/953854800287/scratchpad/mech.txt
+      16 /private/tmp/claude-501/s/953854800287/scratchpad/ov.txt
+       0 /private/tmp/claude-501/s/953854800287/scratchpad/pickle_review.txt
+      15 /private/tmp/claude-501/s/953854800287/scratchpad/pickle_review2.txt
+      26 /private/tmp/claude-501/s/953854800287/scratchpad/pickle_review3.txt
+      20 /private/tmp/claude-501/s/953854800287/scratchpad/plan.txt
+       4 /private/tmp/claude-501/s/953854800287/scratchpad/probe.txt
+      15 /private/tmp/claude-501/s/953854800287/scratchpad/pickle_brief.md
+      48 /private/tmp/claude-501/s/953854800287/scratchpad/proposal.md
+    1530 total
+
+→ Read pickle_brief.md
+
+$ for f in mech.txt ov.txt plan.txt probe.txt pickle_review2.txt pickle_review3.txt; do echo "===== $f ====="; cat "/private/tmp/claude-501/s/953854800287/scratchpad/$f"; done
+===== mech.txt =====
+pieces        262
+bodies        85 (the graph's fixed joints alone give 126)
+ground        156 pieces
+links         93
+  revolute    86
+  cylindrical 7
+gearings      0 (of 0 meshes)
+held slides   9
+system        308 ms
+freedoms      72 (65 of a body hanging on one link, 7 others)
+solved        22 bodies in 0 ms
+  #65 moves 7 bodies (9 pieces): 3666+2 85984 85984 24201 24201 3665b ...
+  #66 moves 1 bodies (1 pieces): 3024
+  #67 moves 1 bodies (1 pieces): 6141
+  #68 moves 1 bodies (1 pieces): 6141
+  #69 moves 1 bodies (1 pieces): 3024
+  #70 moves 1 bodies (1 pieces): 32828
+  #71 moves 1 bodies (1 pieces): 3024
+===== ov.txt =====
+pieces    262
+tested    1397 pairs whose boxes meet
+overlaps  13
+  10247.dat        25893.dat        not joined             crossing at (17.5 13.1 5.8) in the first, (-1.1 -2.5 5.8) in the second
+  33909.dat        35787.dat        not joined             crossing at (19.5 1.0 -13.0) in the first, (-20.0 7.0 -19.5) in the second
+  33909.dat        35787.dat        not joined             crossing at (16.5 0.5 -13.0) in the first, (16.5 7.0 -19.5) in the second
+  2420.dat         2420.dat         not joined             crossing at (0.0 0.0 0.0) in the first, (0.0 0.0 0.0) in the second  duplicate
+  2420.dat         2420.dat         not joined             crossing at (0.0 0.0 0.0) in the first, (0.0 0.0 0.0) in the second  duplicate
+  2420.dat         2420.dat         not joined             crossing at (0.0 0.0 0.0) in the first, (0.0 0.0 0.0) in the second  duplicate
+  2420.dat         2420.dat         not joined             crossing at (0.0 0.0 0.0) in the first, (0.0 0.0 0.0) in the second  duplicate
+  2420.dat         2420.dat         not joined             crossing at (0.0 0.0 0.0) in the first, (0.0 0.0 0.0) in the second  duplicate
+  2420.dat         2420.dat         not joined             crossing at (0.0 0.0 0.0) in the first, (0.0 0.0 0.0) in the second  duplicate
+  2420.dat         2420.dat         not joined             crossing at (0.0 0.0 0.0) in the first, (0.0 0.0 0.0) in the second  duplicate
+  2420.dat         2420.dat         not joined             crossing at (0.0 0.0 0.0) in the first, (0.0 0.0 0.0) in the second  duplicate
+  2420.dat         2420.dat         not joined             crossing at (0.0 0.0 0.0) in the first, (0.0 0.0 0.0) in the second  duplicate
+  2420.dat         2420.dat         not joined             crossing at (0.0 0.0 0.0) in the first, (0.0 0.0 0.0) in the second  duplicate
+===== plan.txt =====
+pieces        262
+groups        3
+moves         185 (and 91 inside 14 units built first)
+plan          462 ms, 844 extractions
+  blocked           4
+  no-direction      1
+  no-exit           8
+  none              263
+certified     263 of 276 moves (255 ms; flights checked along their length)
+  floating    0
+  crossings   0
+  off axis    0
+  flagged     13 (of them unjoined in the file: 0)
+played        263 flights: crossings 0, under floor 0
+  upward      9
+  inversions  4880
+  strict      0 (every frame shown, turns included, nothing let off but a piece's own mates at its seat)
+  strict by leg: transit 0, path 0, seat 0
+  #1 18977.dat at -101 -30 175: no-exit, in the way: 76897 - 66727c01.dat
+$B plan $F  4.03s user 0.11s system 276% cpu 1.499 total
+===== probe.txt =====
+
+> build · big-pickle
+
+ok
+===== pickle_review2.txt =====
+Error: File not found: You are reviewing an architecture proposal. DO NOT EDIT ANY FILES. Read-only review; answer in plain text.
+
+Proposal: docs/superpowers/specs/2026-12-06-8wide-car-engine-proposal.md (in this repo).
+
+Context about this repo (BrickMotion Studio), verify where useful:
+- native/ is a C++20 engine with a CLI native/build/tools/bm/bm. It already has: `bm joints` (connector graph from BrickLink Studio connectivity data, native/core/src/connect), `bm overlaps` (mesh tri-tri collision, native/core/src/collide), `bm mechanisms` (which bodies can move: free pivots/DOF, native/core/include/bm/kin), `bm stability` (load paths, tipping), `bm physics` (breakable clutch, stress), `bm plan` (build order + certifier = reverse disassembly, native/core/src/plan).
+- On the official 8-wide set 76897 Audi quattro (262 pieces): joints 100% attached in 0.16 s, overlaps flags only duplicate 2420s, mechanisms lists ~70 single pieces that can spin (1x1 rounds etc. on one stud).
+- python/brickgen/cars_claude/ is a previous Python car generator (voxel/section packing). The owner rejected its output as "blocky"; they want real MOC look: SNOT tiled sides, curved slopes, real glass, details.
+- Only 6 Speed Champions sets exist locally (OMR), of which only 76897 is 8-wide; others are 6-wide.
+
+Answer concisely (under 700 words):
+1. Can this be built? Which parts are realistic, which are over-engineered or wrong (e.g. authored collision prims vs existing mesh collision, the equilibrium LP, ±2° pivot test, <50 ms target, 120-part catalog effort)?
+2. Biggest technical risks (especially: will parametric modules on a spine actually produce a non-blocky, real-looking car? the 5:2 span solver; cross-seam stitching).
+3. What should be reused from native/ instead of rewritten?
+4. A recommended first vertical slice (what to build in the first 1–2 weeks) and a concrete acceptance test. The proposal is attached; you do not need to read repo files - the context above is verified.
+===== pickle_review3.txt =====
+
+> plan · big-pickle
+
+$ ls /private/tmp/claude-501/s/953854800287/scratchpad; echo "---"; ls /private/tmp/claude-501/s/953854800287 2>/dev/null | head
+76897-dedup.mpd
+cal0.txt
+cal1.txt
+cal2.txt
+cal3.txt
+cal4.txt
+faults.sh
+mech.txt
+ov.txt
+pickle_brief.md
+pickle_review.txt
+pickle_review2.txt
+pickle_review3.txt
+plan.txt
+probe.pid
+probe.txt
+proposal.md
+write_spec.py
+---
+scratchpad
+
+✱ Glob "**/docs/superpowers/specs/2026-12-06-8wide-car-engine-proposal.md" 0 matches
+
+$ wc -l /private/tmp/claude-501/s/953854800287/scratchpad/*.txt /private/tmp/claude-501/s/953854800287/scratchpad/*.md 2>/dev/null
+180 /private/tmp/claude-501/s/953854800287/scratchpad/cal0.txt
+     610 /private/tmp/claude-501/s/953854800287/scratchpad/cal1.txt
+     346 /private/tmp/claude-501/s/953854800287/scratchpad/cal2.txt
+     178 /private/tmp/claude-501/s/953854800287/scratchpad/cal3.txt
+      54 /private/tmp/claude-501/s/953854800287/scratchpad/cal4.txt
+      18 /private/tmp/claude-501/s/953854800287/scratchpad/mech.txt
+      16 /private/tmp/claude-501/s/953854800287/scratchpad/ov.txt
+       0 /private/tmp/claude-501/s/953854800287/scratchpad/pickle_review.txt
+      15 /private/tmp/claude-501/s/953854800287/scratchpad/pickle_review2.txt
+      26 /private/tmp/claude-501/s/953854800287/scratchpad/pickle_review3.txt
+      20 /private/tmp/claude-501/s/953854800287/scratchpad/plan.txt
+       4 /private/tmp/claude-501/s/953854800287/scratchpad/probe.txt
+      15 /private/tmp/claude-501/s/953854800287/scratchpad/pickle_brief.md
+      48 /private/tmp/claude-501/s/953854800287/scratchpad/proposal.md
+    1530 total
+
+→ Read pickle_brief.md
+
+$ for f in cal0.txt cal1.txt cal2.txt cal3.txt cal4.txt; do echo "===== $f ====="; head -40 "/private/tmp/claude-501/s/953854800287/scratchpad/$f"; echo; done
+===== cal0.txt =====
+===== 76897
+pieces     262
+connected  hard FAIL faults 1   suppressed 0   2 groups, main 248 pieces
+overlaps   hard FAIL faults 13  suppressed 0   13 overlaps (10 duplicates)
+pivots     hard FAIL faults 61  suppressed 0   72 freedoms
+keepout    hard PASS faults 0   suppressed 0   0 volumes
+stability  soft FAIL faults 2   suppressed 0   stands no, margin 8.4 LDU, 241 g
+certify    soft FAIL faults 0   suppressed 0   263 of 276 moves certified
+verdict    FAIL
+  connected  at -45 -21 224  2 pieces not joined to the car
+  overlaps   at -51 -19 212  10247 passes through 25893
+  overlaps   at 48 -22 -66  33909 passes through 35787
+  overlaps   at -98 -22 -102  33909 passes through 35787
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  pivots     at -75 -32 5  1 pieces turn freely: 6141
+  pivots     at -75 -32 145  1 pieces turn freely: 6141
+  pivots     at -85 -70 249  1 pieces turn freely: 3070a
+  pivots     at 35 -70 249  1 pieces turn freely: 3070a
+  pivots     at 45 -72 145  1 pieces turn freely: 3024
+  pivots     at -95 -72 145  1 pieces turn freely: 3024
+  ...
+===== 75895
+pieces     176
+connected  hard PASS faults 0   suppressed 0   1 groups, main 176 pieces
+overlaps   hard PASS faults 0   suppressed 0   0 overlaps (0 duplicates)
+pivots     hard FAIL faults 42  suppressed 0   42 freedoms
+keepout    hard PASS faults 0   suppressed 0   0 volumes
+stability  soft PASS faults 0   suppressed 0   stands yes, margin 74.0 LDU, 141 g
+certify    soft FAIL faults 0   suppressed 0   177 of 181 moves certified
+verdict    FAIL
+  pivots     at 30 -24 40  1 pieces turn freely: 3005
+
+===== cal1.txt =====
+pieces     262
+connected  hard FAIL faults 1   suppressed 0   2 groups, main 248 pieces
+overlaps   hard FAIL faults 13  suppressed 0   13 overlaps (10 duplicates)
+pivots     hard FAIL faults 61  suppressed 0   72 freedoms
+keepout    hard PASS faults 0   suppressed 0   0 volumes
+stability  soft FAIL faults 2   suppressed 0   stands no, margin 8.4 LDU, 241 g
+verdict    FAIL
+  connected  at -45 -21 224  2 pieces not joined to the car
+  overlaps   at -51 -19 212  10247 passes through 25893
+  overlaps   at 48 -22 -66  33909 passes through 35787
+  overlaps   at -98 -22 -102  33909 passes through 35787
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  pivots     at -75 -32 5  1 pieces turn freely: 6141
+  pivots     at -75 -32 145  1 pieces turn freely: 6141
+  pivots     at -85 -70 249  1 pieces turn freely: 3070a
+  pivots     at 35 -70 249  1 pieces turn freely: 3070a
+  pivots     at 45 -72 145  1 pieces turn freely: 3024
+  pivots     at -95 -72 145  1 pieces turn freely: 3024
+  pivots     at -95 -40 225  1 pieces turn freely: 3024
+  pivots     at 45 -40 225  1 pieces turn freely: 3024
+  pivots     at 45 -72 245  1 pieces turn freely: 3024
+  pivots     at -95 -72 245  1 pieces turn freely: 3024
+  pivots     at 5 -39 -95  1 pieces turn freely: 3024
+  pivots     at -55 -39 -95  1 pieces turn freely: 3024
+  pivots     at 25 -47 -95  1 pieces turn freely: 25269
+  pivots     at 25 -47 -95  1 pieces turn freely: 25269
+  pivots     at -75 -47 -95  1 pieces turn freely: 25269
+  pivots     at -75 -47 -95  1 pieces turn freely: 25269
+  pivots     at 39 -53 -75  1 pieces turn freely: 3024
+  pivots     at -89 -53 -75  1 pieces turn freely: 3024
+  pivots     at 25 -62 -97  1 pieces turn freely: 3070a
+
+===== cal2.txt =====
+== 76897
+pieces     262
+connected  hard FAIL faults 1   suppressed 0   2 groups, main 248 pieces
+overlaps   hard FAIL faults 13  suppressed 0   13 overlaps (10 duplicates)
+pivots     hard FAIL faults 24  suppressed 0   72 freedoms, 37 held by a flush stop
+keepout    hard PASS faults 0   suppressed 0   0 volumes
+stability  soft FAIL faults 2   suppressed 0   stands no, margin 8.4 LDU, 241 g
+verdict    FAIL
+  connected  at -45 -21 224  2 pieces not joined to the car
+  overlaps   at -51 -19 212  10247 passes through 25893
+  overlaps   at 48 -22 -66  33909 passes through 35787
+  overlaps   at -98 -22 -102  33909 passes through 35787
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  pivots     at -75 -32 5  1 pieces turn freely: 6141
+  pivots     at -75 -32 145  1 pieces turn freely: 6141
+  pivots     at -41 -47 -121  1 pieces turn freely: 98138
+  pivots     at 19 -48 -121  1 pieces turn freely: 98138
+  pivots     at -55 -61 -121  1 pieces turn freely: 98138
+  pivots     at 5 -62 -121  1 pieces turn freely: 98138
+  pivots     at -69 -47 -121  1 pieces turn freely: 98138
+  pivots     at -9 -48 -121  1 pieces turn freely: 98138
+  pivots     at -25 -40 65  1 pieces turn freely: 4592c01
+  pivots     at 51 -30 175  3 pieces turn freely: 18977 18978a 76897 - 66727c01
+  pivots     at 51 -30 -25  3 pieces turn freely: 18977 18978a 76897 - 66727c01
+  pivots     at -101 -30 -25  3 pieces turn freely: 18977 18978a 76897 - 66727c01
+  pivots     at -101 -30 175  3 pieces turn freely: 18977 18978a 76897 - 66727c01
+  pivots     at 19 -48 -121  8 pieces turn freely: 98138 98138 98138 2420 2420 2420 ...
+  pivots     at 19 -48 -121  8 pieces turn freely: 98138 98138 98138 2420 2420 2420 ...
+  pivots     at -55 -62 -105  5 pieces turn freely: 6141 98138 98138 98138 2420
+  pivots     at 5 -62 -105  9 pieces turn freely: 6141 98138 98138 98138 2420 2420 ...
+  pivots     at -25 -120 265  9 pieces turn freely: 3666 85984 85984 85984 85984 24201 ...
+
+===== cal3.txt =====
+== 76897
+pieces     262
+connected  hard PASS faults 0   suppressed 1   2 groups, main 248 pieces
+overlaps   hard FAIL faults 10  suppressed 3   13 overlaps (10 duplicates)
+pivots     hard FAIL faults 7   suppressed 21  72 freedoms, 33 held by a flush stop
+keepout    hard PASS faults 0   suppressed 0   0 volumes
+stability  soft FAIL faults 2   suppressed 0   stands no, margin 8.4 LDU, 241 g
+certify    soft FAIL faults 0   suppressed 0   263 of 276 moves certified
+verdict    FAIL
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  overlaps   at 5 -62 -113  the same part placed twice: 2420
+  pivots     at 19 -48 -121  8 pieces turn freely: 98138 98138 98138 2420 2420 2420 ...
+  pivots     at 19 -48 -121  8 pieces turn freely: 98138 98138 98138 2420 2420 2420 ...
+  pivots     at -55 -62 -105  5 pieces turn freely: 6141 98138 98138 98138 2420
+  pivots     at 5 -62 -105  9 pieces turn freely: 6141 98138 98138 98138 2420 2420 ...
+  pivots     at 25 -24 5  1 pieces turn freely: 3024
+  pivots     at 25 -24 145  1 pieces turn freely: 3024
+  pivots     at -25 -40 105  1 pieces turn freely: 3024
+  stability  at -45 -21 224  11090 reaches the floor through no joint
+  stability  at -45 -20 215  25893 reaches the floor through no joint
+== 75895
+pieces     176
+connected  hard PASS faults 0   suppressed 0   1 groups, main 176 pieces
+overlaps   hard PASS faults 0   suppressed 0   0 overlaps (0 duplicates)
+pivots     hard FAIL faults 4   suppressed 8   42 freedoms, 30 held by a flush stop
+keepout    hard PASS faults 0   suppressed 0   0 volumes
+stability  soft PASS faults 0   suppressed 0   stands yes, margin 74.0 LDU, 141 g
+certify    soft FAIL faults 0   suppressed 0   177 of 181 moves certified
+verdict    FAIL
+  pivots     at -30 -14 158  1 pieces turn freely: 3024
+  pivots     at 30 -14 158  1 pieces turn freely: 3024
+  pivots     at -50 -54 -170  2 pieces turn freely: 4274 98138
+
+===== cal4.txt =====
+== 76897-dedup.mpd
+pieces     258
+connected  hard PASS faults 0   suppressed 1   2 groups, main 244 pieces
+overlaps   hard PASS faults 0   suppressed 3   3 overlaps (0 duplicates)
+pivots     soft FAIL faults 7   suppressed 21  72 freedoms, 33 held by a flush stop
+keepout    hard PASS faults 0   suppressed 0   0 volumes
+stability  soft FAIL faults 2   suppressed 0   stands no, margin 8.4 LDU, 239 g
+certify    soft FAIL faults 0   suppressed 0   262 of 271 moves certified
+verdict    PASS
+== 75895-1.mpd
+pieces     176
+connected  hard PASS faults 0   suppressed 0   1 groups, main 176 pieces
+overlaps   hard PASS faults 0   suppressed 0   0 overlaps (0 duplicates)
+pivots     soft FAIL faults 4   suppressed 8   42 freedoms, 30 held by a flush stop
+keepout    hard PASS faults 0   suppressed 0   0 volumes
+stability  soft PASS faults 0   suppressed 0   stands yes, margin 74.0 LDU, 141 g
+certify    soft FAIL faults 0   suppressed 0   177 of 181 moves certified
+verdict    PASS
+== 75870-1.mpd
+pieces     380
+connected  hard FAIL faults 2   suppressed 0   4 groups, main 177 pieces, 1 other models
+overlaps   hard PASS faults 0   suppressed 0   0 overlaps (0 duplicates)
+pivots     soft FAIL faults 5   suppressed 42  114 freedoms, 58 held by a flush stop
+keepout    hard PASS faults 0   suppressed 0   0 volumes
+stability  soft PASS faults 0   suppressed 0   stands yes, margin 7.6 LDU, 307 g
+certify    soft FAIL faults 0   suppressed 0   397 of 401 moves certified
+verdict    FAIL
+== 75878-1.mpd
+pieces     197
+connected  hard FAIL faults 4   suppressed 0   5 groups, main 179 pieces
+overlaps   hard FAIL faults 1   suppressed 0   1 overlaps (0 duplicates)
+pivots     soft FAIL faults 6   suppressed 36  79 freedoms, 26 held by a flush stop
+keepout    hard PASS faults 0   suppressed 0   0 volumes
+stability  soft PASS faults 0   suppressed 0   stands yes, margin 7.8 LDU, 126 g
+certify    soft FAIL faults 0   suppressed 0   200 of 203 moves certified
+verdict    FAIL
+== 75892-1.mpd
+pieces     223
+connected  hard FAIL faults 8   suppressed 0   9 groups, main 168 pieces
+overlaps   hard FAIL faults 12  suppressed 0   12 overlaps (0 duplicates)
+
+Review of the 8-wide engine proposal (read-only; grounded in the `bm` runs in this scratchpad: `cal0–4`, `mech/ov/plan`).
+
+## 1. Can it be built? Realistic vs over-engineered
+
+Yes — but as a *generator layer on top of `native/`*, not as a new kernel. The proposal rewrites Layers 1 and 4, which mostly already exist. Your own runs show `bm` already produces connected/overlaps/pivots/keepout/stability/certify on 76897 (joints 0.16 s; plan 462 ms + certify 255 ms).
+
+Realistic: LDU math, spine/module split, builder API, and the exporters (.mpd, BrickLink XML, instance buffers are easy). Catalog is real work but feasible.
+
+Over-engineered or wrong:
+- **Authored collision prims** — you already have mesh tri-tri + BVH that flags only real issues (3 genuine overlaps + 10 duplicate `2420`s on 76897). Authoring OBB/cylinder/wedge for ~120 parts is weeks of error-prone work and strictly less accurate. Keep mesh collision; add a mated-pair/connector ignore mask (you already have suppression).
+- **Equilibrium LP (2g/1g, clutch limits)** — research-grade, and the 1.5–2 N clutch figure is not reliable enough to gate on. Your load-path/tipping stability already catches "floats / doesn't stand." Defer to v2.
+- **±2° both-sides pivot test** — wrong as a *hard* gate. 76897 has 72 freedoms, mostly decorative 3024/6141/1×1 rounds; your existing flush-stop suppression is the correct model. A 2° collision probe would also flag axles/wheels and costs a collision per pivot.
+- **<50 ms full pipeline** — plan+certify alone is ~0.7 s today. Reverse disassembly is the slowest and least interactive-relevant; drop it from the hot loop or budget 200–500 ms, not 50.
+- **Milestone 1 "transcribe 5 official 8-wide sets, 100% pass"** — only one 8-wide set exists locally, and 76897 itself fails naive gates (connected, overlaps, pivots, stability). Acceptance must be "passes the same dedup+suppression pipeline real sets pass" (cal4 shows dedup→PASS), not "100%."
+- **120-part catalog** — realistic but 3–6 weeks. Source connector ports from the Studio connectivity data, not by hand.
+
+## 2. Biggest technical risks
+
+1. **Non-blocky look — the whole bet, least justified.** A spine + coarse modules + 120 parts will tend to slab sides and a flat greenhouse: exactly the Python generator's failure. Real MOC surfaces are curated idioms (curved slopes, wedge plates, arches, SNOT tile bands) tied to specific dimensions. Parametric wheelbase 10–14 breaks surface continuity — arches and side sweeps don't scale, so you get gaps or stretched filler. Make v1 fixed-wheelbase (vary colour/wing/details), or author one module set per wheelbase.
+2. **5:2 span solver is the easy part** (a coin problem over 8/4/10 LDU with exact-residual check). The hard part is enumerating *legal, collision-free SNOT idioms at a station* — a packing/CSP problem, not arithmetic.
+3. **Cross-seam stitching is a real risk.** Modules built in isolated scopes can't see neighbours, so seam fills are CSPs needing ≥2 engagements, no collision, and colour legality. Seams are also where "blocky" shows (big flat fillers).
+
+## 3. Reuse from native/ (don't rewrite)
+
+Orchestrate the existing: `connect` (Studio graph → typed ports), `collide` (gate 1), `kin` (DOF + flush-stop suppression → replaces ±2°), `stability` (load-path/tipping → v1 gate 4), `plan` + certifier (gate 5 and STEP order — already emits flights), `physics` (later), plus OMR loaders, LDU math, colour data. Net: Layer 1 (except catalog) and all of Layer 4 exist; new work is Layers 2–3 (generator) and 5 (writers).
+
+## 4. First vertical slice (1–2 weeks) + acceptance test
+
+Do not build a kernel. Build a thin emitter → `.mpd` → validate with `bm`.
+- Week 1: CarSpec schema + rail datum; parametric floorpan/axle spine only, fixed wheelbase (e.g. 12); emit `.mpd`; wire `bm` gates in a script.
+- Week 2: one front module (SNOT tiled side, molded arch, headlight), one cross-seam stitch, colour resolution, mirror test.
+
+**Acceptance test:** generated front+chassis `.mpd` opens in Studio and, versus the 76897 baseline, `bm` reports: connected PASS (≥248 pieces joined), 0 new false-positive overlaps (≤ the set's 3 real + duplicates), keepout PASS, stability PASS (stands, positive margin), certify ≥263/276 — in ≤500 ms. Plus: wheelbase 10→14 changes bbox X by exactly 4×20 LDU with zero seam gaps; RR/LL mirror-symmetric; two injected faults (over-tall SNOT stack, floating piece) each fail with the correct diagnostic.

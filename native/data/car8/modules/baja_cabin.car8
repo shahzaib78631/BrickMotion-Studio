@@ -1,0 +1,61 @@
+# Non-Rigid Concept #20: Extreme Dakar / Ultra-4 Open-Wheel Desert Trophy Buggy — Open Tubular Roll-Cage & Racing Buckets!
+# Built on `parametric` (`base` Z[-100..+100], top y = 0). Exports `roof_mount`.
+group cabin_mid
+
+# 1. Cowl & Rally Instrument Dash (z = -70..-50) + Driver-Facing Steering Wheel (r0!) + Dual Bucket Seats!
+cowlBase  = mate base     @-50 0   -70 3009 -50 24 0 r0 primary
+cowlTop   = mate cowlBase @-50 -24 -70 3666 -50 8  0 r0 secondary
+dashBase  = mate base     @-30 0   -50 3710 -30 8  0 r0 trim
+asymmetric {
+  if lhd {
+    steer   = mate dashBase @-30 -8 -50 3829c01 -10 8 0 r0 trim
+    gpsUnit = mate dashBase @10  -8 -50 2412b   -10 8 0 r0 chrome
+  }
+  if rhd {
+    steer   = mate dashBase @10  -8 -50 3829c01 -10 8 0 r0 trim
+    gpsUnit = mate dashBase @-30 -8 -50 2412b   -10 8 0 r0 chrome
+  }
+}
+seatL = mate base @-30 0 -30 4079 -10 8 -10 r0 interior
+seatR = mate base @10  0 -30 4079 -10 8 -10 r0 interior
+
+# 2. Low Sculpted Side-Impact Baja Nerf Bars (z = -50..+10, x = +-50 — completely open air above y = -24!)
+mirror {
+  nerfBar1  = mate base     @50 0   -50 3010  30 24 0 r1 primary
+  nerfCap   = mate nerfBar1 @50 -24 -50 2431  30 8  0 r1 secondary
+}
+
+# 3. Exposed Matte-Black Tubular Safety Roll-Cage Bulkhead (z = +30, y = 0 -> -80) & Rear Desert Cross-Bracing!
+cageWall1 = mate base      @-50 0   30 3009 -50 24 0 r0 trim
+cageWall2 = mate cageWall1 @-50 -24 30 3666 -50 8  0 r0 primary
+mirror {
+  bPil1   = mate cageWall2 @30 -32 30 3004 -10 24 0 r0 trim
+  bPil2   = mate bPil1     @30 -56 30 3004 -10 24 0 r0 trim
+}
+# Transverse rear safety harness bar across behind the seats!
+harnessBr = mate cageWall2 @-10 -32 30 3069b -10 8 0 r0 accent
+
+# 4. Angled Baja Windscreen & Open Tubular Roof Skid Plate + Quad Amber Dakar Desert Lightbar (exports `roof_mount`!)
+screen    = mate cowlTop @-10 -32 -70 92583 -10 48 -40 r0 glass
+roofPlate = mate screen  @-50 -80 -30 3032  -50 8  -30 r0 trim
+alias roof_mount = roofPlate
+# Built-in Dakar quad amber roof rally lightbar (when roof_none is active!)
+if roof_none {
+  bajaPodL = mate roofPlate @-50 -88 -30 99780 -10 8 0 r0 trim
+  bajaPodM = mate roofPlate @-10 -88 -30 99780 -10 8 0 r0 trim
+  bajaPodR = mate roofPlate @30  -88 -30 99780 -10 8 0 r0 trim
+  bajaLmpL = mate bajaPodL -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+  bajaLmpM = mate bajaPodM -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+  bajaLmpR = mate bajaPodR -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+  roofBarF = mate bajaPodL @-50 -96 -30 6636  -50 8 0 r0 primary
+  roofSkid = mate roofPlate @-50 -88 -10 6636 -50 8 0 r0 primary
+  roofBackL = mate roofPlate @-50 -88 10 3068b -10 8 -10 r0 secondary
+  roofBackM = mate roofPlate @-10 -88 10 3068b -10 8 -10 r0 accent
+  roofBackR = mate roofPlate @30  -88 10 3068b -10 8 -10 r0 secondary
+}
+if !roof_none {
+  roofModF  = mate roofPlate @-50 -88 -30 6636  -50 8 0 r0 primary
+  roofModBL = mate roofPlate @-50 -88 10  3068b -10 8 -10 r0 secondary
+  roofModBM = mate roofPlate @-10 -88 10  3068b -10 8 -10 r0 accent
+  roofModBR = mate roofPlate @30  -88 10  3068b -10 8 -10 r0 secondary
+}

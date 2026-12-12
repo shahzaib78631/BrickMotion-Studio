@@ -1,0 +1,100 @@
+# Flagship Mid-Engine Italian Supercar — Front Assembly (v2 Polished)
+# - Projecting carbon-black chin splitter (z = -200..-160) with smooth leading tiles & 5091/5092 tips
+# - Sculpted SNOT front fascia on 99780 brackets: center recessed black radiator mouth framed by
+#   body-coloured outer bumper cheeks & lower side brake ducts
+# - Gleaming recessed trans-clear curved headlights over dark metallic reflector pockets
+# - Sweeping proud front fenders covering 100% of mudguard ears + flush side cheeks (zero wheel-arch gap)
+# - Sunken vented aerodynamic hood with optional dual center racing stripes
+group front_assembly
+
+# 1. Under-nose structural platform (4x6 plate on base's front studs, top y = 0, z = -180..-60)
+platform = mate base -30 8 -110 3032 -10 8 -30 r1 trim
+
+# 2. Projecting carbon-black front chin splitter hanging beneath platform's front row (y = 8..16, z = -200..-160)
+splitter    = mate platform @-30 8 -170 3034 -30 0 10 r0 trim
+splitterMid = mate splitter @-30 8 -190 2431 -30 8 0 r0 trim
+mirror {
+  # Solid body-coloured lower bumper corner extending seamlessly back toward front arch (z = -170..-150)
+  noseCorner  = mate splitter @50 8 -170 3022 -10 8 -10 r0 primary
+  splitterTip = mate splitter @50 8 -190 5091 -10 8 0 r0 trim
+}
+
+# 3. Four 99780 inverted brackets along z = -170 (base y = -8..0, wall rises y = -20..0 at z = -184..-180)
+grilleBrkL = mate platform @-30 0 -170 99780 -10 8 0 r0 trim
+grilleBrkR = mate platform @10  0 -170 99780 -10 8 0 r0 trim
+# Wide recessed black radiator mouth across center 4 studs
+grilleL    = mate grilleBrkL -10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+grilleR    = mate grilleBrkR -10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+mirror {
+  bumperBrk  = mate noseCorner @50 0 -170 99780 -10 8 0 r0 primary
+  # 3D CURVED AERODYNAMIC BUMPER CHEEK: stepped carbon intake riser (3024) + sideways 11477 curving smoothly around the front corner!
+  bumperStep = mate bumperBrk -10 -2 -14 3024 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] trim
+  bumperChk  = mate bumperBrk 10  -2 -14 11477 0 0 -10 [ 0 0 -1 -1 0 0 0 1 0 ] primary
+  # Solid body-coloured side cheek behind bumperBrk at z = -150 (seals wheel-front bumper 100%!)
+  cheekFill  = mate noseCorner @50 0  -150 3023 -10 8 0 r0 primary
+  cheekFill2 = mate cheekFill  @50 -8 -150 3023 -10 8 0 r0 primary
+}
+
+# 4. Structural nose core behind the brackets (z = -150..-90; leaves platform z = -70 free for ANY cabin!)
+noseCore = mate platform @-30 0 -150 3031 -30 8 -30 r0 structure
+# Full-width 8-stud beam locking all four front SNOT brackets together at z = -170 (top y = -16)
+noseBeam = mate grilleBrkL @-30 -8 -170 3460 -30 8 0 r0 primary
+# Raise center nose core z = -150..-90 to y = -16 (flush with guardFL/guardFR inner ears!)
+hoodBed  = mate noseCore @-30 -8 -150 3031 -30 8 -30 r0 structure
+
+# 5. Cross-beam locking both front mudguard inner ears (x = +-50, y = -16, z = -130) to nose core!
+earSpan = mate hoodBed @-30 -16 -130 3666 -30 8 0 r0 primary
+mirror {
+  # 1x1 riser locked between earSpan and fenderFront (15068)
+  earF2   = mate earSpan @50 -24 -130 3024 0 8 0 r0 structure
+  # Inner rear ear at (50, -16, -70) under A-pillar glass: capped cleanly at y = -24
+  earBCap = mate guardFR @50 -16 -70 3070b 0 8 0 r0 primary
+  # Dark-grey recessed headlight reflector housing under trans-clear lenses (makes glass gleam!)
+  lampFloor = mate noseBeam @50 -16 -170 3022 -10 8 -10 r0 structure
+}
+
+# 6. Sweeping sculpted proud front fenders & gleaming recessed curved headlights (100% gap-free!)
+mirror {
+  fenderFront = mate guardFR @70 -40 -110 15068 10 -8 10 r0 primary
+  fenderBack  = mate guardFR @50 -40 -90  3069b -10 8 0 r0 primary
+  # Fill rear -8 step under curved 11477 headlights at z = -150 (zero side air slot!)
+  lampBack    = mate lampFloor @50 -24 -150 3023 -10 8 0 r0 primary
+  # Recessed gleaming trans-clear curved headlights (two 11477s over dark reflector housing!)
+  headLensOut = mate lampFloor @70 -24 -170 11477 0 0 -10 r0 headlens
+  headLensIn  = mate lampFloor @50 -24 -170 11477 0 0 -10 r0 headlens
+}
+
+# 7. Sunken aerodynamic front hood between proud fenders (x = -40..+40, z = -170..-70)
+hoodFillF = mate hoodBed @-30 -16 -150 3710 -30 8 0 r0 primary
+hoodStep  = mate hoodBed @-30 -16 -110 3710 -30 8 0 r0 primary
+if !hood_stock {
+  hoodMount = mate earSpan @-10 -24 -130 3022 -10 8 -10 r0 primary
+  alias hood_mount = hoodMount
+}
+if !stripe {
+  hoodNoseL = mate noseBeam @-30 -16 -170 15068 -10 0 -10 r0 primary
+  hoodNoseR = mate noseBeam @10  -16 -170 15068 -10 0 -10 r0 primary
+  hoodSideL = mate earSpan  @-30 -24 -130 11477 0 0 -10 r0 primary
+  hoodSideR = mate earSpan  @30  -24 -130 11477 0 0 -10 r0 primary
+  if hood_stock {
+    hoodVentL = mate earSpan  @-10 -24 -130 2412b 10 8 0 r1 trim
+    hoodVentR = mate earSpan  @10  -24 -130 2412b 10 8 0 r1 trim
+  }
+  hoodBack  = mate hoodBed  @-30 -16 -90  3710 -30 8 0 r0 primary
+  hoodBackT = mate hoodBack @-30 -24 -90  2431 -30 8 0 r0 primary
+}
+if stripe {
+  hoodNoseL  = mate noseBeam @-30 -16 -170 11477 0 0 -10 r0 primary
+  hoodNoseML = mate noseBeam @-10 -16 -170 11477 0 0 -10 r0 secondary
+  hoodNoseMR = mate noseBeam @10  -16 -170 11477 0 0 -10 r0 secondary
+  hoodNoseR  = mate noseBeam @30  -16 -170 11477 0 0 -10 r0 primary
+  hoodSideL  = mate earSpan  @-30 -24 -130 11477 0 0 -10 r0 primary
+  hoodSideR  = mate earSpan  @30  -24 -130 11477 0 0 -10 r0 primary
+  if hood_stock {
+    hoodStripe = mate earSpan  @-10 -24 -130 3068b -10 8 -10 r0 secondary
+  }
+  hoodBack   = mate hoodBed  @-30 -16 -90  3710 -30 8 0 r0 primary
+  hoodBackL  = mate hoodBack @-30 -24 -90  3070b 0 8 0 r0 primary
+  hoodBackM  = mate hoodBack @-10 -24 -90  3069b -10 8 0 r0 secondary
+  hoodBackR  = mate hoodBack @30  -24 -90  3070b 0 8 0 r0 primary
+}

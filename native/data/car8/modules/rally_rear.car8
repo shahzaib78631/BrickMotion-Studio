@@ -1,0 +1,147 @@
+# Group B Turbo Rally Homologation Hatch — Hatchback Fastback, Box Rally Wing & Mudflap Tail
+# Standardized 3-zone seam contract: consumes `wall3` (z = +50, y = -40) and rear base/mudguards.
+# - Steep Group B hatchback louvered rear window framed by thick angular rally C-pillars
+# - 100% CLOSED solid rear quarter flanks behind rear wheels
+# - Authentic 3-colour European rally taillights (red + amber + clear reverse) + accent mudflap bumper + rally exhaust
+# - Signature full-height Group B box-frame rally wing (wing_rally default) flush with the -88 roofline!
+group rear_assembly
+
+# 1. Rear underbody platform (4x6 plate on base rear studs, top y = 0, z = +60..+180)
+platformR = mate base -30 8 110 3032 10 8 -30 r1 trim
+
+# 2. Structural core risers interlocking rear mudguard inner ears cleanly (zero 1x1 pivots!)
+riserF1 = mate platformR @-30 0 70 3710 -30 8 0 r0 structure
+riserF2 = mate riserF1 -30 0 0 3710 -30 8 0 r0 structure
+riserF3 = mate riserF2 -30 0 0 3666 -30 8 0 r0 structure
+riserF4 = mate riserF3 -50 0 0 3666 -50 8 0 r0 structure
+riserF5 = mate riserF4 -30 0 0 3710 -30 8 0 r0 structure
+
+riserM1 = mate platformR @-30 0 90 3001 -30 24 -10 r0 structure
+riserM2 = mate riserM1 -30 0 -10 3020 -30 8 -10 r0 structure
+riserM3 = mate riserM2 -30 0 -10 3020 -30 8 -10 r0 structure
+
+riserB1  = mate platformR @-30 0 130 3020 -30 8 -10 r0 structure
+riserB2  = mate riserB1 -30 0 -10 3020 -30 8 -10 r0 structure
+riserB3F = mate riserB2 @-30 -16 130 3666 -30 8 0 r0 structure
+riserB3B = mate riserB2 @-30 -16 150 3710 -30 8 0 r0 structure
+riserB4F = mate riserB3F -50 0 0 3666 -50 8 0 r0 structure
+riserB4B = mate riserB3B -30 0 0 3710 -30 8 0 r0 structure
+riserB5  = mate riserB4F @-30 -32 130 3020 -30 8 -10 r0 structure
+
+# 3. Rally lower rear bumper + red/accent mudflap corners + stainless Group B exhausts!
+diffuserPan = mate platformR @-30 8 170 3034 -30 0 10 r0 trim
+diffBrkL    = mate platformR @-30 0 170 99780 10 8 0 r2 trim
+diffBrkR    = mate platformR @10  0 170 99780 10 8 0 r2 trim
+# Rugged black rally under-bumper with twin chrome rally tailpipes!
+diffMidL    = mate diffBrkL -10 -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+diffMidR    = mate diffBrkR 10  -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+exhaustL    = mate diffBrkL 10  -2 -14 85861  0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+exhaustR    = mate diffBrkR -10 -2 -14 85861  0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+
+mirror {
+  flankBase = mate diffuserPan @50 8 170 3022 -10 8 10 r0 trim
+  diffOut   = mate flankBase @50 0 170 99780 10 8 0 r2 trim
+  # Inner dark rally bumper + outer bright accent rally mudflap flash!
+  bumperIn  = mate diffOut 10  -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+  mudflap   = mate diffOut -10 -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] accent
+  # Solid opaque 2x2 rear quarter flank closing behind rear wheel (y = 0..-40!)
+  flankF0   = mate flankBase @50 0 150 3023 -10 8 0 r0 primary
+  flankWall = mate flankF0 @50 -8 150 3003 -10 24 -10 r0 primary
+  flankTop  = mate flankWall -10 0 10 3022 -10 8 10 r0 primary
+}
+
+# 4. Center rear structure rising cleanly behind bumper up to y = -40
+tailCore1 = mate diffBrkL @-30 -8 170 3010 -30 24 0 r0 primary
+tailCore2 = mate tailCore1 -30 0 0 3710 -30 8 0 r0 trim
+
+# 5. Authentic 3-Colour European Group B Rally Taillight Fascia (red + amber + white plate!)
+tailBrkL = mate tailCore2 @-30 -40 170 99781 10 8 0 r2 trim
+tailBrkR = mate tailCore2 @10  -40 170 99781 10 8 0 r2 trim
+plateL   = mate tailBrkL -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] 15
+plateR   = mate tailBrkR 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] 15
+revL     = mate tailBrkL 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] headlens
+revR     = mate tailBrkR -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] headlens
+mirror {
+  tailLampBrk = mate flankTop @50 -40 170 99781 10 8 0 r2 trim
+  # Inner amber turn lamp + outer trans-red brake lamp!
+  lampAmber = mate tailLampBrk 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] amber
+  lampRed   = mate tailLampBrk -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+}
+
+# 6. Steep Group B Rally Hatchback Greenhouse, Sloping C-Pillars & Box-Flare Haunches!
+# Cross-seam 4x6 hatch base tying cabin's `wall3` (z = +50) into rear risers (z = +50..+110)!
+hatchBase = mate riserF5 @-30 -40 70 3032 -30 8 -10 r0 trim
+# Steep elevated hatchback rear window core (z = +50..+90 rising to y = -72, bridging seamlessly to rally roof!)
+hatchStep1 = mate hatchBase @-30 -48 50 3020 -30 8 -10 r0 trim
+hatchStep2 = mate hatchStep1 -30 0 -10 3001 -30 24 -10 r0 trim
+# Sloping dark hatchback glass louvers (2412b x2 at y = -80.. -72 + sloping rear hatch 85984 at z = +90!)
+hatchRoofL = mate hatchStep2 @-30 -80 50 3069b 10 8 0 r1 primary
+hatchRoofR = mate hatchStep2 @30  -80 50 3069b 10 8 0 r1 primary
+hatchLouv1 = mate hatchStep2 @-10 -80 50 2412b -10 8 0 r0 trim
+hatchLouv2 = mate hatchStep2 @-10 -80 70 2412b -10 8 0 r0 trim
+# Lower rear hatch slope stepping down cleanly at z = +90..+110 (3037 4x2 45-deg slope in trim black!)
+hatchGlass = mate hatchBase @-30 -48 90 3037 30 24 0 r2 trim
+hatchGlTop = mate hatchGlass @-30 -72 90 2431 -30 8 0 r0 trim
+
+mirror {
+  # Thick angular Group B rally C-pillars framing the steep hatchback window (flush y = -88 roofline!)
+  cPilBrick  = mate hatchBase @50 -48 50 3004 10 24 0 r1 primary
+  cPilStep   = mate cPilBrick @50 -72 50 3023 10 8 0 r1 primary
+  cPilTop    = mate cPilStep  @50 -80 50 3069b 10 8 0 r1 primary
+  cPilSlope  = mate hatchBase @50 -48 90 3040b 0 24 0 r2 primary
+  cPilSlTop  = mate cPilSlope @50 -72 90 3070b 0 8 0 r0 primary
+  # Boxy Group B rear wheel-arch haunches!
+  haunchOutF = mate guardRR @70 -40 90  3070b 0 8 0 r0 primary
+  haunchOutB = mate guardRR @70 -40 110 11477 0 -8 10 r2 primary
+  haunchBIn  = mate riserB4F @50 -32 130 3024 0 8 0 r0 primary
+  haunchBTop = mate haunchBIn 0 0 0 3070b 0 8 0 r0 primary
+}
+
+# Short rear rally hatch deck (z = +130..+150, y = -48 top)
+trunkDeck = mate riserB5 @-30 -40 130 3020 -30 8 -10 r0 primary
+trunkT1   = mate trunkDeck @-30 -48 130 2431 -30 8 0 r0 primary
+trunkT2   = mate trunkDeck @-30 -48 150 2431 -30 8 0 r0 primary
+
+# 7. Selectable Rally Rear Wing (signature Group B full-height box wing is default!)
+if wing_rally {
+  tailDeckC = mate tailBrkL @-30 -48 170 2431 -30 8 0 r0 primary
+  mirror {
+    # Raise flankTop z = +150 to y = -48 so thick 1x2 rally endplate pylons lock across z = +150..+170 (ZERO pivot!)
+    wingSeat  = mate flankTop @50 -40 150 3023 -10 8 0 r0 primary
+    wingCapIn = mate wingSeat @50 -48 150 3069b 10 8 0 r1 primary
+    rPylon    = mate wingSeat @70 -48 150 3004 10 24 0 r1 primary
+  }
+  # Full 8-wide roofline-height Group B box rally wing (y = -88..-72, flush with roof!)
+  rWingBase = mate rPylon' @-70 -72 170 3460 -70 8 0 r0 secondary
+  rWingTop  = mate rWingBase -70 0 0 4162 -70 8 0 r0 accent
+  rWingSub  = mate rPylon' @-70 -72 150 3460 -70 8 0 r0 primary
+  rWingSubT = mate rWingSub -70 0 0 4162 -70 8 0 r0 primary
+}
+if wing_gt {
+  mirror {
+    quarterDeck = mate flankTop @50 -40 150 3069b -10 8 0 r0 primary
+    tailOutCap  = mate tailLampBrk @50 -48 170 3069b -10 8 0 r0 primary
+    pylon       = mate tailBrkR @30 -48 170 3005 0 24 0 r0 trim
+  }
+  tailCenter = mate tailBrkL @-10 -48 170 3069b -10 8 0 r0 primary
+  wingCore   = mate pylon' 0 0 0 3460 -30 8 0 r0 trim
+  wingTop    = mate wingCore -50 0 0 6636 -50 8 0 r0 secondary
+  mirror {
+    endplate = mate wingCore @70 -80 170 54200 0 0 0 r1 accent
+  }
+}
+if wing_ducktail {
+  duckL = mate tailBrkL @-30 -48 170 85984 -10 0 0 r0 accent
+  duckR = mate tailBrkR @10  -48 170 85984 -10 0 0 r0 accent
+  mirror {
+    quarterDeck = mate flankTop @50 -40 150 3069b -10 8 0 r0 primary
+    duckOut     = mate tailLampBrk @50 -48 170 85984 -10 0 0 r0 primary
+  }
+}
+if wing_none {
+  tailDeckC = mate tailBrkL @-30 -48 170 2431 -30 8 0 r0 primary
+  mirror {
+    quarterDeck = mate flankTop @50 -40 150 3069b -10 8 0 r0 primary
+    cleanTail   = mate tailLampBrk @50 -48 170 3069b -10 8 0 r0 primary
+  }
+}

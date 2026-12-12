@@ -1,0 +1,17 @@
+# Universal Plug-In Add-On: Sci-Fi Time-Machine / Cyber-Hunter Roof Telemetry & Flux Array!
+# Automatically snaps onto ANY 6-wide roof (`roof_mount`) OR sleek supercar/JDM/cyber canopy (`roof_mount_narrow`).
+group addon_roof
+if has roof_mount {
+  sciBar   = mate roof_mount -50 0 -10 3666  -50 8 0 r0 trim
+  sciDishL = mate sciBar     -50 0 0   2412b -10 8 0 r0 chrome
+  sciFlux  = mate sciBar     -10 0 0   3023  -10 8 0 r0 engine
+  sciGlow  = mate sciFlux    -10 0 0   3069b -10 8 0 r0 41
+  sciDishR = mate sciBar     30  0 0   2412b -10 8 0 r0 chrome
+}
+if !has roof_mount && has roof_mount_narrow {
+  sciBar   = mate roof_mount_narrow -10 0 0 3666  -10 8 0 r0 trim
+  sciDishL = mate sciBar            -50 0 0 2412b -10 8 0 r0 chrome
+  sciFlux  = mate sciBar            -10 0 0 3023  -10 8 0 r0 engine
+  sciGlow  = mate sciFlux           -10 0 0 3069b -10 8 0 r0 41
+  sciDishR = mate sciBar            30  0 0 2412b -10 8 0 r0 chrome
+}

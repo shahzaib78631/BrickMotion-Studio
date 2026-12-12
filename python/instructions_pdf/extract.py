@@ -17,7 +17,10 @@ import pymupdf
 MAIN = (25.4, 26.6)
 SECTION = (31.0, 32.2)
 SUB = (15.5, 22.5)
+BAG_MIN = 40.0  # a bare number this large is the bag on an "open bag N" page (45-47 pt in 40812), never a step label
 COUNT_MAX = 12.0
+BIG_REPEAT = (30.0, 48.0)  # a whole step's "Nx" printed large at the page corner (40 pt in 40904, 40349, 40271);
+                           # ~24 pt counts sit in sub-build panels and are read with the panel (rawimages)
 MIN_PART_SIDE = 6.0
 CROP_DPI = 300
 PICTURE_DPI = 150
@@ -121,25 +124,60 @@ def _pictures(images: list[tuple]) -> list[tuple]:
     return [b for b in images if b[2] - b[0] >= MIN_PICTURE and b[3] - b[1] >= MIN_PICTURE]
 
 
-def _inventory(page, spans: list[dict], images: list[tuple], crops: str, out_dir: str, pno: int) -> list[dict]:
+def _continuation(page, spans: list[dict], pictures: list[tuple], pno: int, number: int, out_dir: str) -> dict:
+    """One unnumbered page continuing step `number`: its substep numbers, its "Nx" count and the
+    union of its pictures."""
+    subs = sorted({int(s["text"]) for s in spans if NUM.match(s["text"]) and _in(s["size"], SUB)})
+    reps = [int(COUNT.match(s["text"]).group(1)) for s in spans
+            if COUNT.match(s["text"]) and (COUNT_MAX <= s["size"] <= SUB[1] or _in(s["size"], BIG_REPEAT))]
+    box = [min(b[0] for b in pictures), min(b[1] for b in pictures),
+           max(b[2] for b in pictures), max(b[3] for b in pictures)]
+    crop = f"crops/p{pno}_s{number}_cont.png"
+    _clip(page, box, PICTURE_DPI, os.path.join(out_dir, crop))
+    out = {"page": pno, "substeps": subs, "pictureBox": box, "picture": crop}
+    if reps:
+        out["repeat"] = max(reps)
+    return out
+
+
+def _inventory(page, spans: list[dict], images: list[tuple], crops: str, out_dir: str, pno: int,
+               already_have: bool = False) -> list[dict]:
+    from scipy.optimize import linear_sum_assignment
+    import numpy as np
+
     images = _pictures(images)
     counts = [s for s in spans if COUNT.match(s["text"]) and s["size"] < COUNT_MAX]
     elements = [s for s in spans if ELEMENT.match(s["text"])]
     pairs = []
     for c in counts:
         cx = _center(c["bbox"])[0]
-        below = [e for e in elements if 0 <= e["bbox"][1] - c["bbox"][1] <= 18 and abs(e["bbox"][0] - c["bbox"][0]) <= 12]
+        below = [e for e in elements if -1.0 <= e["bbox"][1] - c["bbox"][1] <= 20.0 and abs(e["bbox"][0] - c["bbox"][0]) <= 15.0]
         if below:
-            e = min(below, key=lambda e: e["bbox"][1])
+            e = min(below, key=lambda e: abs(e["bbox"][1] - c["bbox"][1]))
             pairs.append((c, e, cx))
-    if len(pairs) < 10:
+    if len(pairs) < (2 if already_have else 5):
         return []
+    cost = np.full((len(pairs), len(images)), 1e6, dtype=np.float64)
+    for i, (c, e, cx) in enumerate(pairs):
+        cb, eb = c["bbox"], e["bbox"]
+        for j, ib in enumerate(images):
+            dx_left = abs(ib[0] - cb[0])
+            cx_in = (ib[0] - 8.0 <= cx <= ib[2] + 12.0)
+            if not (dx_left <= 22.0 or cx_in):
+                continue
+            if ib[1] > cb[1] - 2.0 or ib[3] > eb[3] + 6.0:
+                continue
+            dy_gap = cb[1] - ib[3]
+            if dy_gap < -16.0 or dy_gap > 36.0:
+                continue
+            cost[i, j] = 2.0 * dx_left + abs(max(0.0, dy_gap) - 3.0) + 1.5 * max(0.0, -dy_gap)
+    row_ind, col_ind = linear_sum_assignment(cost) if (len(pairs) and len(images)) else ([], [])
+    matched = {int(r): int(c_i) for r, c_i in zip(row_ind, col_ind) if cost[r, c_i] < 120.0}
     out = []
-    for k, (c, e, cx) in enumerate(pairs):
-        above = [b for b in images if b[3] <= c["bbox"][1] + 2 and b[0] - 4 <= cx <= b[2] + 4]
+    for k, (c, e, _cx) in enumerate(pairs):
         crop = None
-        if above:
-            b = min(above, key=lambda b: c["bbox"][1] - b[3])
+        if k in matched:
+            b = images[matched[k]]
             crop = f"crops/inv_p{pno}_{k}_{e['text']}.png"
             _clip(page, b, CROP_DPI, os.path.join(out_dir, crop))
         out.append({"element": e["text"], "count": int(COUNT.match(c["text"]).group(1)), "crop": crop})
@@ -159,6 +197,10 @@ def extract_booklet(pdf_path: str, out_dir: str) -> dict:
     diagnostics: list[dict] = []
     raster_pages: list[int] = []
     unparsed_pages: list[int] = []
+    # Pages with pictures but no step number between two steps continue the step before (the side
+    # build's later substeps, its "Nx", the page that puts it on the model). Held until the next step
+    # shows up, so pages after the last step (finished model, tips) are never folded in.
+    held: list[dict] = []
 
     for pno, page in enumerate(doc, start=1):
         texts.append(page.get_text())
@@ -182,8 +224,21 @@ def extract_booklet(pdf_path: str, out_dir: str) -> dict:
         )
         pending_sections += [int(s["text"]) for s in spans if NUM.match(s["text"]) and _in(s["size"], SECTION)]
         if not mains:
-            inventory += _inventory(page, spans, images, crops, out_dir, pno)
+            found = _inventory(page, spans, images, crops, out_dir, pno, already_have=bool(inventory))
+            inventory += found
+            section_page = any(NUM.match(s["text"]) and (_in(s["size"], SECTION) or s["size"] >= BAG_MIN) for s in spans)
+            pics = _pictures(images)
+            if steps and not found and not section_page and pics:
+                held.append(_continuation(page, spans, pics, pno, steps[-1]["number"], out_dir))
             continue
+        if held and steps:
+            owner = steps[-1]
+            for c in held:
+                owner.setdefault("continuations", []).append(c)
+                owner["substeps"] = sorted(set(owner["substeps"]) | set(c["substeps"]))
+                if c.get("repeat"):
+                    owner["repeat"] = c["repeat"]
+        held = []
 
         counts = [s for s in spans if COUNT.match(s["text"]) and s["size"] < COUNT_MAX]
         page_steps = []
@@ -242,7 +297,7 @@ def extract_booklet(pdf_path: str, out_dir: str) -> dict:
                 if int(s["text"]) not in st["substeps"]:
                     st["substeps"].append(int(s["text"]))
             m = COUNT.match(s["text"])
-            if m and COUNT_MAX <= s["size"] <= SUB[1]:
+            if m and (COUNT_MAX <= s["size"] <= SUB[1] or _in(s["size"], BIG_REPEAT)):
                 nearest_step(_center(s["bbox"]))["repeat"] = int(m.group(1))
         for st in page_steps:
             st["substeps"].sort()

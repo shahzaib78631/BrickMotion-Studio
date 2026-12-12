@@ -1,0 +1,101 @@
+# Lifted 4x4 Expedition Cab-Over Overland Camper Truck — Full Pop-Top Camper Shell, Windows, Solar Roof & Awning!
+# Built on `offroad_4x4` spine (drops straight behind `offroad_front` + `offroad_cabin`!).
+# Rear chunky 58090 tyres occupy X[+-60..+-98], Y[-5.5..+73.5], Z[+60.5..+139.5]; flared matte-black
+# arches bridge high above the tyres at y = -32 (26.5 LDU clear!).
+group rear_assembly
+
+# 1. Camper floor deck on `base` & `deckR` (z = +50..+150, X[-60..+60], top y = -8)
+bedFloor1 = mate base  @-50 0 50  3032 -50 8 -30 r0 trim
+bedFloor2 = mate deckR @-50 0 130 3795 -50 8 -10 r0 trim
+
+# 2. Lower 8-Wide Truck Bed Side Skirt + Matte-Black Rear Wheel-Arch Flares (y = -8 -> -48, 26.5 LDU CLEAR of tyres!)
+mirror {
+  bedWall1  = mate bedFloor1 @50 -8  50 3009 50 24 0 r1 primary
+  bedWall2  = mate bedWall1  @50 -32 50 3666 50 8 0 r1 primary
+  rearFend  = mate bedWall2  @50 -40 50 3795 50 8 -10 r1 primary
+  rearFlare = mate rearFend  @70 -40 50 3666 50 0 0 r1 trim
+}
+
+# 3. FULL 8-WIDE WHITE/SECONDARY EXPEDITION CAMPER HABITAT SHELL WITH TRANSLUCENT WINDOWS (y = -48 -> -104!)
+# Lower camper shell ring sitting flush atop the truck bed sides (X[-80..+80], Z[+40..+160])!
+mirror {
+  # Thick white/secondary lower expedition camper wall (z = +50..+150, y = -48 -> -72)
+  campLow   = mate rearFend @70 -48 50 3009 50 24 0 r1 15
+  # Window level (y = -72 -> -96): solid front & rear camper corners framing a 2-stud translucent smoke side window!
+  campPilF  = mate campLow  @70 -72 50  3004 10 24 0 r1 15
+  campWin   = mate campLow  @70 -72 90  3004 10 24 0 r1 glass
+  campPilR  = mate campLow  @70 -72 130 3004 10 24 0 r1 15
+  # Upper camper cornice trim + matte-black side roll-up overland awning bar (y = -96 -> -104)!
+  campCorn  = mate campPilF @70 -96 50  3666 50 8 0 r1 trim
+}
+# Front camper bulkhead directly behind truck cab (z = +50, y = -48 -> -96)
+campFr1 = mate bedFloor1 @-30 -8  50 3010 -30 24 0 r0 structure
+campFr2 = mate campFr1   @-30 -32 50 3710 -30 8 0 r0 structure
+campFr3 = mate campFr2   @-30 -40 50 3710 -30 8 0 r0 15
+campFr4 = mate campFr3   @-30 -48 50 3010 -30 24 0 r0 15
+campFr5 = mate campFr4   @-30 -72 50 3010 -30 24 0 r0 15
+
+# 4. HEAVY-DUTY REAR STEP BUMPER, CAMPER ENTRY DOOR, REAR WINDOW & VERTICAL PICKUP TAILLIGHTS (z = +170..+190)!
+rearBump  = mate deckR @-50 0 170 3034 -50 8 -10 r0 trim
+stepBrkL  = mate rearBump @-30 -8 190 99780 10 8 0 r2 trim
+stepBrkR  = mate rearBump @10  -8 190 99780 10 8 0 r2 trim
+hitchL    = mate stepBrkL -10 -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+hitchR    = mate stepBrkR 10  -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+exhaustL  = mate stepBrkL 10  -2 -14 85861  0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+exhaustR  = mate stepBrkR -10 -2 -14 85861  0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+mirror {
+  stepBrkO = mate rearBump @50 -8 190 99780 10 8 0 r2 trim
+  stepSide = mate stepBrkO 10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+}
+stepPad = mate stepBrkL @-30 -16 190 4162 -30 8 0 r0 trim
+
+# Lower tailgate & vertical corner taillights (z = +170, y = -8 -> -48)
+gateCore1 = mate rearBump  @-30 -8  170 3010 -30 24 0 r0 primary
+gateTop   = mate gateCore1 @-30 -32 170 3710 -30 8 0 r0 primary
+gateBrkL  = mate gateTop   @-30 -40 170 99781 10 8 0 r2 primary
+gateBrkR  = mate gateTop   @10  -40 170 99781 10 8 0 r2 primary
+plateL    = mate gateBrkL -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] 15
+plateR    = mate gateBrkR 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] 15
+gateTrimL = mate gateBrkL 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] primary
+gateTrimR = mate gateBrkR -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] primary
+
+mirror {
+  rearCorn1 = mate rearBump  @50 -8  170 3004 -10 24 0 r0 primary
+  rearCorn2 = mate rearCorn1 @50 -32 170 3023 -10 8 0 r0 primary
+  tailBrk   = mate rearCorn2 @50 -40 170 99781 10 8 0 r2 primary
+  tailRed   = mate tailBrk -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+  tailAmb   = mate tailBrk 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] amber
+  # Upper white camper rear corners rising cleanly from tailBrk (y = -48 -> -104)!
+  campRear1 = mate tailBrk   @50 -48 170 3004 -10 24 0 r0 15
+  campRear2 = mate campRear1 @50 -72 170 3004 -10 24 0 r0 15
+  campRearC = mate campRear2 @50 -96 170 3023 -10 8 0 r0 trim
+}
+# Camper rear entry door (center 4 studs z = +170, y = -48 -> -96) with translucent rear camper window!
+doorLow  = mate gateBrkL @-30 -48 170 3010 -30 24 0 r0 15
+doorWinL = mate doorLow  @-30 -72 170 3005 0 24 0 r0 15
+doorWinR = mate doorLow  @30  -72 170 3005 0 24 0 r0 15
+doorWinM = mate doorLow  @-10 -72 170 3004 -10 24 0 r0 glass
+doorTop  = mate doorWinL @-30 -96 170 3710 -30 8 0 r0 trim
+
+# 5. FULL POP-TOP OVERLAND CAMPER ROOF WITH SOLAR PANELS & ORANGE MAXTRAX RECOVERY BOARDS (y = -104..-120!)
+# Full 8x7 camper roof spanning X[-80..+80], Z[+40..+180] at y = -104..-112!
+roofPlF = mate campCorn'  @-70 -104 50  3034 -70 8 -10 r0 15
+roofPlM = mate campCorn'  @-70 -104 90  3034 -70 8 -10 r0 15
+roofPlB = mate campCorn'  @-70 -104 130 3034 -70 8 -10 r0 15
+roofPlE = mate campRearC' @-70 -104 170 3460 -70 8 0 r0 15
+# Smooth aerodynamic white roof rails + matte-black solar panel array + bright orange MAXTRAX recovery boards!
+mirror {
+  roofTrimOut = mate roofPlF @70 -112 50  6636 50 8 0 r1 15
+  roofTrimEnd = mate roofPlE @70 -112 170 3070b 0 8 0 r0 15
+  roofEdgeIn  = mate roofPlF @50 -112 50  6636 50 8 0 r1 15
+  roofEndIn   = mate roofPlE @50 -112 170 3070b 0 8 0 r0 15
+}
+# Twin matte-black rooftop photovoltaic solar panels + orange expedition recovery boards!
+solarF1 = mate roofPlF @-30 -112 50  3068b -10 8 -10 r0 trim
+solarF2 = mate roofPlF @10  -112 50  3068b -10 8 -10 r0 trim
+solarM1 = mate roofPlM @-30 -112 90  3068b -10 8 -10 r0 trim
+solarM2 = mate roofPlM @10  -112 90  3068b -10 8 -10 r0 trim
+traxRoofL = mate roofPlB @-30 -112 130 2412b 10 8 0 r1 accent
+traxRoofM = mate roofPlB @-10 -112 130 3068b -10 8 -10 r0 trim
+traxRoofR = mate roofPlB @30  -112 130 2412b 10 8 0 r1 accent
+roofTailT = mate roofPlE @-30 -112 170 2431 -30 8 0 r0 15

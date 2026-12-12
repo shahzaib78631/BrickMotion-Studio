@@ -69,6 +69,7 @@ struct Parser {
   bool sawFirstLine = false;
   std::string nextGroup;          // MLCAD: applies to the next reference
   std::vector<std::string> groups;  // LeoCAD: open group stack
+  std::vector<int> picturePath;     // Studio: what the next pictures lie on
 
   void meta(std::string_view rest) {
     const std::string_view body = trim(rest);
@@ -100,7 +101,37 @@ struct Parser {
       file.help.emplace_back(trim(scan));
     } else if (key == "BFC") {
       bfc(scan);
+    } else if (key == "PE_TEX_PATH") {
+      picturePath.clear();
+      for (std::string_view t = nextToken(scan); !t.empty(); t = nextToken(scan)) {
+        double v = 0;
+        // Anything but a small whole number leads nowhere.
+        picturePath.push_back(parseNumber(t, v) && v >= -1 && v < 1e6 && v == std::floor(v) ? static_cast<int>(v) : -2);
+      }
+    } else if (key == "PE_TEX_INFO") {
+      if (!picture(scan)) file.skipped++;
     }
+  }
+
+  bool picture(std::string_view rest) {
+    if (picturePath.empty()) return false;
+    PictureRef p;
+    p.path = picturePath;
+    std::string_view scan = rest;
+    double n[16];
+    if (const std::string_view first = nextToken(scan); nextToken(scan).empty()) {
+      p.png = std::string(first);
+    } else {
+      if (!parseNumbers(rest, n, 16)) return false;
+      p.projected = true;
+      p.projector.t = {n[0], n[1], n[2]};
+      for (int i = 0; i < 9; i++) p.projector.r.m[i] = n[3 + i];
+      for (int i = 0; i < 4; i++) p.extents[i] = n[12 + i];
+      p.png = std::string(nextToken(rest));
+    }
+    if (p.png.empty()) return false;
+    file.pictures.push_back(std::move(p));
+    return true;
   }
 
   void bfc(std::string_view rest) {
@@ -149,6 +180,11 @@ struct Parser {
     Command c;
     c.type = type;
     if (!parseColor(nextToken(rest), c.color) || !parseNumbers(rest, c.pts, values)) return false;
+    if (type == Cmd::Tri && !trim(rest).empty()) {
+      double uv[6];
+      c.hasUv = parseNumbers(rest, uv, 6);
+      for (int i = 0; c.hasUv && i < 6; i++) c.uv[i] = static_cast<float>(uv[i]);
+    }
     file.cmds.push_back(std::move(c));
     return true;
   }

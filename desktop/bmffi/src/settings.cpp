@@ -5,7 +5,14 @@
 #include "bmffi.h"
 #include "internal.h"
 
+struct BmAssemblyPlanes {
+  bmapp::AssemblyPlanesState state;
+};
+
 namespace {
+
+BmAssemblySpot fromSpot(const bmapp::AssemblySpot& s) { return BmAssemblySpot{s.x, s.z, s.angle}; }
+bmapp::AssemblySpot toSpot(const BmAssemblySpot& s) { return bmapp::AssemblySpot{s.x, s.z, s.angle}; }
 
 BmBuildOrder fromOrder(bmapp::BuildOrder o) {
   return o == bmapp::BuildOrder::BottomUp ? BM_ORDER_BOTTOM_UP : BM_ORDER_TAKE_APART;
@@ -31,7 +38,7 @@ bmapp::FlightShape toFlight(BmFlightShape f) {
 
 BmBuildSettings fromBuild(const bmapp::BuildSettings& b) {
   return BmBuildSettings{b.standardPlanner, fromOrder(b.order), fromFlight(b.flight), b.cleanGrownUnits,
-                         b.piecesPerSecond, b.gap, b.stepPause, b.clearance, b.corner, b.videoSeconds};
+                         b.animateFlagged, b.piecesPerSecond, b.gap, b.stepPause, b.clearance, b.corner, b.videoSeconds, b.joinAtModel};
 }
 bmapp::BuildSettings toBuild(const BmBuildSettings& b) {
   bmapp::BuildSettings out;
@@ -39,12 +46,14 @@ bmapp::BuildSettings toBuild(const BmBuildSettings& b) {
   out.order = toOrder(b.order);
   out.flight = toFlight(b.flight);
   out.cleanGrownUnits = b.clean_grown_units;
+  out.animateFlagged = b.animate_flagged;
   out.piecesPerSecond = b.pieces_per_second;
   out.gap = b.gap;
   out.stepPause = b.step_pause;
   out.clearance = b.clearance;
   out.corner = b.corner;
   out.videoSeconds = b.video_seconds;
+  out.joinAtModel = b.join_at_model;
   return out;
 }
 
@@ -132,6 +141,26 @@ BmBuildSettings bm_session_build_settings(const BmSession* s) {
   return bmffi::guard(def, [&] { return fromBuild(s->s->buildSettings()); });
 }
 
+BmChange bm_session_set_join(BmSession* s, const uint32_t* pieces, size_t n, bool from_file, uint8_t mode) {
+  return bmffi::change(s, [&] {
+    return s->s->setJoin(pieces ? bmapp::PieceList(pieces, pieces + n) : bmapp::PieceList{}, from_file,
+                         static_cast<bmapp::JoinMode>(mode > 3 ? 0 : mode));
+  });
+}
+
+BmChange bm_session_create_side_build(BmSession* s, const uint32_t* pieces, size_t n, uint8_t mode) {
+  return bmffi::change(s, [&] {
+    return s->s->createSideBuild(pieces ? bmapp::PieceList(pieces, pieces + n) : bmapp::PieceList{},
+                                 static_cast<bmapp::JoinMode>(mode > 3 ? 1 : mode));
+  });
+}
+
+BmChange bm_session_remove_side_build(BmSession* s, const uint32_t* pieces, size_t n, bool from_file) {
+  return bmffi::change(s, [&] {
+    return s->s->removeSideBuild(pieces ? bmapp::PieceList(pieces, pieces + n) : bmapp::PieceList{}, from_file);
+  });
+}
+
 BmChange bm_session_set_build_settings(BmSession* s, BmBuildSettings settings) {
   return bmffi::change(s, [&] { return s->s->setBuildSettings(toBuild(settings)); });
 }
@@ -191,6 +220,16 @@ bool bm_viewport_can_move_waiting_part(const BmViewport* v, uint32_t piece) {
   return bmffi::guard(false, [&] { return v->v->canMoveWaitingPart(piece); });
 }
 
+int bm_viewport_waiting_block(const BmViewport* v, uint32_t piece) {
+  if (!v || !v->v) return 0;
+  return bmffi::guard(0, [&] { return v->v->waitingBlock(piece); });
+}
+
+bool bm_viewport_is_piece_unseated(const BmViewport* v, uint32_t piece) {
+  if (!v) return false;
+  return bmffi::guard(false, [&] { return v->v->isPieceUnseated(piece); });
+}
+
 bool bm_viewport_begin_waiting_drag(BmViewport* v, uint32_t piece, double x, double y) {
   if (!v) return false;
   return bmffi::guard(false, [&] { return v->v->beginWaitingDrag(piece, x, y); });
@@ -213,6 +252,79 @@ BmChange bm_session_shift_waiting_part(BmSession* s, uint32_t piece, BmVec3 delt
 BmVec3 bm_session_waiting_shift(const BmSession* s, uint32_t piece) {
   if (!s) return BmVec3{0, 0, 0};
   return bmffi::guard(BmVec3{0, 0, 0}, [&] { return bmffi::from_vec3(s->s->waitingShift(piece)); });
+}
+
+BmAssemblyPlanes* bm_session_assembly_planes(const BmSession* s) {
+  if (!s) return nullptr;
+  return bmffi::handle<BmAssemblyPlanes>([&] { return new BmAssemblyPlanes{s->s->assemblyPlanes()}; });
+}
+
+BmAssemblyPlanes* bm_viewport_assembly_planes(const BmViewport* v) {
+  if (!v) return nullptr;
+  return bmffi::handle<BmAssemblyPlanes>([&] { return new BmAssemblyPlanes{v->v->assemblyPlanes()}; });
+}
+
+bool bm_assembly_planes_loose_pieces_follow(const BmAssemblyPlanes* p) {
+  return p ? p->state.loosePiecesFollow : true;
+}
+
+bool bm_assembly_planes_show_model_at_spot(const BmAssemblyPlanes* p) {
+  return p ? p->state.showModelAtSpot : false;
+}
+
+bool bm_assembly_planes_focused_is_root(const BmAssemblyPlanes* p) {
+  return p ? p->state.focusedIsRoot : true;
+}
+
+size_t bm_assembly_planes_len(const BmAssemblyPlanes* p) {
+  return p ? p->state.rows.size() : 0;
+}
+
+BmAssemblyPlaneRow bm_assembly_planes_at(const BmAssemblyPlanes* p, size_t i) {
+  BmAssemblyPlaneRow empty{};
+  empty.model = empty.item_id = empty.submodel = empty.path = empty.label = empty.warning = "";
+  if (!p || i >= p->state.rows.size()) return empty;
+  const bmapp::AssemblyPlaneRow& r = p->state.rows[i];
+  return BmAssemblyPlaneRow{r.item,
+                            r.model.c_str(),
+                            r.itemId.c_str(),
+                            r.submodel.c_str(),
+                            r.path.c_str(),
+                            r.label.c_str(),
+                            r.depth,
+                            r.main,
+                            r.placed,
+                            fromSpot(r.spot),
+                            fromSpot(r.display),
+                            r.hasDisplay,
+                            bmffi::from_vec3(r.rawMin),
+                            bmffi::from_vec3(r.rawMax),
+                            r.floorY,
+                            r.warning.c_str()};
+}
+
+void bm_assembly_planes_free(BmAssemblyPlanes* p) { delete p; }
+
+BmChange bm_session_set_assembly_spot(BmSession* s, uint64_t item, const BmAssemblySpot* spot, bool continuing) {
+  return bmffi::change(s, [&] {
+    if (!spot) return s->s->setAssemblySpot(item, nullptr, continuing);
+    bmapp::AssemblySpot sp = toSpot(*spot);
+    return s->s->setAssemblySpot(item, &sp, continuing);
+  });
+}
+
+BmChange bm_session_set_assembly_spot_options(BmSession* s, bool loose_pieces_follow, bool show_model_at_spot) {
+  return bmffi::change(s, [&] { return s->s->setAssemblySpotOptions(loose_pieces_follow, show_model_at_spot); });
+}
+
+bool bm_viewport_floor_point(const BmViewport* v, double x, double y, double level_y, BmVec3* out) {
+  if (!v || !out) return false;
+  return bmffi::guard(false, [&] {
+    bmapp::Vec3 pt;
+    if (!v->v->floorPoint(x, y, level_y, &pt)) return false;
+    *out = bmffi::from_vec3(pt);
+    return true;
+  });
 }
 
 BmSnapMix bm_session_snap_mix(const BmSession* s) {

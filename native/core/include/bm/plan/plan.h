@@ -36,6 +36,25 @@ const char* name(Flag flag);
 inline bool flown(Flag flag) { return flag == Flag::None || flag == Flag::Unjoined; }
 const char* name(UnitSource source);
 
+/// Where a group's pieces are joined before they go in as one: on a spot of its own beside the
+/// model, just in front of its way in, or not at all (each piece goes in alone).
+enum class Join : uint8_t { Side, Model, Apart };
+
+/// The author's choice for one group. `use`: every piece of one use of a submodel, for the group
+/// the file makes of it; otherwise the pieces the planner joined.
+struct JoinChoice {
+  std::vector<uint32_t> pieces;  ///< ascending
+  Join join = Join::Side;
+  bool use = false;
+  bool custom = false;        ///< user-created side build (not auto-grown by the planner)
+  bool hidden = false;        ///< removed planner group: kept apart and hidden from the Side builds lane
+  bool explicitJoin = true;   ///< false when a custom side build follows the project default (Automatic)
+};
+/// The choice for a group, or nullptr. Smaller choices go before larger ones they lie in.
+const JoinChoice* joinChoice(const std::vector<JoinChoice>& choices, const Model& model, const std::vector<uint32_t>& pieces, UnitSource source);
+/// Whether the author asked for these pieces not to be joined.
+bool keptApart(const std::vector<JoinChoice>& choices, const Model& model, const std::vector<uint32_t>& pieces, UnitSource source);
+
 /// One unit, tried along the directions its connectors allow.
 struct Extraction {
   bool ok = false;
@@ -57,6 +76,9 @@ struct Move {
   Flag flag = Flag::None;
   uint32_t blocker = UINT32_MAX;
   int sub = -1;                   ///< index into Plan::subs: how a multi-piece unit is itself built
+  uint32_t stuck = UINT32_MAX;    ///< a group the planner made: the piece of it that had no way in alone,
+  uint32_t stuckBy = UINT32_MAX;  ///< what was in its way,
+  Flag stuckWhy = Flag::None;     ///< and why
   bool authoredAxis = false, authoredFlight = false;  ///< the author set it; the planner did not choose it
 };
 
@@ -73,12 +95,20 @@ struct Plan {
 struct Constraints {
   /// Pieces that must be built in exactly this order, one list per pinned step.
   std::vector<std::vector<uint32_t>> pinned;
+  /// Ordered groups (buckets) of pieces per step: every piece in group i must be built before
+  /// every piece in group j for i < j, while pieces within one group stay free among themselves.
+  /// Used for individual pinned arrivals (`assembly.root`) and pinned steps containing submodels.
+  std::vector<std::vector<std::vector<uint32_t>>> ordered;
+  /// Pieces marked as forced roots (`assembly.root`): allowed to be placed even before what they rest on.
+  std::vector<uint32_t> forced;
   /// `second` is built after `first`.
   std::vector<std::pair<uint32_t, uint32_t>> after;
   /// The insertion axis the author set, pointing out of the seat; zero when unset.
   std::vector<Vec3> insertionAxis;
   /// The author's own flight as motions from the seat, start first, seat (identity) last; empty when unset.
   std::vector<std::vector<Xform>> flight;
+  /// Where the author wants groups joined.
+  std::vector<JoinChoice> joins;
 };
 
 /// How the sequencer orders a connected group: taking the finished model apart in reverse
@@ -135,8 +165,8 @@ Extraction extract(const Context& ctx, const Unit& unit, const collide::World::P
 /// Groups the planner may move as one: each use of a submodel in the file (each set of its
 /// pieces that are joined to each other, when they are not all), and rigid bodies.
 struct Units {
-  std::vector<Unit> authored, bodies;
-  std::vector<std::vector<uint32_t>> authoredOf, bodyOf;  ///< per piece: the groups holding it, smallest first
+  std::vector<Unit> authored, bodies, custom;
+  std::vector<std::vector<uint32_t>> authoredOf, bodyOf, customOf;  ///< per piece: the groups holding it, smallest first
 };
 Units findUnits(const Model& model, const connect::Graph& graph);
 

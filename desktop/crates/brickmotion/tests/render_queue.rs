@@ -30,20 +30,38 @@ fn helper(dir: &Path, body: &str) -> PathBuf {
 
 fn queue(dir: &Path, body: &str) -> RenderQueue {
     let h = helper(dir, body);
-    RenderQueue::load(dir.join("render-queue.json"), Helpers { still: h.clone(), movie: h })
+    RenderQueue::load(
+        dir.join("render-queue.json"),
+        Helpers {
+            still: h.clone(),
+            movie: h,
+        },
+    )
 }
 
 const OK: &str = "echo 'frame 1 2'\necho 'frame 2 2'\nprintf '%s|%s|%s' \"$1\" \"$(cat \"$2\")\" \"$BM_LDRAW_DIR\" > \"$4\"";
 
 fn enqueue(q: &mut RenderQueue, dest: &Path) -> Result<String, String> {
-    q.enqueue(b"project".to_vec(), Operation::Still, vec!["--size".into(), "8x8".into()], Path::new("/lib"), dest.to_path_buf(), "Still".into(), None)
+    q.enqueue(
+        b"project".to_vec(),
+        Operation::Still,
+        vec!["--size".into(), "8x8".into()],
+        Path::new("/lib"),
+        dest.to_path_buf(),
+        "Still".into(),
+        None,
+    )
 }
 
 /// Polls until the queue is idle.
 fn settle(q: &mut RenderQueue) {
     let start = Instant::now();
     while q.poll() {
-        assert!(start.elapsed() < Duration::from_secs(30), "the queue never finished: {:?}", q.jobs());
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "the queue never finished: {:?}",
+            q.jobs()
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -52,7 +70,11 @@ fn wait_for(q: &mut RenderQueue, what: impl Fn(&RenderQueue) -> bool) {
     let start = Instant::now();
     while !what(q) {
         q.poll();
-        assert!(start.elapsed() < Duration::from_secs(10), "timed out: {:?}", q.jobs());
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "timed out: {:?}",
+            q.jobs()
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -76,7 +98,10 @@ fn queue_runs_one_job_and_moves_the_file() {
     settle(&mut q);
     assert_eq!(q.jobs()[0].status, JobStatus::Complete);
     assert_eq!(q.jobs()[0].summary, "Still");
-    assert_eq!(std::fs::read_to_string(&dest).unwrap(), "still|project|/lib");
+    assert_eq!(
+        std::fs::read_to_string(&dest).unwrap(),
+        "still|project|/lib"
+    );
     assert!(staging_left(&dir).is_empty());
 }
 
@@ -84,12 +109,18 @@ fn queue_runs_one_job_and_moves_the_file() {
 fn queue_runs_jobs_one_at_a_time() {
     let dir = temp("serial");
     let log = dir.join("log.txt");
-    let body = format!("echo start >> '{l}'\nsleep 0.2\necho end >> '{l}'\nprintf x > \"$4\"", l = log.display());
+    let body = format!(
+        "echo start >> '{l}'\nsleep 0.2\necho end >> '{l}'\nprintf x > \"$4\"",
+        l = log.display()
+    );
     let mut q = queue(&dir, &body);
     for n in 0..3 {
         enqueue(&mut q, &dir.join(format!("{n}.png"))).unwrap();
     }
-    assert!(matches!(q.jobs()[2].status, JobStatus::Rendering { .. }), "the first job starts at once");
+    assert!(
+        matches!(q.jobs()[2].status, JobStatus::Rendering { .. }),
+        "the first job starts at once"
+    );
     assert_eq!(q.jobs()[0].status, JobStatus::Queued);
     assert_eq!(q.jobs()[1].status, JobStatus::Queued);
     settle(&mut q);
@@ -103,10 +134,17 @@ fn queue_refuses_a_reserved_destination() {
     let dir = temp("reserved");
     let mut q = queue(&dir, "sleep 30");
     let id = enqueue(&mut q, &dir.join("out.png")).unwrap();
-    assert_eq!(enqueue(&mut q, &dir.join("OUT.png")), Err(RESERVED.to_owned()), "the same file in another case");
+    assert_eq!(
+        enqueue(&mut q, &dir.join("OUT.png")),
+        Err(RESERVED.to_owned()),
+        "the same file in another case"
+    );
     q.cancel(&id);
     settle(&mut q);
-    assert!(enqueue(&mut q, &dir.join("out.png")).is_ok(), "a finished job frees its destination");
+    assert!(
+        enqueue(&mut q, &dir.join("out.png")).is_ok(),
+        "a finished job frees its destination"
+    );
     q.stop_for_quit();
     settle(&mut q);
 }
@@ -116,7 +154,10 @@ fn queue_keeps_a_file_changed_meanwhile() {
     let dir = temp("changed");
     let dest = dir.join("out.png");
     std::fs::write(&dest, "old").unwrap();
-    let mut q = queue(&dir, &format!("printf touched > '{}'\nprintf new > \"$4\"", dest.display()));
+    let mut q = queue(
+        &dir,
+        &format!("printf touched > '{}'\nprintf new > \"$4\"", dest.display()),
+    );
     enqueue(&mut q, &dest).unwrap();
     settle(&mut q);
     assert_eq!(q.jobs()[0].status, JobStatus::Failed(CHANGED.into()));
@@ -133,7 +174,10 @@ fn queue_replaces_an_unchanged_file() {
     enqueue(&mut q, &dest).unwrap();
     settle(&mut q);
     assert_eq!(q.jobs()[0].status, JobStatus::Complete);
-    assert_eq!(std::fs::read_to_string(&dest).unwrap(), "still|project|/lib");
+    assert_eq!(
+        std::fs::read_to_string(&dest).unwrap(),
+        "still|project|/lib"
+    );
 }
 
 #[test]
@@ -142,12 +186,21 @@ fn cancel_kills_helper_and_leaves_no_file() {
     let dest = dir.join("out.mp4");
     let mut q = queue(&dir, "echo 'frame 1 100'\nsleep 30\nprintf x > \"$4\"");
     let id = enqueue(&mut q, &dest).unwrap();
-    wait_for(&mut q, |q| q.jobs()[0].status == JobStatus::Rendering { done: 1, total: 100 });
+    wait_for(&mut q, |q| {
+        q.jobs()[0].status
+            == JobStatus::Rendering {
+                done: 1,
+                total: 100,
+            }
+    });
     let start = Instant::now();
     q.cancel(&id);
     assert_eq!(q.jobs()[0].status, JobStatus::Cancelling);
     settle(&mut q);
-    assert!(start.elapsed() < Duration::from_secs(5), "the helper's whole group is killed");
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "the helper's whole group is killed"
+    );
     assert_eq!(q.jobs()[0].status, JobStatus::Cancelled);
     assert!(!dest.exists());
     assert!(staging_left(&dir).is_empty());
@@ -171,23 +224,41 @@ fn cancel_a_waiting_job() {
 #[test]
 fn failed_helper_shows_its_last_line() {
     let dir = temp("failed");
-    let mut q = queue(&dir, "echo first\necho 'frame 1 2'\necho '  the last line  ' >&2\nexit 3");
+    let mut q = queue(
+        &dir,
+        "echo first\necho 'frame 1 2'\necho '  the last line  ' >&2\nexit 3",
+    );
     enqueue(&mut q, &dir.join("a.png")).unwrap();
     settle(&mut q);
-    assert_eq!(q.jobs()[0].status, JobStatus::Failed("the last line".into()));
+    assert_eq!(
+        q.jobs()[0].status,
+        JobStatus::Failed("the last line".into())
+    );
 
     let dir = temp("failed-silent");
     let mut q = queue(&dir, "exit 4");
     enqueue(&mut q, &dir.join("a.png")).unwrap();
     settle(&mut q);
-    assert_eq!(q.jobs()[0].status, JobStatus::Failed("The exporter stopped with status 4.".into()));
+    assert_eq!(
+        q.jobs()[0].status,
+        JobStatus::Failed("The exporter stopped with status 4.".into())
+    );
 
     let dir = temp("missing");
     let gone = dir.join("nothing-here");
-    let mut q = RenderQueue::load(dir.join("render-queue.json"), Helpers { still: gone.clone(), movie: gone });
+    let mut q = RenderQueue::load(
+        dir.join("render-queue.json"),
+        Helpers {
+            still: gone.clone(),
+            movie: gone,
+        },
+    );
     enqueue(&mut q, &dir.join("a.png")).unwrap();
     settle(&mut q);
-    assert_eq!(q.jobs()[0].status, JobStatus::Failed("The render helper is missing from the app bundle.".into()));
+    assert_eq!(
+        q.jobs()[0].status,
+        JobStatus::Failed("The render helper is missing from the app bundle.".into())
+    );
 }
 
 #[test]
@@ -210,7 +281,11 @@ fn interrupted_job_sweeps_only_its_staging() {
     assert_eq!(left, [".brickmotion-notauuid"]);
     assert!(out.join("keep.txt").exists());
     let again = queue(&dir, OK);
-    assert_eq!(again.jobs()[0].status, JobStatus::Interrupted, "the history was saved");
+    assert_eq!(
+        again.jobs()[0].status,
+        JobStatus::Interrupted,
+        "the history was saved"
+    );
 }
 
 #[test]
@@ -224,7 +299,11 @@ fn history_keeps_40_finished() {
     assert_eq!(q.jobs().len(), 45);
     let again = queue(&dir, OK);
     assert_eq!(again.jobs().len(), 40);
-    assert_eq!(again.jobs()[0].destination, dir.join("44.png"), "newest first");
+    assert_eq!(
+        again.jobs()[0].destination,
+        dir.join("44.png"),
+        "newest first"
+    );
     assert!(again.jobs().iter().all(|j| j.status == JobStatus::Complete));
 }
 
@@ -242,21 +321,49 @@ fn finish_runs_before_the_move() {
         text.push_str("+logo");
         std::fs::write(staged, text).map_err(|e| e.to_string())
     });
-    q.enqueue(b"p".to_vec(), Operation::Still, vec![], Path::new("/lib"), dest.clone(), "Still".into(), Some(finish)).unwrap();
+    q.enqueue(
+        b"p".to_vec(),
+        Operation::Still,
+        vec![],
+        Path::new("/lib"),
+        dest.clone(),
+        "Still".into(),
+        Some(finish),
+    )
+    .unwrap();
     settle(&mut q);
     assert_eq!(std::fs::read_to_string(&dest).unwrap(), "rendered+logo");
     let (staged, existed) = seen.lock().unwrap().clone().expect("finish ran");
     assert!(!existed, "the destination is written only after finish");
-    let folder = staged.parent().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+    let folder = staged
+        .parent()
+        .unwrap()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
     assert!(folder.starts_with(".brickmotion-"), "{folder}");
     assert_eq!(staged.file_name().unwrap(), "Render.png");
 
     let mut q = queue(&dir, "printf rendered > \"$4\"");
     let other = dir.join("refused.png");
-    let refuse: brickmotion::render_queue::Finish = Box::new(|_| Err("The logo could not be drawn.".into()));
-    q.enqueue(b"p".to_vec(), Operation::Still, vec![], Path::new("/lib"), other.clone(), "Still".into(), Some(refuse)).unwrap();
+    let refuse: brickmotion::render_queue::Finish =
+        Box::new(|_| Err("The logo could not be drawn.".into()));
+    q.enqueue(
+        b"p".to_vec(),
+        Operation::Still,
+        vec![],
+        Path::new("/lib"),
+        other.clone(),
+        "Still".into(),
+        Some(refuse),
+    )
+    .unwrap();
     settle(&mut q);
-    assert_eq!(q.jobs()[0].status, JobStatus::Failed("The logo could not be drawn.".into()));
+    assert_eq!(
+        q.jobs()[0].status,
+        JobStatus::Failed("The logo could not be drawn.".into())
+    );
     assert!(!other.exists());
 }
 
@@ -265,36 +372,69 @@ fn movies_get_numbered_names() {
     let dir = temp("movies");
     std::fs::write(dir.join("Build.mp4"), "old").unwrap();
     let mut q = queue(&dir, "printf '%s' \"$1\" > \"$4\"");
-    let movie = |name: &str| BatchMovie { name: name.into(), options: vec![], summary: format!("{name} film") };
-    q.enqueue_movies(vec![movie("Build"), movie("Build"), movie("a/b")], b"p".to_vec(), Path::new("/lib"), &dir);
+    let movie = |name: &str| BatchMovie {
+        name: name.into(),
+        options: vec![],
+        summary: format!("{name} film"),
+    };
+    q.enqueue_movies(
+        vec![movie("Build"), movie("Build"), movie("a/b")],
+        b"p".to_vec(),
+        Path::new("/lib"),
+        &dir,
+    );
     settle(&mut q);
-    let mut names: Vec<String> = q.jobs().iter().map(|j| j.destination.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    let mut names: Vec<String> = q
+        .jobs()
+        .iter()
+        .map(|j| {
+            j.destination
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
     names.sort();
     assert_eq!(names, ["Build 2.mp4", "Build 3.mp4", "a b.mp4"]);
-    assert_eq!(std::fs::read_to_string(dir.join("Build.mp4")).unwrap(), "old");
-    assert_eq!(std::fs::read_to_string(dir.join("Build 2.mp4")).unwrap(), "--render-editor-movie");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("Build.mp4")).unwrap(),
+        "old"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("Build 2.mp4")).unwrap(),
+        "--render-editor-movie"
+    );
 }
 
-const HELI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../samples/helicopter/helicopter.mpd");
+const HELI: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../samples/helicopter/helicopter.mpd"
+);
 
 #[test]
 fn render_queue_command_opens_panel() {
     if !bm::metal_available() {
         return;
     }
-    let mut h = Harness::builder().with_size([1440.0, 900.0]).build_eframe(|cc| {
-        let mut app = BrickMotionApp::new_for_test_cc(cc, Some(HELI.into()));
-        app.wait_loaded();
-        app.dialogs_off();
-        app.prefs.auto_plan = false;
-        app
-    });
+    let mut h = Harness::builder()
+        .with_size([1440.0, 900.0])
+        .build_eframe(|cc| {
+            let mut app = BrickMotionApp::new_for_test_cc(cc, Some(HELI.into()));
+            app.wait_loaded();
+            app.dialogs_off();
+            app.prefs.auto_plan = false;
+            app
+        });
     h.run_steps(3);
     assert!(h.query_by_label("Render Queue panel").is_none());
     assert!(run(h.state_mut(), "output.render_queue"));
     h.run_steps(3);
     assert!(h.query_by_label("Render Queue panel").is_some());
-    assert!(h.query_by_label("Build, Keyframes, and Turntable exports appear here.").is_some());
+    assert!(
+        h.query_by_label("Build, Keyframes, and Turntable exports appear here.")
+            .is_some()
+    );
 }
 
 /// The real movie helper: `brickmotion --render-editor-movie` films two seconds of turntable.
@@ -310,11 +450,37 @@ fn movie_helper_renders_two_seconds() {
         s.open(Path::new(HELI)).expect("the helicopter opens");
         s.project_bytes()
     };
-    let mut q = RenderQueue::load(dir.join("render-queue.json"), Helpers { still: exe.clone(), movie: exe });
+    let mut q = RenderQueue::load(
+        dir.join("render-queue.json"),
+        Helpers {
+            still: exe.clone(),
+            movie: exe,
+        },
+    );
     let dest = dir.join("turn.mp4");
-    let options = ["--size", "320x180", "--fps", "12", "--source", "turntable", "--duration", "2"].map(String::from).to_vec();
+    let options = [
+        "--size",
+        "320x180",
+        "--fps",
+        "12",
+        "--source",
+        "turntable",
+        "--duration",
+        "2",
+    ]
+    .map(String::from)
+    .to_vec();
     let library = bm::ldraw_directory().unwrap_or_default();
-    q.enqueue(bytes, Operation::Movie, options, &library, dest.clone(), "Turntable".into(), None).unwrap();
+    q.enqueue(
+        bytes,
+        Operation::Movie,
+        options,
+        &library,
+        dest.clone(),
+        "Turntable".into(),
+        None,
+    )
+    .unwrap();
     let start = Instant::now();
     while q.poll() {
         assert!(start.elapsed() < Duration::from_secs(300));
@@ -329,11 +495,27 @@ fn dead_worker_fails_its_job() {
     let dir = temp("dead-worker");
     let mut q = queue(&dir, "printf x > \"$4\"");
     let boom: brickmotion::render_queue::Finish = Box::new(|_| panic!("finish blew up"));
-    q.enqueue(b"p".to_vec(), Operation::Still, vec![], Path::new("/lib"), dir.join("a.png"), "Still".into(), Some(boom)).unwrap();
+    q.enqueue(
+        b"p".to_vec(),
+        Operation::Still,
+        vec![],
+        Path::new("/lib"),
+        dir.join("a.png"),
+        "Still".into(),
+        Some(boom),
+    )
+    .unwrap();
     enqueue(&mut q, &dir.join("b.png")).unwrap();
     settle(&mut q);
-    assert_eq!(q.jobs()[1].status, JobStatus::Failed("The export stopped unexpectedly.".into()));
-    assert_eq!(q.jobs()[0].status, JobStatus::Complete, "the next job still runs");
+    assert_eq!(
+        q.jobs()[1].status,
+        JobStatus::Failed("The export stopped unexpectedly.".into())
+    );
+    assert_eq!(
+        q.jobs()[0].status,
+        JobStatus::Complete,
+        "the next job still runs"
+    );
 }
 
 #[test]
@@ -344,7 +526,10 @@ fn running_job_records_its_staging() {
     wait_for(&mut q, |_| !staging_left(&dir).is_empty());
     let history = std::fs::read_to_string(dir.join("render-queue.json")).unwrap();
     let staging = staging_left(&dir).remove(0);
-    assert!(history.contains(&format!("\"staging\":\"{staging}\"")), "{history}");
+    assert!(
+        history.contains(&format!("\"staging\":\"{staging}\"")),
+        "{history}"
+    );
     q.cancel(&q.jobs()[0].id.clone());
     settle(&mut q);
 }
@@ -364,7 +549,11 @@ fn interrupted_job_sweeps_its_named_staging() {
     std::fs::write(dir.join("render-queue.json"), record).unwrap();
     let q = queue(&dir, OK);
     assert_eq!(q.jobs()[0].status, JobStatus::Interrupted);
-    assert_eq!(staging_left(&out), [other], "another process's staging stays");
+    assert_eq!(
+        staging_left(&out),
+        [other],
+        "another process's staging stays"
+    );
 }
 
 /// The worker wakes the window on each piece of news, so nothing polls while a render runs.
@@ -381,7 +570,10 @@ fn worker_wakes_on_each_event() {
     enqueue(&mut q, &dir.join("a.png")).unwrap();
     settle(&mut q);
     // frame 1 2, frame 2 2, and Done.
-    assert!(woken.load(std::sync::atomic::Ordering::SeqCst) >= 3, "{woken:?}");
+    assert!(
+        woken.load(std::sync::atomic::Ordering::SeqCst) >= 3,
+        "{woken:?}"
+    );
 }
 
 /// Snap sounds through the Rust helper: the movie has an audio track as long as its video.
@@ -403,11 +595,36 @@ fn movie_helper_mixes_snap_audio() {
         s.open(&model).expect("the model opens");
         s.project_bytes()
     };
-    let mut q = RenderQueue::load(dir.join("render-queue.json"), Helpers { still: exe.clone(), movie: exe });
+    let mut q = RenderQueue::load(
+        dir.join("render-queue.json"),
+        Helpers {
+            still: exe.clone(),
+            movie: exe,
+        },
+    );
     let dest = dir.join("build.mp4");
-    let options = ["--size", "160x90", "--fps", "12", "--source", "build", "--snap-audio"].map(String::from).to_vec();
+    let options = [
+        "--size",
+        "160x90",
+        "--fps",
+        "12",
+        "--source",
+        "build",
+        "--snap-audio",
+    ]
+    .map(String::from)
+    .to_vec();
     let library = bm::ldraw_directory().unwrap_or_default();
-    q.enqueue(bytes, Operation::Movie, options, &library, dest.clone(), "Build".into(), None).unwrap();
+    q.enqueue(
+        bytes,
+        Operation::Movie,
+        options,
+        &library,
+        dest.clone(),
+        "Build".into(),
+        None,
+    )
+    .unwrap();
     let start = Instant::now();
     while q.poll() {
         assert!(start.elapsed() < Duration::from_secs(300));
@@ -417,5 +634,8 @@ fn movie_helper_mixes_snap_audio() {
     let frames = bm::recorder::frame_count(&dest).expect("a video track");
     let audio = bm::recorder::audio_seconds(&dest).expect("an audio track");
     let video = f64::from(frames) / 12.0;
-    assert!((audio - video).abs() < 0.5, "audio {audio} s, video {video} s");
+    assert!(
+        (audio - video).abs() < 0.5,
+        "audio {audio} s, video {video} s"
+    );
 }

@@ -1,0 +1,26 @@
+{
+  "learned_curves": true,
+  "choices": {
+    "hood_height": [3, 4, 5],
+    "hood_profile": ["flat_tile", "wedge_drop"],
+    "fender_profile": ["low_wedge", "curved"],
+    "glazing_style": ["canopy_gt", "upright_sedan"]
+  },
+  "briefs": [
+    {
+      "name": "Flush-shoulder touring sedan",
+      "hood_height": 40, "fender_height": 50, "glass_start": -78, "glass_rake": 36,
+      "shoulder_gap": 0, "shoulder_rise": 0, "cowl_gap": 0, "cowl_rise": 3
+    },
+    {
+      "name": "Raised-fender fastback",
+      "hood_height": 36, "fender_height": 54, "glass_start": -78, "glass_rake": 27,
+      "shoulder_gap": 0, "shoulder_rise": 10, "cowl_gap": 0, "cowl_rise": 4
+    },
+    {
+      "name": "Upright low-hood saloon",
+      "hood_height": 40, "fender_height": 48, "glass_start": -78, "glass_rake": 43,
+      "shoulder_gap": 0, "shoulder_rise": 4, "cowl_gap": 0, "cowl_rise": 0
+    }
+  ]
+}

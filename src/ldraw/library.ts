@@ -1,7 +1,7 @@
 import { flattenPart, hiResName, LOGO_STUDS, type FlatPart } from './flatten';
 import { normalizeName, parseLDraw, type LDrawFile } from './parse';
 import type { ShadowLookup, Snap } from './shadow';
-import { embeddedPartId, sameGeometry } from './partAlias';
+import { embeddedPartId, missingSnaps, plainPartIds, sameBody, sameGeometry } from './partAlias';
 import { supplementarySnapsFor } from '../data/connectorLibrary';
 import { studioSnapsFor } from '../data/studioConnectors';
 
@@ -191,6 +191,15 @@ export class PartLibrary {
           ...(alias ? studioSnapsFor(alias, { snaps: flat.snaps, studs: flat.studs }) : []),
         ];
         if (studio.length) flat = { ...flat, snaps: [...(flat.snaps ?? []), ...studio] };
+        // The sources above mostly know only the plain part, so a printed part takes what it
+        // still lacks from the part it is printed on, if the two are the same body.
+        for (const plainId of hiRes ? [] : plainPartIds(alias ?? key)) {
+          const plain = await this.loadPart(plainId);
+          if (!plain) continue;
+          const missing = sameBody(flat, plain) ? missingSnaps(plain.snaps ?? [], flat.snaps ?? []) : [];
+          if (missing.length) flat = { ...flat, snaps: [...(flat.snaps ?? []), ...missing] };
+          break;
+        }
         return flat;
       })();
       this.parts.set(cacheKey, p);

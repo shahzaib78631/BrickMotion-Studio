@@ -75,8 +75,10 @@ struct Graph {
 /// Finds every mated connector pair with a spatial hash (time roughly linear in pieces),
 /// combines the mates of each piece pair into one joint, and groups the pieces.
 /// Pieces at an identical pose with the same part (duplicates) are not paired with each other.
-/// With `gears`, also finds the gear meshes.
-Graph buildGraph(const Model& model, ConnectorDb& connectors, const kin::GearDb* gears = nullptr);
+/// With `gears`, also finds the gear meshes. With `parts`, reuses cached part meshes when
+/// bonding bare sticker parts to their host surfaces (otherwise flattens on demand only if
+/// the model contains bare stickers).
+Graph buildGraph(const Model& model, ConnectorDb& connectors, const kin::GearDb* gears = nullptr, ldraw::PartCache* parts = nullptr);
 
 /// Sorts and de-duplicates `connections` and recomputes everything derived from them: groups,
 /// bodies, `attached` and the largest group. buildGraph ends with it; call it after adding

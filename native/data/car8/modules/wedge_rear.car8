@@ -1,0 +1,120 @@
+# 1980s Retro Wedge Supercar — Countach Stepped Engine Louvers, Iconic V-Wing & Slatted 80s Tail
+# Standardized 3-zone seam contract: consumes `wall3` (z = +50, y = -40) and rear base/mudguards.
+group rear_assembly
+
+platformR = mate base -30 8 110 3032 10 8 -30 r1 trim
+
+riserF1 = mate platformR @-30 0 70 3710 -30 8 0 r0 structure
+riserF2 = mate riserF1 -30 0 0 3710 -30 8 0 r0 structure
+riserF3 = mate riserF2 -30 0 0 3666 -30 8 0 r0 structure
+riserF4 = mate riserF3 -50 0 0 3666 -50 8 0 r0 structure
+riserF5 = mate riserF4 -30 0 0 3710 -30 8 0 r0 structure
+
+riserM1 = mate platformR @-30 0 90 3001 -30 24 -10 r0 structure
+riserM2 = mate riserM1 -30 0 -10 3020 -30 8 -10 r0 structure
+riserM3 = mate riserM2 -30 0 -10 3020 -30 8 -10 r0 structure
+
+riserB1  = mate platformR @-30 0 130 3020 -30 8 -10 r0 structure
+riserB2  = mate riserB1 -30 0 -10 3020 -30 8 -10 r0 structure
+riserB3F = mate riserB2 @-30 -16 130 3666 -30 8 0 r0 structure
+riserB3B = mate riserB2 @-30 -16 150 3710 -30 8 0 r0 structure
+riserB4F = mate riserB3F -50 0 0 3666 -50 8 0 r0 structure
+riserB4B = mate riserB3B -30 0 0 3710 -30 8 0 r0 structure
+riserB5  = mate riserB4F @-30 -32 130 3020 -30 8 -10 r0 structure
+
+# 3. Wide 80s Lower Valence with Quad Chrome Countach Exhausts + Solid Closed Rear Quarter Flanks!
+diffuserPan = mate platformR @-30 8 170 3034 -30 0 10 r0 trim
+diffBrkL    = mate platformR @-30 0 170 99780 10 8 0 r2 trim
+diffBrkR    = mate platformR @10  0 170 99780 10 8 0 r2 trim
+exhaustL1   = mate diffBrkL 10  -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+exhaustL2   = mate diffBrkL -10 -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+exhaustR1   = mate diffBrkR 10  -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+exhaustR2   = mate diffBrkR -10 -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+
+mirror {
+  flankBase  = mate diffuserPan @50 8 170 3022 -10 8 10 r0 primary
+  diffFin    = mate flankBase @50 0 170 99780 10 8 0 r2 trim
+  diffStrake = mate diffFin 10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+  flankF0    = mate flankBase @50 0 150 3023 -10 8 0 r0 primary
+  flankWall  = mate flankF0 @50 -8 150 3003 -10 24 -10 r0 primary
+  flankTop   = mate flankWall -10 0 10 3022 -10 8 10 r0 primary
+}
+
+tailCore1 = mate diffBrkL @-30 -8 170 3010 -30 24 0 r0 trim
+tailCore2 = mate tailCore1 -30 0 0 3710 -30 8 0 r0 trim
+
+# 5. ICONIC 80s COUNTACH BLACK SLATTED REAR GRILLE + RED & AMBER TRAPEZOIDAL TAILLIGHTS!
+tailBrkL  = mate tailCore2 @-30 -40 170 99781 10 8 0 r2 trim
+tailBrkR  = mate tailCore2 @10  -40 170 99781 10 8 0 r2 trim
+rearSlL   = mate tailBrkL 10 10 -14 2412b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+rearSlR   = mate tailBrkR 10 10 -14 2412b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+mirror {
+  tailLampBrk = mate flankTop @50 -40 170 99781 10 8 0 r2 trim
+  lampAmb     = mate tailLampBrk 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] amber
+  lampRed     = mate tailLampBrk -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+}
+
+# 6. ICONIC COUNTACH TWIN SIDE-SCOOP ENGINE BOXES & STEPPED REAR LOUVER DECK!
+fastBase = mate riserF5 @-30 -40 70 3032 -30 8 -10 r0 trim
+# Center stepped black rear engine-bay cooling louvers!
+louver0 = mate fastBase @-10 -48 50  2412b -10 8 0 r0 trim
+louver1 = mate fastBase @-10 -48 70  2412b -10 8 0 r0 trim
+louver2 = mate fastBase @-10 -48 90  2412b -10 8 0 r0 trim
+louver3 = mate fastBase @-10 -48 110 2412b -10 8 0 r0 trim
+
+mirror {
+  # Iconic Countach boxy upper engine-air scoop ducts towering along x = +-30 (z = +50..+110)!
+  scoopBase  = mate fastBase @30 -48 50 3710 30 8 0 r1 primary
+  scoopFront = mate scoopBase @30 -56 50 54200 0 0 0 r0 trim
+  scoopTop   = mate scoopBase @30 -56 70 63864 20 8 0 r1 primary
+  # Sharp angular wedge rear overfenders!
+  haunchInF  = mate fastBase @50 -48 50 2431 30 8 0 r1 primary
+  haunchOutF = mate guardRR  @70 -40 90 3070b 0 8 0 r0 primary
+  haunchOutB = mate guardRR  @70 -40 110 11477 0 -8 10 r2 primary
+  haunchBIn  = mate riserB4F @50 -32 130 3024 0 8 0 r0 primary
+  haunchBTop = mate haunchBIn 0 0 0 3070b 0 8 0 r0 primary
+  quarterDeck = mate flankTop @50 -40 150 3069b -10 8 0 r0 primary
+}
+
+trunkDeck  = mate riserB5 @-30 -40 130 3020 -30 8 -10 r0 primary
+trunkVent1 = mate trunkDeck @-10 -48 130 2412b -10 8 0 r0 trim
+trunkVent2 = mate trunkDeck @-10 -48 150 2412b -10 8 0 r0 trim
+mirror {
+  trunkSide = mate trunkDeck @30 -48 130 3069b 10 8 0 r1 primary
+}
+
+# 7. ICONIC COUNTACH BODY-COLOURED WEDGE V-WING (wing_gt default!)
+if wing_gt {
+  mirror {
+    tailOutCap = mate tailLampBrk @50 -48 170 3069b -10 8 0 r0 primary
+    pylon      = mate tailBrkR @30 -48 170 3005 0 24 0 r0 primary
+  }
+  tailCenter = mate tailBrkL @-10 -48 170 3069b -10 8 0 r0 primary
+  wingCore   = mate pylon' 0 0 0 3460 -30 8 0 r0 primary
+  wingTop    = mate wingCore -50 0 0 6636 -50 8 0 r0 primary
+  mirror {
+    endplate = mate wingCore @70 -80 170 54200 0 0 0 r1 primary
+  }
+}
+if wing_ducktail {
+  duckL = mate tailBrkL @-30 -48 170 85984 -10 0 0 r0 primary
+  duckR = mate tailBrkR @10  -48 170 85984 -10 0 0 r0 primary
+  mirror {
+    duckOut = mate tailLampBrk @50 -48 170 85984 -10 0 0 r0 primary
+  }
+}
+if wing_rally {
+  tailDeckC = mate tailBrkL @-30 -48 170 2431 -30 8 0 r0 primary
+  mirror {
+    rPylon = mate tailLampBrk @70 -48 170 3005 0 24 0 r0 primary
+    rCapIn = mate tailLampBrk @50 -48 170 3070b 0 8 0 r0 primary
+  }
+  rWingBase = mate rPylon' 0 0 0 3460 -70 8 0 r0 primary
+  rWingTop  = mate rWingBase -70 0 0 4162 -70 8 0 r0 secondary
+}
+if wing_none {
+  tailDeckC = mate tailBrkL @-30 -48 170 2431 -30 8 0 r0 primary
+  mirror {
+    cleanTail = mate tailLampBrk @50 -48 170 3069b -10 8 0 r0 primary
+  }
+}

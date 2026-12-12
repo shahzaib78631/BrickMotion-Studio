@@ -1,0 +1,58 @@
+# Non-Rigid Concept #19: Cyberpunk Anti-Gravity Hover-Spinner — Rear Thruster Pods, Twin Plasma Exhausts & Vertical Tail Fins!
+# Built on `parametric` (`wheelStyle = hover`, `base` Z[-100..+100], `deckR` Z[+100..+180]).
+group rear_assembly
+
+# 1. Rear reactor deck bridging base & deckR (z = +50..+170, top y = -8)
+rFloor1 = mate base  @-50 0 50  3032 -50 8 -30 r0 trim
+rFloor2 = mate deckR @-50 0 130 3032 -50 8 -30 r0 trim
+
+# 2. Armored Rear Hover-Pod Nacelles & Soaring Vertical Cyberpunk Tail-Stabilizer Fins (x = +-50..+-70, z = +50..+170)!
+mirror {
+  rPodWall1 = mate rFloor1   @50 -8  50  3009 50 24 0 r1 primary
+  rPodWall2 = mate rFloor2   @50 -8  170 3005 0  24 0 r0 primary
+  rPodCap1  = mate rPodWall1 @50 -32 50  3020 30 8 -10 r1 primary
+  rPodCap2  = mate rPodWall1 @50 -32 130 3021 20 8 -10 r1 primary
+  # Outer rear hover-pod armored cowling shrouding the rear anti-gravity wingtips!
+  rPodSk1   = mate rPodCap1  @70 -32 50  3010 30 0  0  r1 secondary
+  rPodSk2   = mate rPodCap2  @70 -32 130 3622 20 0  0  r1 secondary
+  # Soaring vertical cyberpunk twin stabilizer tail-fins rising to y = -72 along outer flanks!
+  finBase   = mate rPodCap1  @70 -40 70  3010 30 24 0 r1 secondary
+  finStep   = mate finBase   @70 -64 110 3004 10 24 0 r1 primary
+  finCapF   = mate finBase   @70 -64 70  3069b 10 8 0 r1 accent
+  finCapT   = mate finStep   @70 -88 110 3069b 10 8 0 r1 accent
+  # Flush inner rear pontoon shoulder deck!
+  podDeck1  = mate rPodCap1  @50 -40 50  2431  30 8 0 r1 primary
+  podDeck2  = mate rPodCap2  @50 -40 130 3069b 10 8 0 r1 secondary
+  podTail   = mate rPodCap2  @50 -40 170 3069b -10 8 0 r0 accent
+}
+
+# 3. Exposed Mid-Rear Fusion Reactor Spine & Glowing Cooling Louvers (X[-40..+40], z = +50..+150)!
+reacCore1 = mate rFloor1   @-30 -8  50  3001 -30 24 -10 r0 structure
+reacCore2 = mate rFloor1   @-30 -8  90  3001 -30 24 -10 r0 structure
+reacCore3 = mate rFloor2   @-30 -8  130 3001 -30 24 -10 r0 structure
+reacDeck1 = mate reacCore1 @-30 -32 50  3031 -30 8  -30 r0 trim
+reacDeck2 = mate reacCore3 @-30 -32 130 3020 -30 8  -10 r0 trim
+# Raised central twin-core fusion spine with glowing cyan plasma core cells!
+spineCore = mate reacDeck1 @-10 -40 50  3003 -10 24 -10 r0 engine
+spineBack = mate reacDeck1 @-10 -40 90  3003 -10 24 -10 r0 engine
+spineGlow = mate spineCore @-10 -64 50  3068b -10 8 -10 r0 headlens
+spineCap  = mate spineBack @-10 -64 90  2412b -10 8  0  r0 chrome
+spineTail = mate spineBack @-10 -64 110 85984 10  0  0  r2 secondary
+mirror {
+  ventRow1 = mate reacDeck1 @30 -40 50  2412b 10 8 0 r1 chrome
+  ventRow2 = mate reacDeck1 @30 -40 90  2412b 10 8 0 r1 chrome
+}
+
+# 4. TWIN ROARING PLASMA JET AFTERBURNERS & FULL-WIDTH CYBERPUNK REAR LIGHTBAR (z = +170)!
+thrCore   = mate rFloor2   @-30 -8  170 3010  -30 24 0 r0 trim
+thrBrkL   = mate thrCore   @-30 -32 170 99781 10  8  0 r2 trim
+thrBrkR   = mate thrCore   @10  -32 170 99781 10  8  0 r2 trim
+# Glowing trans-orange twin plasma afterburner engine nozzles + full-width laser tailbar!
+plasmaL   = mate thrBrkL  10 10 -14 3062b 0 24 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+plasmaR   = mate thrBrkR -10 10 -14 3062b 0 24 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+nozzleL   = mate thrBrkL -10 10 -14 3062b 0 24 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+nozzleR   = mate thrBrkR  10 10 -14 3062b 0 24 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+# Rear diffuser deck & glowing upper tail strip!
+tailDeck  = mate reacDeck2 @-30 -40 130 2431 -30 8 0 r0 secondary
+tailDeck2 = mate reacDeck2 @-30 -40 150 2431 -30 8 0 r0 trim
+tailBar   = mate thrBrkL   @-30 -40 170 2431 -30 8 0 r0 taillens

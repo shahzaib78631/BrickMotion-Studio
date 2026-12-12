@@ -180,6 +180,9 @@ BmChange bm_session_choose_camera_preset(BmSession* s, int32_t clock, const char
                                          double distance) {
   return change(s, [&] { return s->s->chooseCameraPreset(clockOf(clock), str(from), str(preset), distance); });
 }
+BmChange bm_session_stop_auto_direct(BmSession* s, int32_t clock) {
+  return change(s, [&] { return s->s->stopAutoDirect(clockOf(clock)); });
+}
 BmChange bm_session_clear_camera_track(BmSession* s, int32_t clock) {
   return change(s, [&] { return s->s->clearCameraTrack(clockOf(clock)); });
 }
@@ -233,6 +236,21 @@ bool bm_viewport_follows_camera_track(BmViewport* v) {
 }
 void bm_viewport_set_director_preview(BmViewport* v, bool directed) {
   if (v) bmffi::guardVoid([&] { v->v->setDirectorPreview(directed); });
+}
+
+void bm_viewport_film(BmViewport* v, int32_t camera, double aspect, double share, BmViewAngles angles, const char* scene_camera_id) {
+  if (!v || camera < 0 || camera > 5) return;
+  bmffi::guardVoid([&] {
+    constexpr double rad = 3.14159265358979323846 / 180;
+    v->v->film(static_cast<bmapp::FilmCamera>(camera), aspect, share,
+               {angles.present, angles.orthographic, angles.yaw_deg * rad, angles.pitch_deg * rad, angles.fov_deg * rad,
+                angles.framed, {angles.target[0], angles.target[1], angles.target[2]}, angles.distance},
+               scene_camera_id ? scene_camera_id : "");
+  });
+}
+
+void bm_viewport_end_film(BmViewport* v) {
+  if (v) bmffi::guardVoid([&] { v->v->endFilm(); });
 }
 
 BmCameraClockInfo bm_camera_clock_info(int32_t clock, const BmSession* s, double build_fps, double build_duration,

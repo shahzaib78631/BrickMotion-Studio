@@ -1,8 +1,8 @@
 //! Safe wrappers over the BrickMotion engine (bmffi).
-mod error;
-pub mod geom;
 pub mod camera;
+mod error;
 pub mod export;
+pub mod geom;
 pub mod gizmo;
 pub mod inventory;
 pub mod keys;
@@ -15,6 +15,7 @@ pub mod recorder;
 mod session;
 pub mod settings;
 pub mod steps;
+mod submodels;
 pub mod timeline;
 mod viewport;
 
@@ -26,7 +27,8 @@ pub use error::OpenError;
 pub use geom::{Arrow, BRICK, Camera, Mat3, PLATE, Pose, STUD, Vec2, Vec3, arrow_axis};
 pub use outline::{Changed, ColorInfo, OutlineRow, PieceInfo, Snapshot};
 pub use session::{OpenInfo, SelectMode, Session};
-pub use viewport::{Frame, ViewPreset, Viewport};
+pub use submodels::ModelImport;
+pub use viewport::{Frame, ViewPreset, Viewport, WaitingBlock};
 
 /// Copies an engine string and frees it.
 pub(crate) fn take_string(s: sys::BmString) -> String {
@@ -39,12 +41,24 @@ pub(crate) fn take_string(s: sys::BmString) -> String {
     out
 }
 
+/// Takes a returned buffer as bytes, unchanged (archives are binary).
+pub(crate) fn take_bytes(s: sys::BmString) -> Vec<u8> {
+    if s.ptr.is_null() {
+        return Vec::new();
+    }
+    let out = unsafe { std::slice::from_raw_parts(s.ptr as *const u8, s.len) }.to_vec();
+    unsafe { sys::bm_string_free(s) };
+    out
+}
+
 /// Copies a borrowed C string (owned by a list handle).
 pub(crate) fn borrowed(p: *const std::ffi::c_char) -> String {
     if p.is_null() {
         return String::new();
     }
-    unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned()
+    unsafe { std::ffi::CStr::from_ptr(p) }
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Where the LDraw parts library was found, if anywhere.

@@ -122,8 +122,12 @@ std::vector<std::pair<uint32_t, uint32_t>> applyFrame(Scene& scene, const bm::Mo
   }
   std::vector<Xform> motion(timeline.flights.size());
   std::vector<uint8_t> known(timeline.flights.size(), 0);
+  const Xform baseSpot = timeline.sceneTransform * timeline.seatTransform;
   for (size_t i = 0; i < n; i++) {
-    if (owner[i] < 0) continue;
+    if (owner[i] < 0) {
+      pose[i] = baseSpot * pieces[i].world;
+      continue;
+    }
     const size_t fi = static_cast<size_t>(owner[i]);
     const bm::plan::Flight& flight = timeline.flights[fi];
     if (!known[fi]) motion[fi] = bm::plan::motionAt(timeline, fi, frame), known[fi] = 1;

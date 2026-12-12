@@ -3,8 +3,8 @@ use egui::{Align2, Area, Frame, Id, Margin, Order, Rect, RichText, Sense, Stroke
 
 use super::icon_button;
 use crate::BrickMotionApp;
-use crate::viewport::DragMode;
 use crate::icons::{self, Icon};
+use crate::viewport::DragMode;
 
 pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
     let t = app.theme;
@@ -21,7 +21,7 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
         .constrain_to(area)
         .show(ui.ctx(), |ui| {
             Frame::NONE
-                .fill(egui::Color32::from_rgba_unmultiplied(0x1a, 0x1b, 0x1f, 230))
+                .fill(crate::theme::Theme::alpha(t.bg1, 230))
                 .stroke(Stroke::new(1.0, t.border))
                 .corner_radius(10)
                 .inner_margin(Margin::same(4))
@@ -33,6 +33,7 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
                             (Icon::Cursor, "Select Tool", crate::Tool::Select, "tool.select"),
                             (Icon::Move, "Move Tool", crate::Tool::Move, "model.move"),
                             (Icon::Rotate, "Rotate Tool", crate::Tool::Rotate, "model.rotate_tool"),
+                            (Icon::Scale, "Scale Tool", crate::Tool::Scale, "model.scale_tool"),
                         ] {
                             let active = app.edit.tool == tool && app.viewport.nav_mode.is_none();
                             let tip = if !doc_on {
@@ -186,7 +187,7 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
         let status_color = match p.state {
             bm::placement::PlacementState::Snapped => t.accent,
             bm::placement::PlacementState::Blocked | bm::placement::PlacementState::Unavailable => {
-                egui::Color32::from_rgb(0xe5, 0x48, 0x4d)
+                t.danger
             }
             _ => t.text1,
         };
@@ -209,7 +210,12 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
                             ui.label(RichText::new(short).strong().size(11.5).color(t.text1));
-                            ui.label(RichText::new(status).strong().size(11.5).color(status_color));
+                            ui.label(
+                                RichText::new(status)
+                                    .strong()
+                                    .size(11.5)
+                                    .color(status_color),
+                            );
                             ui.label(RichText::new(hint).size(11.0).color(t.text3));
                         });
                     });
@@ -228,7 +234,12 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             let word = if selected == 1 { "piece" } else { "pieces" };
-                            ui.label(RichText::new(format!("{selected} {word}")).strong().size(11.5).color(t.text1));
+                            ui.label(
+                                RichText::new(format!("{selected} {word}"))
+                                    .strong()
+                                    .size(11.5)
+                                    .color(t.text1),
+                            );
                             ui.label(RichText::new("selected").size(11.5).color(t.text2));
                         });
                     });
@@ -238,30 +249,76 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
 
 fn sep(ui: &mut Ui, t: &crate::Theme) {
     let (r, _) = ui.allocate_exact_size(vec2(7.0, 28.0), Sense::hover());
-    ui.painter().vline(r.center().x, r.y_range().shrink(4.0), Stroke::new(1.0, t.border));
+    ui.painter().vline(
+        r.center().x,
+        r.y_range().shrink(4.0),
+        Stroke::new(1.0, t.border),
+    );
 }
 
 /// A text-and-chevron button that will open a popover (not yet in this milestone).
-fn popover_button(ui: &mut Ui, t: &crate::Theme, label: Option<&str>, i: Icon, name: &str, enabled: bool) -> egui::Response {
-    let text_w = label.map(|l| ui.painter().layout_no_wrap(l.to_owned(), egui::FontId::proportional(12.5), t.text3).size().x + 6.0).unwrap_or(0.0);
-    let (r, resp) = ui.allocate_exact_size(vec2(16.0 + 6.0 + text_w + 12.0 + 16.0, 28.0), if enabled { Sense::click() } else { Sense::hover() });
+fn popover_button(
+    ui: &mut Ui,
+    t: &crate::Theme,
+    label: Option<&str>,
+    i: Icon,
+    name: &str,
+    enabled: bool,
+) -> egui::Response {
+    let text_w = label
+        .map(|l| {
+            ui.painter()
+                .layout_no_wrap(l.to_owned(), egui::FontId::proportional(12.5), t.text3)
+                .size()
+                .x
+                + 6.0
+        })
+        .unwrap_or(0.0);
+    let (r, resp) = ui.allocate_exact_size(
+        vec2(16.0 + 6.0 + text_w + 12.0 + 16.0, 28.0),
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
     if enabled && resp.hovered() {
         ui.painter().rect_filled(r, t.radius, t.bg3);
     }
     let tint = if enabled { t.text2 } else { t.text3 };
     let y = r.center().y;
-    icons::paint(ui, i, Rect::from_center_size(egui::pos2(r.left() + 16.0, y), vec2(16.0, 16.0)), 16.0, tint);
+    icons::paint(
+        ui,
+        i,
+        Rect::from_center_size(egui::pos2(r.left() + 16.0, y), vec2(16.0, 16.0)),
+        16.0,
+        tint,
+    );
     if let Some(l) = label {
-        ui.painter().text(egui::pos2(r.left() + 30.0, y), Align2::LEFT_CENTER, l, egui::FontId::proportional(12.5), tint);
+        ui.painter().text(
+            egui::pos2(r.left() + 30.0, y),
+            Align2::LEFT_CENTER,
+            l,
+            egui::FontId::proportional(12.5),
+            tint,
+        );
     }
-    icons::paint(ui, Icon::Up, Rect::from_center_size(egui::pos2(r.right() - 12.0, y), vec2(12.0, 12.0)), 12.0, tint);
-    if enabled { resp.on_hover_text(name.to_owned()) } else { resp.on_hover_text(format!("{name} — coming soon")) }
+    icons::paint(
+        ui,
+        Icon::Up,
+        Rect::from_center_size(egui::pos2(r.right() - 12.0, y), vec2(12.0, 12.0)),
+        12.0,
+        tint,
+    );
+    resp.on_hover_text(name.to_owned())
 }
 
 /// While recording: "● m:ss" and a Stop button, bottom left of the view.
 fn recording_chip(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
-    let Some(seconds) = app.recording.active.as_ref().map(|r| r.seconds) else { return };
+    let Some(seconds) = app.recording.active.as_ref().map(|r| r.seconds) else {
+        return;
+    };
     let t = app.theme;
     let mut stop = false;
     Area::new(Id::unique("recording-chip"))
@@ -277,11 +334,16 @@ fn recording_chip(ui: &mut Ui, app: &mut BrickMotionApp, area: Rect) {
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         let (dot, _) = ui.allocate_exact_size(vec2(8.0, 16.0), Sense::hover());
-                        ui.painter().circle_filled(dot.center(), 4.0, egui::Color32::from_rgb(255, 69, 58));
+                        ui.painter().circle_filled(dot.center(), 4.0, t.danger);
                         let clock = crate::recording::clock(seconds);
                         ui.label(RichText::new(&clock).monospace().size(11.5).color(t.text1));
-                        let r = ui.add(egui::Button::new(RichText::new("Stop").size(11.5).color(t.text1)).corner_radius(5));
-                        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Stop recording"));
+                        let r = ui.add(
+                            egui::Button::new(RichText::new("Stop").size(11.5).color(t.text1))
+                                .corner_radius(5),
+                        );
+                        r.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Button, true, "Stop recording")
+                        });
                         stop = r.on_hover_text("Stop Recording Viewport").clicked();
                     });
                 });

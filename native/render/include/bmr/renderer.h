@@ -9,6 +9,7 @@
 #include "bm/plan/timeline.h"
 #include "bmr/camera.h"
 #include "bmr/image.h"
+#include "bmr/render_mesh.h"
 #include "bmr/scene.h"
 
 namespace bmr {
@@ -29,6 +30,17 @@ struct FrameOptions {
   /// noise-free glass-only instanced RT (150+ FPS, no path tracing).
   bool studioLook = false;
   bool worldGi = false;
+  /// An interactive view: the studio light volume is baked on a worker while the last one is
+  /// still shown. Off, every frame waits for its own (stills, movies). Needed because a viewer may
+  /// also draw offscreen.
+  bool liveWorldGi = false;
+  /// A movie: every frame's light volume is baked for it, on one lattice and from the last frame's
+  /// (see WorldGiCache).
+  bool movieWorldGi = false;
+  /// Offscreen, raster only: draw without waiting, and keep the picture for Renderer::kept(keepAs - 1).
+  /// 0: wait for it, for readback(). 1 or 2: two frames may be in hand, so that the CPU prepares
+  /// one while the GPU draws the other.
+  int keepAs = 0;
   bool worldGiOcclusion = true;  ///< allow A/B of baked studio visibility without rebaking
   bool plasticMatch = false;
   /// Real-time physically-decoupled Metal Neural Shader: 3D multi-ring horizon/bent-normal feature
@@ -37,6 +49,19 @@ struct FrameOptions {
   bool neuralShader = false;
   /// Live progressive hardware-RT path tracing (exact bmexport quality, converging over frames with Metal OIDN).
   bool pathTraced = false;
+  /// Modern Real-Time Path Tracing (ReSTIR DI + SHaRC World-Space Radiance Cache + Dual-Lobe Glossy RT
+  /// + Ray-Traced Floor Shadow Catcher + Multi-Bounce Glass + Demodulated SVGF + Halton TAA/Progressive).
+  bool realtimePathTrace = false;
+  /// RTPT-OL: while the camera orbits a still model with fixed lights, a settled brick pixel reuses the
+  /// previous frame's diffuse GI when its reprojected history is validated (same piece, plane and
+  /// normal within 0.995, full bilinear weight, >= 8 samples) instead of tracing its quarter-res GI ray.
+  /// Measured within FLIP noise of off over a 96-degree orbit and a hold; about 0.2 ms faster on
+  /// Nutcracker and glass. (The patch's direct-visibility lock was dropped: it drifted dark.)
+  bool orbitHistoryLock = false;
+  bool exportOneSpp = false;  ///< native-resolution Instant-1SPP offline movie export mode
+  /// With exportOneSpp: trace every output pixel. Otherwise a frame over 2.2M px (above 1080x1920) traces at about
+  /// half size and the TAA upscales it, which is faster (about half the time at 4K) but a little softer.
+  bool exportFullTrace = false;
   int pathMaxSamples = 64;
   int pathSamplesPerFrame = 2;
   bool cull = true;      ///< leave out what is not in view
@@ -84,7 +109,14 @@ class Renderer {
   /// nullptr when drawing is not possible here (see bmr::gpuAvailable). `low` is a part cache
   /// with FlattenOptions::lowResPrimitives set. The model and both caches must outlive the
   /// renderer, which only reads them.
-  static std::unique_ptr<Renderer> create(const bm::Model& model, bm::ldraw::PartCache& full, bm::ldraw::PartCache& low);
+  /// `rounding`: how parts are rounded for display (all on by default); fixed for its life.
+  static std::unique_ptr<Renderer> create(const bm::Model& model, bm::ldraw::PartCache& full, bm::ldraw::PartCache& low,
+                                          Rounding rounding = {});
+  /// What it draws parts with now.
+  Rounding rounding() const;
+  /// Redraws every part with this rounding (all its meshes are made again); selection, hiding
+  /// and the frame shown are kept. Nothing happens when it is the current one.
+  void setRounding(Rounding rounding);
   ~Renderer();
   Renderer(const Renderer&) = delete;
   Renderer& operator=(const Renderer&) = delete;
@@ -99,6 +131,8 @@ class Renderer {
   FrameStats draw(const Camera& camera, const FrameOptions& options = {}, void* drawable = nullptr);
   /// The last frame drawn without a drawable. Empty if there is none.
   Image readback();
+  /// Waits for the frame drawn with FrameOptions::keepAs == slot + 1. Empty if there is none.
+  Image kept(int slot);
   /// The GPU time of the most recent frame that has finished (frames drawn into a drawable finish later).
   double lastGpuMs() const;
 

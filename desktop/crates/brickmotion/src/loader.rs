@@ -23,28 +23,48 @@ pub const OPEN_EXTENSIONS: [&str; 6] = ["brickmotion", "json", "ldr", "mpd", "da
 /// Opens a model into a fresh session: refuses other file types, and an LDraw file with no
 /// pieces (the engine reads anything as LDraw). An empty .brickmotion project is fine.
 pub fn open_model(path: &Path) -> Result<(bm::Session, bm::OpenInfo), bm::OpenError> {
-    let fail = |message: String| bm::OpenError { path: path.to_path_buf(), message };
+    let fail = |message: String| bm::OpenError {
+        path: path.to_path_buf(),
+        message,
+    };
     // Say plainly what is wrong with the path before the engine gives a vaguer reason.
     match std::fs::metadata(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(fail("There is no file here any more.".into())),
-        Err(e) => return Err(fail(format!("BrickMotion can't read this file ({}).", reason(&e)))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(fail("There is no file here any more.".into()));
+        }
+        Err(e) => {
+            return Err(fail(format!(
+                "BrickMotion can't read this file ({}).",
+                reason(&e)
+            )));
+        }
         Ok(m) if m.is_dir() => return Err(fail("This is a folder, not a model file.".into())),
         Ok(_) => {}
     }
-    let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
     if !ext.as_deref().is_some_and(|e| OPEN_EXTENSIONS.contains(&e)) {
         return Err(bm::OpenError {
             path: path.to_path_buf(),
-            message: "BrickMotion opens .brickmotion, .json, .ldr, .mpd, .dat and .io files.".into(),
+            message: "BrickMotion opens .brickmotion, .json, .ldr, .mpd, .dat and .io files."
+                .into(),
         });
     }
     if let Err(e) = std::fs::File::open(path) {
-        return Err(fail(format!("BrickMotion can't read this file ({}).", reason(&e))));
+        return Err(fail(format!(
+            "BrickMotion can't read this file ({}).",
+            reason(&e)
+        )));
     }
     let mut s = bm::Session::new();
     let info = s.open(path)?;
     if s.piece_count() == 0 && ext.as_deref() != Some("brickmotion") {
-        return Err(bm::OpenError { path: path.to_path_buf(), message: "No pieces were found in this file.".into() });
+        return Err(bm::OpenError {
+            path: path.to_path_buf(),
+            message: "No pieces were found in this file.".into(),
+        });
     }
     Ok((s, info))
 }
@@ -85,7 +105,10 @@ pub fn build(path: &Path, warm: Option<Warm>, cancel: &AtomicBool) -> Option<Loa
 /// renderer takes long enough to stall a frame. None if no thread could start; the document is
 /// then dropped here, with the unspawned thread's closure.
 pub fn retire(doc: bm::Document) -> Option<std::thread::JoinHandle<()>> {
-    std::thread::Builder::new().name("bm-retire".into()).spawn(move || drop(doc)).ok()
+    std::thread::Builder::new()
+        .name("bm-retire".into())
+        .spawn(move || drop(doc))
+        .ok()
 }
 
 /// One load at a time: a newer request cancels an older pending one, whose result is dropped.
@@ -110,14 +133,19 @@ impl Loader {
         let (tx, rx) = mpsc::channel();
         let p = path.clone();
         let cancel = Arc::clone(&self.cancel);
-        let spawned = std::thread::Builder::new().name("bm-open".into()).spawn(move || {
-            if let Some(loaded) = build(&p, warm, &cancel) {
-                let _ = tx.send(loaded); // the receiver is gone when a newer request replaced this one
-            }
-        });
+        let spawned = std::thread::Builder::new()
+            .name("bm-open".into())
+            .spawn(move || {
+                if let Some(loaded) = build(&p, warm, &cancel) {
+                    let _ = tx.send(loaded); // the receiver is gone when a newer request replaced this one
+                }
+            });
         if let Err(e) = spawned {
             let (tx, rx) = mpsc::channel();
-            let _ = tx.send(Err(bm::OpenError { path: path.clone(), message: format!("could not start opening: {e}") }));
+            let _ = tx.send(Err(bm::OpenError {
+                path: path.clone(),
+                message: format!("could not start opening: {e}"),
+            }));
             self.current = Some((path, rx));
             return;
         }
@@ -130,9 +158,10 @@ impl Loader {
         let r = match rx.try_recv() {
             Ok(r) => r,
             Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => {
-                Err(bm::OpenError { path: path.clone(), message: "the engine stopped while opening the file".into() })
-            }
+            Err(TryRecvError::Disconnected) => Err(bm::OpenError {
+                path: path.clone(),
+                message: "the engine stopped while opening the file".into(),
+            }),
         };
         self.current = None;
         Some(r)

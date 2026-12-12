@@ -14,11 +14,10 @@ constexpr uint32_t kLeafSize = 4;
 
 struct Builder {
   const std::vector<Vec3f>& points;
-  const std::vector<Vec3f>& inner;  // 3 per triangle, moves with it
-  std::vector<uint32_t>& tris;      // 3 per triangle; reordered in place
+  std::vector<uint32_t>& tris;   // 3 per triangle; reordered in place
   std::vector<Node>& nodes;
-  std::vector<Vec3f> centroids;     // per triangle, moves with it
-  std::vector<Vec3f>& innerMutable;
+  std::vector<Vec3f> centroids;  // per triangle, moves with it
+  std::vector<uint32_t> order;   // original triangle index, moves with it
 
   void bounds(uint32_t first, uint32_t count, Node& n) const {
     for (int k = 0; k < 3; k++) {
@@ -32,21 +31,14 @@ struct Builder {
         hi[k] = std::max(hi[k], v[k]);
       }
     };
-    for (uint32_t t = first; t < first + count; t++) {
+    for (uint32_t t = first; t < first + count; t++)
       for (uint32_t c = 0; c < 3; c++) grow(n.min, n.max, points[tris[t * 3 + c]]);
-      // An inner triangle with three equal points has no area and crosses nothing: it is in no box.
-      const Vec3f &a = inner[t * 3], &b = inner[t * 3 + 1];
-      if (a.x == b.x && a.y == b.y && a.z == b.z) continue;
-      for (uint32_t c = 0; c < 3; c++) grow(n.imin, n.imax, inner[t * 3 + c]);
-    }
   }
 
   void swapTriangles(uint32_t i, uint32_t j) {
-    for (uint32_t c = 0; c < 3; c++) {
-      std::swap(tris[i * 3 + c], tris[j * 3 + c]);
-      std::swap(innerMutable[i * 3 + c], innerMutable[j * 3 + c]);
-    }
+    for (uint32_t c = 0; c < 3; c++) std::swap(tris[i * 3 + c], tris[j * 3 + c]);
     std::swap(centroids[i], centroids[j]);
+    std::swap(order[i], order[j]);
   }
 
   void build(uint32_t node, uint32_t first, uint32_t count) {
@@ -87,6 +79,131 @@ struct Builder {
 };
 
 uint64_t edgeKey(uint32_t a, uint32_t b) { return (static_cast<uint64_t>(std::min(a, b)) << 32) | std::max(a, b); }
+
+double pointEdgeSq(Vec3 p, Vec3 a, Vec3 b) {
+  const Vec3 ab = b - a;
+  const double len2 = dot(ab, ab);
+  const double u = len2 > 1e-20 ? std::clamp(dot(p - a, ab) / len2, 0.0, 1.0) : 0.0;
+  const Vec3 d = p - (a + ab * u);
+  return dot(d, d);
+}
+
+double pointTriSq(Vec3 p, Vec3 a, Vec3 b, Vec3 c, Vec3 n) {
+  const double dist = dot(p - a, n);
+  const Vec3 q = p - n * dist;
+  if (dot(n, cross(b - a, q - a)) >= -1e-9 && dot(n, cross(c - b, q - b)) >= -1e-9 && dot(n, cross(a - c, q - c)) >= -1e-9)
+    return dist * dist;
+  return std::min({pointEdgeSq(p, a, b), pointEdgeSq(p, b, c), pointEdgeSq(p, c, a)});
+}
+
+/// Whether the open segment (from, to) pierces any outer triangle of `shape` other than `skip`.
+/// Catches thin walls (e.g. 0.25 LDU stickers, narrow fins) and runaway trims where an inset
+/// point exits the solid through another face of the same part.
+bool piercesOuter(const Shape& shape, Vec3 from, Vec3 to, uint32_t skip) {
+  const Vec3 d = to - from;
+  if (!(length(d) > 1e-9)) return false;
+  const double od[3] = {from.x, from.y, from.z}, dd[3] = {d.x, d.y, d.z};
+  uint32_t stack[128];
+  size_t sp = 0;
+  stack[sp++] = 0;
+  while (sp > 0) {
+    const Node& n = shape.nodes[stack[--sp]];
+    double enter = 0.01, leave = 0.99;
+    for (int i = 0; i < 3 && enter <= leave; i++) {
+      if (std::abs(dd[i]) < 1e-12) {
+        if (od[i] < n.min[i] - 1e-4 || od[i] > n.max[i] + 1e-4) enter = 2;
+        continue;
+      }
+      double t0 = (n.min[i] - 1e-4 - od[i]) / dd[i], t1 = (n.max[i] + 1e-4 - od[i]) / dd[i];
+      if (t0 > t1) std::swap(t0, t1);
+      enter = std::max(enter, t0);
+      leave = std::min(leave, t1);
+    }
+    if (enter > leave) continue;
+    if (!n.count) {
+      if (sp + 2 <= 128) {
+        stack[sp++] = n.left;
+        stack[sp++] = n.left + 1;
+      }
+      continue;
+    }
+    for (uint32_t t = n.left; t < n.left + n.count; t++) {
+      if (t == skip) continue;
+      const Vec3f &p0 = shape.outer[shape.triangles[t * 3]], &p1 = shape.outer[shape.triangles[t * 3 + 1]], &p2 = shape.outer[shape.triangles[t * 3 + 2]];
+      const Vec3 v0{p0.x, p0.y, p0.z}, e1 = Vec3{p1.x, p1.y, p1.z} - v0, e2 = Vec3{p2.x, p2.y, p2.z} - v0;
+      const Vec3 h = cross(d, e2);
+      const double det = dot(e1, h);
+      if (std::abs(det) < 1e-9 * length(e1) * length(e2) * length(d)) continue;
+      const Vec3 s = from - v0;
+      const double u = dot(s, h) / det;
+      if (u < -1e-4 || u > 1 + 1e-4) continue;
+      const Vec3 q = cross(s, e1);
+      const double v = dot(d, q) / det;
+      if (v < -1e-4 || u + v > 1 + 1e-4) continue;
+      const double along = dot(e2, q) / det;
+      if (along > 0.01 && along < 0.99) return true;
+    }
+  }
+  return false;
+}
+
+/// Outer triangles whose surface passes within `tol` of `p` (includes shared-vertex triangles and
+/// T-junction triangles whose edge or interior touches `p`).
+void touchingOuter(const Shape& shape, const std::vector<Vec3>& normals, Vec3 p, double tol, std::vector<uint32_t>& out) {
+  out.clear();
+  const double tolSq = tol * tol;
+  const float lo[3] = {static_cast<float>(p.x - tol), static_cast<float>(p.y - tol), static_cast<float>(p.z - tol)};
+  const float hi[3] = {static_cast<float>(p.x + tol), static_cast<float>(p.y + tol), static_cast<float>(p.z + tol)};
+  uint32_t stack[128];
+  size_t sp = 0;
+  stack[sp++] = 0;
+  while (sp > 0) {
+    const Node& n = shape.nodes[stack[--sp]];
+    if (n.max[0] < lo[0] || n.min[0] > hi[0] || n.max[1] < lo[1] || n.min[1] > hi[1] || n.max[2] < lo[2] || n.min[2] > hi[2]) continue;
+    if (!n.count) {
+      if (sp + 2 <= 128) {
+        stack[sp++] = n.left;
+        stack[sp++] = n.left + 1;
+      }
+      continue;
+    }
+    for (uint32_t t = n.left; t < n.left + n.count; t++) {
+      const Vec3f &a = shape.outer[shape.triangles[t * 3]], &b = shape.outer[shape.triangles[t * 3 + 1]], &c = shape.outer[shape.triangles[t * 3 + 2]];
+      if (pointTriSq(p, {a.x, a.y, a.z}, {b.x, b.y, b.z}, {c.x, c.y, c.z}, normals[t]) <= tolSq) out.push_back(t);
+    }
+  }
+}
+
+void fillInnerBounds(Shape& shape, uint32_t nodeIdx) {
+  Node& n = shape.nodes[nodeIdx];
+  for (int k = 0; k < 3; k++) {
+    n.imin[k] = 1e30f;
+    n.imax[k] = -1e30f;
+  }
+  if (n.count) {
+    for (uint32_t t = n.left; t < n.left + n.count; t++) {
+      const Vec3f &a = shape.inner[t * 3], &b = shape.inner[t * 3 + 1];
+      if (a.x == b.x && a.y == b.y && a.z == b.z) continue;
+      for (uint32_t c = 0; c < 3; c++) {
+        const Vec3f& p = shape.inner[t * 3 + c];
+        const float v[3] = {p.x, p.y, p.z};
+        for (int k = 0; k < 3; k++) {
+          n.imin[k] = std::min(n.imin[k], v[k]);
+          n.imax[k] = std::max(n.imax[k], v[k]);
+        }
+      }
+    }
+    return;
+  }
+  const uint32_t left = n.left;
+  fillInnerBounds(shape, left);
+  fillInnerBounds(shape, left + 1);
+  const Node &l = shape.nodes[left], &r = shape.nodes[left + 1];
+  for (int k = 0; k < 3; k++) {
+    n.imin[k] = std::min(l.imin[k], r.imin[k]);
+    n.imax[k] = std::max(l.imax[k], r.imax[k]);
+  }
+}
 
 void buildInnerMetrics(Shape& shape) {
   std::array<std::array<int, 3>, 14> directions{};
@@ -135,15 +252,12 @@ Shape buildShape(const ldraw::Mesh& mesh) {
   auto point = [&](uint32_t i) { return Vec3{mesh.positions[i * 3], mesh.positions[i * 3 + 1], mesh.positions[i * 3 + 2]}; };
 
   // Keep the triangles that have an area.
-  std::vector<Vec3> normals;
   for (size_t t = 0; t + 2 < mesh.triangles.size(); t += 3) {
     const uint32_t i = mesh.triangles[t], j = mesh.triangles[t + 1], k = mesh.triangles[t + 2];
     if (i >= vertexCount || j >= vertexCount || k >= vertexCount) continue;
     const Vec3 n = cross(point(j) - point(i), point(k) - point(i));
-    const double area = length(n);
-    if (!(area > 1e-9)) continue;
+    if (!(length(n) > 1e-9)) continue;
     shape.triangles.insert(shape.triangles.end(), {i, j, k});
-    normals.push_back(n * (1 / area));
   }
   if (shape.triangles.empty()) return shape;
   const uint32_t count = static_cast<uint32_t>(shape.triangles.size() / 3);
@@ -152,6 +266,31 @@ Shape buildShape(const ldraw::Mesh& mesh) {
   for (uint32_t v = 0; v < vertexCount; v++) {
     const Vec3 p = point(v);
     shape.outer[v] = {static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)};
+  }
+
+  // Build the outer BVH first so inner-surface construction can query touching T-junction faces
+  // and reject inner triangles that pierce out through a thin wall of the same part.
+  Builder b{shape.outer, shape.triangles, shape.nodes, {}, {}};
+  b.centroids.resize(count);
+  b.order.resize(count);
+  std::iota(b.order.begin(), b.order.end(), 0u);
+  for (uint32_t t = 0; t < count; t++) {
+    const Vec3f& p = shape.outer[shape.triangles[t * 3]];
+    const Vec3f& q = shape.outer[shape.triangles[t * 3 + 1]];
+    const Vec3f& r = shape.outer[shape.triangles[t * 3 + 2]];
+    b.centroids[t] = {(p.x + q.x + r.x) / 3, (p.y + q.y + r.y) / 3, (p.z + q.z + r.z) / 3};
+    for (const Vec3f* c : {&p, &q, &r}) shape.bounds.grow({c->x, c->y, c->z});
+  }
+  shape.nodes.reserve(count * 2);
+  shape.nodes.emplace_back();
+  b.build(0, 0, count);
+
+  // Unit normals in final BVH triangle order.
+  std::vector<Vec3> normals(count);
+  for (uint32_t t = 0; t < count; t++) {
+    const Vec3 p0 = point(shape.triangles[t * 3]);
+    const Vec3 n = cross(point(shape.triangles[t * 3 + 1]) - p0, point(shape.triangles[t * 3 + 2]) - p0);
+    normals[t] = n * (1 / length(n));
   }
 
   // Which triangles share each edge.
@@ -191,26 +330,55 @@ Shape buildShape(const ldraw::Mesh& mesh) {
     }
   }
 
-  // The triangles around each vertex.
+  // The triangles around each vertex (by shared index, in original mesh order so cyclic projection
+  // is unaffected by BVH partitioning), and all outer triangles touching each vertex (including
+  // T-junctions where a curved facet meets a flat wall mid-edge).
+  auto byOrigOrder = [&](uint32_t x, uint32_t y) { return b.order[x] < b.order[y]; };
   std::vector<std::vector<uint32_t>> around(vertexCount);
   for (uint32_t t = 0; t < count; t++)
     for (uint32_t c = 0; c < 3; c++) around[shape.triangles[t * 3 + c]].push_back(t);
 
+  std::vector<std::vector<uint32_t>> touchingAt(vertexCount);
+  for (uint32_t v = 0; v < vertexCount; v++) {
+    if (around[v].empty()) continue;
+    std::sort(around[v].begin(), around[v].end(), byOrigOrder);
+    touchingOuter(shape, normals, point(v), 1e-3, touchingAt[v]);
+    std::sort(touchingAt[v].begin(), touchingAt[v].end(), byOrigOrder);
+  }
+
   // The inner surface. A flat face is usually several triangles; it is trimmed as one face:
   // each corner moves, within the face, until it is far enough from every trimmed edge of the
-  // face that meets at that corner. Triangles of one face therefore stay joined.
+  // face AND every convex bounding plane touching that corner (including non-shared-edge curved
+  // facets and T-junction walls). Triangles of one flat face therefore stay joined, while curved
+  // parts never leak closer than kSkin to an adjacent outer wall.
   shape.inner.resize(static_cast<size_t>(count) * 3);
   struct Limit {
-    Vec3 dir;       // into the face, across a trimmed edge
-    double amount;  // how far the corner must be from that edge
+    Vec3 dir;       // into the face, across a trimmed edge or convex wall
+    double amount;  // how far the corner must be from that boundary
   };
   std::vector<Limit> limits;  // for one corner
+  auto addLimit = [&](Vec3 dir, double amount) {
+    if (!(length(dir) > 0.5)) return;
+    for (Limit& have : limits) {
+      if (dot(have.dir, dir) > 0.9995) {
+        have.amount = std::max(have.amount, amount);
+        return;
+      }
+    }
+    if (limits.size() < 32) limits.push_back({dir, amount});
+  };
+  const double boxLo[3] = {shape.bounds.min.x + kSkin - 1e-2, shape.bounds.min.y + kSkin - 1e-2, shape.bounds.min.z + kSkin - 1e-2};
+  const double boxHi[3] = {shape.bounds.max.x - kSkin + 1e-2, shape.bounds.max.y - kSkin + 1e-2, shape.bounds.max.z - kSkin + 1e-2};
+  const bool thickEnough = boxLo[0] <= boxHi[0] && boxLo[1] <= boxHi[1] && boxLo[2] <= boxHi[2];
+
   for (uint32_t t = 0; t < count; t++) {
     const Vec3& n = normals[t];
+    const Vec3 outCorner[3] = {point(shape.triangles[t * 3]), point(shape.triangles[t * 3 + 1]), point(shape.triangles[t * 3 + 2])};
     Vec3 corner[3];
-    bool ok = true;
+    bool ok = thickEnough;
     for (uint32_t c = 0; c < 3 && ok; c++) {
       const uint32_t v = shape.triangles[t * 3 + c];
+      const Vec3& pv = outCorner[c];
       limits.clear();
       for (uint32_t o : around[v]) {
         if (dot(normals[o], n) < 0.9995) continue;  // not part of this flat face
@@ -218,10 +386,28 @@ Shape buildShape(const ldraw::Mesh& mesh) {
           if (trim[o * 3 + e] <= 0) continue;
           const uint32_t i = shape.triangles[o * 3 + e], j = shape.triangles[o * 3 + (e + 1) % 3];
           if (i != v && j != v) continue;
-          const Vec3 dir = normalized(cross(n, point(j) - point(i)));
-          if (length(dir) > 0.5 && limits.size() < 8) limits.push_back({dir, trim[o * 3 + e]});
+          addLimit(normalized(cross(n, point(j) - point(i))), trim[o * 3 + e]);
         }
       }
+      // Convex bounding planes touching `pv` (curved-to-flat corners and T-junctions).
+      for (uint32_t o : touchingAt[v]) {
+        if (o == t) continue;
+        const Vec3& no = normals[o];
+        const double d = dot(n, no);
+        if (d > 0.9995) continue;  // coplanar with t
+        // Convex at pv if all corners of t lie behind or on o's plane.
+        bool behind = true;
+        for (uint32_t k = 0; k < 3 && behind; k++) behind = dot(outCorner[k] - pv, no) <= 1e-4;
+        if (!behind) continue;
+        if (d <= -0.9999) {
+          ok = false;  // back-to-back zero-thickness sheet
+          break;
+        }
+        const Vec3 proj = n * d - no;  // projection of -no onto t's plane
+        const double plen = length(proj);
+        if (plen > 1e-6) addLimit(proj * (1.0 / plen), kSkin * std::sqrt((1.0 - d) / (1.0 + d)));
+      }
+      if (!ok) break;
       // The smallest move that satisfies every limit (cyclic projection).
       Vec3 move;
       for (int pass = 0; pass < 64; pass++)
@@ -231,31 +417,34 @@ Shape buildShape(const ldraw::Mesh& mesh) {
         }
       for (const Limit& l : limits) ok = ok && dot(move, l.dir) >= l.amount - 1e-3;  // no such move: the face is too thin here
       ok = ok && length(move) < kNoInside / 2;
-      corner[c] = point(v) + move - n * kSkin;
+      corner[c] = pv + move - n * kSkin;
+      // Every valid point at depth >= kSkin inside a solid stays inside its eroded AABB.
+      ok = ok && corner[c].x >= boxLo[0] && corner[c].x <= boxHi[0] &&
+           corner[c].y >= boxLo[1] && corner[c].y <= boxHi[1] &&
+           corner[c].z >= boxLo[2] && corner[c].z <= boxHi[2];
     }
     // Trimming must leave a triangle the same way round; otherwise it was too small to keep.
     if (ok) {
       const Vec3 m = cross(corner[1] - corner[0], corner[2] - corner[0]);
       ok = dot(m, n) > 1e-6 && std::isfinite(m.x) && std::isfinite(m.y) && std::isfinite(m.z);
     }
+    // Reject inner triangles whose inset path pierces out through an opposite wall of the same
+    // part (curved 0.25 LDU stickers, thin fins, or runaway sliver trims).
+    if (ok) {
+      const Vec3 oMid = (outCorner[0] + outCorner[1] + outCorner[2]) * (1.0 / 3.0);
+      const Vec3 iMid = (corner[0] + corner[1] + corner[2]) * (1.0 / 3.0);
+      if (piercesOuter(shape, oMid, iMid, t)) ok = false;
+      for (uint32_t c = 0; c < 3 && ok; c++) {
+        if (piercesOuter(shape, outCorner[c], corner[c], t)) ok = false;
+      }
+    }
     for (uint32_t c = 0; c < 3; c++) {
-      const Vec3 p = ok ? corner[c] : point(shape.triangles[t * 3]) - n * kSkin;  // three equal points: no area, never crosses anything
+      const Vec3 p = ok ? corner[c] : outCorner[0] - n * kSkin;  // three equal points: no area, never crosses anything
       shape.inner[t * 3 + c] = {static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)};
     }
   }
 
-  Builder b{shape.outer, shape.inner, shape.triangles, shape.nodes, {}, shape.inner};
-  b.centroids.resize(count);
-  for (uint32_t t = 0; t < count; t++) {
-    const Vec3f& p = shape.outer[shape.triangles[t * 3]];
-    const Vec3f& q = shape.outer[shape.triangles[t * 3 + 1]];
-    const Vec3f& r = shape.outer[shape.triangles[t * 3 + 2]];
-    b.centroids[t] = {(p.x + q.x + r.x) / 3, (p.y + q.y + r.y) / 3, (p.z + q.z + r.z) / 3};
-    for (const Vec3f* c : {&p, &q, &r}) shape.bounds.grow({c->x, c->y, c->z});
-  }
-  shape.nodes.reserve(count);
-  shape.nodes.emplace_back();
-  b.build(0, 0, count);
+  fillInnerBounds(shape, 0);
   buildInnerMetrics(shape);
   return shape;
 }

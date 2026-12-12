@@ -5,7 +5,10 @@ use std::time::{Duration, Instant};
 use bm::playback::{AssemblyPreview, PlanState, Segment, ViewportPreferences};
 use bm::timeline::{BuildTimeline, TimelineView, pack_lane, tick_interval};
 
-const HELI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../samples/helicopter/helicopter.mpd");
+const HELI: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../samples/helicopter/helicopter.mpd"
+);
 
 fn open_heli() -> bm::Document {
     let mut s = bm::Session::new();
@@ -22,7 +25,9 @@ fn plan(doc: &mut bm::Document) -> bm::playback::PlaybackState {
     loop {
         v.draw();
         let st = v.playback_state();
-        if (st.plan == PlanState::Ready && v.planned_version() == ver) || st.plan == PlanState::Failed {
+        if (st.plan == PlanState::Ready && v.planned_version() == ver)
+            || st.plan == PlanState::Failed
+        {
             return st;
         }
         assert!(Instant::now() < deadline, "plan timed out");
@@ -62,7 +67,10 @@ fn plan_timeline_and_lanes() {
 
     // Arrange, show_rest and build_order all round-trip cleanly.
     let v = doc.viewport().unwrap();
-    v.set_preferences(ViewportPreferences { auto_plan: false, ..Default::default() });
+    v.set_preferences(ViewportPreferences {
+        auto_plan: false,
+        ..Default::default()
+    });
     v.arrange(Some(0), AssemblyPreview::Exploded);
     v.draw();
     v.show_rest();
@@ -116,7 +124,10 @@ fn pack_lane_and_tick_interval() {
 #[test]
 fn timeline_view_x_matches_c() {
     // Rust's `x` / `screen_x` must invert C++'s `bm_timeline_view_time_at` across zoom and offset.
-    let mut view = TimelineView { viewport_width: 600.0, ..Default::default() };
+    let mut view = TimelineView {
+        viewport_width: 600.0,
+        ..Default::default()
+    };
     assert!((view.time_at(300.0, 100.0) - 50.0).abs() < 1e-9);
     assert!(view.magnify(4.0, 300.0));
     assert!((view.zoom - 4.0).abs() < 1e-9);

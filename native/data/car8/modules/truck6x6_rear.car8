@@ -1,0 +1,96 @@
+# Heavy-Duty 6x6 Tactical Expedition Monster Truck — Extended Tandem-Axle Pickup Bed, Chase Rollbar & Floodlights!
+# Built on `offroad_6x6` 3-axle chassis (`base`, `deckR` Z[+100..+180], `deckR2` Z[+180..+220], tandem axles z = +100 & +180!).
+# Drops seamlessly behind `offroad_front` + `offroad_cabin` with ZERO edits!
+# Both tandem 92402 tyre pairs occupy X[+-60..+-98], Y[-5.5..+73.5], Z[+60.5..+219.5]; flared matte-black
+# arches bridge high above ALL FOUR rear tyres at y = -32 (26.5 LDU clear!).
+group rear_assembly
+
+# 1. Extended 10-stud-long 6x6 steel pickup bed floor (z = +50..+210, X[-60..+60], top y = -8)
+bedFloor1 = mate base   @-50 0 50  3032 -50 8 -30 r0 trim
+bedFloor2 = mate deckR  @-50 0 130 3032 -50 8 -30 r0 trim
+bedFloor3 = mate deckR2 @-50 0 210 3795 -50 8 -10 r0 trim
+# Expedition cargo deck details: twin bright accent MAXTRAX recovery boards + tactical gear crates!
+bedPlank1 = mate bedFloor1 @-30 -8 70  3068b -10 8 -10 r0 trim
+bedPlank2 = mate bedFloor1 @10  -8 70  3068b -10 8 -10 r0 trim
+trax6L    = mate bedFloor2 @-30 -8 130 2412b 10 8 0 r1 accent
+trax6R    = mate bedFloor2 @30  -8 130 2412b 10 8 0 r1 accent
+crateMid  = mate bedFloor2 @-10 -8 130 3003  -10 24 -10 r0 secondary
+crateLid  = mate crateMid  @-10 -32 130 3068b -10 8 -10 r0 trim
+bedPlank3 = mate bedFloor2 @-30 -8 170 3068b -10 8 -10 r0 trim
+bedPlank4 = mate bedFloor2 @10  -8 170 3068b -10 8 -10 r0 trim
+bedEndT   = mate bedFloor3 @-30 -8 210 2431  -30 8 0   r0 trim
+
+# 2. Extended 8-Wide 6x6 Bed Side Walls & Long Flared Tandem-Axle Matte-Black Wheel Arches (y = -8 -> -56, 26.5 LDU CLEAR!)
+mirror {
+  # Solid bed side wall spanning all 9 studs (z = +50..+210): 3008 (1x8 at z = +50..+190) + 3005 (z = +210)
+  bedWall1  = mate bedFloor1 @50 -8  50  3008 70 24 0 r1 primary
+  bedWallE  = mate bedFloor3 @50 -8  210 3005 0  24 0 r0 primary
+  bedCap1   = mate bedWall1  @50 -32 50  3460 70 8  0 r1 primary
+  bedCapE   = mate bedWallE  @50 -32 210 3024 0  8  0 r0 primary
+  # Wide 8-stud tandem fender shelves spanning high above BOTH rear axles (z = +50..+210, y = -48..-40)!
+  fendT1    = mate bedCap1   @50 -40 50  3034 70 8 -10 r1 primary
+  fendTE    = mate bedCapE   @50 -40 210 3023 -10 8 0 r0 primary
+  # Continuous matte-black tandem flare lip hanging cleanly under fendT1 at y = -40..-32 (26.5 LDU above tyres!)
+  flareT1   = mate fendT1    @70 -40 50  3460 70 0  0 r1 trim
+  flareTE   = mate fendTE    @70 -40 210 3024 0  0  0 r0 trim
+  # Smooth flat bed top caps + matte-black tactical utility rails along outer edge!
+  bedRailF  = mate fendT1    @70 -48 50  4162 70 8  0 r1 trim
+  bedRailE  = mate fendTE    @70 -48 210 3070b 0 8  0 r0 trim
+  bedInF    = mate fendT1    @50 -48 90  6636 50 8  0 r1 primary
+  bedInE    = mate fendTE    @50 -48 210 3070b 0 8  0 r0 primary
+}
+
+# 3. TOWERING TACTICAL 6x6 CHASE ROLLBAR & QUAD OVERHEAD FLOODLIGHT BAR (z = +70, 20 LDU clear behind cab roof!)
+mirror {
+  rollPost1 = mate fendT1    @50 -48 50 3004 10 24 0 r1 trim
+  rollPost2 = mate rollPost1 @50 -72 50 3004 10 24 0 r1 trim
+}
+rollCross = mate rollPost2' @-50 -96 70 3666 -50 8 0 r0 trim
+# Quad tactical roof-level expedition spotlights facing forward (-Z) above the cab!
+lightBrkL = mate rollCross @-30 -104 70 99780 -10 8 0 r0 trim
+lightBrkR = mate rollCross @10  -104 70 99780 -10 8 0 r0 trim
+spotLL    = mate lightBrkL -10 -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+spotLM    = mate lightBrkL 10  -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+spotRM    = mate lightBrkR -10 -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+spotRR    = mate lightBrkR 10  -2 -14 4073 0 8 0 [ 1 0 0 0 0 -1 0 1 0 ] headlens
+rollTop   = mate lightBrkL @-30 -112 70 2431 -30 8 0 r0 trim
+rollEndL  = mate rollCross @-50 -104 70 3070b 0 8 0 r0 trim
+rollEndR  = mate rollCross @50  -104 70 3070b 0 8 0 r0 trim
+rollCapFL = mate rollPost2' @-50 -96 50 3070b 0 8 0 r0 trim
+rollCapFR = mate rollPost2  @50  -96 50 3070b 0 8 0 r0 trim
+
+# 4. HEAVY-DUTY 6x6 STEEL REAR STEP BUMPER, TAILGATE, VERTICAL TAILLIGHTS & DUAL EXHAUSTS (z = +230..+250)!
+# 10+ LDU clear behind the 3rd axle chunky tyres ending at Z[+219.5]!
+rearBump  = mate bedFloor3 @-50 0 230 3034 -50 0 -10 r0 trim
+stepBrkL  = mate rearBump @-30 0  250 99780 10 8 0 r2 trim
+stepBrkR  = mate rearBump @10  0  250 99780 10 8 0 r2 trim
+hitchL    = mate stepBrkL -10 -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+hitchR    = mate stepBrkR 10  -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+exhaustL  = mate stepBrkL 10  -2 -14 85861  0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+exhaustR  = mate stepBrkR -10 -2 -14 85861  0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+mirror {
+  stepBrkO = mate rearBump @50 0 250 99780 10 8 0 r2 trim
+  stepSide = mate stepBrkO 10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+}
+stepPad = mate stepBrkL @-30 -8 250 4162 -30 8 0 r0 trim
+
+# Sculpted 6x6 Tailgate & Vertical Corner Pickup Taillights (z = +230, y = -8 -> -56)
+gateCore1 = mate bedFloor3 @-30 -8  230 3010 -30 24 0 r0 primary
+gateTop   = mate gateCore1 @-30 -32 230 3710 -30 8 0 r0 primary
+gateBrkL  = mate gateTop   @-30 -40 230 99781 10 8 0 r2 primary
+gateBrkR  = mate gateTop   @10  -40 230 99781 10 8 0 r2 primary
+plateL    = mate gateBrkL -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] 15
+plateR    = mate gateBrkR 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] 15
+gateTrimL = mate gateBrkL 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] primary
+gateTrimR = mate gateBrkR -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] primary
+gateCap   = mate gateBrkL @-30 -48 230 2431 -30 8 0 r0 trim
+
+mirror {
+  rearCornO = mate rearBump  @70 0   230 3024 0  8  0 r0 trim
+  rearCorn1 = mate bedFloor3 @50 -8  230 3004 -10 24 0 r0 primary
+  rearCorn3 = mate rearCorn1 @50 -32 230 3023 -10 8 0 r0 primary
+  tailBrk   = mate rearCorn3 @50 -40 230 99781 10 8 0 r2 primary
+  tailRed   = mate tailBrk -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+  tailAmb   = mate tailBrk 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] amber
+  tailCap   = mate tailBrk   @50 -48 230 3069b -10 8 0 r0 trim
+}

@@ -1,0 +1,382 @@
+{
+  "parameters": 46347,
+  "seed": 31,
+  "best_epoch": 8,
+  "epochs_run": 24,
+  "corpus_sha256": "87c5769e2e0c009aa31e593677c85b7ae20a61ea29a107e16c5e60f50bb808e2",
+  "splits": {
+    "train": {
+      "records": 285,
+      "sources": 46,
+      "groups": 33
+    },
+    "validation": {
+      "records": 47,
+      "sources": 11,
+      "groups": 10
+    },
+    "test": {
+      "records": 89,
+      "sources": 9,
+      "groups": 6
+    }
+  },
+  "validation": {
+    "transformer": {
+      "all": {
+        "nll": 1.5148175227416312,
+        "accuracy": 0.46670803334596445,
+        "groups": 10,
+        "targets": 432
+      },
+      "unconditioned": {
+        "nll": 1.544379679277961,
+        "accuracy": 0.4283581310508288,
+        "groups": 10,
+        "targets": 216
+      },
+      "feature": {
+        "nll": 0.6829812413750316,
+        "accuracy": 0.5642857142857143,
+        "groups": 10,
+        "targets": 94
+      },
+      "conditioned": {
+        "nll": 1.4852553662053012,
+        "accuracy": 0.5050579356410999,
+        "groups": 10,
+        "targets": 216
+      },
+      "masonry": {
+        "nll": 0.22848409905815092,
+        "accuracy": 0.9666666666666666,
+        "groups": 10,
+        "targets": 92
+      },
+      "wall_color": {
+        "nll": 3.266534162038068,
+        "accuracy": 0.08095238095238096,
+        "groups": 10,
+        "targets": 94
+      },
+      "trim_color": {
+        "nll": 2.169601043722467,
+        "accuracy": 0.2619047619047619,
+        "groups": 7,
+        "targets": 66
+      },
+      "accent_color": {
+        "nll": 1.771471303790318,
+        "accuracy": 0.16458333333333333,
+        "groups": 8,
+        "targets": 66
+      },
+      "width": {
+        "nll": 1.137704415226323,
+        "accuracy": 0.4375,
+        "groups": 4,
+        "targets": 20
+      }
+    },
+    "global_frequency": {
+      "all": {
+        "nll": 1.497359306640556,
+        "accuracy": 0.5271319164270483,
+        "groups": 10,
+        "targets": 432
+      },
+      "unconditioned": {
+        "nll": 1.497359306640556,
+        "accuracy": 0.5271319164270483,
+        "groups": 10,
+        "targets": 216
+      },
+      "feature": {
+        "nll": 0.6881165527542067,
+        "accuracy": 0.5666666666666667,
+        "groups": 10,
+        "targets": 94
+      },
+      "conditioned": {
+        "nll": 1.497359306640556,
+        "accuracy": 0.5271319164270483,
+        "groups": 10,
+        "targets": 216
+      },
+      "masonry": {
+        "nll": 0.2252809486978254,
+        "accuracy": 0.9666666666666666,
+        "groups": 10,
+        "targets": 92
+      },
+      "wall_color": {
+        "nll": 3.222878826654631,
+        "accuracy": 0.08095238095238096,
+        "groups": 10,
+        "targets": 94
+      },
+      "trim_color": {
+        "nll": 2.118249418775022,
+        "accuracy": 0.3761904761904762,
+        "groups": 7,
+        "targets": 66
+      },
+      "accent_color": {
+        "nll": 1.737105772812362,
+        "accuracy": 0.625,
+        "groups": 8,
+        "targets": 66
+      },
+      "width": {
+        "nll": 1.1314156953640433,
+        "accuracy": 0.3125,
+        "groups": 4,
+        "targets": 20
+      }
+    },
+    "conditional_frequency": {
+      "all": {
+        "nll": 1.486600330108475,
+        "accuracy": 0.5303732010045398,
+        "groups": 10,
+        "targets": 432
+      },
+      "unconditioned": {
+        "nll": 1.497359306640556,
+        "accuracy": 0.5271319164270483,
+        "groups": 10,
+        "targets": 216
+      },
+      "feature": {
+        "nll": 0.6762355480549379,
+        "accuracy": 0.6071428571428571,
+        "groups": 10,
+        "targets": 94
+      },
+      "conditioned": {
+        "nll": 1.4758413535763937,
+        "accuracy": 0.5336144855820313,
+        "groups": 10,
+        "targets": 216
+      },
+      "masonry": {
+        "nll": 0.2213206705516911,
+        "accuracy": 0.9666666666666666,
+        "groups": 10,
+        "targets": 92
+      },
+      "wall_color": {
+        "nll": 3.27630754236757,
+        "accuracy": 0.08095238095238096,
+        "groups": 10,
+        "targets": 94
+      },
+      "trim_color": {
+        "nll": 2.0684149791101887,
+        "accuracy": 0.3261904761904762,
+        "groups": 7,
+        "targets": 66
+      },
+      "accent_color": {
+        "nll": 1.6617520605569773,
+        "accuracy": 0.575,
+        "groups": 8,
+        "targets": 66
+      },
+      "width": {
+        "nll": 1.1273852338360797,
+        "accuracy": 0.28125,
+        "groups": 4,
+        "targets": 20
+      }
+    }
+  },
+  "test": {
+    "transformer": {
+      "all": {
+        "nll": 1.64065478641255,
+        "accuracy": 0.3720822626516011,
+        "groups": 6,
+        "targets": 782
+      },
+      "unconditioned": {
+        "nll": 1.643118521061884,
+        "accuracy": 0.37399065959816596,
+        "groups": 6,
+        "targets": 391
+      },
+      "feature": {
+        "nll": 0.7658658513498183,
+        "accuracy": 0.3545069570477919,
+        "groups": 6,
+        "targets": 178
+      },
+      "conditioned": {
+        "nll": 1.638191051763216,
+        "accuracy": 0.3701738657050362,
+        "groups": 6,
+        "targets": 391
+      },
+      "masonry": {
+        "nll": 0.2951538830194265,
+        "accuracy": 0.9270175438596491,
+        "groups": 6,
+        "targets": 162
+      },
+      "wall_color": {
+        "nll": 2.8292209191405093,
+        "accuracy": 0.1235632183908046,
+        "groups": 6,
+        "targets": 178
+      },
+      "trim_color": {
+        "nll": 3.5801130334003397,
+        "accuracy": 0.062,
+        "groups": 5,
+        "targets": 134
+      },
+      "accent_color": {
+        "nll": 2.3351238229557754,
+        "accuracy": 0.0784313725490196,
+        "groups": 6,
+        "targets": 94
+      },
+      "width": {
+        "nll": 0.861412916721505,
+        "accuracy": 0.4318181818181818,
+        "groups": 4,
+        "targets": 32
+      },
+      "roofline": {
+        "nll": 0.17198888883239155,
+        "accuracy": 1.0,
+        "groups": 2,
+        "targets": 4
+      }
+    },
+    "global_frequency": {
+      "all": {
+        "nll": 1.634022734848247,
+        "accuracy": 0.38970077174593715,
+        "groups": 6,
+        "targets": 782
+      },
+      "unconditioned": {
+        "nll": 1.634022734848247,
+        "accuracy": 0.38970077174593715,
+        "groups": 6,
+        "targets": 391
+      },
+      "feature": {
+        "nll": 0.707417093617893,
+        "accuracy": 0.3545069570477919,
+        "groups": 6,
+        "targets": 178
+      },
+      "conditioned": {
+        "nll": 1.634022734848247,
+        "accuracy": 0.38970077174593715,
+        "groups": 6,
+        "targets": 391
+      },
+      "masonry": {
+        "nll": 0.2924143410667141,
+        "accuracy": 0.9270175438596491,
+        "groups": 6,
+        "targets": 162
+      },
+      "wall_color": {
+        "nll": 2.830004919625443,
+        "accuracy": 0.1235632183908046,
+        "groups": 6,
+        "targets": 178
+      },
+      "trim_color": {
+        "nll": 3.454793384365621,
+        "accuracy": 0.044,
+        "groups": 5,
+        "targets": 134
+      },
+      "accent_color": {
+        "nll": 2.4644713846317323,
+        "accuracy": 0.16666666666666666,
+        "groups": 6,
+        "targets": 94
+      },
+      "width": {
+        "nll": 0.881302072293578,
+        "accuracy": 0.3181818181818182,
+        "groups": 4,
+        "targets": 32
+      },
+      "roofline": {
+        "nll": 0.25489228039247813,
+        "accuracy": 1.0,
+        "groups": 2,
+        "targets": 4
+      }
+    },
+    "conditional_frequency": {
+      "all": {
+        "nll": 1.645199939251029,
+        "accuracy": 0.4185308820725487,
+        "groups": 6,
+        "targets": 782
+      },
+      "unconditioned": {
+        "nll": 1.634022734848247,
+        "accuracy": 0.38970077174593715,
+        "groups": 6,
+        "targets": 391
+      },
+      "feature": {
+        "nll": 0.6843259760240369,
+        "accuracy": 0.4415003024803388,
+        "groups": 6,
+        "targets": 178
+      },
+      "conditioned": {
+        "nll": 1.6563771436538115,
+        "accuracy": 0.44736099239916033,
+        "groups": 6,
+        "targets": 391
+      },
+      "masonry": {
+        "nll": 0.2927026447928464,
+        "accuracy": 0.9270175438596491,
+        "groups": 6,
+        "targets": 162
+      },
+      "wall_color": {
+        "nll": 2.8850151106426236,
+        "accuracy": 0.1235632183908046,
+        "groups": 6,
+        "targets": 178
+      },
+      "trim_color": {
+        "nll": 3.5363958118980086,
+        "accuracy": 0.05,
+        "groups": 5,
+        "targets": 134
+      },
+      "accent_color": {
+        "nll": 2.4473164991176475,
+        "accuracy": 0.18627450980392157,
+        "groups": 6,
+        "targets": 94
+      },
+      "width": {
+        "nll": 0.8666647506497833,
+        "accuracy": 0.5170454545454546,
+        "groups": 4,
+        "targets": 32
+      },
+      "roofline": {
+        "nll": 0.26097502425822905,
+        "accuracy": 1.0,
+        "groups": 2,
+        "targets": 4
+      }
+    }
+  }
+}

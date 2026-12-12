@@ -105,18 +105,26 @@ std::vector<Connector> parseStudioConn(std::string_view b, bool* complete) {
     const int kind = h.code & 0xFFFF, type = (h.code >> 16) & 0xFFFF;
     const size_t body = at + kHead;
     if (kind == 2 || kind == 3) {
-      // A grid of 20 LDU cells; the position is the first cell's corner. Counts are stored doubled.
+      // A lattice of nodes every half stud (10 LDU), the position being node (0, 0); the two counts
+      // are in half studs and may be odd. Each node is a u16 type and a u16 flag, and flag 4 marks a
+      // node that takes a partner. Under a part, type 10 is a socket on the stud grid, 20 the inside
+      // of a tube (a stud fits there, half a stud off) and 30 the hollow of a 1-wide brick or slope
+      // (30 with flag 2 is a plate's solid pin, which takes none). A stud grid writes its studs as
+      // 10 or 20. Type 0xFFFF is a node the part leaves out: an arch, a notch, a rounded corner.
       if (body + 4 > b.size()) { ok = false; break; }
       const int nz2 = read<int16_t>(b, body), nx2 = read<int16_t>(b, body + 2);
-      if (nz2 < 2 || nx2 < 2 || nz2 % 2 || nx2 % 2 || (nx2 / 2) * (nz2 / 2) > kMaxGridCells) { ok = false; break; }
-      const int nx = nx2 / 2, nz = nz2 / 2;
-      const size_t tail = 8 + 16 * static_cast<size_t>(nx) * static_cast<size_t>(nz) + 8 * static_cast<size_t>(nx + nz);
+      if (nz2 < 1 || nx2 < 1 || (nx2 + 1) * (nz2 + 1) > 4 * kMaxGridCells) { ok = false; break; }
+      const size_t tail = 4 + 4 * static_cast<size_t>(nx2 + 1) * static_cast<size_t>(nz2 + 1);
       if (body + tail > b.size()) { ok = false; break; }
       const bool stud = h.code == 0x170003, antiStud = h.code == 0x2 || h.code == 0x10002;
       if (stud || antiStud)
-        for (int i = 0; i < nx; i++)
-          for (int j = 0; j < nz; j++)
-            out.push_back(cylinder(stud ? Gender::Male : Gender::Female, 'R', 6, h.pos + h.out(kStud / 2 + kStud * i, 0, -(kStud / 2 + kStud * j)), h.axis(), 4, true, false, false));
+        for (int row = 0; row <= nz2; row++)
+          for (int col = 0; col <= nx2; col++) {
+            const size_t node = body + 4 + 4 * static_cast<size_t>(row * (nx2 + 1) + col);
+            const uint16_t type = read<uint16_t>(b, node), flag = read<uint16_t>(b, node + 2);
+            if (flag != 4 || !(type == 10 || type == 20 || (antiStud && type == 30))) continue;
+            out.push_back(cylinder(stud ? Gender::Male : Gender::Female, 'R', 6, h.pos + h.out(kStud / 2 * col, 0, -kStud / 2 * row), h.axis(), 4, true, false, false));
+          }
       at = body + tail;
     } else if (kind == 0) {
       if (body + kPlainTail > b.size()) { ok = false; break; }

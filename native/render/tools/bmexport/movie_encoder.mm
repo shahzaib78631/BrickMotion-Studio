@@ -1,5 +1,6 @@
 #import <AVFoundation/AVFoundation.h>
 #import <Accelerate/Accelerate.h>
+#import <VideoToolbox/VideoToolbox.h>
 
 #include <algorithm>
 #include <chrono>
@@ -39,10 +40,27 @@ bool appendImage(AVAssetWriterInputPixelBufferAdaptor* adaptor, bmr::Image& imag
   return appended;
 }
 
+/// A fixed bit rate starves the hard frames and wastes bits on the easy ones; H.265 keeps the
+/// quality instead. Calibrated on raw frames of a Build video over white and Midnight: 0.75 is at
+/// least H.264 High in VMAF and PSNR, mean and worst frame, at half its size. 8 bits a sample cost
+/// more for less: at 0.85 they miss that bar at the same size.
+NSDictionary* compression(int width, int height, int fps, const MovieEncoding& encoding) {
+  NSMutableDictionary* out = [@{
+    AVVideoExpectedSourceFrameRateKey: @(fps), AVVideoMaxKeyFrameIntervalKey: @(fps * 2)
+  } mutableCopy];
+  if (encoding.codec == MovieCodec::H264) {
+    out[AVVideoAverageBitRateKey] = @(encoding.bitRate > 0 ? encoding.bitRate : std::max(800'000, width * height * fps / 5));
+    return out;
+  }
+  out[AVVideoQualityKey] = @(encoding.quality > 0 ? encoding.quality : encoding.codec == MovieCodec::HevcMaster ? 0.80 : 0.75);
+  out[AVVideoProfileLevelKey] = (__bridge NSString*)kVTProfileLevel_HEVC_Main10_AutoLevel;
+  return out;
+}
+
 }  // namespace
 
 void encodeMovie(const std::filesystem::path& output, int width, int height, int fps, int frames,
-                 const std::function<bmr::Image(int)>& draw, int bitRate) {
+                 const std::function<bmr::Image(int)>& draw, const MovieEncoding& encoding) {
   @autoreleasepool {
     NSURL* url = [NSURL fileURLWithFileSystemRepresentation:output.c_str() isDirectory:NO relativeToURL:nil];
     NSError* error = nil;
@@ -53,16 +71,13 @@ void encodeMovie(const std::filesystem::path& output, int width, int height, int
     }
     writer.shouldOptimizeForNetworkUse = YES;
     NSDictionary* settings = @{
-      AVVideoCodecKey: AVVideoCodecTypeH264, AVVideoWidthKey: @(width), AVVideoHeightKey: @(height),
+      AVVideoCodecKey: encoding.codec == MovieCodec::H264 ? AVVideoCodecTypeH264 : AVVideoCodecTypeHEVC, AVVideoWidthKey: @(width), AVVideoHeightKey: @(height),
       AVVideoColorPropertiesKey: @{
         AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
         AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
         AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2
       },
-      AVVideoCompressionPropertiesKey: @{
-        AVVideoAverageBitRateKey: @(bitRate > 0 ? bitRate : std::max(800'000, width * height * fps / 5)),
-        AVVideoExpectedSourceFrameRateKey: @(fps), AVVideoMaxKeyFrameIntervalKey: @(fps * 2)
-      }
+      AVVideoCompressionPropertiesKey: compression(width, height, fps, encoding)
     };
     if (![writer canApplyOutputSettings:settings forMediaType:AVMediaTypeVideo]) throw movieError(writer, "This frame size and frame rate cannot be encoded.");
     AVAssetWriterInput* video = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:settings];

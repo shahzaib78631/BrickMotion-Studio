@@ -1,0 +1,17 @@
+{
+  "total_examples": 380,
+  "train": 342,
+  "valid": 38,
+  "categories": {
+    "car8_module_dsl": 118,
+    "car8_addon_dsl": 8,
+    "inline_sculpture_dsl": 5,
+    "freeform_dsl": 1,
+    "cardna_to_spec": 248
+  },
+  "files": [
+    "train.jsonl",
+    "valid.jsonl",
+    "train_dsl_lora.py"
+  ]
+}

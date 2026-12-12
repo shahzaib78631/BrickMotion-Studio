@@ -4,6 +4,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 
 #include "bmr/device.h"
 #include "bmr/tolerances.h"
@@ -19,7 +22,21 @@ Renderer::~Renderer() {
     for (int i = 0; i < 3; i++) dispatch_semaphore_signal(impl_->inFlight);
 }
 
-std::unique_ptr<Renderer> Renderer::create(const bm::Model& model, bm::ldraw::PartCache& full, bm::ldraw::PartCache& low) {
+Rounding Renderer::rounding() const { return impl_->rounding; }
+
+void Renderer::setRounding(Rounding rounding) {
+  Impl& impl = *impl_;
+  if (rounding == impl.rounding) return;
+  impl.rounding = rounding;
+  impl.meshes = std::make_unique<MeshLibrary>(*impl.model, *impl.full, *impl.low, rounding);
+  impl.gpuMeshes.clear();
+  impl.ptScene.reset();  // its parts were made from the old meshes; made again when next needed
+  impl.ptInitTried = false;
+  impl.groupsChanged(true);
+}
+
+std::unique_ptr<Renderer> Renderer::create(const bm::Model& model, bm::ldraw::PartCache& full, bm::ldraw::PartCache& low,
+                                           Rounding rounding) {
   Device* device = sharedDevice();
   if (!device) return nullptr;
   @autoreleasepool {
@@ -34,7 +51,9 @@ std::unique_ptr<Renderer> Renderer::create(const bm::Model& model, bm::ldraw::Pa
       return nullptr;
     }
     impl.full = &full;
-    impl.meshes = std::make_unique<MeshLibrary>(model, full, low);
+    impl.rounding = rounding;
+    impl.low = &low;
+    impl.meshes = std::make_unique<MeshLibrary>(model, full, low, rounding);
     impl.scene = buildScene(model, full);
     impl.inFlight = dispatch_semaphore_create(3);
     impl.makeGroups(0);
@@ -143,6 +162,13 @@ void Renderer::Impl::groupsChanged(bool castersChanged) {
     lastList.clear();
     idsReady = false;
     glassRevision = UINT64_MAX;
+    if (castersChanged) {
+      rtptFloorPlateValid = false;
+      rtptSurfCacheValid = false;
+      rtptPrebake = {};
+      rtptHasTimelineFrame = false;
+      rtptPieceMask.clear();
+    }
   }
   if (castersChanged) updateLiveBounds();
 }
@@ -174,6 +200,86 @@ bm::Box Renderer::selectionBounds() const {
 
 void Renderer::setFrame(const bm::plan::Plan& plan, const bm::plan::Timeline& timeline, double frame,
                         const std::vector<PiecePose>& keyed) {
+  // Stage 4 Pillar 3: Pre-Flight Timeline Look-Ahead Amortization for upcoming brick landings.
+  // When playing forward monotonically, detect landings exactly 4 frames ahead (seatFrame = land + 1)
+  // so RTPT can amortize Cone-IS floor-plate absorption 1/4 per frame into a staging delta texture!
+  const bool forwardStep = impl_->rtptHasTimelineFrame && keyed.empty() &&
+                           (frame > impl_->rtptLastTimelineFrame) &&
+                           (frame - impl_->rtptLastTimelineFrame <= 2.5);
+  impl_->rtptLastTimelineFrame = frame;
+  impl_->rtptHasTimelineFrame = true;
+  if (!forwardStep) {
+    impl_->rtptPrebake = {};
+  } else {
+    if (impl_->rtptPrebake.active && frame > static_cast<double>(impl_->rtptPrebake.seatFrame) + 0.5) {
+      impl_->rtptPrebake = {};
+    }
+    if (!impl_->rtptPrebake.active && impl_->model) {
+      const int curF = static_cast<int>(std::lround(frame));
+      int targetLand = -1;
+      for (const bm::plan::Flight& fl : timeline.flights) {
+        if (fl.frames < 4) continue;
+        const int land = fl.startFrame + fl.frames;
+        if (land >= curF + 2 && land <= curF + 4 && (targetLand < 0 || land < targetLand)) {
+          targetLand = land;
+        }
+      }
+      std::vector<size_t> landingFlights;
+      if (targetLand >= 0) {
+        for (size_t fi = 0; fi < timeline.flights.size(); fi++) {
+          const bm::plan::Flight& fl = timeline.flights[fi];
+          if (fl.frames >= 4 && (fl.startFrame + fl.frames) == targetLand) {
+            landingFlights.push_back(fi);
+          }
+        }
+      }
+      if (!landingFlights.empty()) {
+        const auto& modelPieces = impl_->model->pieces();
+        const size_t nPieces = std::min(modelPieces.size(), impl_->scene.where.size());
+        Renderer::Impl::RtptPrebakeSeat pb;
+        pb.seatFrame = targetLand + 1;
+        for (size_t fi : landingFlights) {
+          const bm::plan::Flight& fl = timeline.flights[fi];
+          const bm::Xform mot = bm::plan::motionAt(timeline, fi, static_cast<double>(targetLand));
+          for (uint32_t p : bm::plan::piecesOf(fl, plan)) {
+            if (p >= nPieces) continue;
+            const auto [g, idx] = impl_->scene.where[p];
+            if (g == UINT32_MAX || g >= impl_->scene.groups.size() || g >= impl_->parts.size()) continue;
+            const Group& grp = impl_->scene.groups[g];
+            if (grp.placeholder) continue;
+            if (grp.instances[idx].flags & kUserHidden) continue;
+            const bm::Xform x = mot * modelPieces[p].world;
+            const bm::Vec3 t = x.t - impl_->scene.origin;
+            std::array<float, 12> m = {
+                static_cast<float>(x.r.m[0]), static_cast<float>(x.r.m[1]), static_cast<float>(x.r.m[2]), static_cast<float>(t.x),
+                static_cast<float>(x.r.m[3]), static_cast<float>(x.r.m[4]), static_cast<float>(x.r.m[5]), static_cast<float>(t.y),
+                static_cast<float>(x.r.m[6]), static_cast<float>(x.r.m[7]), static_cast<float>(x.r.m[8]), static_cast<float>(t.z)};
+            const bm::Box& partBounds = impl_->parts[g].bounds;
+            if (!partBounds.empty()) {
+              const bm::Vec3 c = (partBounds.min + partBounds.max) * 0.5;
+              const bm::Vec3 h = (partBounds.max - partBounds.min) * 0.5;
+              const bm::Vec3 at{m[0] * c.x + m[1] * c.y + m[2] * c.z + m[3],
+                                m[4] * c.x + m[5] * c.y + m[6] * c.z + m[7],
+                                m[8] * c.x + m[9] * c.y + m[10] * c.z + m[11]};
+              const bm::Vec3 half{std::abs(m[0]) * h.x + std::abs(m[1]) * h.y + std::abs(m[2]) * h.z,
+                                  std::abs(m[4]) * h.x + std::abs(m[5]) * h.y + std::abs(m[6]) * h.z,
+                                  std::abs(m[8]) * h.x + std::abs(m[9]) * h.y + std::abs(m[10]) * h.z};
+              pb.box.merge(bm::Box{at - half, at + half});
+            }
+            pb.pieces.push_back(p);
+            pb.instances.emplace_back(grp.part, m);
+          }
+        }
+        if (!pb.pieces.empty() && !pb.box.empty()) {
+          std::sort(pb.pieces.begin(), pb.pieces.end());
+          pb.pieces.erase(std::unique(pb.pieces.begin(), pb.pieces.end()), pb.pieces.end());
+          pb.active = true;
+          impl_->rtptPrebake = std::move(pb);
+        }
+      }
+    }
+  }
+
   const auto changed = applyFrame(impl_->scene, *impl_->model, plan, timeline, frame, keyed);
   if (changed.empty()) return;
   impl_->upload(changed);
@@ -181,6 +287,8 @@ void Renderer::setFrame(const bm::plan::Plan& plan, const bm::plan::Timeline& ti
 }
 
 void Renderer::setRest() {
+  impl_->rtptPrebake = {};
+  impl_->rtptHasTimelineFrame = false;
   const auto changed = applyRest(impl_->scene, *impl_->model);
   if (changed.empty()) return;
   impl_->upload(changed);
@@ -250,6 +358,7 @@ void Renderer::modelDeleted(const bm::Model& model, const std::vector<uint32_t>&
 }
 
 void Renderer::setHidden(const std::vector<uint32_t>& pieces) {
+  impl_->rtptPrebake = {};
   const auto changed = applyUserHidden(impl_->scene, pieces);
   if (changed.empty()) return;
   impl_->upload(changed);
@@ -327,6 +436,19 @@ void Renderer::Impl::drawIds() {
 void Renderer::Impl::makeTargets() {
   colorMs = depthMs = accumMs = revealMs = ambientMs = color = accum = reveal = ambient = depth = final = mask = aoRaw = aoSoft = giRaw = giSoft = ssrRaw = ssrSoft = glassFront = glassMat = glassBackNear = glassBackFar = glassDepthTex = glassResolved = nil;
   giHist[0] = giHist[1] = ssrHist[0] = ssrHist[1] = rtDepthHist[0] = rtDepthHist[1] = nil;
+  rtptDepth = rtptMsaaId = rtptMsaaDepth = rtptMat = rtptMotion = rtptGiQuarter = rtptDiffRaw = rtptSpecRaw = rtptDiffPing = rtptSpecPing = rtptDiffPong = rtptSpecPong = rtptVisPing = rtptVisPong = nil;
+  rtptFloorDeltaHalf[0] = rtptFloorDeltaHalf[1] = nil;
+  rtptGlassTiles = rtptOpaqueTiles = rtptFloorTiles = rtptSpecTiles = nil;
+  for (int i = 0; i < 2; i++) {
+    rtptPosId[i] = rtptNorm[i] = rtptDi[i] = rtptDiffHist[i] = rtptSpecHist[i] = rtptMoments[i] = rtptHLen[i] = rtptTaa[i] = nil;
+  }
+  rtptW = rtptH = rtptTraceW = rtptTraceH = 0;
+  rtptHasHistory = false;
+  rtptStillFrames = 0;
+  rtptHasPrevPose = false;
+  rtptPrevPoseSlot = -1;
+  rtptPrevPoseCount = 0;
+  rtptPrevVisible.clear();
   hybridHasHistory = false;
   if (width < 1 || height < 1) return;
   auto make = [&](MTLPixelFormat format, int samples, MTLTextureUsage usage, MTLStorageMode storage) {
@@ -408,6 +530,25 @@ FrameStats Renderer::draw(const Camera& camera, const FrameOptions& options, voi
   }
 }
 
+/// Metal's pictures are stored blue first.
+static void swapRedBlue(std::vector<uint8_t>& rgba) {
+#if defined(__aarch64__)
+  uint8_t* p = rgba.data();
+  const size_t n = rgba.size();
+  size_t i = 0;
+  for (; i + 64 <= n; i += 64) {
+    uint8x16x4_t v = vld4q_u8(p + i);
+    const uint8x16_t tmp = v.val[0];
+    v.val[0] = v.val[2];
+    v.val[2] = tmp;
+    vst4q_u8(p + i, v);
+  }
+  for (; i < n; i += 4) std::swap(p[i], p[i + 2]);
+#else
+  for (size_t i = 0; i < rgba.size(); i += 4) std::swap(rgba[i], rgba[i + 2]);  // stored blue first
+#endif
+}
+
 Image Renderer::readback() {
   Image out;
   Impl& impl = *impl_;
@@ -415,7 +556,23 @@ Image Renderer::readback() {
   out.width = impl.width, out.height = impl.height;
   out.rgba.resize(static_cast<size_t>(impl.width) * static_cast<size_t>(impl.height) * 4);
   [impl.final getBytes:out.rgba.data() bytesPerRow:static_cast<NSUInteger>(impl.width) * 4 fromRegion:MTLRegionMake2D(0, 0, static_cast<NSUInteger>(impl.width), static_cast<NSUInteger>(impl.height)) mipmapLevel:0];
-  for (size_t i = 0; i < out.rgba.size(); i += 4) std::swap(out.rgba[i], out.rgba[i + 2]);  // stored blue first
+  swapRedBlue(out.rgba);
+  return out;
+}
+
+Image Renderer::kept(int slot) {
+  Image out;
+  if (slot < 0 || slot >= static_cast<int>(impl_->kept.size())) return out;
+  Impl::Kept& k = impl_->kept[static_cast<size_t>(slot)];
+  if (!k.commands) return out;
+  [k.commands waitUntilCompleted];
+  const bool drawn = k.commands.status == MTLCommandBufferStatusCompleted;
+  k.commands = nil;
+  if (!drawn) return out;
+  out.width = k.width, out.height = k.height;
+  const auto* bytes = static_cast<const uint8_t*>(k.pixels.contents);
+  out.rgba.assign(bytes, bytes + k.pixels.length);
+  swapRedBlue(out.rgba);
   return out;
 }
 

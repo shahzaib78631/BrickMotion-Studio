@@ -224,3 +224,52 @@ TEST_CASE("the cache builds one shape per mesh, from any thread", "[collide][sha
   for (int t = 1; t < 8; t++) REQUIRE(got[static_cast<size_t>(t)] == got[0]);
   REQUIRE(got[0]->triangles.size() == mesh->triangles.size());
 }
+
+TEST_CASE("thin sheets (flat or bent stickers) produce no protruding inner surface", "[collide][shape]") {
+  // An L-shaped 0.25 LDU sheet whose outer AABB is large (> 10 LDU on every axis) so thickEnough
+  // is true, yet every wall is only 0.25 LDU thick (< kSkin): piercesOuter must drop every face.
+  ldraw::Mesh m;
+  auto addQuad = [&](Vec3 a, Vec3 b, Vec3 c, Vec3 d) {
+    const uint32_t base = static_cast<uint32_t>(m.positions.size() / 3);
+    for (Vec3 p : {a, b, c, d}) {
+      m.positions.push_back(static_cast<float>(p.x));
+      m.positions.push_back(static_cast<float>(p.y));
+      m.positions.push_back(static_cast<float>(p.z));
+    }
+    m.triangles.insert(m.triangles.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+    m.triColor.insert(m.triColor.end(), {16, 16});
+  };
+  auto addBox = [&](double x0, double y0, double z0, double x1, double y1, double z1) {
+    addQuad({x0, y0, z0}, {x1, y0, z0}, {x1, y0, z1}, {x0, y0, z1});  // -y
+    addQuad({x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0}, {x0, y1, z0});  // +y
+    addQuad({x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1});  // +z
+    addQuad({x1, y0, z0}, {x0, y0, z0}, {x0, y1, z0}, {x1, y1, z0});  // -z
+    addQuad({x0, y0, z0}, {x0, y0, z1}, {x0, y1, z1}, {x0, y1, z0});  // -x
+    addQuad({x1, y0, z1}, {x1, y0, z0}, {x1, y1, z0}, {x1, y1, z1});  // +x
+  };
+  addBox(0, 0, 0, 20, 0.25, 20);
+  addBox(0, 0, 0, 0.25, 20, 20);
+  const Shape s = buildShape(m);
+  size_t surviving = 0;
+  for (size_t t = 0; t < s.triangles.size() / 3; t++) surviving += kept(s, t);
+  REQUIRE(surviving == 0);
+}
+
+TEST_CASE("real curved and sloped parts keep their inner box inset by at least kSkin", "[collide][shape][data]") {
+  const char* dir = std::getenv("BM_LDRAW_DIR");
+  if (!dir) SKIP("BM_LDRAW_DIR is not set");
+  const ldraw::Library library(dir);
+  for (const char* part : {"47973.dat", "18974.dat", "32828.dat", "35789.dat", "52031.dat", "25269.dat", "98834.dat"}) {
+    INFO("part " << part);
+    const Shape s = buildShape(ldraw::flatten(part, library));
+    REQUIRE_FALSE(s.nodes.empty());
+    size_t surviving = 0;
+    for (size_t t = 0; t < s.triangles.size() / 3; t++) surviving += kept(s, t);
+    REQUIRE(surviving > 0);
+    const Node& root = s.nodes[0];
+    for (int k = 0; k < 3; k++) {
+      REQUIRE(root.imin[k] - root.min[k] >= kSkin - 0.05);
+      REQUIRE(root.max[k] - root.imax[k] >= kSkin - 0.05);
+    }
+  }
+}

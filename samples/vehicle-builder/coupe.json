@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "Kestrel Coupe",
+  "platform": "speed_champ",
+  "palette": {
+    "primary": 272, "secondary": 15, "trim": 0, "structure": 72,
+    "interior": 0, "glass": 40, "head_lens": 47, "tail_lens": 36
+  },
+  "design": {
+    "cabin": "canopy",
+    "hood": "stripe",
+    "deck": "solid",
+    "intake": "ribbed",
+    "taillights": "bar"
+  }
+}

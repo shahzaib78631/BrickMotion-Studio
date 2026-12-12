@@ -64,6 +64,17 @@ struct PlacementPreview {
 
 /// What the editor's view may leave out of the project's look (RenderLook), and how it plans.
 /// Exports draw the look as saved.
+/// The export camera a view looks through (Viewport::film).
+enum class FilmCamera : int { Director, Track, Angle, Saved, Turntable, Still };
+/// Radians. Not present: the default angle.
+struct FilmAngles {
+  bool present = false, orthographic = false;
+  double yaw = 0, pitch = 0, fov = 0.6;
+  bool framed = false;  ///< from `distance` before `target`, rather than framed for the shape
+  Vec3 target{};
+  double distance = 0;
+};
+
 struct ViewportPreferences {
   bool edges = true;
   bool floor = true;
@@ -86,6 +97,14 @@ struct BuildSubmodelRow {
   double start = 0, attach = 0, end = 0;
   StringList path;
   PieceList pieces;
+  std::string name;
+  std::string reason;       ///< why its pieces are joined before they go in, and what came of the choice
+  bool fromFile = false;    ///< a submodel of the file; otherwise the planner joined its pieces
+  bool custom = false;      ///< user-created side build
+  bool adjustable = false;  ///< where it is joined can be chosen
+  bool needed = false;      ///< one of its pieces has no way in alone
+  JoinMode choice = JoinMode::Automatic;
+  JoinMode joined = JoinMode::Side;  ///< where it is joined
 };
 
 struct BuildTimeline {
@@ -170,6 +189,8 @@ class Viewport {
   /// Looks from that side, straight on, with everything in view.
   void view(ViewPreset preset);
   CameraState camera() const;
+  /// The shot itself, without the moves the Intro and the Hero lay on it (camera() has them).
+  CameraState shotCamera() const;
   SceneCamera captureSceneCamera() const;
   /// True when the Camera track of the clock shown (the Build's, or the Keyframes timeline's on
   /// the Keyframes tab) has keys and a scene to follow: with Follow Camera on it films that video
@@ -196,11 +217,17 @@ class Viewport {
   void setPlaybackRate(double rate);
   void setPlaybackLoop(bool loop);
   void setDirectorPreview(bool directed);
+  /// Looks through an export's camera, framed for `outputAspect`: the output is the middle `share`
+  /// of the view's height. `endFilm` puts the view back. Call again when any of it changes.
+  void film(FilmCamera camera, double outputAspect, double share, const FilmAngles& angles, const std::string& sceneCameraId);
+  void endFilm();
   void useKeyframes(bool enabled);
   KeyList bakeFlight(uint32_t piece);
   KeyList bakeFlightInScene(uint32_t piece, const KeyScene& scene);
   FlightBake* captureFlightBake(const PieceList& pieces, bool detach) SWIFT_RETURNS_RETAINED;
   FlightPoseList editedFlightRoute(uint32_t piece);
+  /// Active `[first, last]` frame span used by `editedFlightRoute`, or `{-1, -1}` when unavailable.
+  std::pair<int, int> editedFlightSpan(uint32_t piece);
   /// The path a piece's flight, open as keys on the Keyframes timeline, flies (empty otherwise).
   FlightPath flightPath(uint32_t piece);
   /// How far a point at `through` (LDU) moves when dragged from (x0, y0) to (x1, y1) (points, top
@@ -214,10 +241,28 @@ class Viewport {
   /// The plan's presentation rows. Only read after observing a new ready version.
   BuildTimeline buildTimeline() const;
   PieceList buildOrder() const;
+  /// Assembly planes enriched with automatic submodel floor spots from the current plan.
+  AssemblyPlanesState assemblyPlanes() const;
+  /// Where the group of exactly `pieces` is built beside the model in the current plan (studs, its
+  /// middle; angle 0), or nothing when it is not built on a floor of its own.
+  std::optional<AssemblySpot> sideBuildSpot(const std::vector<uint32_t>& pieces) const;
+  /// The way that group flies home in the current plan: where its middle is, frame by frame, from
+  /// where it is built to its seat (LDU, model frame). Empty when it is not built beside the model.
+  std::vector<Vec3> sideBuildRoute(const std::vector<uint32_t>& pieces) const;
+  /// Intersects the pointer (points, top left) with the horizontal plane at `levelY` (LDU, +Y down).
+  bool floorPoint(double x, double y, double levelY, Vec3* out) const;
   bool canTurnWaitingPart(uint32_t piece) const;
   double waitingTurnToMatch(uint32_t piece) const;
   /// Whether `piece` waits on the floor alone at the frame shown, so it can be dragged there.
   bool canMoveWaitingPart(uint32_t piece) const;
+  /// The piece is not drawn where the model has it: the build frame shown has not seated it
+  /// (waiting or flying), or a separated, laid out or exploded arrangement is shown. False at rest
+  /// and on the Keyframes clock.
+  bool isPieceUnseated(uint32_t piece) const;
+  /// Why an unseated piece has no floor spot to move: 0 nothing stops it (or it is seated),
+  /// 1 an arrangement is shown, 2 it has its own flight path, 3 it waits as part of a group,
+  /// 4 it is flying in, 5 it is not on the floor yet.
+  int waitingBlock(uint32_t piece) const;
   /// Dragging a waiting piece across the floor (the web's staging drag): it follows the pointer
   /// (points, top left) in the level plane it waits in, shown live; nothing is saved. `end`
   /// gives the drag (LDU, level) for Session::shiftWaitingPart, and puts the piece back; with
@@ -265,7 +310,7 @@ class Viewport {
   struct Impl;
 
  private:
-  bool drawFrame(void* metalDrawable, bool& submitted);
+  bool drawFrame(void* metalDrawable, bool& submitted, bool live);
   friend void ::bmappRetainViewport(Viewport*);
   friend void ::bmappReleaseViewport(Viewport*);
   std::atomic<int> refs_{1};

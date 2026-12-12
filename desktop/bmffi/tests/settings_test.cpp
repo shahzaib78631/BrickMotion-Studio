@@ -193,3 +193,75 @@ TEST_CASE("snap track needs a plan") {
   bm_viewport_free(v);
   bm_session_free(s);
 }
+
+TEST_CASE("assembly planes round trip over bmffi") {
+  BmSession* s = openHeli();
+  BmAssemblyPlanes* p0 = bm_session_assembly_planes(s);
+  REQUIRE(p0 != nullptr);
+  REQUIRE(bm_assembly_planes_len(p0) >= 2);
+  CHECK(bm_assembly_planes_loose_pieces_follow(p0));
+  CHECK_FALSE(bm_assembly_planes_show_model_at_spot(p0));
+  CHECK(bm_assembly_planes_focused_is_root(p0));
+  const BmAssemblyPlaneRow r0 = bm_assembly_planes_at(p0, 0);
+  const BmAssemblyPlaneRow r1 = bm_assembly_planes_at(p0, 1);
+  CHECK(r0.main);
+  CHECK(r0.item == 0);
+  CHECK_FALSE(r0.placed);
+  CHECK_FALSE(r1.main);
+  const uint64_t subItem = r1.item;
+  bm_assembly_planes_free(p0);
+
+  BmAssemblySpot mainSpot{8.0, -3.0, 90.0};
+  BmChange c = bm_session_set_assembly_spot(s, 0, &mainSpot, false);
+  CHECK(c.refused.len == 0);
+  bm_string_free(c.refused);
+
+  BmAssemblySpot subSpot{-12.0, 5.0, 180.0};
+  c = bm_session_set_assembly_spot(s, subItem, &subSpot, false);
+  CHECK(c.refused.len == 0);
+  bm_string_free(c.refused);
+
+  c = bm_session_set_assembly_spot_options(s, false, true);
+  CHECK(c.refused.len == 0);
+  bm_string_free(c.refused);
+
+  BmAssemblyPlanes* p1 = bm_session_assembly_planes(s);
+  REQUIRE(p1 != nullptr);
+  CHECK_FALSE(bm_assembly_planes_loose_pieces_follow(p1));
+  CHECK(bm_assembly_planes_show_model_at_spot(p1));
+  const BmAssemblyPlaneRow m1 = bm_assembly_planes_at(p1, 0);
+  const BmAssemblyPlaneRow s1 = bm_assembly_planes_at(p1, 1);
+  CHECK(m1.placed);
+  CHECK_THAT(m1.spot.x, WithinAbs(8.0, 1e-6));
+  CHECK_THAT(m1.spot.z, WithinAbs(-3.0, 1e-6));
+  CHECK_THAT(m1.spot.angle, WithinAbs(90.0, 1e-6));
+  CHECK(s1.placed);
+  CHECK_THAT(s1.spot.x, WithinAbs(-12.0, 1e-6));
+  CHECK_THAT(s1.spot.z, WithinAbs(5.0, 1e-6));
+  CHECK_THAT(s1.spot.angle, WithinAbs(180.0, 1e-6));
+  bm_assembly_planes_free(p1);
+
+  if (bm_metal_available()) {
+    BmViewport* v = bm_viewport_new(s);
+    bm_viewport_resize(v, 320, 240, 1.0);
+    bm_viewport_fit_all(v);
+    BmVec3 pt{0, 0, 0};
+    CHECK(bm_viewport_floor_point(v, 160.0, 120.0, 0.0, &pt));
+    REQUIRE(plan(s, v).plan == BM_PLAN_READY);
+    BmAssemblyPlanes* vpPlanes = bm_viewport_assembly_planes(v);
+    REQUIRE(vpPlanes != nullptr);
+    CHECK(bm_assembly_planes_at(vpPlanes, 0).has_display);
+    bm_assembly_planes_free(vpPlanes);
+    bm_viewport_free(v);
+  }
+
+  // Reset main plane back to Auto.
+  c = bm_session_set_assembly_spot(s, 0, nullptr, false);
+  CHECK(c.refused.len == 0);
+  bm_string_free(c.refused);
+  BmAssemblyPlanes* p2 = bm_session_assembly_planes(s);
+  CHECK_FALSE(bm_assembly_planes_at(p2, 0).placed);
+  bm_assembly_planes_free(p2);
+
+  bm_session_free(s);
+}

@@ -2,7 +2,7 @@
 //! place in the ribbon, its shortcut, and why it is disabled when it is.
 use egui::{Align2, Area, Frame, Id, Key, Margin, Order, RichText, Sense, Stroke, Ui, vec2};
 
-use crate::commands::{Command, Ctx, When, enabled, registry, title, why_disabled};
+use crate::commands::{Command, Ctx, enabled, registry, title, why_disabled};
 use crate::icons;
 use crate::{BrickMotionApp, Shortcut};
 
@@ -50,25 +50,29 @@ fn subsequence(hay: &str, needle: &str) -> Option<usize> {
 }
 
 /// Commands matching `query`: title prefixes first, then by where the match starts, then in
-/// registry order; commands not built yet after the rest. An empty query lists every command.
+/// registry order. An empty query lists every command.
 pub fn rank(query: &str, _ctx: &Ctx) -> Vec<&'static Command> {
     let q = query.trim();
-    let mut hits: Vec<(bool, bool, usize, usize, &'static Command)> = registry()
+    let mut hits: Vec<(bool, usize, usize, &'static Command)> = registry()
         .iter()
         .enumerate()
         .filter_map(|(order, c)| {
             let at = subsequence(c.title, q).or_else(|| subsequence(c.id, q).map(|i| i + 1000))?;
             let prefix = !q.is_empty() && c.title.to_lowercase().starts_with(&q.to_lowercase());
-            Some((c.when == When::Soon, !prefix, at, order, c))
+            Some((!prefix, at, order, c))
         })
         .collect();
-    hits.sort_by_key(|h| (h.0, h.1, h.2, h.3));
-    hits.into_iter().map(|h| h.4).collect()
+    hits.sort_by_key(|h| (h.0, h.1, h.2));
+    hits.into_iter().map(|h| h.3).collect()
 }
 
 /// "<tab> › <group>", or the id for commands not on the ribbon.
 fn place(c: &Command) -> String {
-    if c.tab.is_empty() { c.id.to_owned() } else { format!("{} › {}", c.tab, c.group) }
+    if c.tab.is_empty() {
+        c.id.to_owned()
+    } else {
+        format!("{} › {}", c.tab, c.group)
+    }
 }
 
 pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
@@ -109,7 +113,12 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
                 .stroke(Stroke::new(1.0, t.border2))
                 .corner_radius(10)
                 .inner_margin(Margin::same(8))
-                .shadow(egui::epaint::Shadow { offset: [0, 8], blur: 24, spread: 0, color: egui::Color32::from_black_alpha(110) })
+                .shadow(egui::epaint::Shadow {
+                    offset: [0, 8],
+                    blur: 24,
+                    spread: 0,
+                    color: t.shade(110),
+                })
                 .show(ui, |ui| {
                     ui.set_width(WIDTH);
                     let field = ui.add(
@@ -118,7 +127,9 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
                             .desired_width(f32::INFINITY)
                             .margin(Margin::symmetric(8, 6)),
                     );
-                    field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Command name"));
+                    field.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Command name")
+                    });
                     if p.fresh {
                         field.request_focus();
                         p.fresh = false;
@@ -130,13 +141,15 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
                     if list.is_empty() {
                         ui.label(RichText::new("No command has that name").color(t.text3));
                     }
-                    egui::ScrollArea::vertical().max_height(ROWS as f32 * ROW_H).show(ui, |ui| {
-                        for (i, c) in list.iter().enumerate() {
-                            if row(ui, &t, c, &ctx, i == p.cursor) {
-                                chosen = Some(c);
+                    egui::ScrollArea::vertical()
+                        .max_height(ROWS as f32 * ROW_H)
+                        .show(ui, |ui| {
+                            for (i, c) in list.iter().enumerate() {
+                                if row(ui, &t, c, &ctx, i == p.cursor) {
+                                    chosen = Some(c);
+                                }
                             }
-                        }
-                    });
+                        });
                 });
         });
     // A click outside closes it.
@@ -162,22 +175,50 @@ fn row(ui: &mut Ui, t: &crate::Theme, c: &Command, ctx: &Ctx, current: bool) -> 
         ui.scroll_to_rect(rect, None);
     }
     if current || resp.hovered() {
-        ui.painter().rect_filled(rect, t.radius, if current { t.accent_bg() } else { t.bg3 });
+        ui.painter()
+            .rect_filled(rect, t.radius, if current { t.accent_bg() } else { t.bg3 });
     }
     let main = if on { t.text1 } else { t.text3 };
     let y = rect.center().y;
-    icons::paint(ui, c.icon, egui::Rect::from_center_size(egui::pos2(rect.left() + 18.0, y), vec2(16.0, 16.0)), 16.0, if on { t.text2 } else { t.text3 });
-    ui.painter().text(egui::pos2(rect.left() + 36.0, y), Align2::LEFT_CENTER, title(c, ctx), egui::FontId::proportional(12.5), main);
+    icons::paint(
+        ui,
+        c.icon,
+        egui::Rect::from_center_size(egui::pos2(rect.left() + 18.0, y), vec2(16.0, 16.0)),
+        16.0,
+        if on { t.text2 } else { t.text3 },
+    );
+    ui.painter().text(
+        egui::pos2(rect.left() + 36.0, y),
+        Align2::LEFT_CENTER,
+        title(c, ctx),
+        egui::FontId::proportional(12.5),
+        main,
+    );
     let mut right = rect.right() - 10.0;
-    if let Some(k) = crate::chrome::card_keys(c).and_then(Shortcut::parse) {
-        let r = ui.painter().text(egui::pos2(right, y), Align2::RIGHT_CENTER, k.label(), egui::FontId::proportional(11.0), t.text3);
+    if let Some(k) = c.keys.and_then(Shortcut::parse) {
+        let r = ui.painter().text(
+            egui::pos2(right, y),
+            Align2::RIGHT_CENTER,
+            k.label(),
+            egui::FontId::proportional(11.0),
+            t.text3,
+        );
         right = r.left() - 12.0;
     }
-    let detail = why_disabled(c, ctx).map(str::to_owned).unwrap_or_else(|| place(c));
-    let r = ui.painter().text(egui::pos2(right, y), Align2::RIGHT_CENTER, &detail, egui::FontId::proportional(11.0), t.text3);
+    let detail = why_disabled(c, ctx)
+        .map(str::to_owned)
+        .unwrap_or_else(|| place(c));
+    let r = ui.painter().text(
+        egui::pos2(right, y),
+        Align2::RIGHT_CENTER,
+        &detail,
+        egui::FontId::proportional(11.0),
+        t.text3,
+    );
     if let Some(why) = why_disabled(c, ctx) {
         // So the reason can be found by its text.
-        ui.interact(r, resp.id.with("why"), Sense::hover()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, why));
+        ui.interact(r, resp.id.with("why"), Sense::hover())
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, why));
     }
     resp.clicked() && on
 }

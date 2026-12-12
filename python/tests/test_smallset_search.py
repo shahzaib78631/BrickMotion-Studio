@@ -52,3 +52,30 @@ def test_external_equivalence_preserves_connectors_and_rejects_a_real_shape_chan
     assert not externally_equivalent(lib,'3039',a,b)
     b[0,3]=1
     assert not externally_equivalent(lib,'87081',a,b)
+
+
+def test_track_base_recovers_crop_shift_and_abstains_on_rotation():
+    from booklet_mpd.smallset.search import track_base
+    from booklet_mpd.solver.render import View
+    rng = np.random.default_rng(23)
+    previous = rng.integers(0, 255, size=(60, 50, 3), dtype=np.uint8)
+    current = np.pad(previous, ((20, 0), (4, 0), (0, 0)))
+    view = View(scale=.7, offset=(19., 42.))
+    assert track_base(previous, current, view, .7).offset == (23., 62.)
+    assert track_base(previous, current[::-1], view, .7) is None
+
+
+def test_reviewed_platform_closes_on_same_level_and_before_lantern():
+    from booklet_mpd.smallset.layers import layer_options
+    first = np.eye(4)
+    first[:3, 3] = [0, -152, -30]
+    base = [("platform", 71, first)]
+    mate = np.diag([-1., 1., -1., 1.])
+    mate[:3, 3] = [0, -152, 30]
+    wrong_level = mate.copy()
+    wrong_level[1, 3] -= 8
+    options = [{"matrix": m} for m in (wrong_level, mate)]
+    axis = np.zeros(2)
+    selected = layer_options(None, "complete-platform", "platform", base, base, axis, options)
+    assert len(selected) == 1 and selected[0] is options[1]
+    assert layer_options(None, "complete-platform", "lantern", base, base, axis, options) == []

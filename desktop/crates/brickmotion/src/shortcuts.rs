@@ -5,8 +5,10 @@ use crate::commands::{Shortcut, registry, run};
 /// Every command's shortcut, most modifiers first: egui ignores extra ⇧ and ⌥ when matching, so
 /// ⇧⌘Z must be taken before ⌘Z sees it.
 fn ordered() -> Vec<(Shortcut, &'static str)> {
-    let mut list: Vec<(Shortcut, &'static str)> =
-        registry().iter().filter_map(|c| Some((Shortcut::parse(c.keys?)?, c.id))).collect();
+    let mut list: Vec<(Shortcut, &'static str)> = registry()
+        .iter()
+        .filter_map(|c| Some((Shortcut::parse(c.keys?)?, c.id)))
+        .collect();
     list.sort_by_key(|(s, _)| std::cmp::Reverse(s.specificity()));
     list
 }
@@ -15,13 +17,27 @@ fn ordered() -> Vec<(Shortcut, &'static str)> {
 /// text field. A matched key is consumed, so widgets do not also act on it. With the menu bar
 /// installed, ⌘ keys belong to it (AppKit gives them to the menu first), so they run once.
 pub fn handle(app: &mut BrickMotionApp, ctx: &egui::Context) {
-    // A slider being dragged or typed into owns Esc and the plain keys (Esc reverts it).
+    // A slider being dragged or typed into owns Esc and the plain keys (Esc reverts it); so does an open menu.
     let typing = app.text_focus
         || app.palette.open
         || app.swatches.open.is_some()
         || app.steps.editor.is_some()
         || app.replace.open
-        || crate::chrome::widgets::slider_active(ctx);
+        || app.naming.is_some()
+        || app.shortcuts_open || app.settings.open || app.about_open
+        // An open menu or popup owns Esc and the arrow keys.
+        || egui::Popup::is_any_open(ctx)
+        || crate::chrome::widgets::slider_active(ctx)
+        || crate::chrome::transform::editing(ctx);
+
+    // Esc during a waiting-part floor drag puts the part back without saving.
+    if !typing
+        && app.viewport.is_waiting_drag()
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
+        app.viewport.cancel_waiting_drag(&mut app.doc);
+        return;
+    }
 
     // While placing a part, Tab, ⇧Tab, R, Return and Esc belong to the placement before the registry.
     if !typing && app.edit.placement.is_some() {
@@ -72,8 +88,5 @@ pub fn handle(app: &mut BrickMotionApp, ctx: &egui::Context) {
             app.edit.alt_held = false;
         }
     }
-    // S opens the palette too (⌘K is its listed shortcut).
-    if !typing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::S)) {
-        run(app, "view.palette");
-    }
+    // S was a second key for the palette; it is the Scale tool's now (⌘K opens the palette).
 }

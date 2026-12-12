@@ -7,6 +7,8 @@ use crate::{Camera, Mat3, Vec2, Vec3};
 pub enum GizmoKind {
     Move,
     Rotate,
+    /// The Move stalks without their planes; the app draws square tips and a centre disc.
+    Scale,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -61,19 +63,41 @@ pub struct GizmoShape {
 unsafe impl Send for GizmoShape {}
 
 impl GizmoShape {
-    pub fn new(camera: &Camera, view: Vec2, origin: Vec3, axes: Mat3, kind: GizmoKind) -> GizmoShape {
+    pub fn new(
+        camera: &Camera,
+        view: Vec2,
+        origin: Vec3,
+        axes: Mat3,
+        kind: GizmoKind,
+    ) -> GizmoShape {
         let k = match kind {
-            GizmoKind::Move => sys::BM_GIZMO_MOVE,
+            GizmoKind::Move | GizmoKind::Scale => sys::BM_GIZMO_MOVE,
             GizmoKind::Rotate => sys::BM_GIZMO_ROTATE,
         };
-        let raw = unsafe { sys::bm_gizmo_shape(camera.to_raw(), view.to_raw(), origin.to_raw(), axes.to_raw(), k) };
+        let raw = unsafe {
+            sys::bm_gizmo_shape(
+                camera.to_raw(),
+                view.to_raw(),
+                origin.to_raw(),
+                axes.to_raw(),
+                k,
+            )
+        };
         if raw.is_null() {
-            return GizmoShape { lines: Vec::new(), rings: Vec::new(), raw };
+            return GizmoShape {
+                lines: Vec::new(),
+                rings: Vec::new(),
+                raw,
+            };
         }
         let line_n = unsafe { sys::bm_gizmo_line_len(raw) };
         let mut lines = Vec::with_capacity(line_n);
         for i in 0..line_n {
-            let (mut a, mut b, mut h) = (sys::BmVec2::default(), sys::BmVec2::default(), sys::BM_HANDLE_NONE);
+            let (mut a, mut b, mut h) = (
+                sys::BmVec2::default(),
+                sys::BmVec2::default(),
+                sys::BM_HANDLE_NONE,
+            );
             unsafe { sys::bm_gizmo_line(raw, i, &mut a, &mut b, &mut h) };
             lines.push((Vec2::from_raw(a), Vec2::from_raw(b), Handle::from_raw(h)));
         }
@@ -87,6 +111,9 @@ impl GizmoShape {
             raw_pts.truncate(total.min(n));
             let pts = raw_pts.into_iter().map(Vec2::from_raw).collect();
             rings.push((pts, h));
+        }
+        if kind == GizmoKind::Scale {
+            rings.clear();
         }
         GizmoShape { lines, rings, raw }
     }
@@ -112,7 +139,16 @@ pub fn handle_axis(camera: &Camera, axes: Mat3, handle: Handle) -> Vec3 {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn drag_move(camera: &Camera, view: Vec2, origin: Vec3, axes: Mat3, handle: Handle, a: Vec2, b: Vec2, snap: Vec3) -> Vec3 {
+pub fn drag_move(
+    camera: &Camera,
+    view: Vec2,
+    origin: Vec3,
+    axes: Mat3,
+    handle: Handle,
+    a: Vec2,
+    b: Vec2,
+    snap: Vec3,
+) -> Vec3 {
     Vec3::from_raw(unsafe {
         sys::bm_drag_move(
             camera.to_raw(),
@@ -128,7 +164,16 @@ pub fn drag_move(camera: &Camera, view: Vec2, origin: Vec3, axes: Mat3, handle: 
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn drag_rotate(camera: &Camera, view: Vec2, origin: Vec3, axes: Mat3, handle: Handle, a: Vec2, b: Vec2, free: bool) -> f64 {
+pub fn drag_rotate(
+    camera: &Camera,
+    view: Vec2,
+    origin: Vec3,
+    axes: Mat3,
+    handle: Handle,
+    a: Vec2,
+    b: Vec2,
+    free: bool,
+) -> f64 {
     unsafe {
         sys::bm_drag_rotate(
             camera.to_raw(),

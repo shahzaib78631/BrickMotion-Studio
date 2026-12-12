@@ -20,7 +20,10 @@ fn preview_is_square() {
     let frame = pv.render("3001.dat", 4, true).expect("3001 renders");
     assert!(frame.width > 0);
     assert_eq!(frame.width, frame.height);
-    assert_eq!(frame.rgba.len(), frame.width as usize * frame.height as usize * 4);
+    assert_eq!(
+        frame.rgba.len(),
+        frame.width as usize * frame.height as usize * 4
+    );
     assert!(pv.render("no-such-part-999999.dat", 4, true).is_none());
 }
 

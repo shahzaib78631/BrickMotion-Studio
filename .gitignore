@@ -12,3 +12,7 @@ samples/5590_-_whirl_n_wheel_super_truck.mpd
 samples/42000-1.mpd
 models
 output
+
+# patch leftovers
+*.orig
+*.rej

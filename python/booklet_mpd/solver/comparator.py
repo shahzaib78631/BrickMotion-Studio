@@ -308,6 +308,9 @@ class LayoutComparator:
         with self.torch.no_grad():
             return self.model(x).squeeze(-1).numpy().astype(float)
 
+    def rank(self, patches, scores):
+        return self.blend(scores, self.logits(patches))
+
     def blend(self, base_scores: np.ndarray, logits: np.ndarray, w: float | None = None,
               max_spread: float = 250.0) -> np.ndarray:
         """Conservatively combine `base_scores` (ModelScorer) with centered comparator logits.
@@ -332,6 +335,18 @@ def layout_weight() -> float:
         return float(os.environ["BOOKLET_SOLVER_LAYOUT_COMPARATOR_W"])
     f = LAYOUT_MODEL_PATH.parent / "layout-comparator-weight.txt"
     return float(f.read_text().strip()) if f.exists() else 0.0
+
+
+def active_layout():
+    """Resolve the explicitly selected ranker or the configured CNN comparator."""
+    path = os.environ.get("BOOKLET_LAYOUT_RANKER")
+    if path:
+        from .layout_ranker import LayoutRanker
+        key = ("layout_ranker", path)
+        if key not in _LOADED:
+            _LOADED[key] = LayoutRanker(path)
+        return _LOADED[key]
+    return loaded_layout() if layout_weight() > 0.0 else None
 
 
 def loaded_layout() -> LayoutComparator | None:

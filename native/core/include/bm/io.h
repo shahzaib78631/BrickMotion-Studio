@@ -65,4 +65,9 @@ StudioArchive readStudioArchive(std::string_view bytes);
 /// Studio's public format password). Throws Error for anything else.
 std::string readStudioIo(std::string_view bytes);
 
+/// A BrickLink Studio .io archive holding `ldraw` (LDraw text, MPD or single file) as
+/// model.ldr, protected with Studio's public format password as Studio writes it.
+/// `partCount` goes in the archive's .info.
+std::string writeStudioIo(std::string_view ldraw, size_t partCount);
+
 }  // namespace bm::io

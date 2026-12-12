@@ -1,6 +1,7 @@
 #include "commands.h"
 #include "bm/plan/staging.h"
 #include "animation_keys.h"
+#include "assembly_planes.h"
 #include "flight_bake_impl.h"
 #include "inventory_import_impl.h"
 #include "snap_mix_impl.h"
@@ -8,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <cstring>
@@ -333,6 +335,14 @@ Changed finish(Session::Impl& s, const Command& c) {
         c.kind == Edit::CameraTrack || c.kind == Edit::WaitingSpot;
     out.cameraTrack = c.kind == Edit::CameraTrack;
     out.waitingSpot = c.kind == Edit::WaitingSpot;
+  } else if (c.kind == Edit::AssemblySpot) {
+    out.assemblySpot = true;
+    if (c.replanAssemblySpot) {
+      ++s.planInputs;
+      ++s.planTopology;
+    } else {
+      out.sceneOnly = true;
+    }
   } else if (c.kind == Edit::InsertionDirection || c.kind == Edit::Staging || c.kind == Edit::BuildSettings) {
     ++s.planInputs;
     ++s.planTopology;
@@ -634,7 +644,8 @@ std::string copyText(const Session::Impl& s, const std::vector<uint32_t>& pieces
   return out;
 }
 
-Changed pasteCommand(Session::Impl& s, const std::string& def, const std::string& text, bm::Vec3 offset) {
+Changed pasteCommand(Session::Impl& s, const std::string& def, const std::string& text, const bm::Xform& transform) {
+  if (!validPose(transform)) return refusal(s, "This paste has an invalid placement.");
   const bm::ldraw::File file = bm::ldraw::parse(text, "clipboard.ldr");
   const Def& into = *s.source.def(def);
   Command c;
@@ -650,7 +661,7 @@ Changed pasteCommand(Session::Impl& s, const std::string& def, const std::string
     item.name = cmd.file;
     item.colorText = std::to_string(cmd.color);
     item.color = planColor(s, cmd.color);
-    item.at.exact = Xform{bm::Mat3{}, offset} * cmd.xf;
+    item.at.exact = transform * cmd.xf;
     c.items.push_back(edit(def, step, index++, std::nullopt, item));
   }
   if (c.items.empty()) return unchanged(s);
@@ -746,7 +757,9 @@ Changed placeMovedCommand(Session::Impl& s, const PieceList& pieces, uint32_t an
   return transformCommand(s, Edit::Move, "Move", anchorFirst(pieces, anchor), delta, false, {}, {}, 0, {});
 }
 
-Changed seatPiecesCommand(Session::Impl& s, const std::vector<std::pair<uint32_t, Xform>>& poses) {
+namespace {
+Changed setPosesCommand(Session::Impl& s, const std::vector<std::pair<uint32_t, Xform>>& poses,
+                        const std::string& one, const std::string& many) {
   std::vector<std::pair<Target, Xform>> work;
   std::set<ItemId> seen;
   PieceList pieces;
@@ -760,7 +773,8 @@ Changed seatPiecesCommand(Session::Impl& s, const std::vector<std::pair<uint32_t
   if (work.empty()) return unchanged(s);
   Command c;
   c.kind = Edit::Move;
-  c.name = work.size() == 1 ? "Seat Loose Piece" : "Seat " + std::to_string(work.size()) + " Loose Pieces";
+  c.name = work.size() == 1 ? one : many;
+  if (const auto n = c.name.find("{n}"); n != std::string::npos) c.name.replace(n, 3, std::to_string(work.size()));
   c.pieces = pieces;
   std::set<std::string> defs;
   for (const auto& [target, delta] : work) defs.insert(target.loc.def);
@@ -776,6 +790,15 @@ Changed seatPiecesCommand(Session::Impl& s, const std::vector<std::pair<uint32_t
     c.items.push_back(std::move(e));
   }
   return push(s, std::move(c));
+}
+}  // namespace
+
+Changed seatPiecesCommand(Session::Impl& s, const std::vector<std::pair<uint32_t, Xform>>& poses) {
+  return setPosesCommand(s, poses, "Seat Loose Piece", "Seat {n} Loose Pieces");
+}
+
+Changed resetPosesCommand(Session::Impl& s, const std::vector<std::pair<uint32_t, Xform>>& poses) {
+  return setPosesCommand(s, poses, "Reset Transform", "Reset {n} Transforms");
 }
 
 std::string groupOf(const Item& item) {
@@ -1104,9 +1127,10 @@ static Changed splitStepItems(Session::Impl& s, const std::string& def, const De
   bm::doc::Step rest, split;
   rest.extra = after.steps[at].extra;
   if (rest.extra.is_object()) {
-    for (const auto* field : {"pauseAfter", "motion", "pinOrder"})
+    for (const auto* field : {"pauseAfter", "noPause", "motion", "pinOrder"})
       if (rest.extra.contains(field)) split.extra[field] = rest.extra[field];
     rest.extra.erase("pauseAfter");
+    rest.extra.erase("noPause");
   }
   for (size_t i = 0; i < after.steps[at].items.size(); i++) (chosen.count(i) ? split : rest).items.push_back(after.steps[at].items[i]);
   after.steps[at] = std::move(rest);
@@ -1150,6 +1174,28 @@ Changed mergeStepsCommand(Session::Impl& s, const std::string& def, size_t first
   return swapCommand(s, Edit::MergeSteps, "Merge Steps", def, std::move(after));
 }
 
+Changed setStepPauseCommand(Session::Impl& s, const std::string& def, size_t at, double seconds) {
+  const Def* d = s.source.def(def);
+  if (!d || at >= d->steps.size() || !std::isfinite(seconds)) return unchanged(s);
+  Def after = *d;
+  Json& extra = after.steps[at].extra;
+  if (!extra.is_object()) extra = Json::object();
+  extra.erase("pauseAfter");
+  extra.erase("noPause");
+  if (seconds >= 0) {
+    const double held = std::round(std::min(seconds, 10.0) * 10) / 10;
+    extra["noPause"] = true;  // the pause the planner puts after a step
+    if (held > 0) extra["pauseAfter"] = held;
+  }
+  if (after.steps[at].extra == d->steps[at].extra) return unchanged(s);
+  Command c;
+  c.kind = Edit::StepFields;
+  c.name = seconds == 0 ? "Delete Pause" : "Change Pause";
+  c.stepIndex = at;
+  c.wholeDefs.push_back({def, positionOf(s.source, def), *d, std::move(after)});
+  return push(s, std::move(c));
+}
+
 Changed setStepFieldsCommand(Session::Impl& s, const std::string& def, size_t at, const StepFields& fields, bool continuing) {
   const Def* d = s.source.def(def);
   if (!d || at >= d->steps.size()) return unchanged(s);
@@ -1159,9 +1205,16 @@ Changed setStepFieldsCommand(Session::Impl& s, const std::string& def, size_t at
   if (continuing && h.cursor > 0 && h.cursor == h.done.size()) {
     Command& c = h.done.back();
     if (c.open && c.kind == Edit::StepFields && c.stepIndex == at && c.wholeDefs.size() == 1 && c.wholeDefs[0].name == def) {
+      const bool hadPin = readFields(s.source.def(def)->steps[at]).pinOrder;
+      const bool nowPin = readFields(after.steps[at]).pinOrder;
       *s.source.def(def) = after;
       c.wholeDefs[0].after = std::move(after);
-      return finish(s, c);
+      Changed out = finish(s, c);
+      if (hadPin != nowPin && readFields(c.wholeDefs[0].before->steps[at]).pinOrder == nowPin) {
+        ++s.planInputs;
+        ++s.planTopology;
+      }
+      return out;
     }
   }
   if (sameFields(*d, after)) return unchanged(s);
@@ -1267,6 +1320,79 @@ Changed setMotionFieldsCommand(Session::Impl& s, MotionScope scope, size_t step,
     if (c.items.empty()) return unchanged(s);
   }
   return push(s, std::move(c));
+}
+
+bool sequenceMoveOf(const Session::Impl& s, SequenceSegment segment) {
+  if (segment == SequenceSegment::Build) return false;
+  const char* key = segment == SequenceSegment::Intro ? "introMove" : "heroOrbit";
+  if (!s.base) return true;
+  const Json video = fieldObject(fieldObject(s.base->json, "settings"), "video");
+  return !video.contains(key) || !video[key].is_boolean() || video[key].get<bool>();
+}
+
+Changed setSequenceMoveCommand(Session::Impl& s, SequenceSegment segment, bool on) {
+  if (segment == SequenceSegment::Build || sequenceMoveOf(s, segment) == on) return unchanged(s);
+  const bool intro = segment == SequenceSegment::Intro;
+  const Json settings = s.base ? fieldObject(s.base->json, "settings") : Json::object();
+  Json updated = settings, video = fieldObject(settings, "video");
+  video[intro ? "introMove" : "heroOrbit"] = on;
+  setFieldObject(updated, "video", video);
+  Command command;
+  command.kind = Edit::Motion;
+  command.name = intro ? (on ? "Move In over Intro" : "Hold Still over Intro") : (on ? "Orbit over Hero" : "Hold Still over Hero");
+  command.planField = Command::PlanField{"settings", settings.empty() ? Json{} : settings, updated, true};
+  return push(s, std::move(command));
+}
+
+HeroSettings heroSettingsOf(const Session::Impl& s) {
+  HeroSettings out;
+  out.move = sequenceMoveOf(s, SequenceSegment::Hero);
+  if (!s.base) return out;
+  const Json camera = fieldObject(fieldObject(fieldObject(s.base->json, "settings"), "video"), "camera");
+  const auto flag = [&](const char* key, bool& value) {
+    if (camera.contains(key) && camera[key].is_boolean()) value = camera[key].get<bool>();
+  };
+  const auto number = [&](const char* key, double low, double high, double& value) {
+    if (!camera.contains(key) || !camera[key].is_number()) return;
+    const double read = camera[key].get<double>();
+    if (std::isfinite(read)) value = std::clamp(read, low, high);
+  };
+  flag("heroTurntable", out.turnModel);
+  flag("heroFrame", out.frame);
+  number("heroOrbitDegrees", -360, 360, out.degrees);
+  number("heroElevation", 5, 85, out.elevation);
+  number("heroMargin", 1, 2, out.margin);
+  number("heroRepeat", 1, 10, out.repeat);
+  out.repeat = std::round(out.repeat);
+  return out;
+}
+
+Changed setHeroSettingsCommand(Session::Impl& s, HeroSettings hero) {
+  if (!std::isfinite(hero.degrees) || !std::isfinite(hero.elevation) || !std::isfinite(hero.margin) || !std::isfinite(hero.repeat))
+    return unchanged(s);
+  hero.repeat = std::round(std::clamp(hero.repeat, 1.0, 10.0));
+  hero.degrees = std::clamp(hero.degrees, -360.0, 360.0);
+  hero.elevation = std::clamp(hero.elevation, 5.0, 85.0);
+  hero.margin = std::clamp(hero.margin, 1.0, 2.0);
+  const HeroSettings was = heroSettingsOf(s);
+  if (hero == was) return unchanged(s);
+  const Json settings = s.base ? fieldObject(s.base->json, "settings") : Json::object();
+  Json updated = settings, video = fieldObject(settings, "video"), camera = fieldObject(video, "camera");
+  if (hero.move != was.move) video["heroOrbit"] = hero.move;
+  if (hero.turnModel != was.turnModel) camera["heroTurntable"] = hero.turnModel;
+  if (hero.frame != was.frame) camera["heroFrame"] = hero.frame;
+  if (hero.degrees != was.degrees) camera["heroOrbitDegrees"] = hero.degrees;
+  if (hero.elevation != was.elevation) camera["heroElevation"] = hero.elevation;
+  if (hero.margin != was.margin) camera["heroMargin"] = hero.margin;
+  if (hero.repeat != was.repeat) camera["heroRepeat"] = hero.repeat;
+  if (!camera.empty()) setFieldObject(video, "camera", camera);
+  setFieldObject(updated, "video", video);
+  Command command;
+  // Turning it on or off changes how long the Hero lasts by itself; the rest only how it looks.
+  command.kind = hero.move != was.move ? Edit::Motion : Edit::Look;
+  command.name = "Change Hero";
+  command.planField = Command::PlanField{"settings", settings.empty() ? Json{} : settings, updated, true};
+  return push(s, std::move(command));
 }
 
 Changed setSequenceDurationCommand(Session::Impl& s, SequenceSegment segment, double seconds) {
@@ -1557,6 +1683,118 @@ Changed applyStagingCommand(Session::Impl& s, const StagingSettings& settings, d
   return push(s, std::move(command));
 }
 
+Changed setAssemblySpotCommand(Session::Impl& s, uint64_t item, const AssemblySpot* spot, bool continuing) {
+  std::optional<AssemblySpot> next;
+  if (spot) {
+    if (!std::isfinite(spot->x) || !std::isfinite(spot->z) || !std::isfinite(spot->angle) ||
+        std::abs(spot->x) > 1e4 || std::abs(spot->z) > 1e4)
+      return refusal(s, "Choose a finite position and angle for the assembly plane.");
+    next = normalizeAssemblySpot(*spot);
+  }
+  if (item == 0) {
+    const auto beforeSpot = mainAssemblySpotOf(s);
+    if (!beforeSpot && !next) return unchanged(s);
+    if (beforeSpot && next && sameAssemblySpot(*beforeSpot, *next)) return unchanged(s);
+    const Json before = s.source.extra.is_object() && s.source.extra.contains("assemblySpot")
+                            ? s.source.extra["assemblySpot"]
+                            : Json{};
+    const Json after = next ? writeAssemblySpot(*next) : Json{};
+    const bool replans = !loosePiecesFollowOf(s);
+    if (continuing && s.history.cursor > 0 && s.history.cursor == s.history.done.size()) {
+      auto& c = s.history.done[s.history.cursor - 1];
+      if (c.kind == Edit::AssemblySpot && c.open && c.assemblyItem == 0 && c.planField &&
+          c.planField->key == "assemblySpot" && c.replanAssemblySpot == replans) {
+        c.planField->after = after;
+        if (after.is_null()) {
+          if (s.source.extra.is_object()) s.source.extra.erase("assemblySpot");
+        } else {
+          if (!s.source.extra.is_object()) s.source.extra = Json::object();
+          s.source.extra["assemblySpot"] = after;
+        }
+        return finish(s, c);
+      }
+    }
+    Command command;
+    command.kind = Edit::AssemblySpot;
+    command.name = next ? "Place Assembly Plane" : "Reset Assembly Plane";
+    command.planField = Command::PlanField{"assemblySpot", before, after};
+    command.open = continuing;
+    command.replanAssemblySpot = replans;
+    command.assemblyItem = 0;
+    return push(s, std::move(command));
+  }
+
+  const auto locations = locate(s.source);
+  const auto found = locations.find(static_cast<ItemId>(item));
+  if (found == locations.end()) return unchanged(s);
+  const Loc& loc = found->second;
+  const Item& old = at(s.source, loc);
+  if (!old.submodel) return refusal(s, "Assembly planes apply to the main model or a submodel use.");
+  const auto beforeSpot = buildSpotOf(old);
+  if (!beforeSpot && !next) return unchanged(s);
+  if (beforeSpot && next && sameAssemblySpot(*beforeSpot, *next)) return unchanged(s);
+
+  Item updated = old;
+  Json assembly = fieldObject(old.extra, "assembly");
+  if (next) assembly["buildSpot"] = writeAssemblySpot(*next);
+  else assembly.erase("buildSpot");
+  setFieldObject(updated.extra, "assembly", assembly);
+  if (next && (!updated.extra.is_object() || !updated.extra.contains("id") || !updated.extra["id"].is_string() ||
+               updated.extra["id"].get<std::string>().empty())) {
+    const Def* owner = s.source.def(loc.def);
+    if (owner) {
+      if (!updated.extra.is_object()) updated.extra = Json::object();
+      std::string stem = old.name;
+      if (stem.size() > 4 && stem.ends_with(".ldr")) stem.resize(stem.size() - 4);
+      if (stem.empty()) stem = "submodel";
+      const std::set<std::string> taken = planIds(*owner);
+      std::string chosenId = stem;
+      for (int n = 2; taken.count(chosenId); ++n) chosenId = stem + "-" + std::to_string(n);
+      updated.extra["id"] = std::move(chosenId);
+    }
+  }
+
+  if (continuing && s.history.cursor > 0 && s.history.cursor == s.history.done.size()) {
+    auto& c = s.history.done[s.history.cursor - 1];
+    if (c.kind == Edit::AssemblySpot && c.open && c.assemblyItem == item && c.items.size() == 1) {
+      at(s.source, loc) = updated;
+      c.items[0].after = std::move(updated);
+      return finish(s, c);
+    }
+  }
+  Command command;
+  command.kind = Edit::AssemblySpot;
+  command.name = next ? "Place Assembly Plane" : "Reset Assembly Plane";
+  command.open = continuing;
+  command.replanAssemblySpot = true;
+  command.assemblyItem = item;
+  command.items.push_back(edit(loc.def, loc.step, loc.index, old, std::move(updated)));
+  return push(s, std::move(command));
+}
+
+Changed setAssemblySpotOptionsCommand(Session::Impl& s, bool loosePiecesFollow, bool showModelAtSpot) {
+  const bool oldFollow = loosePiecesFollowOf(s);
+  const bool oldShow = showModelAtSpotOf(s);
+  if (loosePiecesFollow == oldFollow && showModelAtSpot == oldShow) return unchanged(s);
+
+  Command command;
+  command.kind = Edit::AssemblySpot;
+  command.name = loosePiecesFollow != oldFollow ? "Change Assembly Plane Follow" : "Show Models at Assembly Planes";
+  command.replanAssemblySpot = (loosePiecesFollow != oldFollow) && mainAssemblySpotOf(s).has_value();
+
+  auto addField = [&](const char* key, const Json& after) {
+    const Json before = s.source.extra.is_object() && s.source.extra.contains(key) ? s.source.extra[key] : Json{};
+    if (before == after) return;
+    Command::PlanField field{key, before, after};
+    if (!command.planField) command.planField = std::move(field);
+    else command.morePlanFields.push_back(std::move(field));
+  };
+  if (loosePiecesFollow != oldFollow) addField("loosePiecesFollow", loosePiecesFollow ? Json{} : Json(false));
+  if (showModelAtSpot != oldShow) addField("showModelAtSpot", showModelAtSpot ? Json(true) : Json{});
+  if (!command.planField) return unchanged(s);
+  return push(s, std::move(command));
+}
+
 namespace {
 
 double sceneNumber(const Json& object, const char* key, double fallback) {
@@ -1797,9 +2035,9 @@ const ScenePresets kScenes = [] {
 
 template <class E, size_t N>
 using Names = std::array<std::pair<E, const char*>, N>;
-constexpr Names<Shading, 6> kShadingNames{{{Shading::Standard, "standard"}, {Shading::Studio, "studio"},
+constexpr Names<Shading, 7> kShadingNames{{{Shading::Standard, "standard"}, {Shading::Studio, "studio"},
     {Shading::Neural, "neural"}, {Shading::HybridRT, "hybrid-rt"}, {Shading::ScreenSpaceGI, "ssgi"},
-    {Shading::PathTraced, "path-traced"}}};
+    {Shading::PathTraced, "path-traced"}, {Shading::RealTimePathTraced, "realtime-path-traced"}}};
 constexpr Names<BuildOrder, 2> kOrderNames{{{BuildOrder::TakeApart, "take-apart"}, {BuildOrder::BottomUp, "bottom-up"}}};
 constexpr Names<FlightShape, 3> kFlightNames{{{FlightShape::Automatic, "auto"}, {FlightShape::Web, "web"}, {FlightShape::Arc, "arc"}}};
 
@@ -1849,6 +2087,30 @@ const ScenePreset* scenePreset(const std::string& id) {
   return found == kScenes.end() ? nullptr : &*found;
 }
 
+std::optional<ScenePreset> sceneBackdrop(const std::string& id) {
+  if (const ScenePreset* preset = scenePreset(id)) return *preset;
+  if (id.size() != 7 || id[0] != '#') return std::nullopt;
+  int rgb[3];
+  for (int i = 0; i < 3; ++i) {
+    int value = 0;
+    for (char ch : id.substr(1 + 2 * i, 2)) {
+      const int digit = std::isdigit(static_cast<unsigned char>(ch)) ? ch - '0'
+          : (ch >= 'a' && ch <= 'f') ? ch - 'a' + 10 : (ch >= 'A' && ch <= 'F') ? ch - 'A' + 10 : -1;
+      if (digit < 0) return std::nullopt;
+      value = value * 16 + digit;
+    }
+    rgb[i] = value;
+  }
+  ScenePreset custom;
+  custom.id = id;
+  std::transform(custom.id.begin(), custom.id.end(), custom.id.begin(), [](unsigned char c) { return std::tolower(c); });
+  custom.label = "Custom colour";
+  custom.hint = "Your own backdrop colour, with a floor";
+  custom.background = bmapp::Vec3{rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0};
+  custom.floor = true;
+  return custom;
+}
+
 RenderLook renderLookOf(const Session::Impl& s) {
   RenderLook look;
   const Json& settings = settingsOf(s);
@@ -1857,13 +2119,19 @@ RenderLook renderLookOf(const Session::Impl& s) {
   const Json& native = fieldObject(fieldObject(settings, "native"), "look");
   if (const auto it = video.find("studioLook"); it != video.end() && it->is_string() && scenePreset(it->get<std::string>()))
     look.scene = it->get<std::string>();
+  // A custom backdrop lives in the native look (the web lists only its own scenes); a web scene
+  // chosen later wins.
+  else if (const auto bg = native.find("background"); bg != native.end() && bg->is_string())
+    if (const auto custom = sceneBackdrop(bg->get<std::string>()); custom && !scenePreset(custom->id)) look.scene = custom->id;
   if (const auto it = video.find("edgeLines"); it != video.end() && it->is_boolean()) look.edges = it->get<bool>();
   const Json& ao = fieldObject(materials, "ao");
   if (const auto it = ao.find("enabled"); it != ao.end() && it->is_boolean()) look.ambientOcclusion = it->get<bool>();
+  // Shared with the web (Materials › Studs), which turns the logo on when the key is missing.
+  if (const auto it = materials.find("studLogos"); it != materials.end() && it->is_boolean()) look.studLogos = it->get<bool>();
   // The web's floor kind: "none" has no floor, "auto" is the scene's own.
   const auto floor = materials.find("floor");
   const bool automatic = floor == materials.end() || !floor->is_string() || *floor == "auto";
-  if (automatic) look.floor = look.scene.empty() || scenePreset(look.scene)->floor;
+  if (automatic) look.floor = look.scene.empty() || sceneBackdrop(look.scene)->floor;
   else look.floor = *floor != "none";
   double samples = look.pathSamples;
   readNumber(video, "pathSamples", 8, 1024, samples);
@@ -1876,11 +2144,19 @@ RenderLook renderLookOf(const Session::Impl& s) {
   flag("raytracedGlass", look.raytracedGlass);
   flag("worldGiOcclusion", look.worldGiOcclusion);
   flag("lightsFollowCamera", look.lightsFollowCamera);
+  flag("smoothCurves", look.smoothCurves);
+  flag("roundedEdges", look.roundedEdges);
+  flag("softStudRoots", look.softStudRoots);
   return look;
 }
 
-Changed setRenderLookCommand(Session::Impl& s, const RenderLook& look) {
-  if (!look.scene.empty() && !scenePreset(look.scene)) return refusal(s, "Choose one of the listed scenes.");
+Changed setRenderLookCommand(Session::Impl& s, const RenderLook& asked) {
+  RenderLook look = asked;
+  if (!look.scene.empty()) {
+    const auto backdrop = sceneBackdrop(look.scene);
+    if (!backdrop) return refusal(s, "Choose one of the listed scenes or a colour.");
+    look.scene = backdrop->id;
+  }
   if (look.pathSamples < 8 || look.pathSamples > 1024) return refusal(s, "Path tracing takes 8 to 1024 samples.");
   const RenderLook current = renderLookOf(s);
   const Json& before = settingsOf(s);
@@ -1888,8 +2164,11 @@ Changed setRenderLookCommand(Session::Impl& s, const RenderLook& look) {
   Json materials = fieldObject(video, "materials"), own = fieldObject(native, "look");
   // Only what changed is written, so a web project keeps every key it had.
   if (look.scene != current.scene) {
-    if (look.scene.empty()) video.erase("studioLook");
+    const bool custom = !look.scene.empty() && !scenePreset(look.scene);
+    if (look.scene.empty() || custom) video.erase("studioLook");
     else video["studioLook"] = look.scene;
+    if (custom) own["background"] = look.scene;
+    else own.erase("background");
   }
   if (look.edges != current.edges) video["edgeLines"] = look.edges;
   if (look.ambientOcclusion != current.ambientOcclusion) {
@@ -1900,9 +2179,10 @@ Changed setRenderLookCommand(Session::Impl& s, const RenderLook& look) {
     materials["ao"] = ao;
   }
   // A changed scene may bring its own floor; the floor is written only when it was asked for.
-  const bool sceneFloor = look.scene.empty() || scenePreset(look.scene)->floor;
+  const bool sceneFloor = look.scene.empty() || sceneBackdrop(look.scene)->floor;
   const bool floorAsked = look.floor != current.floor || (look.scene != current.scene && look.floor != sceneFloor);
   if (floorAsked) materials["floor"] = look.floor == sceneFloor ? "auto" : look.floor ? "shadow" : "none";
+  if (look.studLogos != current.studLogos) materials["studLogos"] = look.studLogos;
   if (look.pathSamples != current.pathSamples) video["pathSamples"] = look.pathSamples;
   if (look.shading != current.shading) own["shading"] = nameOf(kShadingNames, look.shading);
   const auto flag = [&](const char* key, bool wanted, bool had) { if (wanted != had) own[key] = wanted; };
@@ -1910,6 +2190,9 @@ Changed setRenderLookCommand(Session::Impl& s, const RenderLook& look) {
   flag("raytracedGlass", look.raytracedGlass, current.raytracedGlass);
   flag("worldGiOcclusion", look.worldGiOcclusion, current.worldGiOcclusion);
   flag("lightsFollowCamera", look.lightsFollowCamera, current.lightsFollowCamera);
+  flag("smoothCurves", look.smoothCurves, current.smoothCurves);
+  flag("roundedEdges", look.roundedEdges, current.roundedEdges);
+  flag("softStudRoots", look.softStudRoots, current.softStudRoots);
   setFieldObject(video, "materials", materials);
   setFieldObject(native, "look", own);
   setFieldObject(after, "video", video);
@@ -1924,6 +2207,8 @@ BuildSettings buildSettingsOf(const Session::Impl& s) {
   readName(build, "order", kOrderNames, b.order);
   readName(build, "flight", kFlightNames, b.flight);
   if (const auto it = build.find("cleanGrownUnits"); it != build.end() && it->is_boolean()) b.cleanGrownUnits = it->get<bool>();
+  if (const auto it = build.find("animateFlagged"); it != build.end() && it->is_boolean()) b.animateFlagged = it->get<bool>();
+  if (const auto it = build.find("joinAtModel"); it != build.end() && it->is_boolean()) b.joinAtModel = it->get<bool>();
   readNumber(build, "piecesPerSecond", 0.25, 12, b.piecesPerSecond);
   readNumber(build, "gap", 0, 2, b.gap);
   readNumber(build, "stepPause", 0, 5, b.stepPause);
@@ -1946,6 +2231,8 @@ Changed setBuildSettingsCommand(Session::Impl& s, const BuildSettings& b) {
   if (b.order != d.order) build["order"] = nameOf(kOrderNames, b.order);
   if (b.flight != d.flight) build["flight"] = nameOf(kFlightNames, b.flight);
   if (b.cleanGrownUnits) build["cleanGrownUnits"] = true;
+  if (b.animateFlagged) build["animateFlagged"] = true;
+  if (b.joinAtModel) build["joinAtModel"] = true;
   const auto number = [&](const char* key, double value, double standard) {
     if (value != standard) build[key] = std::round(value * 1000) / 1000;
   };
@@ -2035,6 +2322,343 @@ bm::Vec3 insertionDirectionOf(const Session::Impl& s, uint32_t piece) {
       !std::all_of(direction->begin(), direction->end(), [](const auto& v) { return v.is_number(); })) return {};
   const bm::Vec3 local{(*direction)[0].get<double>(), (*direction)[1].get<double>(), (*direction)[2].get<double>()};
   return bm::normalized(t.parent.r * local);
+}
+
+namespace {
+
+/// The items a group's own choices live on: its submodel use (`fromFile`: the deepest one all its
+/// pieces are in), or else every item of its pieces, which share a `joinGroup` key. `key` is the
+/// key they already share, or a free one. Empty with `refusal` set when it cannot be done.
+std::vector<Loc> groupItems(const Session::Impl& s, const PieceList& pieces, bool fromFile, std::string& key, std::string& refusal) {
+  std::vector<uint32_t> group;
+  for (uint32_t piece : pieces)
+    if (piece < s.refs.size()) group.push_back(piece);
+  std::vector<Loc> targets;
+  if (group.empty()) return targets;
+  if (fromFile) {
+    const auto& first = s.refs[group.front()].chain;
+    size_t shared = first.size() - 1;
+    for (uint32_t piece : group) {
+      const auto& chain = s.refs[piece].chain;
+      size_t k = 0;
+      while (k < shared && k + 1 < chain.size() && chain[k] == first[k]) ++k;
+      shared = k;
+    }
+    if (shared == 0) {
+      refusal = "These pieces are not one submodel.";
+      return targets;
+    }
+    targets.push_back(locate(s.source).at(first[shared - 1]));
+    return targets;
+  }
+  for (const auto& target : resolve(s, group, true)) targets.push_back(target.loc);
+  std::set<std::string> mine;
+  for (const Loc& loc : targets) {
+    const Json& a = fieldObject(at(s.source, loc).extra, "assembly");
+    const auto it = a.find("joinGroup");
+    mine.insert(it != a.end() && it->is_string() ? it->get<std::string>() : std::string());
+  }
+  if (mine.size() == 1 && !mine.begin()->empty()) {
+    // Already one group: unless another item outside it carries the same key.
+    const std::string have = *mine.begin();
+    size_t count = 0;
+    const auto tally = [&](const Def& def) {
+      for (const auto& step : def.steps)
+        for (const auto& item : step.items)
+          if (const auto& a = fieldObject(item.extra, "assembly"); a.contains("joinGroup") && a["joinGroup"] == have) ++count;
+    };
+    tally(s.source.root);
+    for (const auto& [n, def] : s.source.submodels) tally(def);
+    if (count == targets.size()) {
+      key = have;
+      return targets;
+    }
+  }
+  std::set<std::string> used;
+  const auto note = [&](const Def& def) {
+    for (const auto& step : def.steps)
+      for (const auto& item : step.items)
+        if (const auto& a = fieldObject(item.extra, "assembly"); a.contains("joinGroup") && a["joinGroup"].is_string())
+          used.insert(a["joinGroup"].get<std::string>());
+  };
+  note(s.source.root);
+  for (const auto& [n, def] : s.source.submodels) note(def);
+  for (size_t k = 1; key.empty(); ++k)
+    if (!used.contains("g" + std::to_string(k))) key = "g" + std::to_string(k);
+  return targets;
+}
+
+/// Whether an item's assembly still needs its `joinGroup`: a choice or settings ride on it.
+bool keepsGroup(const Json& assembly) {
+  return assembly.contains("join") || assembly.contains("sideBuild") || assembly.contains("joinCustom");
+}
+
+}  // namespace
+
+uint64_t submodelItemOfImpl(const Session::Impl& s, const PieceList& pieces) {
+  std::vector<uint32_t> group;
+  for (uint32_t piece : pieces)
+    if (piece < s.refs.size()) group.push_back(piece);
+  if (group.empty()) return 0;
+  const auto& first = s.refs[group.front()].chain;
+  size_t shared = first.size() - 1;
+  for (uint32_t piece : group) {
+    const auto& chain = s.refs[piece].chain;
+    size_t k = 0;
+    while (k < shared && k + 1 < chain.size() && chain[k] == first[k]) ++k;
+    shared = k;
+  }
+  return shared > 0 ? first[shared - 1] : 0;
+}
+
+JoinMode joinChoiceOfImpl(const Session::Impl& s, const PieceList& pieces, bool fromFile) {
+  std::string key, refusal;
+  const auto targets = groupItems(s, pieces, fromFile, key, refusal);
+  if (targets.empty()) return JoinMode::Automatic;
+  const Json& assembly = fieldObject(at(s.source, targets.front()).extra, "assembly");
+  if (!fromFile) {
+    const auto it = assembly.find("joinGroup");
+    if (it == assembly.end() || !it->is_string() || it->get<std::string>() != key) return JoinMode::Automatic;
+  }
+  const auto it = assembly.find("join");
+  if (it == assembly.end() || !it->is_string()) return JoinMode::Automatic;
+  const std::string name = it->get<std::string>();
+  if (name == "side") return JoinMode::Side;
+  if (name == "model") return JoinMode::Model;
+  if (name == "apart") return JoinMode::OneByOne;
+  return JoinMode::Automatic;
+}
+
+std::vector<double> flightPointsOf(const Session::Impl& s, uint32_t piece) {
+  std::vector<double> out;
+  if (piece >= s.refs.size() || s.refs[piece].chain.empty()) return out;
+  const auto locations = locate(s.source);
+  const auto found = locations.find(s.refs[piece].chain.back());
+  if (found == locations.end()) return out;
+  const Json& assembly = fieldObject(at(s.source, found->second).extra, "assembly");
+  const auto it = assembly.find("flightPoints");
+  if (it == assembly.end() || !it->is_array()) return out;
+  for (const auto& v : *it) {
+    if (!v.is_number()) continue;
+    const double u = v.get<double>();
+    if (std::isfinite(u) && u >= -1e-6 && u <= 1.0 + 1e-6) out.push_back(std::clamp(u, 0.0, 1.0));
+  }
+  std::sort(out.begin(), out.end());
+  out.erase(std::unique(out.begin(), out.end(), [](double a, double b) { return std::abs(a - b) < 1e-5; }), out.end());
+  return out;
+}
+
+SideBuildSettings readSideBuild(const Json& object) {
+  SideBuildSettings out;
+  if (!object.is_object()) return out;
+  if (const auto it = object.find("spot"); it != object.end() && it->is_array() && it->size() == 3 &&
+      std::all_of(it->begin(), it->end(), [](const Json& v) { return v.is_number() && std::isfinite(v.get<double>()); })) {
+    out.hasSpot = true;
+    out.spot = {(*it)[0].get<double>(), (*it)[1].get<double>(), (*it)[2].get<double>()};
+  }
+  if (const auto it = object.find("front"); it != object.end() && it->is_number() && std::isfinite(it->get<double>()) && it->get<double>() >= 0)
+    out.front = std::min(it->get<double>(), 100.0);
+  if (const auto it = object.find("motion"); it != object.end() && it->is_object()) out.motion = readMotion(*it);
+  if (const auto it = object.find("path"); it != object.end() && it->is_array())
+    for (const Json& p : *it) {
+      if (!p.is_array() || p.size() != 3 ||
+          !std::all_of(p.begin(), p.end(), [](const Json& v) { return v.is_number() && std::isfinite(v.get<double>()); })) {
+        out.path.clear();  // a damaged way is no way: the planner's again
+        break;
+      }
+      out.path.push_back({p[0].get<double>(), p[1].get<double>(), p[2].get<double>()});
+    }
+  return out;
+}
+
+Json writeSideBuild(const SideBuildSettings& settings) {
+  Json out = Json::object();
+  const auto round = [](double v, double step) { return std::round(v / step) * step; };
+  if (settings.hasSpot && std::isfinite(settings.spot.x) && std::isfinite(settings.spot.z) && std::isfinite(settings.spot.angle)) {
+    double angle = std::fmod(settings.spot.angle, 360.0);
+    if (angle < 0) angle += 360;
+    out["spot"] = Json::array({round(std::clamp(settings.spot.x, -1e4, 1e4), 0.5), round(std::clamp(settings.spot.z, -1e4, 1e4), 0.5), round(angle, 1)});
+  }
+  if (std::isfinite(settings.front) && settings.front >= 0) out["front"] = round(std::min(settings.front, 100.0), 0.5);
+  if (Json motion = writeMotion(Json::object(), settings.motion); !motion.empty()) out["motion"] = std::move(motion);
+  if (!settings.path.empty() && settings.path.size() <= 64) {
+    Json path = Json::array();
+    for (const bmapp::Vec3& p : settings.path) {
+      if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) return out;
+      path.push_back(Json::array({round(std::clamp(p.x, -1e5, 1e5), 0.1), round(std::clamp(p.y, -1e5, 1e5), 0.1),
+                                  round(std::clamp(p.z, -1e5, 1e5), 0.1)}));
+    }
+    out["path"] = std::move(path);
+  }
+  return out;
+}
+
+SideBuildSettings sideBuildOf(const Session::Impl& s, const PieceList& pieces, bool fromFile) {
+  std::string key, refusal;
+  const auto targets = groupItems(s, pieces, fromFile, key, refusal);
+  if (targets.empty()) return {};
+  const Json& assembly = fieldObject(at(s.source, targets.front()).extra, "assembly");
+  // A planner group's settings are its own only while all its items share one key.
+  if (!fromFile) {
+    const auto it = assembly.find("joinGroup");
+    if (it == assembly.end() || !it->is_string() || it->get<std::string>() != key) return {};
+  }
+  return readSideBuild(fieldObject(assembly, "sideBuild"));
+}
+
+Changed setSideBuildCommand(Session::Impl& s, const PieceList& pieces, bool fromFile, const SideBuildSettings& settings) {
+  std::string key, refused;
+  const auto targets = groupItems(s, pieces, fromFile, key, refused);
+  if (targets.empty()) return refused.empty() ? unchanged(s) : refusal(s, refused);
+  const SideBuildSettings was = sideBuildOf(s, pieces, fromFile);
+  const Json written = writeSideBuild(settings);
+  if (written == writeSideBuild(was)) return unchanged(s);
+  SideBuildSettings timingOnly = was;
+  timingOnly.motion = settings.motion;
+  Command c;
+  // A spot or a distance moves where it is joined: that replans. Its timing only retimes.
+  const bool replan = writeSideBuild(timingOnly) != written;
+  c.kind = replan ? Edit::AssemblySpot : Edit::Motion;
+  c.replanAssemblySpot = replan;
+  c.name = "Edit Side Build";
+  for (const Loc& loc : targets) {
+    const Item& before = at(s.source, loc);
+    Item item = before;
+    Json assembly = fieldObject(item.extra, "assembly");
+    if (written.empty()) assembly.erase("sideBuild");
+    else assembly["sideBuild"] = written;
+    if (!fromFile) {
+      if (keepsGroup(assembly)) assembly["joinGroup"] = key;
+      else assembly.erase("joinGroup");
+    }
+    setFieldObject(item.extra, "assembly", assembly);
+    if (item.extra != before.extra) c.items.push_back(edit(loc.def, loc.step, loc.index, before, std::move(item)));
+  }
+  return c.items.empty() ? unchanged(s) : push(s, std::move(c));
+}
+
+Changed setJoinCommand(Session::Impl& s, const PieceList& pieces, bool fromFile, JoinMode mode) {
+  static const char* const names[] = {"", "side", "model", "apart"};
+  const std::string name = names[static_cast<size_t>(mode)];
+  std::string key, refused;
+  const auto targets = groupItems(s, pieces, fromFile, key, refused);
+  if (targets.empty()) return refused.empty() ? unchanged(s) : refusal(s, refused);
+  Command c;
+  c.kind = Edit::InsertionDirection;  // replans, as a direction does
+  c.name = mode == JoinMode::Automatic ? "Join Automatically" : mode == JoinMode::Side ? "Join at the Side"
+         : mode == JoinMode::Model ? "Join at the Model" : "Build One by One";
+  // Choosing again what already stands changes nothing.
+  const bool same = std::all_of(targets.begin(), targets.end(), [&](const Loc& loc) {
+    const Json& a = fieldObject(at(s.source, loc).extra, "assembly");
+    if (a.contains("joinRemoved")) return false;
+    const auto it = a.find("join");
+    return it != a.end() && it->is_string() ? it->get<std::string>() == name : name.empty();
+  });
+  if (same) return unchanged(s);
+  for (const Loc& loc : targets) {
+    const Item& before = at(s.source, loc);
+    Item item = before;
+    Json assembly = fieldObject(item.extra, "assembly");
+    assembly.erase("join");
+    assembly.erase("joinRemoved");
+    if (!name.empty()) assembly["join"] = name;
+    if (!fromFile) {
+      if (keepsGroup(assembly)) assembly["joinGroup"] = key;
+      else assembly.erase("joinGroup");
+    }
+    setFieldObject(item.extra, "assembly", assembly);
+    if (item.extra != before.extra) c.items.push_back(edit(loc.def, loc.step, loc.index, before, std::move(item)));
+  }
+  return c.items.empty() ? unchanged(s) : push(s, std::move(c));
+}
+
+Changed createSideBuildCommand(Session::Impl& s, const PieceList& pieces, JoinMode mode) {
+  if (mode == JoinMode::OneByOne) mode = JoinMode::Side;
+  std::string key, refused;
+  const auto targets = groupItems(s, pieces, false, key, refused);
+  if (targets.size() < 2) return refusal(s, refused.empty() ? "Select at least two parts to create a side build." : refused);
+  std::set<std::string> touchedGroups;
+  std::set<ItemId> targetIds;
+  for (const Loc& loc : targets) {
+    const Item& before = at(s.source, loc);
+    targetIds.insert(before.id);
+    const Json& a = fieldObject(before.extra, "assembly");
+    if (const auto it = a.find("joinGroup"); it != a.end() && it->is_string() && it->get<std::string>() != key)
+      touchedGroups.insert(it->get<std::string>());
+  }
+  Command c;
+  c.kind = Edit::InsertionDirection;
+  c.name = "Create Side Build";
+  for (const Loc& loc : targets) {
+    const Item& before = at(s.source, loc);
+    Item item = before;
+    Json assembly = fieldObject(item.extra, "assembly");
+    assembly.erase("joinRemoved");
+    assembly["joinGroup"] = key;
+    assembly["joinCustom"] = true;
+    if (mode == JoinMode::Automatic) assembly.erase("join");
+    else assembly["join"] = mode == JoinMode::Model ? "model" : "side";
+    setFieldObject(item.extra, "assembly", assembly);
+    if (item.extra != before.extra) c.items.push_back(edit(loc.def, loc.step, loc.index, before, std::move(item)));
+  }
+  // Clean up any prior group that now has fewer than two remaining items.
+  for (const std::string& oldKey : touchedGroups) {
+    std::vector<Loc> leftovers;
+    auto scan = [&](const std::string& defName, const Def& def) {
+      for (size_t si = 0; si < def.steps.size(); ++si)
+        for (size_t ii = 0; ii < def.steps[si].items.size(); ++ii) {
+          const Item& it = def.steps[si].items[ii];
+          if (targetIds.contains(it.id)) continue;
+          const Json& a = fieldObject(it.extra, "assembly");
+          if (a.contains("joinGroup") && a["joinGroup"] == oldKey) leftovers.push_back(Loc{defName, si, ii});
+        }
+    };
+    scan("", s.source.root);
+    for (const auto& [name, def] : s.source.submodels) scan(name, def);
+    if (leftovers.size() == 1) {
+      const Loc& loc = leftovers.front();
+      const Item& before = at(s.source, loc);
+      Item item = before;
+      Json assembly = fieldObject(item.extra, "assembly");
+      for (const char* field : {"joinGroup", "join", "joinCustom", "joinRemoved", "sideBuild"}) assembly.erase(field);
+      setFieldObject(item.extra, "assembly", assembly);
+      if (item.extra != before.extra) c.items.push_back(edit(loc.def, loc.step, loc.index, before, std::move(item)));
+    }
+  }
+  return c.items.empty() ? unchanged(s) : push(s, std::move(c));
+}
+
+Changed removeSideBuildCommand(Session::Impl& s, const PieceList& pieces, bool fromFile) {
+  if (fromFile) return refusal(s, "A submodel of the file cannot be removed as a side build. Choose One by One to build it in place.");
+  std::string key, refused;
+  const auto targets = groupItems(s, pieces, false, key, refused);
+  if (targets.empty()) return refused.empty() ? unchanged(s) : refusal(s, refused);
+  const bool isCustom = std::all_of(targets.begin(), targets.end(), [&](const Loc& loc) {
+    const Json& a = fieldObject(at(s.source, loc).extra, "assembly");
+    return a.contains("joinCustom") && a["joinCustom"].is_boolean() && a["joinCustom"].get<bool>();
+  });
+  Command c;
+  c.kind = Edit::InsertionDirection;
+  c.name = "Remove Side Build";
+  for (const Loc& loc : targets) {
+    const Item& before = at(s.source, loc);
+    Item item = before;
+    Json assembly = fieldObject(item.extra, "assembly");
+    assembly.erase("sideBuild");
+    assembly.erase("joinCustom");
+    if (isCustom) {
+      assembly.erase("join");
+      assembly.erase("joinGroup");
+      assembly.erase("joinRemoved");
+    } else {
+      assembly["joinGroup"] = key;
+      assembly["join"] = "apart";
+      assembly["joinRemoved"] = true;
+    }
+    setFieldObject(item.extra, "assembly", assembly);
+    if (item.extra != before.extra) c.items.push_back(edit(loc.def, loc.step, loc.index, before, std::move(item)));
+  }
+  return c.items.empty() ? unchanged(s) : push(s, std::move(c));
 }
 
 Changed setInsertionDirectionCommand(Session::Impl& s, const PieceList& pieces, bm::Vec3 direction) {
@@ -2150,6 +2774,7 @@ void prepareBakeEdit(FlightBake::Impl& bake, const Session::Impl& s, const Piece
     }
     auto& captured = bake.targets[i];
     captured.id = std::move(target);
+    captured.flightPoints = flightPointsOf(s, pieces[i]);
     if (auto prior = s.model->pieces()[pieces[i]].id; prior != captured.id) captured.previousId = std::move(prior);
   }
   for (const auto& target : bake.targets)
@@ -2391,7 +3016,8 @@ Changed deleteFlightPathPointCommand(Session::Impl& s, uint32_t piece, int frame
   return setKeysCommand(s, piece, keys, false, true, false, nullptr, false, "Delete Path Point");
 }
 
-Changed updateFlightCommand(Session::Impl& s, uint32_t piece, const FlightPoseList* route) {
+Changed updateFlightCommand(Session::Impl& s, uint32_t piece, const FlightPoseList* route,
+                            const std::vector<double>* controlPoints) {
   if (piece >= s.refs.size() || s.refs[piece].chain.empty()) return unchanged(s);
   const auto& chain = s.refs[piece].chain;
   const bool nested = chain.size() > 1;
@@ -2403,6 +3029,7 @@ Changed updateFlightCommand(Session::Impl& s, uint32_t piece, const FlightPoseLi
   Item after = before;
   Json assembly = nested ? Json::object() : fieldObject(before.extra, "assembly");
   bool custom = assembly.erase("flight") > 0;
+  custom = (assembly.erase("flightPoints") > 0) || custom;
   if (route) {
     if (route->size() < 2 || route->size() > 256) return refusal(s, "The selected flight has no editable motion.");
     Json poses = Json::array();
@@ -2416,12 +3043,24 @@ Changed updateFlightCommand(Session::Impl& s, uint32_t piece, const FlightPoseLi
     }
     poses.back() = {0, 0, 0, 0, 0, 0, 1};
     assembly["flight"] = std::move(poses);
+    if (controlPoints && !controlPoints->empty()) {
+      std::vector<double> clean;
+      for (double u : *controlPoints)
+        if (std::isfinite(u) && u >= -1e-6 && u <= 1.0 + 1e-6) clean.push_back(std::clamp(u, 0.0, 1.0));
+      std::sort(clean.begin(), clean.end());
+      clean.erase(std::unique(clean.begin(), clean.end(), [](double a, double b) { return std::abs(a - b) < 1e-5; }), clean.end());
+      if (clean.size() >= 2 && clean.size() <= 128) {
+        Json pts = Json::array();
+        for (double u : clean) pts.push_back(std::round(u * 1e5) / 1e5);
+        assembly["flightPoints"] = std::move(pts);
+      }
+    }
     custom = true;
   }
   if (custom) setFieldObject(after.extra, "assembly", assembly);
 
   const auto id = nested ? qualifiedKeyTarget(animationItemIds(s.source), chain) : text(before.extra, "id");
-  const std::string legacyId = nested ? s.model->pieces()[piece].id : "";
+  const std::string legacyId = s.model->pieces()[piece].id;
   Json next = editableAnimation(s);
   auto& tracks = next["tracks"];
   const auto track = std::find_if(tracks.begin(), tracks.end(), [&](const auto& row) {
@@ -2631,6 +3270,25 @@ Changed moveToStepCommand(Session::Impl& s, const std::string& def, const std::v
   return swapCommand(s, Edit::MoveToStep, named("Move", moving.size()) + destination, def, std::move(after));
 }
 
+namespace {
+
+void alignStepItems(const Session::Impl& s, bm::doc::Step& step, const PieceList& order) {
+  if (order.empty() || step.items.size() < 2) return;
+  std::unordered_map<ItemId, size_t> rank;
+  rank.reserve(order.size());
+  for (size_t i = 0; i < order.size(); ++i)
+    if (order[i] < s.refs.size() && !s.refs[order[i]].chain.empty())
+      rank.try_emplace(s.refs[order[i]].chain.front(), i);
+  const size_t absent = order.size();
+  auto key = [&](const Item& item) {
+    const auto found = rank.find(item.id);
+    return found == rank.end() ? absent : found->second;
+  };
+  std::stable_sort(step.items.begin(), step.items.end(), [&](const Item& a, const Item& b) { return key(a) < key(b); });
+}
+
+}  // namespace
+
 Changed reorderInStepCommand(Session::Impl& s, const std::string& def, size_t step, size_t from, size_t to, bool pin) {
   const Def* d = s.source.def(def);
   if (!d || step >= d->steps.size()) return unchanged(s);
@@ -2649,18 +3307,51 @@ Changed reorderInStepCommand(Session::Impl& s, const std::string& def, size_t st
   return swapCommand(s, Edit::ReorderInStep, pin ? "Set Arrival Order" : "Reorder Step", def, std::move(after));
 }
 
-Changed setArrivalPinnedCommand(Session::Impl& s, const PieceList& pieces, bool pinned) {
+Changed reorderArrivalInOrderCommand(Session::Impl& s, size_t step, size_t from, size_t to, const PieceList& order) {
+  const std::string def = focusedDef(s);
+  const Def* d = s.source.def(def);
+  if (!d || step >= d->steps.size()) return unchanged(s);
+  Def after = *d;
+  alignStepItems(s, after.steps[step], order);
+  auto& list = after.steps[step].items;
+  if (from >= list.size() || to >= list.size()) return unchanged(s);
+  if (from == to && arrivalPinned(list[from])) return unchanged(s);
+  Item moving = std::move(list[from]);
+  list.erase(list.begin() + static_cast<long>(from));
+  setArrivalPin(moving, true);
+  list.insert(list.begin() + static_cast<long>(to), std::move(moving));
+  return swapCommand(s, Edit::ReorderInStep, "Set Arrival Order", def, std::move(after));
+}
+
+Changed setArrivalPinnedCommand(Session::Impl& s, const PieceList& pieces, bool pinned, const PieceList& order) {
   const std::string def = focusedDef(s);
   const Def* d = s.source.def(def);
   if (!d) return unchanged(s);
   bool partial = false;
   const auto chosen = itemsOf(s, def, pieces, true, &partial);
   if (partial) return refusal(s, "Open the submodel to pin one of its parts.");
-  if (std::none_of(chosen.begin(), chosen.end(), [&](const auto& location) {
-        return arrivalPinned(d->steps[location.first].items[location.second]) != pinned;
-      })) return unchanged(s);
+  std::unordered_set<ItemId> chosenIds;
+  std::set<size_t> touchedSteps;
+  bool anyChange = false;
+  for (const auto& [stepIdx, index] : chosen) {
+    const Item& item = d->steps[stepIdx].items[index];
+    chosenIds.insert(item.id);
+    touchedSteps.insert(stepIdx);
+    if (arrivalPinned(item) != pinned) anyChange = true;
+    if (!pinned && readFields(d->steps[stepIdx]).pinOrder) anyChange = true;
+  }
+  if (!anyChange) return unchanged(s);
   Def after = *d;
-  for (const auto& [step, index] : chosen) setArrivalPin(after.steps[step].items[index], pinned);
+  if (pinned && !order.empty())
+    for (size_t stepIdx : touchedSteps) alignStepItems(s, after.steps[stepIdx], order);
+  for (size_t stepIdx : touchedSteps) {
+    const bool wasStepPinned = readFields(after.steps[stepIdx]).pinOrder;
+    if (!pinned && after.steps[stepIdx].extra.is_object()) after.steps[stepIdx].extra.erase("pinOrder");
+    for (Item& item : after.steps[stepIdx].items) {
+      if (chosenIds.count(item.id)) setArrivalPin(item, pinned);
+      else if (!pinned && wasStepPinned) setArrivalPin(item, true);
+    }
+  }
   return swapCommand(s, Edit::ReorderInStep, pinned ? "Pin Arrival" : "Release Arrival", def, std::move(after));
 }
 
@@ -2669,18 +3360,21 @@ PieceList Session::arrivalPins() const {
   PieceList out;
   const Def* def = s.source.def(focusedDef(s));
   if (!def) return out;
-  for (const auto& step : def->steps)
+  for (const auto& step : def->steps) {
+    const bool stepPinned = readFields(step).pinOrder;
     for (const auto& item : step.items) {
-      if (!arrivalPinned(item)) continue;
+      if (!stepPinned && !arrivalPinned(item)) continue;
       const auto found = s.piecesOf.find(item.id);
       if (found == s.piecesOf.end()) continue;
       for (uint32_t p : found->second)
         if (!s.refs[p].chain.empty() && s.refs[p].chain.front() == item.id) out.push_back(p);
     }
+  }
   return out;
 }
 
-Changed moveArrivalCommand(Session::Impl& s, const PieceList& pieces, size_t step, size_t before, bool force) {
+Changed moveArrivalCommand(Session::Impl& s, const PieceList& pieces, size_t step, size_t before, bool force,
+                           const PieceList& order) {
   const std::string def = focusedDef(s);
   const Def* d = s.source.def(def);
   if (!d || step >= d->steps.size() || before > d->steps[step].items.size()) return unchanged(s);
@@ -2688,27 +3382,61 @@ Changed moveArrivalCommand(Session::Impl& s, const PieceList& pieces, size_t ste
   const auto chosen = itemsOf(s, def, pieces, true, &partial);
   if (partial) return refusal(s, "Open the submodel to move one of its parts.");
   if (chosen.empty()) return unchanged(s);
-  Def after = *d;
-  std::vector<Item> moving;
-  moving.reserve(chosen.size());
-  size_t removedBefore = 0;
-  for (auto it = chosen.rbegin(); it != chosen.rend(); ++it) {
-    auto& source = after.steps[it->first].items;
-    moving.push_back(std::move(source[it->second]));
-    source.erase(source.begin() + static_cast<long>(it->second));
-    if (it->first == step && it->second < before) ++removedBefore;
+  std::unordered_set<ItemId> chosenIds;
+  std::set<size_t> sourceSteps;
+  for (const auto& [st, idx] : chosen) {
+    chosenIds.insert(d->steps[st].items[idx].id);
+    sourceSteps.insert(st);
   }
-  std::reverse(moving.begin(), moving.end());
-  if (force)
-    for (Item& item : moving) setArrivalPin(item, true);
+  std::vector<ItemId> orderedIds;
+  orderedIds.reserve(chosenIds.size());
+  std::unordered_set<ItemId> addedIds;
+  for (uint32_t p : pieces) {
+    if (p >= s.refs.size() || s.refs[p].chain.empty()) continue;
+    const ItemId id = s.refs[p].chain.front();
+    if (chosenIds.count(id) && addedIds.insert(id).second) orderedIds.push_back(id);
+  }
+  for (const auto& [st, idx] : chosen) {
+    const ItemId id = d->steps[st].items[idx].id;
+    if (addedIds.insert(id).second) orderedIds.push_back(id);
+  }
+  Def after = *d;
+  if (!order.empty()) alignStepItems(s, after.steps[step], order);
+  std::vector<std::pair<ItemId, bool>> beforeMove;
+  beforeMove.reserve(after.steps[step].items.size());
+  for (const Item& item : after.steps[step].items) beforeMove.emplace_back(item.id, arrivalPinned(item));
+  std::unordered_map<ItemId, Item> extracted;
+  extracted.reserve(chosenIds.size());
+  size_t removedBefore = 0;
+  for (size_t st : sourceSteps) {
+    auto& source = after.steps[st].items;
+    for (size_t idx = source.size(); idx-- > 0;) {
+      if (!chosenIds.count(source[idx].id)) continue;
+      if (st == step && idx < before) ++removedBefore;
+      const ItemId id = source[idx].id;
+      extracted.emplace(id, std::move(source[idx]));
+      source.erase(source.begin() + static_cast<long>(idx));
+    }
+  }
+  std::vector<Item> moving;
+  moving.reserve(orderedIds.size());
+  for (ItemId id : orderedIds) {
+    auto found = extracted.find(id);
+    if (found == extracted.end()) continue;
+    if (force) setArrivalPin(found->second, true);
+    moving.push_back(std::move(found->second));
+  }
   auto& target = after.steps[step].items;
   target.insert(target.begin() + static_cast<long>(before - removedBefore),
                 std::make_move_iterator(moving.begin()), std::make_move_iterator(moving.end()));
-  if (chosen.front().first == step && chosen.back().first == step) {
-    const auto& original = d->steps[step].items;
-    if (std::equal(target.begin(), target.end(), original.begin(), [](const Item& a, const Item& b) {
-          return a.id == b.id && arrivalPinned(a) == arrivalPinned(b);
-        })) return unchanged(s);
+  if (sourceSteps.size() == 1 && *sourceSteps.begin() == step && target.size() == beforeMove.size()) {
+    bool same = true;
+    for (size_t i = 0; i < target.size(); ++i)
+      if (target[i].id != beforeMove[i].first || arrivalPinned(target[i]) != beforeMove[i].second) {
+        same = false;
+        break;
+      }
+    if (same) return unchanged(s);
   }
   return swapCommand(s, Edit::ReorderInStep, force ? "Move and Pin Arrival" : "Move Arrival", def, std::move(after));
 }

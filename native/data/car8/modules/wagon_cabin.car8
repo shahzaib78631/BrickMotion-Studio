@@ -1,0 +1,85 @@
+# Widebody Performance Estate / Touring Wagon / Police Interceptor — Tall Touring Cabin
+# Standardized 3-zone seam contract: consumes `platform` (z = -70, y = 0), exports `wall3` rear row (z = +50, y = -40)
+# and `roof_mount` (3032 4x6 flat roof plate with standardized z_local = -10 socket row for Police/Taxi/Rack!)
+group cabin_mid
+
+cowlPad  = mate platform @-30 0 -70 3710 -30 8 0 r0 structure
+cowlBase = mate cowlPad -30 0 0 3010 -30 24 0 r0 structure
+
+dashBase = mate base @-50 0 -50 3666 -50 8 0 r0 interior
+dashVent = mate dashBase @-10 -8 -50 2412b -10 8 0 r0 trim
+asymmetric {
+  if lhd {
+    steer    = mate base @-40 16 -30 3829c01 -10 8 0 r0 trim
+    dashDrv  = mate dashBase @-30 -8 -50 3070b 0 8 0 r0 trim
+    dashPass = mate dashBase @30  -8 -50 3070b 0 8 0 r0 trim
+  }
+  if rhd {
+    steer    = mate base @20 16 -30 3829c01 -10 8 0 r0 trim
+    dashDrv  = mate dashBase @30  -8 -50 3070b 0 8 0 r0 trim
+    dashPass = mate dashBase @-30 -8 -50 3070b 0 8 0 r0 trim
+  }
+}
+
+mirror {
+  seat = mate base 20 16 -10 4079 -10 8 -10 r0 interior
+}
+consoleBase = mate base @0 16 -30 3710 30 8 0 r1 trim
+consoleTile = mate consoleBase @0 8 -10 3069b 10 8 0 r1 trim
+shifter     = mate consoleBase @0 8 -30 54200 0 0 0 r2 chrome
+
+# 4. Rear bulkhead (`wall3` is 2x6 spanning z = +30..+50 at y = -40: z = +50 is 100% FREE for ANY rear module!)
+wall1 = mate base @-50 0 50 3009 -50 24 0 r0 structure
+wall2 = mate wall1 -50 0 0 3666 -50 8 0 r0 structure
+wall3 = mate wall2 @-50 -32 50 3795 -50 8 10 r0 structure
+
+# 5. Upright 92583 Touring Windscreen + Full Flat 6-Wide Estate Roof exporting `roof_mount`!
+screen = mate cowlBase @-10 -32 -70 92583 -10 48 -40 r0 glass
+mirror {
+  bPil1 = mate wall3 @30 -40 30 3004 -10 24 0 r0 trim
+  bPil2 = mate bPil1 -10 0 0 3023 -10 8 0 r0 primary
+  bPil3 = mate bPil2 -10 0 0 3023 -10 8 0 r0 primary
+}
+# Flat 4x6 touring roof at y = -88..-80 (local z = -30, -10, +10, +30 -> world z = -30, -10, +10, +30)!
+roofPlate = mate screen @-50 -80 -30 3032 -50 8 -30 r0 primary
+alias roof_mount = roofPlate
+# Front row (z = -30) and rear 2 rows (z = +10..+30) smoothly tiled; row z = -10 is the universal roof add-on socket!
+roofRowF  = mate roofPlate @-50 -88 -30 6636 -50 8 0 r0 primary
+roofRowB1 = mate roofPlate @-50 -88 10  6636 -50 8 0 r0 primary
+roofRowB2 = mate roofPlate @-50 -88 30  6636 -50 8 0 r0 primary
+if roof_none {
+  if !stripe {
+    roofRowM = mate roofPlate @-50 -88 -10 6636 -50 8 0 r0 primary
+  }
+  if stripe {
+    roofRowML = mate roofPlate @-50 -88 -10 3069b -10 8 0 r0 primary
+    roofRowMM = mate roofPlate @-10 -88 -10 3069b -10 8 0 r0 secondary
+    roofRowMR = mate roofPlate @30  -88 -10 3069b -10 8 0 r0 primary
+  }
+}
+
+# 6. Performance RS Estate / Police Interceptor 3D Sculpted Rocker Doors, Fender Vent & Wing Mirrors!
+mirror {
+  coveBack    = mate base 64 10 -50 3022 -10 8 -10 [ 0 -1 0 0 0 -1 1 0 0 ] trim
+  sillCarrier = mate base 64 10 10  3021 -20 8 -10 [ 0 -1 0 0 0 -1 1 0 0 ] primary
+  sideSkirt   = mate coveBack @72 10 -50 6636 -50 8 0 [ 0 -1 0 0 0 -1 1 0 0 ] trim
+  fenderVent  = mate coveBack @72 -10 -50 2412b -10 8 0 [ 0 -1 0 0 0 -1 1 0 0 ] trim
+  if !two_tone {
+    doorSweep = mate sillCarrier @72 -10 10 11477 0 -8 10 [ 0 -1 0 1 0 0 0 0 1 ] primary
+    doorRear  = mate sillCarrier @72 -10 30 3069b -10 8 0 [ 0 -1 0 0 0 -1 1 0 0 ] primary
+  }
+  if two_tone {
+    # Crisp Police Interceptor contrasting center doors!
+    doorSweep = mate sillCarrier @72 -10 10 11477 0 -8 10 [ 0 -1 0 1 0 0 0 0 1 ] secondary
+    doorRear  = mate sillCarrier @72 -10 30 3069b -10 8 0 [ 0 -1 0 0 0 -1 1 0 0 ] secondary
+  }
+  earStepF    = mate guardFR @70 -32 -70 3024 0 8 0 r0 primary
+  earStepR    = mate guardRR @70 -32 70  3024 0 8 0 r0 primary
+  beltline    = mate earStepF @70 -40 -70 4162 70 8 0 r1 primary
+  mirrorStalk = mate beltline @70 -40 -50 36840 0 0 0 r3 trim
+  wingMirror  = mate mirrorStalk 0 -2 -14 98138 0 4 0 [ 0 -1 0 1 0 0 0 0 1 ] primary
+  doorShld1M  = mate beltline @70 -40 -30 3623 20 0 0 r1 primary
+  doorShld1R  = mate beltline @70 -40 30  3023 10 0 0 r1 primary
+  doorShld2F  = mate mirrorStalk @70 -32 -50 3023 10 0 0 r1 trim
+  doorShld2R  = mate doorShld1M  @70 -32 -10 3710 30 0 0 r1 primary
+}

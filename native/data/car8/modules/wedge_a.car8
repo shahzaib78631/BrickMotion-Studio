@@ -1,0 +1,26 @@
+# Front module: low wedge nose for a mid-engine supercar. The centre of the hood sits low
+# between the mudguards, which stand proud like the fenders of a real supercar.
+group front_assembly
+# platform: 4x6 plate along Z on the base's front studs, overhanging three rows to z -180 (top y 0)
+platform = mate base -30 8 -110 3032 -10 8 -30 r1 trim
+# nose layer, top y -8: 2x8 across the front, 1x6 linking the mudguards' front ears, 2x4 behind
+noseA = mate platform @-30 0 -170 3034 -30 8 -10 r0 primary
+noseB = mate platform @-30 0 -130 3666 -30 8 0 r0 structure
+noseC = mate platform @-30 0 -110 3020 -30 8 -10 r0 structure
+# hood: two 2x4 curved slopes rising from the nose to the windscreen
+hoodL = mate noseA @-30 -8 -150 93606 -10 24 -30 r0 primary
+hoodR = mate noseA @10 -8 -150 93606 -10 24 -30 r0 primary
+mirror {
+  # fender: curved 2x2 over each front mudguard, sloping toward the nose
+  fender = mate guardFR @50 -40 -110 15068 -10 0 -10 r0 primary
+  # front ear of the mudguard: 1x1 cheese slopes
+  earHi = mate guardFR @70 -32 -130 54200 0 0 0 r0 primary
+  earLo = mate guardFR @50 -16 -130 54200 0 0 0 r0 primary
+  # back ear of the mudguard, toward the door
+  earHiB = mate guardFR @70 -32 -70 54200 0 0 0 r2 primary
+  # headlight: trans-clear 1x2 cheese slope across the nose's front corner
+  lamp = mate noseA @50 -8 -170 85984 -10 0 0 r0 headlens
+  cheek = mate noseA @50 -8 -150 3069b -10 8 0 r0 primary
+}
+# front edge between the headlights: a black 1x4 tile over the intake
+intake = mate noseA @-30 -8 -170 2431 -30 8 0 r0 trim

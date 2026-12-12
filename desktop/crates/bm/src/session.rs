@@ -4,7 +4,10 @@ use std::path::Path;
 use bm_sys as sys;
 
 use crate::steps::{ItemRow, StepFields, StepRow};
-use crate::{Changed, ColorInfo, Mat3, OpenError, OutlineRow, PieceInfo, Pose, Snapshot, Vec3, borrowed, take_string};
+use crate::{
+    Changed, ColorInfo, Mat3, OpenError, OutlineRow, PieceInfo, Pose, Snapshot, Vec3, borrowed,
+    take_string,
+};
 
 /// What opening a file reported besides success.
 #[derive(Debug, Clone, Default)]
@@ -46,8 +49,12 @@ impl Session {
     }
 
     pub fn open(&mut self, path: &Path) -> Result<OpenInfo, OpenError> {
-        let fail = |message: String| OpenError { path: path.to_path_buf(), message };
-        let c = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| fail("the path contains a NUL byte".into()))?;
+        let fail = |message: String| OpenError {
+            path: path.to_path_buf(),
+            message,
+        };
+        let c = CString::new(path.to_string_lossy().as_bytes())
+            .map_err(|_| fail("the path contains a NUL byte".into()))?;
         let r = unsafe { sys::bm_session_open(self.raw, c.as_ptr()) };
         open_info(r, fail)
     }
@@ -89,17 +96,34 @@ impl Session {
 
 pub(crate) fn take_change(c: sys::BmChange) -> Changed {
     let refused = take_string(c.refused);
-    Changed { structure: c.structure, version: c.version, refused: (!refused.is_empty()).then_some(refused) }
+    Changed {
+        structure: c.structure,
+        version: c.version,
+        refused: (!refused.is_empty()).then_some(refused),
+    }
 }
 
-fn open_info(r: sys::BmOpenResult, fail: impl Fn(String) -> OpenError) -> Result<OpenInfo, OpenError> {
+fn open_info(
+    r: sys::BmOpenResult,
+    fail: impl Fn(String) -> OpenError,
+) -> Result<OpenInfo, OpenError> {
     let ok = r.ok;
     let error = take_string(r.error);
     let warnings = take_string(r.warnings);
     if !ok {
-        return Err(fail(if error.is_empty() { "the file could not be opened".into() } else { error }));
+        return Err(fail(if error.is_empty() {
+            "the file could not be opened".into()
+        } else {
+            error
+        }));
     }
-    Ok(OpenInfo { warnings: warnings.lines().filter(|l| !l.trim().is_empty()).map(str::to_owned).collect() })
+    Ok(OpenInfo {
+        warnings: warnings
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(str::to_owned)
+            .collect(),
+    })
 }
 
 /// Documents: saving, undo, edits, view state and the lists the panes read.
@@ -107,7 +131,10 @@ impl Session {
     /// An untitled project with one empty step.
     pub fn new_blank(&mut self) -> Result<OpenInfo, OpenError> {
         let r = unsafe { sys::bm_session_new_blank(self.raw) };
-        open_info(r, |message| OpenError { path: "Untitled".into(), message })
+        open_info(r, |message| OpenError {
+            path: "Untitled".into(),
+            message,
+        })
     }
 
     /// The document as .brickmotion project bytes.
@@ -173,29 +200,62 @@ impl Session {
 
     /// Moves pieces by a world LDU offset (`move` is a keyword).
     pub fn translate(&self, pieces: &[u32], delta: Vec3, continuing: bool) -> Changed {
-        take_change(unsafe { sys::bm_session_move(self.raw, pieces.as_ptr(), pieces.len(), delta.to_raw(), continuing) })
+        take_change(unsafe {
+            sys::bm_session_move(
+                self.raw,
+                pieces.as_ptr(),
+                pieces.len(),
+                delta.to_raw(),
+                continuing,
+            )
+        })
     }
 
     /// Turns pieces about a world axis through a world pivot, in degrees.
-    pub fn rotate(&self, pieces: &[u32], axis: Vec3, degrees: f64, pivot: Vec3, continuing: bool) -> Changed {
+    pub fn rotate(
+        &self,
+        pieces: &[u32],
+        axis: Vec3,
+        degrees: f64,
+        pivot: Vec3,
+        continuing: bool,
+    ) -> Changed {
         take_change(unsafe {
-            sys::bm_session_rotate(self.raw, pieces.as_ptr(), pieces.len(), axis.to_raw(), degrees, pivot.to_raw(), continuing)
+            sys::bm_session_rotate(
+                self.raw,
+                pieces.as_ptr(),
+                pieces.len(),
+                axis.to_raw(),
+                degrees,
+                pivot.to_raw(),
+                continuing,
+            )
         })
     }
 
     pub fn recolor(&self, pieces: &[u32], code: i32) -> Changed {
-        take_change(unsafe { sys::bm_session_recolor(self.raw, pieces.as_ptr(), pieces.len(), code) })
+        take_change(unsafe {
+            sys::bm_session_recolor(self.raw, pieces.as_ptr(), pieces.len(), code)
+        })
     }
 
     pub fn duplicate(&self, pieces: &[u32], offset: Vec3) -> Changed {
-        take_change(unsafe { sys::bm_session_duplicate(self.raw, pieces.as_ptr(), pieces.len(), offset.to_raw()) })
+        take_change(unsafe {
+            sys::bm_session_duplicate(self.raw, pieces.as_ptr(), pieces.len(), offset.to_raw())
+        })
     }
 
     pub fn replace_part(&self, pieces: &[u32], part: &str) -> Changed {
         let Ok(c) = CString::new(part) else {
-            return Changed { structure: false, version: self.version(), refused: Some("invalid part name".into()) };
+            return Changed {
+                structure: false,
+                version: self.version(),
+                refused: Some("invalid part name".into()),
+            };
         };
-        take_change(unsafe { sys::bm_session_replace_part(self.raw, pieces.as_ptr(), pieces.len(), c.as_ptr()) })
+        take_change(unsafe {
+            sys::bm_session_replace_part(self.raw, pieces.as_ptr(), pieces.len(), c.as_ptr())
+        })
     }
 
     pub fn end_gesture(&self) {
@@ -206,15 +266,49 @@ impl Session {
         Mat3::from_raw(unsafe { sys::bm_session_axes_of(self.raw, piece) })
     }
 
+    /// Where `piece` sits in the open model: its rotation (columns scaled by any Scale) and
+    /// position, in LDraw units. Identity at the origin for an unknown piece.
+    pub fn pose_of(&self, piece: u32) -> crate::Pose {
+        let m = unsafe { sys::bm_session_pose_of(self.raw, piece) };
+        crate::Pose {
+            rotation: Mat3::from_raw(m.rotation),
+            position: crate::Vec3::from_raw(m.position),
+        }
+    }
+
     pub fn copy(&self, pieces: &[u32]) -> String {
         take_string(unsafe { sys::bm_session_copy(self.raw, pieces.as_ptr(), pieces.len()) })
     }
 
     pub fn paste(&self, text: &str, offset: Vec3) -> Changed {
         let Ok(c) = CString::new(text) else {
-            return Changed { structure: false, version: self.version(), refused: Some("clipboard text contains a NUL byte".into()) };
+            return Changed {
+                structure: false,
+                version: self.version(),
+                refused: Some("clipboard text contains a NUL byte".into()),
+            };
         };
         take_change(unsafe { sys::bm_session_paste(self.raw, c.as_ptr(), offset.to_raw()) })
+    }
+
+    /// Pastes with every piece turned by `transform.rotation` about the world origin, then
+    /// moved by `transform.position` (one undo step, the pasted pieces selected).
+    pub fn paste_posed(&self, text: &str, transform: crate::Pose) -> Changed {
+        let Ok(c) = CString::new(text) else {
+            return Changed {
+                structure: false,
+                version: self.version(),
+                refused: Some("clipboard text contains a NUL byte".into()),
+            };
+        };
+        take_change(unsafe {
+            sys::bm_session_paste_posed(
+                self.raw,
+                c.as_ptr(),
+                transform.rotation.to_raw(),
+                transform.position.to_raw(),
+            )
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -229,7 +323,11 @@ impl Session {
         version: u64,
     ) -> Changed {
         let Ok(c) = CString::new(part) else {
-            return Changed { structure: false, version: self.version(), refused: Some("invalid part name".into()) };
+            return Changed {
+                structure: false,
+                version: self.version(),
+                refused: Some("invalid part name".into()),
+            };
         };
         let step_i = step.and_then(|s| i32::try_from(s).ok()).unwrap_or(-1);
         let before_i = before.and_then(|b| i32::try_from(b).ok()).unwrap_or(-1);
@@ -273,10 +371,21 @@ impl Session {
 
     /// The part name, description and category of `piece`.
     pub fn part_at(&self, piece: u32) -> crate::library::PartMatch {
-        let mut name = sys::BmString { ptr: std::ptr::null_mut(), len: 0 };
-        let mut description = sys::BmString { ptr: std::ptr::null_mut(), len: 0 };
-        let mut category = sys::BmString { ptr: std::ptr::null_mut(), len: 0 };
-        unsafe { sys::bm_session_part_at(self.raw, piece, &mut name, &mut description, &mut category) };
+        let mut name = sys::BmString {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+        };
+        let mut description = sys::BmString {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+        };
+        let mut category = sys::BmString {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+        };
+        unsafe {
+            sys::bm_session_part_at(self.raw, piece, &mut name, &mut description, &mut category)
+        };
         crate::library::PartMatch {
             name: take_string(name),
             description: take_string(description),
@@ -290,9 +399,16 @@ impl Session {
 
     /// Focuses the session on a submodel path (empty returns to the main model).
     pub fn focus(&self, path: &[String]) -> Changed {
-        let cstrings: Vec<CString> = path.iter().filter_map(|s| CString::new(s.as_str()).ok()).collect();
+        let cstrings: Vec<CString> = path
+            .iter()
+            .filter_map(|s| CString::new(s.as_str()).ok())
+            .collect();
         let ptrs: Vec<*const std::ffi::c_char> = cstrings.iter().map(|s| s.as_ptr()).collect();
-        let ptr = if ptrs.is_empty() { std::ptr::null() } else { ptrs.as_ptr() };
+        let ptr = if ptrs.is_empty() {
+            std::ptr::null()
+        } else {
+            ptrs.as_ptr()
+        };
         take_change(unsafe { sys::bm_session_focus(self.raw, ptr, ptrs.len()) })
     }
 
@@ -313,10 +429,15 @@ impl Session {
 
     /// The pieces under an outline row.
     pub fn pieces_of_row(&self, id: &str) -> Vec<u32> {
-        let Ok(c) = CString::new(id) else { return Vec::new() };
-        let n = unsafe { sys::bm_session_pieces_of_row(self.raw, c.as_ptr(), std::ptr::null_mut(), 0) };
+        let Ok(c) = CString::new(id) else {
+            return Vec::new();
+        };
+        let n =
+            unsafe { sys::bm_session_pieces_of_row(self.raw, c.as_ptr(), std::ptr::null_mut(), 0) };
         let mut out = vec![0u32; n];
-        let total = unsafe { sys::bm_session_pieces_of_row(self.raw, c.as_ptr(), out.as_mut_ptr(), out.len()) };
+        let total = unsafe {
+            sys::bm_session_pieces_of_row(self.raw, c.as_ptr(), out.as_mut_ptr(), out.len())
+        };
         out.truncate(total.min(n));
         out
     }
@@ -464,7 +585,8 @@ impl Session {
     pub fn pieces_of_step(&self, step: usize) -> Vec<u32> {
         let n = unsafe { sys::bm_session_pieces_of_step(self.raw, step, std::ptr::null_mut(), 0) };
         let mut out = vec![0u32; n];
-        let total = unsafe { sys::bm_session_pieces_of_step(self.raw, step, out.as_mut_ptr(), out.len()) };
+        let total =
+            unsafe { sys::bm_session_pieces_of_step(self.raw, step, out.as_mut_ptr(), out.len()) };
         out.truncate(total.min(n));
         out
     }
@@ -482,19 +604,34 @@ impl Session {
     }
 
     pub fn split_step(&self, at: usize, pieces: &[u32]) -> Changed {
-        take_change(unsafe { sys::bm_session_split_step(self.raw, at, pieces.as_ptr(), pieces.len()) })
+        take_change(unsafe {
+            sys::bm_session_split_step(self.raw, at, pieces.as_ptr(), pieces.len())
+        })
     }
 
     pub fn merge_steps(&self, first: usize) -> Changed {
         take_change(unsafe { sys::bm_session_merge_steps(self.raw, first) })
     }
 
+    /// How long the build waits after step `at`: 0 not at all; negative as the planner has it.
+    pub fn set_step_pause(&self, at: usize, seconds: f64) -> Changed {
+        take_change(unsafe { sys::bm_session_set_step_pause(self.raw, at, seconds) })
+    }
+
     pub fn set_step_fields(&self, at: usize, fields: &StepFields, continuing: bool) -> Changed {
         let Ok(title) = CString::new(fields.title.as_str()) else {
-            return Changed { structure: false, version: self.version(), refused: Some("invalid title".into()) };
+            return Changed {
+                structure: false,
+                version: self.version(),
+                refused: Some("invalid title".into()),
+            };
         };
         let Ok(notes) = CString::new(fields.notes.as_str()) else {
-            return Changed { structure: false, version: self.version(), refused: Some("invalid notes".into()) };
+            return Changed {
+                structure: false,
+                version: self.version(),
+                refused: Some("invalid notes".into()),
+            };
         };
         take_change(unsafe {
             sys::bm_session_set_step_fields(
@@ -510,7 +647,9 @@ impl Session {
     }
 
     pub fn move_to_step(&self, pieces: &[u32], step: usize) -> Changed {
-        take_change(unsafe { sys::bm_session_move_to_step(self.raw, pieces.as_ptr(), pieces.len(), step) })
+        take_change(unsafe {
+            sys::bm_session_move_to_step(self.raw, pieces.as_ptr(), pieces.len(), step)
+        })
     }
 
     pub fn reorder_in_step(&self, step: usize, from: usize, to: usize) -> Changed {
@@ -519,7 +658,36 @@ impl Session {
 
     pub fn move_arrival(&self, pieces: &[u32], step: usize, before: usize, force: bool) -> Changed {
         take_change(unsafe {
-            sys::bm_session_move_arrival(self.raw, pieces.as_ptr(), pieces.len(), step, before, force)
+            sys::bm_session_move_arrival(
+                self.raw,
+                pieces.as_ptr(),
+                pieces.len(),
+                step,
+                before,
+                force,
+            )
+        })
+    }
+
+    pub fn move_arrival_in_order(
+        &self,
+        pieces: &[u32],
+        step: usize,
+        before: usize,
+        force: bool,
+        order: &[u32],
+    ) -> Changed {
+        take_change(unsafe {
+            sys::bm_session_move_arrival_in_order(
+                self.raw,
+                pieces.as_ptr(),
+                pieces.len(),
+                step,
+                before,
+                force,
+                order.as_ptr(),
+                order.len(),
+            )
         })
     }
 
@@ -527,9 +695,46 @@ impl Session {
         take_change(unsafe { sys::bm_session_reorder_arrival(self.raw, step, from, to) })
     }
 
+    pub fn reorder_arrival_in_order(
+        &self,
+        step: usize,
+        from: usize,
+        to: usize,
+        order: &[u32],
+    ) -> Changed {
+        take_change(unsafe {
+            sys::bm_session_reorder_arrival_in_order(
+                self.raw,
+                step,
+                from,
+                to,
+                order.as_ptr(),
+                order.len(),
+            )
+        })
+    }
+
     pub fn set_arrival_pinned(&self, pieces: &[u32], pinned: bool) -> Changed {
         take_change(unsafe {
             sys::bm_session_set_arrival_pinned(self.raw, pieces.as_ptr(), pieces.len(), pinned)
+        })
+    }
+
+    pub fn set_arrival_pinned_in_order(
+        &self,
+        pieces: &[u32],
+        pinned: bool,
+        order: &[u32],
+    ) -> Changed {
+        take_change(unsafe {
+            sys::bm_session_set_arrival_pinned_in_order(
+                self.raw,
+                pieces.as_ptr(),
+                pieces.len(),
+                pinned,
+                order.as_ptr(),
+                order.len(),
+            )
         })
     }
 
@@ -541,12 +746,55 @@ impl Session {
         out
     }
 
-    pub fn set_sequence_duration(&self, segment: crate::playback::Segment, seconds: f64) -> Changed {
-        take_change(unsafe { sys::bm_session_set_sequence_duration(self.raw, segment.to_raw(), seconds) })
+    pub fn hero_settings(&self) -> crate::playback::HeroSettings {
+        let h = unsafe { sys::bm_session_hero_settings(self.raw) };
+        crate::playback::HeroSettings {
+            moves: h.move_,
+            turn_model: h.turn_model,
+            frame: h.frame,
+            degrees: h.degrees,
+            elevation: h.elevation,
+            margin: h.margin,
+            repeat: h.repeat,
+        }
+    }
+
+    pub fn set_hero_settings(&self, h: &crate::playback::HeroSettings) -> Changed {
+        let raw = sys::BmHeroSettings {
+            move_: h.moves,
+            turn_model: h.turn_model,
+            frame: h.frame,
+            degrees: h.degrees,
+            elevation: h.elevation,
+            margin: h.margin,
+            repeat: h.repeat,
+        };
+        take_change(unsafe { sys::bm_session_set_hero_settings(self.raw, raw) })
+    }
+
+    /// Whether a still camera moves in over the Intro, or orbits over the Hero.
+    pub fn sequence_move(&self, segment: crate::playback::Segment) -> bool {
+        unsafe { sys::bm_session_sequence_move(self.raw, segment.to_raw()) }
+    }
+
+    pub fn set_sequence_move(&self, segment: crate::playback::Segment, on: bool) -> Changed {
+        take_change(unsafe { sys::bm_session_set_sequence_move(self.raw, segment.to_raw(), on) })
+    }
+
+    pub fn set_sequence_duration(
+        &self,
+        segment: crate::playback::Segment,
+        seconds: f64,
+    ) -> Changed {
+        take_change(unsafe {
+            sys::bm_session_set_sequence_duration(self.raw, segment.to_raw(), seconds)
+        })
     }
 
     pub fn regenerate_steps(&self, order: &[u32]) -> Changed {
-        take_change(unsafe { sys::bm_session_regenerate_steps(self.raw, order.as_ptr(), order.len()) })
+        take_change(unsafe {
+            sys::bm_session_regenerate_steps(self.raw, order.as_ptr(), order.len())
+        })
     }
 
     pub fn move_to_new_step(&self, pieces: &[u32], index: usize) -> Changed {
@@ -560,20 +808,58 @@ impl Session {
     }
 
     pub fn build_settings(&self) -> crate::settings::BuildSettings {
-        crate::settings::BuildSettings::from_raw(unsafe { sys::bm_session_build_settings(self.raw) })
+        crate::settings::BuildSettings::from_raw(unsafe {
+            sys::bm_session_build_settings(self.raw)
+        })
     }
 
     pub fn set_build_settings(&self, settings: &crate::settings::BuildSettings) -> Changed {
         take_change(unsafe { sys::bm_session_set_build_settings(self.raw, settings.to_raw()) })
     }
 
+    /// Where a group (a lane submodel's pieces) is joined. `from_file`: the choice is its submodel use's.
+    pub fn set_join(
+        &self,
+        pieces: &[u32],
+        from_file: bool,
+        mode: crate::timeline::JoinMode,
+    ) -> Changed {
+        take_change(unsafe {
+            sys::bm_session_set_join(
+                self.raw,
+                pieces.as_ptr(),
+                pieces.len(),
+                from_file,
+                mode as u8,
+            )
+        })
+    }
+
+    /// Creates a custom side build from 2+ selected pieces.
+    pub fn create_side_build(&self, pieces: &[u32], mode: crate::timeline::JoinMode) -> Changed {
+        take_change(unsafe {
+            sys::bm_session_create_side_build(self.raw, pieces.as_ptr(), pieces.len(), mode as u8)
+        })
+    }
+
+    /// Removes a side build (deletes a custom one or dissolves a planner-made one).
+    pub fn remove_side_build(&self, pieces: &[u32], from_file: bool) -> Changed {
+        take_change(unsafe {
+            sys::bm_session_remove_side_build(self.raw, pieces.as_ptr(), pieces.len(), from_file)
+        })
+    }
+
     pub fn staging_settings(&self) -> crate::settings::StagingSettings {
-        crate::settings::StagingSettings::from_raw(unsafe { sys::bm_session_staging_settings(self.raw) })
+        crate::settings::StagingSettings::from_raw(unsafe {
+            sys::bm_session_staging_settings(self.raw)
+        })
     }
 
     pub fn set_staging_settings(&self, settings: &crate::settings::StagingSettings) -> Changed {
         settings
-            .with_raw(|raw| take_change(unsafe { sys::bm_session_set_staging_settings(self.raw, raw) }))
+            .with_raw(|raw| {
+                take_change(unsafe { sys::bm_session_set_staging_settings(self.raw, raw) })
+            })
             .unwrap_or_else(|| Changed {
                 structure: false,
                 version: self.version(),
@@ -597,9 +883,18 @@ impl Session {
         take_change(unsafe { sys::bm_session_put_back_waiting_parts(self.raw) })
     }
 
-    pub fn apply_staging(&self, settings: &crate::settings::StagingSettings, turn: f64, straighten: bool) -> Changed {
+    pub fn apply_staging(
+        &self,
+        settings: &crate::settings::StagingSettings,
+        turn: f64,
+        straighten: bool,
+    ) -> Changed {
         settings
-            .with_raw(|raw| take_change(unsafe { sys::bm_session_apply_staging(self.raw, raw, turn, straighten) }))
+            .with_raw(|raw| {
+                take_change(unsafe {
+                    sys::bm_session_apply_staging(self.raw, raw, turn, straighten)
+                })
+            })
             .unwrap_or_else(|| Changed {
                 structure: false,
                 version: self.version(),
@@ -619,6 +914,40 @@ impl Session {
         Vec3::from_raw(unsafe { sys::bm_session_waiting_shift(self.raw, piece) })
     }
 
+    pub fn assembly_planes(&self) -> crate::settings::AssemblyPlanesState {
+        crate::settings::AssemblyPlanesState::take_raw(unsafe {
+            sys::bm_session_assembly_planes(self.raw)
+        })
+    }
+
+    /// Moves or resets an assembly plane (`item == 0` is the main model; `spot == None` resets to Auto).
+    pub fn set_assembly_spot(
+        &self,
+        item: u64,
+        spot: Option<crate::settings::AssemblySpot>,
+        continuing: bool,
+    ) -> Changed {
+        let raw = spot.map(crate::settings::AssemblySpot::to_raw);
+        let ptr = raw
+            .as_ref()
+            .map_or(std::ptr::null(), |s| s as *const sys::BmAssemblySpot);
+        take_change(unsafe { sys::bm_session_set_assembly_spot(self.raw, item, ptr, continuing) })
+    }
+
+    pub fn set_assembly_spot_options(
+        &self,
+        loose_pieces_follow: bool,
+        show_model_at_spot: bool,
+    ) -> Changed {
+        take_change(unsafe {
+            sys::bm_session_set_assembly_spot_options(
+                self.raw,
+                loose_pieces_follow,
+                show_model_at_spot,
+            )
+        })
+    }
+
     pub fn snap_mix(&self) -> crate::settings::SnapMix {
         crate::settings::SnapMix::from_raw(unsafe { sys::bm_session_snap_mix(self.raw) })
     }
@@ -633,7 +962,8 @@ impl Session {
         let n = unsafe { sys::bm_session_use_pieces(self.raw, piece, std::ptr::null_mut(), 0) };
         let mut out = vec![0u32; n];
         if n > 0 {
-            let got = unsafe { sys::bm_session_use_pieces(self.raw, piece, out.as_mut_ptr(), out.len()) };
+            let got =
+                unsafe { sys::bm_session_use_pieces(self.raw, piece, out.as_mut_ptr(), out.len()) };
             out.truncate(got.min(n));
         }
         out

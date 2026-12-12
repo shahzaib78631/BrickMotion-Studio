@@ -36,8 +36,9 @@ def _key(lib, part, m):
     return h, tuple(np.round((m[:3, 3] + lo) * 2).astype(int))
 
 
-def make(set_number: str) -> str:
-    from assembly_model.ldraw import load_library
+def case_groups(lib, case, wrong: int = WRONG) -> list[dict]:
+    """Candidate groups for one step: per new part, the true pose's patch then the top wrong ones by gain.
+    Same pipeline for real booklet cases and synthetic ones (scripts/synth_comparator.py)."""
     from booklet_mpd.solver.candidates import candidates
     from booklet_mpd.solver.comparator import patch
     from booklet_mpd.solver.dataset import cases
@@ -47,6 +48,54 @@ def make(set_number: str) -> str:
     from booklet_mpd.solver.register import rank_views, search
     from booklet_mpd.solver.step import MIN_ARROW_PIXELS, SCALE_RANGE
     from booklet_mpd.viewfit import BOOKLET_SCALE
+    out: list[dict] = []
+    base = case.visible
+    if not base or case.rgb is None or not case.pts_per_px:
+        return out
+    after = base + list(case.added)
+    try:
+        pic = Picture.from_rgb(case.rgb, case.pts_per_px, BOOKLET_SCALE / case.pts_per_px)
+        codes = sorted({c for _p, c, _m in after})
+        classes = pic.classes(codes)
+        ink = ink_distance(pic.rgb)
+        views = rank_views(lib, after, case.rgb, case.pts_per_px, BOOKLET_SCALE, top=8)
+        if not views:
+            return out
+        orients = list(dict.fromkeys(oi for _i, oi, _y, _p in views[:4]))
+        regs = search(lib, after, pic, codes, orients, BOOKLET_SCALE / pic.pts_per_px, classes=classes,
+                      on_ink=ink <= NEAR_INK, refine=2, scale_range=SCALE_RANGE)
+    except Exception:
+        return out
+    if not regs:
+        return out
+    view = regs[0].view
+    deltas = DELTAS if int(pic.arrows.sum()) >= MIN_ARROW_PIXELS else (0.0,)
+    for j, (p, c, t) in enumerate(case.added):
+        ctx = base + [x for k, x in enumerate(case.added) if k != j]
+        try:
+            cands = distinct(lib, p, candidates(lib, p, ctx))
+        except Exception:
+            continue
+        truth = _key(lib, p, t)
+        hit = [k for k, cd in enumerate(cands) if _key(lib, p, cd["matrix"]) == truth]
+        if not hit or len(cands) < 2:
+            continue
+        scene = Scene.build(lib, ctx, view, classes, codes, ink)
+        scored = score_candidates(lib, scene, p, c, cands, deltas=deltas)
+        order = sorted(range(len(scored)), key=lambda k: -scored[k].score)
+        wrong_k = [k for k in order if k != hit[0] and np.isfinite(scored[k].score)][:wrong]
+        members = [hit[0]] + wrong_k
+        pats = [patch(lib, pic.rgb, pic.background, view, ctx, p, c, drawn_pose(scored[k])) for k in members]
+        if any(x is None for x in pats):
+            continue
+        out.append(dict(X=np.stack(pats), label=np.array([int(k == hit[0]) for k in members]),
+                        gain=np.array([float(scored[k].score) for k in members]), rank=order.index(hit[0])))
+    return out
+
+
+def make(set_number: str) -> str:
+    from assembly_model.ldraw import load_library
+    from booklet_mpd.solver.dataset import cases
     lib = load_library(str(ROOT / "public/ldraw"))
     X, group, label, gain, rank = [], [], [], [], []
     g = 0
@@ -55,51 +104,9 @@ def make(set_number: str) -> str:
     except Exception as error:
         return f"{set_number}: no cases ({error})"
     for case in all_cases:
-        base = case.visible
-        if not base or case.rgb is None or not case.pts_per_px:
-            continue
-        after = base + list(case.added)
-        try:
-            pic = Picture.from_rgb(case.rgb, case.pts_per_px, BOOKLET_SCALE / case.pts_per_px)
-            codes = sorted({c for _p, c, _m in after})
-            classes = pic.classes(codes)
-            ink = ink_distance(pic.rgb)
-            views = rank_views(lib, after, case.rgb, case.pts_per_px, BOOKLET_SCALE, top=8)
-            if not views:
-                continue
-            orients = list(dict.fromkeys(oi for _i, oi, _y, _p in views[:4]))
-            regs = search(lib, after, pic, codes, orients, BOOKLET_SCALE / pic.pts_per_px, classes=classes,
-                          on_ink=ink <= NEAR_INK, refine=2, scale_range=SCALE_RANGE)
-        except Exception:
-            continue
-        if not regs:
-            continue
-        view = regs[0].view
-        deltas = DELTAS if int(pic.arrows.sum()) >= MIN_ARROW_PIXELS else (0.0,)
-        for j, (p, c, t) in enumerate(case.added):
-            ctx = base + [x for k, x in enumerate(case.added) if k != j]
-            try:
-                cands = distinct(lib, p, candidates(lib, p, ctx))
-            except Exception:
-                continue
-            truth = _key(lib, p, t)
-            hit = [k for k, cd in enumerate(cands) if _key(lib, p, cd["matrix"]) == truth]
-            if not hit or len(cands) < 2:
-                continue
-            scene = Scene.build(lib, ctx, view, classes, codes, ink)
-            scored = score_candidates(lib, scene, p, c, cands, deltas=deltas)
-            order = sorted(range(len(scored)), key=lambda k: -scored[k].score)
-            wrong = [k for k in order if k != hit[0] and np.isfinite(scored[k].score)][:WRONG]
-            members = [hit[0]] + wrong
-            pats = [patch(lib, pic.rgb, pic.background, view, ctx, p, c, drawn_pose(scored[k])) for k in members]
-            if any(x is None for x in pats):
-                continue
-            for k, x in zip(members, pats):
-                X.append(x)
-                group.append(g)
-                label.append(int(k == hit[0]))
-                gain.append(float(scored[k].score))
-            rank.append(order.index(hit[0]))
+        for grp in case_groups(lib, case):
+            X.extend(grp["X"]); label.extend(grp["label"]); gain.extend(grp["gain"])
+            group.extend([g] * len(grp["X"])); rank.append(grp["rank"])
             g += 1
     OUT.mkdir(parents=True, exist_ok=True)
     if X:

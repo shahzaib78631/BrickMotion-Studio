@@ -1,7 +1,7 @@
 //! Colour swatches popover: recolours the selection or chooses the colour for new parts.
 use egui::{
-    Align2, Area, Color32, Frame, Id, Key, Margin, Order, Rect, RichText, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
-    vec2,
+    Align2, Area, Color32, Frame, Id, Key, Margin, Order, Rect, RichText, Sense, Stroke,
+    StrokeKind, Ui, WidgetInfo, vec2,
 };
 
 use super::{caption, float_frame, icon_button_tip};
@@ -25,6 +25,9 @@ pub struct Swatches {
     pub open: Option<Target>,
     query: String,
     fresh: bool,
+    /// Set on open: the click that opened the picker (a Properties colour row) is not a click
+    /// outside it.
+    just_opened: bool,
 }
 
 impl Swatches {
@@ -32,6 +35,7 @@ impl Swatches {
         self.open = Some(target);
         self.query.clear();
         self.fresh = true;
+        self.just_opened = true;
     }
 
     pub fn close(&mut self) {
@@ -48,7 +52,8 @@ fn matches_query(c: &bm::ColorInfo, query: &str) -> bool {
         return true;
     }
     let name = c.name.to_lowercase();
-    q.split_whitespace().all(|w| name.contains(&w.to_lowercase()))
+    q.split_whitespace()
+        .all(|w| name.contains(&w.to_lowercase()))
 }
 
 fn group_title(group: i32) -> &'static str {
@@ -92,92 +97,119 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
         .order(Order::Foreground)
         .anchor(Align2::CENTER_TOP, vec2(0.0, 122.0))
         .show(ui.ctx(), |ui| {
-            float_frame(&t).inner_margin(Margin::same(10)).show(ui, |ui| {
-                ui.set_width(WIDTH);
-                ui.spacing_mut().item_spacing.y = 6.0;
+            float_frame(&t)
+                .inner_margin(Margin::same(10))
+                .show(ui, |ui| {
+                    ui.set_width(WIDTH);
+                    ui.spacing_mut().item_spacing.y = 6.0;
 
-                // Header.
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(title).strong().color(t.text1));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icon_button_tip(ui, &t, Icon::Close, "Close", "Close", true, false, 22.0).clicked() {
-                            close = true;
-                        }
-                    });
-                });
-
-                // Search input.
-                Frame::NONE
-                    .fill(t.bg1)
-                    .stroke(Stroke::new(1.0, t.border))
-                    .corner_radius(6)
-                    .inner_margin(Margin { left: 8, right: 8, top: 0, bottom: 0 })
-                    .show(ui, |ui| {
-                        ui.set_height(26.0);
-                        ui.horizontal_centered(|ui| {
-                            icons::icon(ui, Icon::Search, 15.0, t.text3);
-                            let field = ui.add(
-                                egui::TextEdit::singleline(&mut app.swatches.query)
-                                    .hint_text(RichText::new("Search colours").color(t.text3))
-                                    .frame(egui::Frame::NONE)
-                                    .margin(Margin::ZERO)
-                                    .align(Align2::LEFT_CENTER)
-                                    .desired_width(f32::INFINITY),
-                            );
-                            field.widget_info(|| WidgetInfo::labeled(egui::Role::TextInput, true, "Search colours"));
-                            if app.swatches.fresh {
-                                field.request_focus();
-                                app.swatches.fresh = false;
+                    // Header.
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(title).strong().color(t.text1));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if icon_button_tip(
+                                ui,
+                                &t,
+                                Icon::Close,
+                                "Close",
+                                "Close",
+                                true,
+                                false,
+                                22.0,
+                            )
+                            .clicked()
+                            {
+                                close = true;
                             }
                         });
                     });
 
-                let query = app.swatches.query.clone();
-                let searching = !query.trim().is_empty();
+                    // Search input.
+                    Frame::NONE
+                        .fill(t.bg1)
+                        .stroke(Stroke::new(1.0, t.border))
+                        .corner_radius(6)
+                        .inner_margin(Margin {
+                            left: 8,
+                            right: 8,
+                            top: 0,
+                            bottom: 0,
+                        })
+                        .show(ui, |ui| {
+                            ui.set_height(26.0);
+                            ui.horizontal_centered(|ui| {
+                                icons::icon(ui, Icon::Search, 15.0, t.text3);
+                                let field = ui.add(
+                                    egui::TextEdit::singleline(&mut app.swatches.query)
+                                        .hint_text(RichText::new("Search colours").color(t.text3))
+                                        .frame(egui::Frame::NONE)
+                                        .margin(Margin::ZERO)
+                                        .align(Align2::LEFT_CENTER)
+                                        .desired_width(f32::INFINITY),
+                                );
+                                field.widget_info(|| {
+                                    WidgetInfo::labeled(
+                                        egui::Role::TextInput,
+                                        true,
+                                        "Search colours",
+                                    )
+                                });
+                                if app.swatches.fresh {
+                                    field.request_focus();
+                                    app.swatches.fresh = false;
+                                }
+                            });
+                        });
 
-                egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 6.0;
+                    let query = app.swatches.query.clone();
+                    let searching = !query.trim().is_empty();
 
-                    if !searching && !recent_codes.is_empty() {
-                        let recent: Vec<&bm::ColorInfo> = recent_codes
-                            .iter()
-                            .filter_map(|code| colors.iter().find(|c| c.code == *code))
-                            .collect();
-                        if !recent.is_empty() {
-                            ui.label(caption("Recent", &t));
-                            if let Some(code) = swatch_grid(ui, &t, &recent, current_code) {
-                                chosen = Some(code);
+                    egui::ScrollArea::vertical()
+                        .max_height(320.0)
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 6.0;
+
+                            if !searching && !recent_codes.is_empty() {
+                                let recent: Vec<&bm::ColorInfo> = recent_codes
+                                    .iter()
+                                    .filter_map(|code| colors.iter().find(|c| c.code == *code))
+                                    .collect();
+                                if !recent.is_empty() {
+                                    ui.label(caption("Recent", &t));
+                                    if let Some(code) = swatch_grid(ui, &t, &recent, current_code) {
+                                        chosen = Some(code);
+                                    }
+                                }
                             }
-                        }
-                    }
 
-                    let mut any = false;
-                    for group in 0..=3 {
-                        let list: Vec<&bm::ColorInfo> = colors
-                            .iter()
-                            .filter(|c| c.group == group && matches_query(c, &query))
-                            .collect();
-                        if list.is_empty() {
-                            continue;
-                        }
-                        any = true;
-                        ui.label(caption(group_title(group), &t));
-                        if let Some(code) = swatch_grid(ui, &t, &list, current_code) {
-                            chosen = Some(code);
-                        }
-                    }
+                            let mut any = false;
+                            for group in 0..=3 {
+                                let list: Vec<&bm::ColorInfo> = colors
+                                    .iter()
+                                    .filter(|c| c.group == group && matches_query(c, &query))
+                                    .collect();
+                                if list.is_empty() {
+                                    continue;
+                                }
+                                any = true;
+                                ui.label(caption(group_title(group), &t));
+                                if let Some(code) = swatch_grid(ui, &t, &list, current_code) {
+                                    chosen = Some(code);
+                                }
+                            }
 
-                    if !any {
-                        ui.add_space(4.0);
-                        ui.label(RichText::new("No matching colours").color(t.text3));
-                    }
+                            if !any {
+                                ui.add_space(4.0);
+                                ui.label(RichText::new("No matching colours").color(t.text3));
+                            }
+                        });
                 });
-            });
         });
 
-    if area.response.clicked_elsewhere() {
+    if area.response.clicked_elsewhere() && !std::mem::take(&mut app.swatches.just_opened) {
         close = true;
     }
+    app.swatches.just_opened = false;
 
     if let Some(code) = chosen {
         match target {
@@ -196,7 +228,12 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp) {
     }
 }
 
-fn swatch_grid(ui: &mut Ui, t: &Theme, list: &[&bm::ColorInfo], active: Option<i32>) -> Option<i32> {
+fn swatch_grid(
+    ui: &mut Ui,
+    t: &Theme,
+    list: &[&bm::ColorInfo],
+    active: Option<i32>,
+) -> Option<i32> {
     let mut picked = None;
     for chunk in list.chunks(PER_ROW) {
         ui.horizontal(|ui| {
@@ -216,7 +253,7 @@ fn swatch_tile(ui: &mut Ui, t: &Theme, c: &bm::ColorInfo, selected: bool) -> boo
     let label = format!("{} ({})", c.name, c.code);
     resp.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, selected, &label));
 
-    let fill = Color32::from_rgb(c.rgb[0], c.rgb[1], c.rgb[2]);
+    let fill = Color32::from_rgb(c.rgb[0], c.rgb[1], c.rgb[2]); // data colour
     let p = ui.painter();
     if c.alpha < 0.99 {
         // Subtle two-tone backdrop for transparent colours so translucency reads cleanly.
@@ -224,7 +261,11 @@ fn swatch_tile(ui: &mut Ui, t: &Theme, c: &bm::ColorInfo, selected: bool) -> boo
         let half = Rect::from_min_max(rect.center(), rect.max);
         p.rect_filled(half, 2.0, t.bg3);
         let a = (c.alpha.clamp(0.25, 0.95) * 255.0).round() as u8;
-        p.rect_filled(rect, 4.0, Color32::from_rgba_unmultiplied(c.rgb[0], c.rgb[1], c.rgb[2], a));
+        p.rect_filled(
+            rect,
+            4.0,
+            Color32::from_rgba_unmultiplied(c.rgb[0], c.rgb[1], c.rgb[2], a), // data colour
+        );
     } else {
         p.rect_filled(rect, 4.0, fill);
     }
@@ -234,7 +275,7 @@ fn swatch_tile(ui: &mut Ui, t: &Theme, c: &bm::ColorInfo, selected: bool) -> boo
     } else if resp.hovered() {
         Stroke::new(1.5, t.text1)
     } else {
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 35))
+        Stroke::new(1.0, t.ink(35))
     };
     p.rect_stroke(rect, 4.0, stroke, StrokeKind::Inside);
 

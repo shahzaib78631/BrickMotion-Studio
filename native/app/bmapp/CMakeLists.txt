@@ -12,7 +12,7 @@ target_link_libraries(bmapp PUBLIC bmcore bmrender bmfilm bmtools_common PRIVATE
 file(GLOB BMAPP_TESTS CONFIGURE_DEPENDS tests/*_test.cpp tests/*_test.mm)
 add_executable(bmapp_tests ${BMAPP_TESTS})
 target_compile_options(bmapp_tests PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
-target_link_libraries(bmapp_tests PRIVATE bmapp bm_warnings Catch2::Catch2WithMain)
+target_link_libraries(bmapp_tests PRIVATE bmapp bmmovie bm_warnings Catch2::Catch2WithMain)
 # The tests look inside a session (its document and flat model) through bmapp's private headers.
 target_include_directories(bmapp_tests PRIVATE src)
 target_compile_definitions(bmapp_tests PRIVATE BM_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures" BM_REPO="${CMAKE_SOURCE_DIR}/..")

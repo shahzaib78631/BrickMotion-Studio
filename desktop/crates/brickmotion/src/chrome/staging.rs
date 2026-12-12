@@ -1,10 +1,12 @@
 //! Build Staging Properties page (m4-rulings.md: v3 without the preview).
 use bm::settings::{GROUPS, LAYOUTS, MATCHES, SIDES, StagingSettings};
-use egui::{Color32, CornerRadius, Frame, Margin, Rect, RichText, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use egui::{
+    CornerRadius, Frame, Margin, Rect, RichText, Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
+};
 
 use super::widgets::{
-    SliderEvent, accent_button, footnote, hairline, inset_group, page_footer, parse_number, popup_row,
-    secondary_button, section_header, slider_row, switch_row,
+    SliderEvent, accent_button, footnote, hairline, inset_group, page_footer, parse_number,
+    popup_row, secondary_button, section_header, slider_row, switch_row,
 };
 use crate::BrickMotionApp;
 use crate::theme::Theme;
@@ -55,7 +57,8 @@ impl StagingState {
     }
 
     fn is_edited(&self, saved: &StagingSettings) -> bool {
-        let aspect_diff = self.draft.layout == "camera-frame" && (self.draft.aspect - saved.aspect).abs() > 1e-3;
+        let aspect_diff =
+            self.draft.layout == "camera-frame" && (self.draft.aspect - saved.aspect).abs() > 1e-3;
         self.draft.layout != saved.layout
             || self.draft.group != saved.group
             || self.draft.sides != saved.sides
@@ -79,7 +82,13 @@ const LAYOUT_TITLES: [&str; 9] = [
 ];
 
 const GROUP_TITLES: [&str; 5] = ["By Step", "By Colour", "By Part", "By Size", "All at Once"];
-const SIDE_TITLES: [&str; 5] = ["Front and Back", "Front", "Behind", "Left and Right", "All Around"];
+const SIDE_TITLES: [&str; 5] = [
+    "Front and Back",
+    "Front",
+    "Behind",
+    "Left and Right",
+    "All Around",
+];
 const MATCH_TITLES: [&str; 2] = ["Fill in Order", "Nearest to Final Position"];
 
 const FRAME_PRESETS: [(&str, f64); 4] = [
@@ -185,10 +194,14 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
     let saved = app.doc.session().staging_settings();
     let adjusted = app.doc.session().moved_waiting_parts();
     // "From Output": the frame shape last chosen for a movie.
-    let output_shape = bm::export::FrameShape::ALL.iter().copied().find(|s| s.title() == app.prefs.movie_frame_shape);
+    let output_shape = bm::export::FrameShape::ALL
+        .iter()
+        .copied()
+        .find(|s| s.title() == app.prefs.movie_frame_shape);
 
     let mut do_apply = false;
     let mut do_revert = false;
+    let mut do_view_floor = false;
 
     let scroll_h = (body_max_h - 48.0).max(120.0);
     egui::ScrollArea::vertical()
@@ -296,9 +309,23 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                 }
             });
 
-            // 3. Put back
-            ui.add_space(12.0);
+            // 3. Floor preview & hand adjustments
+            section_header(ui, &t, "On the Floor", None);
             inset_group(ui, |ui| {
+                Frame::NONE.inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("View waiting parts at 0:00").size(12.5).color(t.text1));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if secondary_button(ui, &t, "View Floor", true)
+                                .on_hover_text("Jump to 0:00 in Animate so waiting parts appear on the floor for dragging or turning.")
+                                .clicked()
+                            {
+                                do_view_floor = true;
+                            }
+                        });
+                    });
+                });
+                hairline(ui);
                 let can_put_back = adjusted > 0;
                 if !can_put_back {
                     st.straighten = false;
@@ -308,9 +335,9 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                 }
             });
             let note = match adjusted {
-                0 => "No parts were turned or moved on the floor.".to_owned(),
-                1 => "1 part was turned or moved on the floor.".to_owned(),
-                n => format!("{n} parts were turned or moved on the floor."),
+                0 => "No parts were turned or moved on the floor. At 0:00 (paused), drag any waiting part on the floor to move it, or right-click to turn it.".to_owned(),
+                1 => "1 part was turned or moved on the floor. At 0:00 (paused), drag any waiting part to move it, or right-click to turn it.".to_owned(),
+                n => format!("{n} parts were turned or moved on the floor. At 0:00 (paused), drag any waiting part to move it, or right-click to turn it."),
             };
             footnote(ui, &t, &note);
             ui.add_space(12.0);
@@ -332,7 +359,16 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
         });
     });
 
-    if do_revert {
+    if do_view_floor {
+        if app.workspace != crate::Workspace::Animate {
+            app.set_workspace(crate::Workspace::Animate);
+        }
+        let (session, vp) = app.doc.parts();
+        if let Some(vp) = vp {
+            app.transport.set_clock(vp, crate::transport::Clock::Build);
+            app.transport.preview_staging(session, vp);
+        }
+    } else if do_revert {
         app.staging.draft = saved;
         app.staging.turn = 0.0;
         app.staging.straighten = false;
@@ -356,34 +392,46 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
     }
 }
 
-fn layout_tile(ui: &mut Ui, t: &Theme, id: &str, title: &str, selected: bool, size: egui::Vec2) -> bool {
+fn layout_tile(
+    ui: &mut Ui,
+    t: &Theme,
+    id: &str,
+    title: &str,
+    selected: bool,
+    size: egui::Vec2,
+) -> bool {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     resp.widget_info(|| WidgetInfo::selected(egui::Role::RadioButton, true, selected, title));
     let fill = if selected {
-        Color32::from_rgba_unmultiplied(t.accent.r(), t.accent.g(), t.accent.b(), 36)
+        t.accent_a(36)
     } else if resp.hovered() {
-        Color32::from_white_alpha(23)
+        t.ink(23)
     } else {
-        Color32::from_white_alpha(11)
+        t.ink(11)
     };
     let stroke = if selected {
         Stroke::new(2.0, t.accent)
     } else {
-        Stroke::new(0.5, Color32::from_white_alpha(15))
+        Stroke::new(0.5, t.ink(15))
     };
-    ui.painter().rect(rect, CornerRadius::same(7), fill, stroke, egui::StrokeKind::Inside);
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(7),
+        fill,
+        stroke,
+        egui::StrokeKind::Inside,
+    );
 
     // Draw layout rectangles mapped from 25×15 grid into inset tile rect.
     let inner = rect.shrink2(vec2(10.0, 9.0));
     let sx = inner.width() / 25.0;
     let sy = inner.height() / 15.0;
-    let block_fill = if selected {
-        Color32::from_rgba_unmultiplied(t.accent.r(), t.accent.g(), t.accent.b(), 130)
-    } else {
-        Color32::from_white_alpha(36)
-    };
+    let block_fill = if selected { t.accent_a(130) } else { t.ink(36) };
     for &(x, y, w, h) in layout_rects(id) {
-        let r = Rect::from_min_size(pos2(inner.left() + x * sx, inner.top() + y * sy), vec2(w * sx, h * sy));
+        let r = Rect::from_min_size(
+            pos2(inner.left() + x * sx, inner.top() + y * sy),
+            vec2(w * sx, h * sy),
+        );
         ui.painter().rect_filled(r, 1.5, block_fill);
     }
 

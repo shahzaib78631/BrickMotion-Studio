@@ -115,9 +115,17 @@ std::optional<IncrementalPlan> replanMove(const bm::Model& before, const bm::Mod
         ? bottomOf(oldShape->bounds.transformed(before.pieces()[piece].world)) : bottom);
   }
   if (std::abs(table - tableBefore) > 1e-9) return std::nullopt;
+  std::vector<uint8_t> forced(after.pieces().size(), 0);
+  if (options.authored) {
+    for (uint32_t p : options.authored->forced)
+      if (p < forced.size()) forced[p] = 1;
+    for (const auto& list : options.authored->pinned)
+      for (uint32_t p : list)
+        if (p < forced.size()) forced[p] = 1;
+  }
   const auto supported = [&](const std::vector<uint32_t>& unit) {
     for (uint32_t p : unit) {
-      if (bottomOf(world.box(p)) >= table - kOnTable) return true;
+      if (forced[p] || bottomOf(world.box(p)) >= table - kOnTable) return true;
       for (uint32_t ci : context.connectionsOf[p]) {
         const auto& edge = context.graph.connections[ci];
         const uint32_t other = edge.a == p ? edge.b : edge.a;

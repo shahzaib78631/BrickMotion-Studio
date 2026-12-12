@@ -1,0 +1,140 @@
+# Flagship Mid-Engine Italian Supercar — Rear Engine Bay, Closed Flanks, SNOT Tail & Aero Wing (v2 Polished)
+# - 100% CLOSED rear flanks behind rear wheel arches (zero see-through holes!)
+# - Muscular soaring rear haunches & sculpted flying buttresses blending cleanly from canopy
+# - Visible brick-built mid-mounted V12 engine detail under recessed trans-clear engine cover
+# - Two-tier 8-wide SNOT rear fascia: quad Ferrari-style taillights + center mesh grille over
+#   quad metallic silver exhaust tips + ribbed black diffuser
+# - Motorsport inboard-pylon floating GT wing with sculpted side endplates (or ducktail/rally/none)
+group rear_assembly
+
+# 1. Rear underbody diffuser platform (4x6 plate on base rear studs, top y = 0, z = +60..+180)
+platformR = mate base -30 8 110 3032 10 8 -30 r1 trim
+
+# 2. Structural core risers interlocking BOTH rear mudguard inner ears (x = +-50, z = +70 and +130)
+riserF1 = mate platformR @-30 0 70 3710 -30 8 0 r0 structure
+riserF2 = mate riserF1 -30 0 0 3710 -30 8 0 r0 structure
+riserF3 = mate riserF2 -30 0 0 3666 -30 8 0 r0 structure
+riserF4 = mate riserF3 -50 0 0 3666 -50 8 0 r0 structure
+riserF5 = mate riserF4 -30 0 0 3710 -30 8 0 r0 structure
+
+riserM  = mate platformR @-30 0 90 3001 -30 24 -10 r0 structure
+riserM2 = mate riserM -30 0 -10 3020 -30 8 -10 r0 structure
+
+riserB1  = mate platformR @-30 0 130 3020 -30 8 -10 r0 structure
+riserB2  = mate riserB1 -30 0 -10 3020 -30 8 -10 r0 structure
+riserB3F = mate riserB2 @-30 -16 130 3666 -30 8 0 r0 structure
+riserB3B = mate riserB2 @-30 -16 150 3710 -30 8 0 r0 structure
+riserB4F = mate riserB3F -50 0 0 3666 -50 8 0 r0 structure
+riserB4B = mate riserB3B -30 0 0 3710 -30 8 0 r0 structure
+riserB5  = mate riserB4F @-30 -32 130 3020 -30 8 -10 r0 structure
+
+# 3. Underbody diffuser pan + 100% CLOSED rear quarter flanks + lower SNOT diffuser tier (y = -20..0)
+diffuserPan = mate platformR @-30 8 170 3034 -30 0 10 r0 trim
+diffBrkL = mate platformR @-30 0 170 99780 10 8 0 r2 trim
+diffBrkR = mate platformR @10  0 170 99780 10 8 0 r2 trim
+# Quad metallic silver HOLLOW-STUD exhaust tips (85861 open-stud round pipes in chrome!)
+exhaustL1 = mate diffBrkL 10  -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+exhaustL2 = mate diffBrkL -10 -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+exhaustR1 = mate diffBrkR 10  -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+exhaustR2 = mate diffBrkR -10 -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+
+# Outer rear quarter flanks (100% solid opaque closure behind rear wheels!)
+mirror {
+  flankBase  = mate diffuserPan @50 8 170 3022 -10 8 10 r0 trim
+  diffFin    = mate flankBase @50 0 170 99780 10 8 0 r2 trim
+  diffStrake = mate diffFin 10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+  flankF0    = mate flankBase @50 0 150 3023 -10 8 0 r0 primary
+  flankWall  = mate flankF0 @50 -8 150 3003 -10 24 -10 r0 primary
+  flankTop   = mate flankWall -10 0 10 3022 -10 8 10 r0 primary
+}
+
+# 4. Center rear structure rising cleanly behind the diffuser up to y = -40
+tailCore1 = mate diffBrkL @-30 -8 170 3010 -30 24 0 r0 primary
+tailCore2 = mate tailCore1 -30 0 0 3710 -30 8 0 r0 trim
+
+# 5. Upper SNOT Rear Fascia (all 8 studs wide at y = -48..-40, wall hanging y = -48..-28 at z = +184)
+tailBrkL  = mate tailCore2 @-30 -40 170 99781 10 8 0 r2 trim
+tailBrkR  = mate tailCore2 @10  -40 170 99781 10 8 0 r2 trim
+rearMeshL = mate tailBrkL 10 10 -14 2412b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+rearMeshR = mate tailBrkR 10 10 -14 2412b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+mirror {
+  tailLampBrk = mate flankTop @50 -40 170 99781 10 8 0 r2 primary
+  # Quad Ferrari-style glowing trans-red round taillights!
+  lampOut = mate tailLampBrk -10 10 -14 98138 0 4 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+  lampIn  = mate tailLampBrk 10  10 -14 98138 0 4 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+}
+
+# 6. Visible brick-built mid-mounted V12 engine intake inside recessed bay (y = -32..-40, z = +90..+110)
+v12PlenumL = mate riserM2 @-30 -32 90 2412b 10 8 0 r1 engine
+v12PlenumR = mate riserM2 @30  -32 90 2412b 10 8 0 r1 engine
+v12Spine   = mate riserM2 @-10 -32 90 3068b -10 8 -10 r0 accent
+
+# 7. Sweeping muscular rear haunches, flying buttresses & engine bay louver cover
+deckBridgeF = mate wall3 @-50 -40 50 3666 -50 8 0 r0 primary
+deckBridgeB = mate riserB5 @-30 -40 130 3020 -30 8 -10 r0 primary
+# Longitudinal deck rails framing the visible V12 engine bay (z = +50..+150, x = +-30, top y = -56)
+deckRailL = mate deckBridgeF @-30 -48 50 3666 50 8 0 r1 primary
+deckRailR = mate deckBridgeF @30  -48 50 3666 50 8 0 r1 primary
+
+mirror {
+  # Blend canopy shoulder (50,-48,50) cleanly into the rear haunch with zero exposed studs!
+  shoulderCap = mate deckBridgeF @50 -48 50 54200 0 0 0 r0 primary
+  # Muscular curved rear haunches over guardRR/guardRL
+  haunchIn    = mate guardRR @50 -40 90  11477 0 -8 10 r0 primary
+  haunchOutF  = mate guardRR @70 -40 90  54200 0 0 0 r0 primary
+  haunchB     = mate guardRR @70 -40 110 15068 -10 -8 10 r2 primary
+  quarterDeck = mate flankTop @50 -40 150 3069b -10 8 0 r0 primary
+  # Sleek flying buttresses curving back from the canopy along x = +-30
+  buttressF = mate deckRailR @30 -56 70 11477 0 0 -10 r2 primary
+  buttressB = mate deckRailR @30 -56 90 2431  30 8 0 r1 primary
+}
+# Engine bay cooling louvers + trans-black rear window louver strip
+engineVentF = mate deckBridgeF @-10 -48 50  2412b -10 8 0 r0 trim
+engineVent1 = mate deckBridgeB @-10 -48 130 2412b -10 8 0 r0 trim
+engineVent2 = mate deckBridgeB @-10 -48 150 2412b -10 8 0 r0 trim
+
+# 8. Selectable Rear Aero Wing & Tail Top Deck!
+if wing_gt {
+  # Motorsport floating GT wing on INBOARD twin slim pylons (x = +-30) with sculpted wingtip endplates!
+  mirror {
+    tailOutCap = mate tailLampBrk @50 -48 170 3069b -10 8 0 r0 primary
+    pylon      = mate tailBrkR @30 -48 170 3005 0 24 0 r0 trim
+  }
+  tailCenter = mate tailBrkL @-10 -48 170 3069b -10 8 0 r0 primary
+  wingCore   = mate pylon' 0 0 0 3460 -30 8 0 r0 trim
+  wingTop    = mate wingCore -50 0 0 6636 -50 8 0 r0 primary
+  mirror {
+    endplate = mate wingCore @70 -80 170 54200 0 0 0 r3 trim
+  }
+}
+if wing_ducktail {
+  # Sleek full-width integrated curved ducktail lip spoiler!
+  tailDeckC = mate tailBrkL @-30 -48 170 2431 -30 8 0 r0 primary
+  mirror {
+    duckOut = mate tailLampBrk @50 -48 170 85984 -10 0 0 r0 primary
+  }
+}
+if wing_rally {
+  # High box-frame twin-stanchion rally wing!
+  tailDeckC = mate tailBrkL @-30 -48 170 2431 -30 8 0 r0 primary
+  mirror {
+    rPylon = mate tailLampBrk @70 -48 170 3005 0 24 0 r0 primary
+    rCapIn = mate tailLampBrk @50 -48 170 3070b 0 8 0 r0 primary
+  }
+  rWingBase = mate rPylon' 0 0 0 3460 -70 8 0 r0 primary
+  rWingTop  = mate rWingBase -70 0 0 4162 -70 8 0 r0 secondary
+}
+if wing_none {
+  # Ultra-clean road-spec smooth tiled rear deck!
+  if !stripe {
+    tailDeckC = mate tailBrkL @-30 -48 170 2431 -30 8 0 r0 primary
+  }
+  if stripe {
+    tailDeckL = mate tailBrkL @-30 -48 170 3070b 0 8 0 r0 primary
+    tailDeckM = mate tailBrkL @-10 -48 170 3069b -10 8 0 r0 secondary
+    tailDeckR = mate tailBrkR @30  -48 170 3070b 0 8 0 r0 primary
+  }
+  mirror {
+    cleanTail = mate tailLampBrk @50 -48 170 3069b -10 8 0 r0 primary
+  }
+}

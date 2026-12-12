@@ -118,6 +118,40 @@ pub struct LaneSubmodel {
     pub name: String,
     pub path: Vec<String>,
     pub pieces: Vec<u32>,
+    /// Why its pieces are joined before they go in ("" when they are not).
+    pub reason: String,
+    /// Where the author wants it joined.
+    pub choice: JoinMode,
+    /// Where it is joined; `Automatic`: nowhere, its pieces fly straight into the model.
+    pub joined: JoinMode,
+    /// A submodel of the file, not a group the planner made.
+    pub from_file: bool,
+    /// A side build created by the user.
+    pub custom: bool,
+    pub adjustable: bool,
+    /// One of its pieces has no way in alone.
+    pub needed: bool,
+}
+
+/// Where a group's pieces are joined before they go in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum JoinMode {
+    #[default]
+    Automatic,
+    Side,
+    Model,
+    OneByOne,
+}
+
+impl JoinMode {
+    fn from_raw(v: u8) -> Self {
+        match v {
+            1 => Self::Side,
+            2 => Self::Model,
+            3 => Self::OneByOne,
+            _ => Self::Automatic,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -135,6 +169,8 @@ pub struct BuildLanes {
     pub steps: Vec<LaneStep>,
     pub submodels: Vec<LaneSubmodel>,
     pub diagnostics: Vec<usize>,
+    /// Per piece of a group that is joined first: the innermost such group.
+    groups: std::collections::HashMap<u32, usize>,
 }
 
 unsafe impl Send for BuildLanes {}
@@ -150,6 +186,7 @@ impl BuildLanes {
                 steps: Vec::new(),
                 submodels: Vec::new(),
                 diagnostics: Vec::new(),
+                groups: Default::default(),
             };
         }
 
@@ -157,7 +194,13 @@ impl BuildLanes {
         let runs = (0..runs_len)
             .map(|i| {
                 let r = unsafe { sys::bm_lanes_run_at(raw, i) };
-                LaneRun { id: r.id, step: r.step, start: r.start, end: r.end, next: r.next }
+                LaneRun {
+                    id: r.id,
+                    step: r.step,
+                    start: r.start,
+                    end: r.end,
+                    next: r.next,
+                }
             })
             .collect();
 
@@ -166,18 +209,28 @@ impl BuildLanes {
             .map(|i| {
                 let st = unsafe { sys::bm_lanes_step_at(raw, i) };
                 let mut flights = vec![0usize; st.flights];
-                let got = unsafe { sys::bm_lanes_step_flights(raw, i, flights.as_mut_ptr(), flights.len()) };
+                let got = unsafe {
+                    sys::bm_lanes_step_flights(raw, i, flights.as_mut_ptr(), flights.len())
+                };
                 flights.truncate(got.min(st.flights));
-                LaneStep { step: st.step, start: st.start, end: st.end, pause_end: st.pause_end, flights }
+                LaneStep {
+                    step: st.step,
+                    start: st.start,
+                    end: st.end,
+                    pause_end: st.pause_end,
+                    flights,
+                }
             })
             .collect();
 
         let sub_len = unsafe { sys::bm_lanes_submodels_len(raw) };
-        let submodels = (0..sub_len)
+        let submodels: Vec<LaneSubmodel> = (0..sub_len)
             .map(|i| {
                 let sm = unsafe { sys::bm_lanes_submodel_at(raw, i) };
                 let mut pieces = vec![0u32; sm.pieces];
-                let got = unsafe { sys::bm_lanes_submodel_pieces(raw, i, pieces.as_mut_ptr(), pieces.len()) };
+                let got = unsafe {
+                    sys::bm_lanes_submodel_pieces(raw, i, pieces.as_mut_ptr(), pieces.len())
+                };
                 pieces.truncate(got.min(sm.pieces));
                 let raw_path = crate::take_string(unsafe { sys::bm_lanes_submodel_path(raw, i) });
                 let path = if raw_path.is_empty() {
@@ -196,16 +249,55 @@ impl BuildLanes {
                     name: borrowed(sm.name),
                     path,
                     pieces,
+                    reason: borrowed(sm.reason),
+                    choice: JoinMode::from_raw(sm.choice),
+                    joined: JoinMode::from_raw(sm.joined),
+                    from_file: sm.from_file,
+                    custom: sm.custom,
+                    adjustable: sm.adjustable,
+                    needed: sm.needed,
                 }
             })
             .collect();
 
         let diag_len = unsafe { sys::bm_lanes_diagnostics(raw, std::ptr::null_mut(), 0) };
         let mut diagnostics = vec![0usize; diag_len];
-        let got = unsafe { sys::bm_lanes_diagnostics(raw, diagnostics.as_mut_ptr(), diagnostics.len()) };
+        let got =
+            unsafe { sys::bm_lanes_diagnostics(raw, diagnostics.as_mut_ptr(), diagnostics.len()) };
         diagnostics.truncate(got.min(diag_len));
 
-        Self { raw, runs, steps, submodels, diagnostics }
+        let mut groups: std::collections::HashMap<u32, usize> = Default::default();
+        for (i, s) in submodels.iter().enumerate() {
+            for &p in &s.pieces {
+                let at = groups.entry(p).or_insert(i);
+                let prev = &submodels[*at];
+                // Prefer scheduled groups over unscheduled submodels, then the innermost (fewest pieces).
+                let better = (s.scheduled && !prev.scheduled)
+                    || (s.scheduled == prev.scheduled && prev.pieces.len() > s.pieces.len());
+                if better {
+                    *at = i;
+                }
+            }
+        }
+        Self {
+            raw,
+            runs,
+            steps,
+            submodels,
+            diagnostics,
+            groups,
+        }
+    }
+
+    /// The innermost group (side build or file submodel) containing `piece`.
+    pub fn group_of(&self, piece: u32) -> Option<&LaneSubmodel> {
+        self.groups.get(&piece).map(|&i| &self.submodels[i])
+    }
+
+    /// Whether this piece is joined with others before it goes in.
+    pub fn joined_first(&self, piece: u32) -> bool {
+        self.group_of(piece)
+            .is_some_and(|g| g.scheduled && matches!(g.joined, JoinMode::Side | JoinMode::Model))
     }
 
     pub fn run_index_at(&self, seconds: f64) -> Option<usize> {
@@ -239,7 +331,11 @@ impl BuildLanes {
                 &mut at,
             )
         };
-        ok.then_some(ArrivalTarget { step, before, time: at })
+        ok.then_some(ArrivalTarget {
+            step,
+            before,
+            time: at,
+        })
     }
 }
 
@@ -257,7 +353,8 @@ pub fn pack_lane(spans: &[(f64, f64)]) -> (Vec<u32>, usize) {
     let xs: Vec<f64> = spans.iter().map(|s| s.0).collect();
     let ws: Vec<f64> = spans.iter().map(|s| s.1).collect();
     let mut rows = vec![0u32; spans.len()];
-    let count = unsafe { sys::bm_pack_lane(xs.as_ptr(), ws.as_ptr(), spans.len(), rows.as_mut_ptr()) };
+    let count =
+        unsafe { sys::bm_pack_lane(xs.as_ptr(), ws.as_ptr(), spans.len(), rows.as_mut_ptr()) };
     (rows, count)
 }
 
@@ -350,7 +447,8 @@ impl TimelineView {
 
     pub fn zoom_by(&mut self, factor: f64, playhead: f64, duration: f64) -> bool {
         let mut raw = self.to_raw();
-        let changed = unsafe { sys::bm_timeline_view_zoom_by(&mut raw, factor, playhead, duration) };
+        let changed =
+            unsafe { sys::bm_timeline_view_zoom_by(&mut raw, factor, playhead, duration) };
         self.apply_raw(raw);
         changed
     }

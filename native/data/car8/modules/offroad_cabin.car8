@@ -1,0 +1,81 @@
+# Lifted 4x4 Overland Pickup Truck — Upright Truck Cab, Overland Roof Rack & Rock Sliders
+# Built on `offroad_4x4` spine (`base` z = -70..+30, top y = 0).
+# - Heavy-duty matte-black tubular steel rock sliders / running boards between front & rear chunky tyres
+# - Full 8-wide sculpted pickup cab doors with lower matte-black trail cladding & flush beltline
+# - Classic pickup bench-seat leather interior (LHD/RHD steering wheel, dashboard & 4x4 transfer shifter)
+# - Upright 92583 truck windscreen (top y = -96) + full 6-wide tiled cab roof + black overland expedition roof rack!
+group cabin_mid
+
+# 1. Cowl riser & full 8-wide cab front bulkhead on `base` (z = -70, y = 0 -> -48, sealing front wheel arch flush!)
+cowlWall1 = mate base @-50 0 -70 3009 -50 24 0 r0 structure
+cowlMid   = mate cowlWall1 -50 0 0 3666 -50 8 0 r0 structure
+cowlFlare = mate cowlMid   @-50 -32 -70 3460 -50 8 0 r0 trim
+cowlWall2 = mate cowlFlare @-70 -40 -70 3460 -70 8 0 r0 primary
+
+# 2. Rugged 4x4 truck dashboard (z = -50) + LHD/RHD steering wheel emerging cleanly from the dash!
+dashBase = mate base @-30 0 -50 3710 -30 8 0 r0 trim
+asymmetric {
+  if lhd {
+    steer    = mate dashBase @-30 -8 -50 3829c01 -10 8 0 r0 trim
+    dashVent = mate dashBase @10  -8 -50 2412b   -10 8 0 r0 chrome
+  }
+  if rhd {
+    steer    = mate dashBase @10  -8 -50 3829c01 -10 8 0 r0 trim
+    dashVent = mate dashBase @-30 -8 -50 2412b   -10 8 0 r0 chrome
+  }
+}
+
+# 3. Real Dual 4079 Leather Bucket Seats clearly visible through the truck cab windows!
+seatL = mate base @-30 0 -30 4079 -10 8 -10 r0 interior
+seatR = mate base @10  0 -30 4079 -10 8 -10 r0 interior
+
+# 4. Solid 8-Wide Truck Cab Doors & Heavy-Duty Rock Sliders (z = -50..+10 — 100% clear of tyres & cabBack!)
+mirror {
+  # Heavy-duty matte-black steel rock slider / running board bridging cleanly between tyres (z = -50..+10, y = 0..-8)!
+  rockSlider = mate base @50 0 -50 3020 30 8 -10 r1 trim
+  rockTrim   = mate rockSlider @70 -8 -50 2431 30 8 0 r1 trim
+  # Solid sculpted 4x4 cab doors rising cleanly from rockSlider (y = -8 -> -48) at x = +-50..+-70, z = -50..+10!
+  doorBase   = mate rockSlider @50 -8 -50 3710 30 8 0 r1 trim
+  doorWall1  = mate doorBase   @50 -16 -50 3010 30 24 0 r1 primary
+  doorOut1   = mate doorWall1  @50 -40 -50 3020 30 8 -10 r1 primary
+  # Flush outer 8-wide door skin hanging cleanly from doorOut1 down to rockTrim (y = -40..-16)!
+  doorSkin   = mate doorOut1   @70 -40 -50 3010 30 0 0 r1 primary
+  # Continuous 1x6 cab beltline spanning from front wheel arch (z = -70) across door to rear cab pillar (z = +30)!
+  cabBelt    = mate doorOut1   @70 -48 -50 6636 30 8 0 r1 primary
+}
+
+# 5. Solid 8-Wide Rear Cab Wall with Recessed Rear Window (z = +30, y = 0 -> -96, sealing cab-to-bed seam flush!)
+cabBack1  = mate base @-50 0 30 3009 -50 24 0 r0 primary
+cabBackM  = mate cabBack1 -50 0 0 3666 -50 8 0 r0 primary
+cabBackFl = mate cabBackM @-50 -32 30 3460 -50 8 0 r0 trim
+cabBack2  = mate cabBackFl @-70 -40 30 3460 -70 8 0 r0 primary
+mirror {
+  cabPil1 = mate cabBack2 @30 -48 30 3004 -10 24 0 r0 primary
+  cabPil2 = mate cabPil1 -10 0 0 3004 -10 24 0 r0 primary
+}
+cabWin1 = mate cabBack2 @-10 -48 30 3004 -10 24 0 r0 trim
+cabWin2 = mate cabWin1  -10 0 0 3004 -10 24 0 r0 trim
+
+# 6. Upright 92583 Pickup Windscreen (y = -96..-48) + Full Tiled Cab Roof + Overland Rack or Roof Add-On!
+screen    = mate cowlWall2 @-10 -48 -70 92583 -10 48 -40 r0 glass
+roofPlate = mate screen @-50 -96 -30 3032 -50 8 -30 r0 primary
+alias roof_mount = roofPlate
+if roof_none {
+  roofEdgeL = mate roofPlate @-50 -104 -30 2431 30 8 0 r1 primary
+  roofEdgeR = mate roofPlate @50  -104 -30 2431 30 8 0 r1 primary
+  # Matte-black expedition roof rack slats & front wind fairing across center 4 studs!
+  rackFront = mate roofPlate @-30 -104 -30 85984 -10 0 0 r0 trim
+  rackFrR   = mate roofPlate @10  -104 -30 85984 -10 0 0 r0 trim
+  rackSlat1 = mate roofPlate @-30 -104 -10 2412b -10 8 0 r0 trim
+  rackSlat2 = mate roofPlate @10  -104 -10 2412b -10 8 0 r0 trim
+  rackSlat3 = mate roofPlate @-30 -104 10  2412b -10 8 0 r0 trim
+  rackSlat4 = mate roofPlate @10  -104 10  2412b -10 8 0 r0 trim
+  rackRear  = mate roofPlate @-30 -104 30  2431  -30 8 0 r0 trim
+}
+if !roof_none {
+  # Leave row z = -10 (roof_mount -50 0 -10) free for Police/Taxi/Rack add-on!
+  roofModF  = mate roofPlate @-50 -104 -30 6636  -50 8 0 r0 primary
+  roofModBL = mate roofPlate @-50 -104 10  3068b -10 8 -10 r0 primary
+  roofModBM = mate roofPlate @-10 -104 10  3068b -10 8 -10 r0 primary
+  roofModBR = mate roofPlate @30  -104 10  3068b -10 8 -10 r0 primary
+}

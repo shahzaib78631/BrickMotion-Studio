@@ -1,0 +1,82 @@
+# Non-Rigid Concept #21: Heavy-Duty 6x6 Cab-Over Semi-Truck Hauler Rig — Towering Sleeper Cab & Dual Chrome Smokestacks!
+# Built on `offroad_6x6` (or `offroad_4x4`!) (`base` Z[-100..+100], top y = 0). Exports `roof_mount`.
+group cabin_mid
+
+# 1. Tall Semi-Truck Cowl Bulkhead sealing rig_front flush at z = -70 (y = 0 -> -48)
+cowlWall1 = mate base      @-50 0   -70 3009 -50 24 0 r0 structure
+cowlMid   = mate cowlWall1 -50 0 0      3666 -50 8  0 r0 structure
+cowlFlare = mate cowlMid   @-50 -32 -70 3460 -50 8  0 r0 trim
+cowlWall2 = mate cowlFlare @-70 -40 -70 3460 -70 8  0 r0 primary
+
+# 2. Big-Rig Truck Dashboard + Driver-Facing Steering Wheel (r0!) + Dual Captain's Bucket Seats!
+dashBase = mate base @-30 0 -50 3710 -30 8 0 r0 trim
+asymmetric {
+  if lhd {
+    steer    = mate dashBase @-30 -8 -50 3829c01 -10 8 0 r0 trim
+    cbRadio  = mate dashBase @10  -8 -50 2412b   -10 8 0 r0 chrome
+  }
+  if rhd {
+    steer    = mate dashBase @10  -8 -50 3829c01 -10 8 0 r0 trim
+    cbRadio  = mate dashBase @-30 -8 -50 2412b   -10 8 0 r0 chrome
+  }
+}
+seatL = mate base @-30 0 -30 4079 -10 8 -10 r0 interior
+seatR = mate base @10  0 -30 4079 -10 8 -10 r0 interior
+
+# 3. Solid 8-Wide Semi Cab Doors & Gleaming Chrome Entry Side Steps (z = -50..+10)!
+mirror {
+  stepBase  = mate base      @50 0   -50 3020  30 8 -10 r1 trim
+  stepTread = mate stepBase  @70 -8  -50 2412b 10 8  0  r1 chrome
+  stepTrd2  = mate stepBase  @70 -8  -10 2412b 10 8  0  r1 chrome
+  doorBase  = mate stepBase  @50 -8  -50 3710  30 8  0  r1 secondary
+  doorWall  = mate doorBase  @50 -16 -50 3010  30 24 0  r1 primary
+  doorOut   = mate doorWall  @50 -40 -50 3020  30 8 -10 r1 primary
+  doorSkin  = mate doorOut   @70 -40 -50 3010  30 0  0  r1 primary
+  doorBelt  = mate doorOut   @70 -48 -50 2431  30 8  0  r1 secondary
+}
+
+# 4. Towering Sleeper Semi Cab Rear Bulkhead + DUAL VERTICAL CHROME EXHAUST SMOKESTACKS (z = +30)!
+cabBack1  = mate base      @-50 0   30 3009 -50 24 0 r0 primary
+cabBackM  = mate cabBack1  -50 0 0     3666 -50 8  0 r0 primary
+cabBackFl = mate cabBackM  @-50 -32 30 3460 -50 8  0 r0 trim
+cabBack2  = mate cabBackFl @-70 -40 30 3460 -70 8  0 r0 primary
+sleeper1  = mate cabBack2 @-30 -48 30 3010 -30 24 0 r0 primary
+sleeper2  = mate sleeper1 -30 0 0     3010 -30 24 0 r0 secondary
+mirror {
+  # Iconic towering vertical gleaming chrome semi-truck exhaust smokestacks flanking the sleeper cab!
+  stack1  = mate cabBack2 @50 -48  30 3004  -10 24 0 r0 chrome
+  stack2  = mate stack1   @50 -72  30 3004  -10 24 0 r0 chrome
+}
+
+# 5. Upright Panoramic Semi-Truck Windscreen (92583) + Aerodynamic Aero-Roof Fairing + Triple Amber Roof Clearance Lights!
+screen    = mate cowlWall2 @-10 -48 -70 92583 -10 48 -40 r0 glass
+roofPlate = mate screen    @-50 -96 -30 3032  -50 8  -30 r0 primary
+alias roof_mount = roofPlate
+# Triple glowing amber semi-truck roof marker clearance lights along the front brow (z = -30)!
+clrBrkL   = mate roofPlate @-50 -104 -30 99780 -10 8 0 r0 primary
+clrBrkM   = mate roofPlate @-10 -104 -30 99780 -10 8 0 r0 primary
+clrBrkR   = mate roofPlate @30  -104 -30 99780 -10 8 0 r0 primary
+clrLmpL   = mate clrBrkL  -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+clrLmpM   = mate clrBrkM  -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+clrLmpR   = mate clrBrkR  -10 -2 -14 3069b -10 8 0 [ 1 0 0 0 0 -1 0 1 0 ] amber
+visorCap  = mate clrBrkL  @-50 -112 -30 6636 -50 8 0 r0 secondary
+if roof_none {
+  aeroSlpL = mate roofPlate @-50 -104 -10 85984 -10 0 0 r0 primary
+  aeroSlpM = mate roofPlate @-10 -104 -10 85984 -10 0 0 r0 secondary
+  aeroSlpR = mate roofPlate @30  -104 -10 85984 -10 0 0 r0 primary
+  aeroBackL = mate roofPlate @-50 -104 10 3069b -10 8 0 r0 primary
+  aeroBackM = mate roofPlate @-10 -104 10 3069b -10 8 0 r0 secondary
+  aeroBackR = mate roofPlate @30  -104 10 3069b -10 8 0 r0 primary
+}
+if !roof_none {
+  roofModBL = mate roofPlate @-50 -104 10 3069b -10 8 0 r0 primary
+  roofModBM = mate roofPlate @-10 -104 10 3069b -10 8 0 r0 secondary
+  roofModBR = mate roofPlate @30  -104 10 3069b -10 8 0 r0 primary
+}
+# Full-width 8-stud rear cab exhaust-stack header bar + soaring upper chrome exhaust stack tips!
+stackHdr  = mate roofPlate @-50 -104 30 3460 -50 8 0 r0 primary
+stackHdrC = mate stackHdr  @-30 -112 30 2431 -30 8 0 r0 secondary
+mirror {
+  stackTop = mate stackHdr @50 -112 30 3004  -10 24 0 r0 chrome
+  stackCap = mate stackTop @50 -136 30 3069b -10 8  0 r0 trim
+}

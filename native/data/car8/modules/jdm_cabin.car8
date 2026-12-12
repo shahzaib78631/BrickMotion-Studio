@@ -1,0 +1,79 @@
+# JDM 90s Pop-Up Headlight Street Coupe — Cabin & Sleek Full-Door SNOT Sides
+# Standardized 3-zone seam contract: consumes `platform` (z = -70, y = 0) and exports `wall3` (z = +50, y = -40).
+# - Sharp sloped 3383 JDM fastback canopy with smooth colour-matched roof cap
+# - Clean uninterrupted full-length SNOT coupe doors (69729 2x6 tiles!) over sculpted JDM street side skirts
+# - Authentic RHD (default) or LHD JDM cockpit with sport bucket seats, drift shifter & dashboard
+group cabin_mid
+
+# 1. Cowl riser on front platform's seam row (z = -70, y = 0 -> top y = -32 for 3383 canopy base)
+cowlPad  = mate platform @-30 0 -70 3710 -30 8 0 r0 structure
+cowlBase = mate cowlPad -30 0 0 3010 -30 24 0 r0 structure
+
+# 2. Dashboard on base front bulkhead (z = -50, y = -8) + RHD/LHD steering wheel on recessed floor
+dashBase = mate base @-50 0 -50 3666 -50 8 0 r0 interior
+dashVent = mate dashBase @-10 -8 -50 2412b -10 8 0 r0 trim
+asymmetric {
+  if lhd {
+    steer    = mate base @-40 16 -30 3829c01 -10 8 0 r0 interior
+    dashDrv  = mate dashBase @-30 -8 -50 3070b 0 8 0 r0 trim
+    dashPass = mate dashBase @30  -8 -50 3070b 0 8 0 r0 trim
+  }
+  if rhd {
+    steer    = mate base @20 16 -30 3829c01 -10 8 0 r0 interior
+    dashDrv  = mate dashBase @30  -8 -50 3070b 0 8 0 r0 trim
+    dashPass = mate dashBase @-30 -8 -50 3070b 0 8 0 r0 trim
+  }
+}
+
+# 3. Detailed 2-seat JDM sport interior (bucket seats at x = +-30, center tunnel + chrome drift shifter)
+mirror {
+  seat = mate base 20 16 -10 4079 -10 8 -10 r0 interior
+}
+consoleBase = mate base @0 16 -30 3710 30 8 0 r1 trim
+consoleTile = mate consoleBase @0 8 -10 3069b 10 8 0 r1 trim
+shifter     = mate consoleBase @0 8 -30 54200 0 0 0 r2 chrome
+
+# 4. Rear cockpit firewall bulkhead (standard contract `wall3` at z = +50, top y = -40!)
+wall1 = mate base @-50 0 50 3009 -50 24 0 r0 structure
+wall2 = mate wall1 -50 0 0 3666 -50 8 0 r0 structure
+wall3 = mate wall2 -50 0 0 3666 -50 8 0 r0 structure
+
+# 5. Sharp Sloped 3383 JDM Fastback Canopy + Smooth Flush Roof Cap (or universal narrow roof add-on mount!)
+screen = mate cowlBase @-10 -32 -70 3383 -10 32 -100 r0 glass
+if roof_none {
+  if !stripe {
+    roofCap = mate screen @-10 -64 30 3069b -10 8 0 r0 primary
+  }
+  if stripe {
+    roofCap = mate screen @-10 -64 30 3069b -10 8 0 r0 secondary
+  }
+}
+if !roof_none {
+  roofAnchor = mate screen @-10 -64 30 3023 -10 8 0 r0 primary
+  alias roof_mount_narrow = roofAnchor
+}
+
+# 6. Master-Builder V4 JDM Widebody 3D Sculpted Doors (Recessed Fender Gill + Curved 11477 Sweep + Wing Mirror!)
+mirror {
+  coveBack    = mate base 64 10 -50 3022 -10 8 -10 [ 0 -1 0 0 0 -1 1 0 0 ] trim
+  sillCarrier = mate base 64 10 10  3021 -20 8 -10 [ 0 -1 0 0 0 -1 1 0 0 ] primary
+  if !two_tone {
+    sideSkirt = mate coveBack @72 10 -50 6636 -50 8 0 [ 0 -1 0 0 0 -1 1 0 0 ] primary
+  }
+  if two_tone {
+    sideSkirt = mate coveBack @72 10 -50 6636 -50 8 0 [ 0 -1 0 0 0 -1 1 0 0 ] trim
+  }
+  # Recessed RX-7 / NSX front fender extractor vent + 3D curved 11477 widebody door flare!
+  fenderGill  = mate coveBack    @72 -10 -50 2412b -10 8 0 [ 0 -1 0 0 0 -1 1 0 0 ] trim
+  doorSweep   = mate sillCarrier @72 -10 10  11477 0 -8 10 [ 0 -1 0 1 0 0 0 0 1 ] primary
+  doorRear    = mate sillCarrier @72 -10 30  3069b -10 8 0 [ 0 -1 0 0 0 -1 1 0 0 ] primary
+  earStepF    = mate guardFR @70 -32 -70 3024 0 8 0 r0 primary
+  earStepR    = mate guardRR @70 -32 70  3024 0 8 0 r0 primary
+  beltline    = mate earStepF @70 -40 -70 4162 70 8 0 r1 primary
+  mirrorStalk = mate beltline @70 -40 -50 36840 0 0 0 r3 trim
+  wingMirror  = mate mirrorStalk 0 -2 -14 98138 0 4 0 [ 0 -1 0 1 0 0 0 0 1 ] primary
+  doorShld1M  = mate beltline @70 -40 -30 3623 20 0 0 r1 primary
+  doorShld1R  = mate beltline @70 -40 30  3023 10 0 0 r1 primary
+  doorShld2F  = mate mirrorStalk @70 -32 -50 3023 10 0 0 r1 trim
+  doorShld2R  = mate doorShld1M  @70 -32 -10 3710 30 0 0 r1 primary
+}

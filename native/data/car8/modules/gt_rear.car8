@@ -1,0 +1,154 @@
+# Front-Engine V8 Grand Tourer / Muscle Coupe — Fastback Rear Deck, Louvered Glass & Muscle Tail
+# - Sloping fastback louvered rear window descending smoothly from the 65632 coupe roof into a
+#   flat GT trunk lid (with optional dual center racing stripes!)
+# - 100% CLOSED solid rear quarter flanks behind rear wheels (zero see-through holes!)
+# - Iconic wide black SNOT muscle/GT taillight fascia: glowing trans-red outer tail bars + crisp
+#   center silver/white license plate + lower black GT diffuser with wide-spaced twin dual chrome exhausts!
+# - Selectable integrated ducktail lip spoiler (default for GT!), motorsport GT wing, rally wing, or clean deck
+group rear_assembly
+
+# 1. Rear underbody platform (4x6 plate on base rear studs, top y = 0, z = +60..+180)
+platformR = mate base -30 8 110 3032 10 8 -30 r1 trim
+
+# 2. Structural core risers interlocking BOTH rear mudguard inner ears (z = +70 and +130, zero 1x1 pivots!)
+riserF1 = mate platformR @-30 0 70 3710 -30 8 0 r0 structure
+riserF2 = mate riserF1 -30 0 0 3710 -30 8 0 r0 structure
+riserF3 = mate riserF2 -30 0 0 3666 -30 8 0 r0 structure
+riserF4 = mate riserF3 -50 0 0 3666 -50 8 0 r0 structure
+riserF5 = mate riserF4 -30 0 0 3710 -30 8 0 r0 structure
+
+riserM1 = mate platformR @-30 0 90 3001 -30 24 -10 r0 structure
+riserM2 = mate riserM1 -30 0 -10 3020 -30 8 -10 r0 structure
+riserM3 = mate riserM2 -30 0 -10 3020 -30 8 -10 r0 structure
+
+riserB1  = mate platformR @-30 0 130 3020 -30 8 -10 r0 structure
+riserB2  = mate riserB1 -30 0 -10 3020 -30 8 -10 r0 structure
+riserB3F = mate riserB2 @-30 -16 130 3666 -30 8 0 r0 structure
+riserB3B = mate riserB2 @-30 -16 150 3710 -30 8 0 r0 structure
+riserB4F = mate riserB3F -50 0 0 3666 -50 8 0 r0 structure
+riserB4B = mate riserB3B -30 0 0 3710 -30 8 0 r0 structure
+riserB5  = mate riserB4F @-30 -32 130 3020 -30 8 -10 r0 structure
+
+# 3. Underbody diffuser pan + 100% CLOSED rear flanks + wide-spaced twin dual chrome GT exhausts!
+diffuserPan = mate platformR @-30 8 170 3034 -30 0 10 r0 trim
+diffBrkL    = mate platformR @-30 0 170 99780 10 8 0 r2 trim
+diffBrkR    = mate platformR @10  0 170 99780 10 8 0 r2 trim
+# Center ribbed GT diffuser strakes (between the wide-spaced dual exhausts!)
+diffCenterL = mate diffBrkL 10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+diffCenterR = mate diffBrkR 10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+
+mirror {
+  flankBase = mate diffuserPan @50 8 170 3022 -10 8 10 r0 trim
+  # Outer lower bumper diffuser brackets carrying wide-spaced twin chrome exhaust tips (4073 x2 per side!)
+  diffFin   = mate flankBase @50 0 170 99780 10 8 0 r2 trim
+  exhaustIn = mate diffFin 10  -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+  exhaustOt = mate diffFin -10 -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+  # Solid opaque 2x2 rear quarter flank closing behind rear wheel (y = 0..-40!)
+  flankF0   = mate flankBase @50 0 150 3023 -10 8 0 r0 primary
+  flankWall = mate flankF0 @50 -8 150 3003 -10 24 -10 r0 primary
+  flankTop  = mate flankWall -10 0 10 3022 -10 8 10 r0 primary
+}
+
+# 4. Center rear structure rising cleanly behind diffuser up to y = -40
+tailCore1 = mate diffBrkL @-30 -8 170 3010 -30 24 0 r0 primary
+tailCore2 = mate tailCore1 -30 0 0 3710 -30 8 0 r0 trim
+
+# 5. Upper SNOT Muscle/GT Taillight Fascia (8 studs wide, y = -48..-28 at z = +184!)
+tailBrkL = mate tailCore2 @-30 -40 170 99781 10 8 0 r2 trim
+tailBrkR = mate tailCore2 @10  -40 170 99781 10 8 0 r2 trim
+# Recessed black muscle rear panel with bright white/silver center license plate & red inner light segments!
+plateL   = mate tailBrkL -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] 15
+plateR   = mate tailBrkR 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] 15
+lampInL  = mate tailBrkL 10  10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+lampInR  = mate tailBrkR -10 10 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+mirror {
+  tailLampBrk = mate flankTop @50 -40 170 99781 10 8 0 r2 trim
+  # Wide glowing trans-red LED bar taillights (3069b 1x2 trans-red blade spanning outer corners!)
+  lampBar = mate tailLampBrk 10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+}
+
+# 6. Fastback Sloping Louvered Rear Window & Muscular GT Rear Haunches (z = +50..+150)
+# Cross-seam 4x6 fastback deck spanning cabin's `wall3` (z = +50) through riserF5/riserM3 (z = +50..+110)!
+fastBase = mate riserF5 @-30 -40 70 3032 -30 8 -10 r0 trim
+# Sculpted fastback C-pillars framing a wide black louvered rear window (z = +50..+130)!
+mirror {
+  # C-pillar sweeping gracefully down from 65632 roof shoulder (z = +50) down to trunk deck (z = +110)!
+  cPillarOut = mate fastBase @50 -48 50 54200 0 0 0 r0 primary
+  cPillar1   = mate fastBase @30 -48 70 11477 0 0 -10 r2 primary
+  cPillar2   = mate fastBase @30 -48 90 3069b 10 8 0 r1 primary
+  # Smooth inner rear haunch over fastBase (x = +-50, z = +70..+110) + outer mudguard crown sweep (x = +-70)!
+  haunchInF  = mate fastBase @50 -48 70 63864 20 8 0 r1 primary
+  haunchOutF = mate guardRR  @70 -40 90  54200 0 0 0 r0 primary
+  haunchOutB = mate guardRR  @70 -40 110 11477 0 -8 10 r2 primary
+  # Cap rear inner ear riser at (50,-32,130) smoothly up to y = -48!
+  haunchBIn  = mate riserB4F @50 -32 130 3024 0 8 0 r0 primary
+  haunchBTop = mate haunchBIn 0 0 0 3070b 0 8 0 r0 primary
+  quarterDeck = mate flankTop @50 -40 150 3069b -10 8 0 r0 primary
+}
+# Iconic Mustang / GT fastback louvered rear window (4 crisp rows from z = +50 to z = +110!)
+louver0 = mate fastBase @-10 -48 50  2412b -10 8 0 r0 trim
+louver1 = mate fastBase @-10 -48 70  2412b -10 8 0 r0 trim
+louver2 = mate fastBase @-10 -48 90  2412b -10 8 0 r0 trim
+louver3 = mate fastBase @-10 -48 110 2412b -10 8 0 r0 trim
+# Trunk lid deck (z = +130..+150, y = -48 top, continuing racing stripes cleanly to the tail!)
+trunkDeck = mate riserB5 @-30 -40 130 3020 -30 8 -10 r0 primary
+if !stripe {
+  trunkTile1 = mate trunkDeck @-30 -48 130 2431 -30 8 0 r0 primary
+  trunkTile2 = mate trunkDeck @-30 -48 150 2431 -30 8 0 r0 primary
+}
+if stripe {
+  trunkTileL  = mate trunkDeck @-30 -48 130 3069b 10 8 0 r1 primary
+  trunkTileM  = mate trunkDeck @-10 -48 130 3068b -10 8 -10 r0 secondary
+  trunkTileR  = mate trunkDeck @30  -48 130 3069b 10 8 0 r1 primary
+}
+
+# 7. Selectable GT Rear Spoiler / Wing!
+if wing_ducktail {
+  # Signature full-width sculpted GT ducktail lip spoiler (85984 slopes angled upward across the entire tail!)
+  if !stripe {
+    duckL = mate tailBrkL @-30 -48 170 85984 -10 0 0 r0 primary
+    duckR = mate tailBrkR @10  -48 170 85984 -10 0 0 r0 primary
+  }
+  if stripe {
+    duckL  = mate tailBrkL @-30 -48 170 54200 0 0 0 r0 primary
+    duckM  = mate tailBrkL @-10 -48 170 85984 -10 0 0 r0 secondary
+    duckR  = mate tailBrkR @30  -48 170 54200 0 0 0 r0 primary
+  }
+  mirror {
+    duckOut = mate tailLampBrk @50 -48 170 85984 -10 0 0 r0 primary
+  }
+}
+if wing_gt {
+  mirror {
+    tailOutCap = mate tailLampBrk @50 -48 170 3069b -10 8 0 r0 primary
+    pylon      = mate tailBrkR @30 -48 170 3005 0 24 0 r0 trim
+  }
+  tailCenter = mate tailBrkL @-10 -48 170 3069b -10 8 0 r0 secondary
+  wingCore   = mate pylon' 0 0 0 3460 -30 8 0 r0 trim
+  wingTop    = mate wingCore -50 0 0 6636 -50 8 0 r0 primary
+  mirror {
+    endplate = mate wingCore @70 -80 170 54200 0 0 0 r3 trim
+  }
+}
+if wing_rally {
+  tailDeckC = mate tailBrkL @-30 -48 170 2431 -30 8 0 r0 primary
+  mirror {
+    rPylon = mate tailLampBrk @70 -48 170 3005 0 24 0 r0 primary
+    rCapIn = mate tailLampBrk @50 -48 170 3070b 0 8 0 r0 primary
+  }
+  rWingBase = mate rPylon' 0 0 0 3460 -70 8 0 r0 primary
+  rWingTop  = mate rWingBase -70 0 0 4162 -70 8 0 r0 secondary
+}
+if wing_none {
+  if !stripe {
+    tailDeckC = mate tailBrkL @-30 -48 170 2431 -30 8 0 r0 primary
+  }
+  if stripe {
+    tailDeckL = mate tailBrkL @-30 -48 170 3070b 0 8 0 r0 primary
+    tailDeckM = mate tailBrkL @-10 -48 170 3069b -10 8 0 r0 secondary
+    tailDeckR = mate tailBrkR @30  -48 170 3070b 0 8 0 r0 primary
+  }
+  mirror {
+    cleanTail = mate tailLampBrk @50 -48 170 3069b -10 8 0 r0 primary
+  }
+}

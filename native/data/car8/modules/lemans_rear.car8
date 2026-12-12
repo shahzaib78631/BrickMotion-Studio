@@ -1,0 +1,101 @@
+# 24 Hours of Le Mans LMP1 / Endurance Hypercar Prototype — Tall Dorsal Shark Fin, Rear LED Blade & GT Wing!
+# Standardized Speed Champions 3-zone seam contract (`wall3` z = +50 y = -40 -> full endurance tail).
+group rear_assembly
+
+# 1. Rear structural sub-floor & deep carbon-black Le Mans Venturi diffuser!
+rearFloor = mate base -30 8 110 3032 10 8 -30 r1 trim
+diffTray  = mate rearFloor @-30 8 170 3034 -30 0 -10 r0 trim
+diffPad   = mate diffTray  @-30 8 190 2431 -30 8 0 r0 trim
+mirror {
+  rearCorner = mate diffTray @50 8 170 3022 -10 8 10 r0 trim
+  diffTip    = mate diffTray @50 8 190 5091 -10 8 0 r0 trim
+}
+
+# 2. Lower SNOT Venturi diffuser strakes & twin central chrome endurance exhausts (z = +170)!
+diffBrkL = mate rearFloor @-30 0 170 99780 10 8 0 r2 trim
+diffBrkR = mate rearFloor @10  0 170 99780 10 8 0 r2 trim
+pipeL    = mate diffBrkL -10 -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+pipeR    = mate diffBrkR 10  -2 -14 85861 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] chrome
+diffStrL = mate diffBrkL 10  -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+diffStrR = mate diffBrkR -10 -2 -14 3070b 0 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+mirror {
+  rearSideBrk = mate rearCorner @50 0 170 99780 10 8 0 r2 trim
+  diffFinOut  = mate rearSideBrk 10 -2 -14 2412b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] trim
+  rearCheek1  = mate rearCorner @50 0 150 3023 -10 8 0 r0 primary
+}
+
+# 3. Structural rear engine bay & rear pontoon decks rising to y = -40 (100% locked across guardRL/RR!)
+rearCore  = mate rearFloor @-30 0  90  3031 -30 8 -30 r0 structure
+rearBeam1 = mate diffBrkL  @-30 -8 170 3460 -30 8 0 r0 trim
+rearCore2 = mate rearCore  @-30 -8 90  3031 -30 8 -30 r0 structure
+earSpanR  = mate rearCore2 @-30 -16 130 3666 -30 8 0 r0 primary
+mirror {
+  earRCap  = mate guardRR @50 -16 70 3070b 0 8 0 r0 primary
+  flankR1  = mate rearBeam1 @50 -16 170 3022 -10 8 10 r0 primary
+  flankR2  = mate flankR1 -10 0 -10 3022 -10 8 -10 r0 primary
+  flankTop = mate flankR2 -10 0 -10 3022 -10 8 -10 r0 primary
+}
+rearCore3 = mate rearCore2 @-30 -16 150 3710 -30 8 0 r0 structure
+rearWall1 = mate rearBeam1 @-30 -16 170 3710 -30 8 0 r0 trim
+rearCore4 = mate earSpanR  @-30 -24 130 3020 -30 8 -10 r0 structure
+rearWall2 = mate rearWall1 @-30 -24 170 3710 -30 8 0 r0 trim
+rearWall3 = mate rearWall2 @-30 -32 170 3710 -30 8 0 r0 trim
+rearCore5 = mate rearCore4 @-30 -32 130 3020 -30 8 -10 r0 primary
+deckBridge = mate wall3    @-30 -40 50  3031 -30 8 -30 r0 primary
+
+# 4. RAZOR-THIN FULL-WIDTH LE MANS GLOWING RED LED LIGHTBAR FASCIA (z = +170, y = -48..-28)!
+ledBrkL = mate rearWall3 @-30 -40 170 99781 10 8 0 r2 trim
+ledBrkR = mate rearWall3 @10  -40 170 99781 10 8 0 r2 trim
+ledBarL = mate ledBrkL 10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+ledBarR = mate ledBrkR 10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+mirror {
+  ledSideBrk = mate flankTop @50 -40 170 99781 10 8 0 r2 trim
+  ledSideBar = mate ledSideBrk 10 10 -14 3069b -10 8 0 [ 1 0 0 0 0 1 0 -1 0 ] taillens
+}
+
+# 5. SCULPTED LMP REAR WHEEL PONTOONS & ICONIC TALL CENTRAL LE MANS SHARK-FIN DORSAL STABILIZER!
+mirror {
+  # Towering smooth endurance rear wheel arches + twin engine-cover radiator exhaust louvers!
+  haunchFront = mate guardRR  @70 -40 90  3070b 0 8 0 r0 primary
+  haunchBack  = mate guardRR  @70 -40 110 15068 -10 -8 10 r2 primary
+  quarterCap  = mate flankTop @70 -40 150 3070b 0 8 0 r0 primary
+  deckVent    = mate deckBridge @30 -48 70  2412b 10 8 0 r1 trim
+  deckSideB   = mate rearCore5  @30 -40 130 3069b 10 8 0 r1 primary
+  deckRailB   = mate wall3      @50 -40 50  63864 20 8 0 r1 primary
+}
+# ICONIC LE MANS PROTOTYPE TALL DORSAL SHARK-FIN STABILIZER running down centerline (X[-20..+20], z = +50..+150)!
+finBaseF = mate deckBridge @-10 -48 50  3001 30 24 -10 r1 secondary
+finBaseB = mate rearCore5  @-10 -40 130 3022 -10 8 -10 r0 secondary
+finStepB = mate finBaseB   @-10 -48 130 3003 -10 24 -10 r0 primary
+finCrown = mate finBaseF   @-10 -72 50  3068b -10 8 -10 r0 accent
+finSlope = mate finBaseF   @-10 -72 90  3068b -10 8 -10 r0 secondary
+finRearS = mate finStepB   @10  -72 150 15068 -10 0 -10 r2 secondary
+# Deck rear trailing edge behind the shark fin!
+tailDeckL = mate ledBrkL @-30 -48 170 3069b -10 8 0 r0 primary
+tailDeckR = mate ledBrkR @10  -48 170 3069b -10 8 0 r0 primary
+
+# 6. PARAMETRIC ENDURANCE REAR WING (`gt` / `ducktail` / `rally` / `none`)!
+if wing_gt {
+  wingPylonL = mate ledSideBrk' @-70 -48 170 3004 -10 24 0 r0 trim
+  wingPylonR = mate ledSideBrk  @50  -48 170 3004 -10 24 0 r0 trim
+  wingBlade  = mate wingPylonL  @-70 -72 170 3460 -70 8 0 r0 trim
+  wingTopM   = mate wingBlade   @-30 -80 170 2431 -30 8 0 r0 secondary
+  wingEndL   = mate wingBlade   @-70 -80 170 3069b -10 8 0 r0 primary
+  wingEndR   = mate wingBlade   @50  -80 170 3069b -10 8 0 r0 primary
+}
+if wing_ducktail {
+  duckL = mate ledSideBrk' @-70 -48 170 85984 -10 0 0 r0 primary
+  duckR = mate ledSideBrk  @50  -48 170 85984 -10 0 0 r0 primary
+}
+if wing_rally {
+  rPyL  = mate ledSideBrk' @-70 -48 170 3004 -10 24 0 r0 primary
+  rPyR  = mate ledSideBrk  @50  -48 170 3004 -10 24 0 r0 primary
+  rBar  = mate rPyL        @-50 -72 170 3460 -50 8 0 r0 primary
+  rTopM = mate rBar        @-30 -80 170 2431 -30 8 0 r0 secondary
+  rEndL = mate rBar        @-70 -80 170 3069b -10 8 0 r0 accent
+  rEndR = mate rBar        @50  -80 170 3069b -10 8 0 r0 accent
+}
+if wing_none {
+  cleanL = mate ledSideBrk' @-70 -48 170 3069b -10 8 0 r0 primary
+  cleanR = mate ledSideBrk  @50  -48 170 3069b -10 8 0 r0 primary
+}

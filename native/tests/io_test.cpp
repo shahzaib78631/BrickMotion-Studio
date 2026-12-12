@@ -261,3 +261,19 @@ TEST_CASE("a plan file's submodels keep their own steps", "[io][plan]") {
     REQUIRE(p.step == (p.id == "r" ? 0 : 1));  // the root step is as before
   }
 }
+
+TEST_CASE("a written Studio .io reads back, protected as Studio writes it", "[io][studio][write]") {
+  const std::string text = "0 FILE main.ldr\n0 Main\n1 4 0 0 0 1 0 0 0 1 0 0 0 1 3001.dat\n0 STEP\n1 14 0 -24 0 1 0 0 0 1 0 0 0 1 3001.dat\n0 NOFILE\n";
+  const std::string bytes = io::writeStudioIo(text, 2);
+  REQUIRE(io::sniff("x.io", bytes.substr(0, 64)) == io::Format::StudioIo);
+  REQUIRE(bytes.substr(0, 4) == std::string("PK\x03\x04", 4));
+  REQUIRE((static_cast<unsigned char>(bytes[6]) & 1) == 1);  // model.ldr is encrypted
+  REQUIRE(io::readStudioIo(bytes) == text);                     // the byte-order mark is taken off again
+  REQUIRE(io::readStudioArchive(bytes).availableCustomParts == 0);
+  REQUIRE(io::writeStudioIo(text, 2) == bytes);  // the same model, the same bytes
+  // And the engine opens it as a model.
+  const fs::path path = fs::temp_directory_path() / "bm_write_test.io";
+  { std::ofstream f(path, std::ios::binary); f << bytes; }
+  REQUIRE(io::load(path, lib()).pieces().size() == 2);
+  fs::remove(path);
+}
