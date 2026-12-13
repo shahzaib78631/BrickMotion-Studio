@@ -135,6 +135,14 @@ npm run update:parts -- --catalog-only
 
 `update:parts` compares the library version in `LDConfig.ldr` with the published snapshot (`Last-Modified` is remembered in `.cache`, so an unchanged library costs one request). A snapshot apply also removes parts upstream has dropped; `--from <zip|dir>` merges a local `complete.zip`, a monthly update zip or an extracted library instead (nothing is deleted).
 
+**Custom parts** (prints drawn here, and a few parts the published libraries lack) live in `data/custom-parts/`, which git tracks. `setup` and `update:parts` put any missing one back into `public/ldraw/`; an official part with the same number always wins. After drawing a new part into `public/ldraw/parts/` with `0 Author: BrickMotion Studio` in its header, keep it with:
+
+```bash
+npm run parts:custom -- --save            # save new or changed BrickMotion parts (then commit)
+npm run parts:custom -- --save 78522p03   # also keep a named part by another author
+npm run parts:custom                      # only put missing ones back
+```
+
 `data:studio-parts` fills gaps from a local Studio install on its own — it adds the parts Studio ships that your library is missing, reports what differs, and only replaces differing files with `--refresh` (the public snapshots are usually newer, so replacement is opt-in).
 
 ## Kinebrick-inspired Mechanism Lab + BrickLink Studio import
