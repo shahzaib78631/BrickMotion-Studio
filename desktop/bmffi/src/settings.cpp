@@ -38,7 +38,8 @@ bmapp::FlightShape toFlight(BmFlightShape f) {
 
 BmBuildSettings fromBuild(const bmapp::BuildSettings& b) {
   return BmBuildSettings{b.standardPlanner, fromOrder(b.order), fromFlight(b.flight), b.cleanGrownUnits,
-                         b.animateFlagged, b.piecesPerSecond, b.gap, b.stepPause, b.clearance, b.corner, b.videoSeconds, b.joinAtModel};
+                         b.animateFlagged, b.piecesPerSecond, b.gap, b.stepPause, b.clearance, b.corner, b.videoSeconds, b.joinAtModel,
+                         b.pausesOff};
 }
 bmapp::BuildSettings toBuild(const BmBuildSettings& b) {
   bmapp::BuildSettings out;
@@ -54,6 +55,7 @@ bmapp::BuildSettings toBuild(const BmBuildSettings& b) {
   out.corner = b.corner;
   out.videoSeconds = b.video_seconds;
   out.joinAtModel = b.join_at_model;
+  out.pausesOff = b.pauses_off;
   return out;
 }
 

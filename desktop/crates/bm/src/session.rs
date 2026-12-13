@@ -618,6 +618,14 @@ impl Session {
         take_change(unsafe { sys::bm_session_set_step_pause(self.raw, at, seconds) })
     }
 
+    /// The same for several steps at once (step, seconds), as one edit.
+    pub fn set_step_pauses(&self, pauses: &[(usize, f64)]) -> Changed {
+        let (at, seconds): (Vec<usize>, Vec<f64>) = pauses.iter().copied().unzip();
+        take_change(unsafe {
+            sys::bm_session_set_step_pauses(self.raw, at.as_ptr(), seconds.as_ptr(), at.len())
+        })
+    }
+
     pub fn set_step_fields(&self, at: usize, fields: &StepFields, continuing: bool) -> Changed {
         let Ok(title) = CString::new(fields.title.as_str()) else {
             return Changed {

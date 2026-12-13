@@ -162,7 +162,8 @@ def _panels(page) -> list[pymupdf.Rect]:
     return found
 
 
-def main_model_image_info(page, box: pymupdf.Rect | None = None) -> tuple[np.ndarray | None, float | None]:
+def main_model_image_info(page, box: pymupdf.Rect | None = None, *,
+                          require_drawing: bool = False) -> tuple[np.ndarray | None, float | None]:
     """The model picture outside every filled panel (optionally centred inside `box`) and its scale on
     the page in points per image pixel (None, None when there is no model image).
 
@@ -185,16 +186,21 @@ def main_model_image_info(page, box: pymupdf.Rect | None = None) -> tuple[np.nda
         kept.append(info)
     if not kept:
         return None, None
-    best = max(kept, key=lambda i: pymupdf.Rect(i["bbox"]).get_area())
-    image = _rgb_image(page, int(best["xref"]))
-    pts = (best["bbox"][2] - best["bbox"][0]) / image.shape[1]
-    cluster = _cluster(kept, best)
-    ux0 = min(i["bbox"][0] for i in cluster); uy0 = min(i["bbox"][1] for i in cluster)
-    ux1 = max(i["bbox"][2] for i in cluster); uy1 = max(i["bbox"][3] for i in cluster)
-    grown = (ux1 - ux0) * (uy1 - uy0) > TILE_GROWTH * pymupdf.Rect(best["bbox"]).get_area()
-    if len(cluster) > 1 and (_flat(image) or (grown and len(cluster) >= TILED_MIN and _cut(image))):
-        image = _composite(page, (ux0, uy0, ux1, uy1), pts)
-    return image, pts
+    for best in sorted(kept, key=lambda i: pymupdf.Rect(i["bbox"]).get_area(), reverse=True):
+        bounds = pymupdf.Rect(best["bbox"])
+        if require_drawing and min(bounds.width, bounds.height) < 15:
+            continue
+        image = _rgb_image(page, int(best["xref"]))
+        pts = (best["bbox"][2] - best["bbox"][0]) / image.shape[1]
+        cluster = _cluster(kept, best)
+        ux0 = min(i["bbox"][0] for i in cluster); uy0 = min(i["bbox"][1] for i in cluster)
+        ux1 = max(i["bbox"][2] for i in cluster); uy1 = max(i["bbox"][3] for i in cluster)
+        grown = (ux1 - ux0) * (uy1 - uy0) > TILE_GROWTH * pymupdf.Rect(best["bbox"]).get_area()
+        if len(cluster) > 1 and (_flat(image) or (grown and len(cluster) >= TILED_MIN and _cut(image))):
+            image = _composite(page, (ux0, uy0, ux1, uy1), pts)
+        if not require_drawing or np.count_nonzero(image.max(axis=2) < 100) >= max(8, image.shape[0] * image.shape[1] * 0.003):
+            return image, pts
+    return None, None
 
 
 FLAT_STD = 2.0       # an image this even (per channel) is a backdrop, not a picture
@@ -396,3 +402,134 @@ def subbuild_images(page, box: pymupdf.Rect | None = None) -> list[dict]:
                     "panel": [round(v, 2) for v in panel], "substeps": len({n for n, _r in numbers}),
                     "stages": stages})
     return out
+
+
+def last_continuation(step: dict) -> dict | None:
+    """Return the final illustrated, unnumbered page of a step."""
+    return next((page for page in reversed(step.get("continuations", ())) if page.get("pictureBox")), None)
+
+
+def _remove_open_build_glow(rgb: np.ndarray) -> np.ndarray:
+    """Remove edge-connected blue highlights while preserving outlined pieces."""
+    import cv2
+
+    border = np.concatenate((rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]))
+    background = np.median(border, axis=0).astype(np.uint8)
+    red, green, blue = rgb.astype(np.int16).transpose(2, 0, 1)
+    if int(background[2]) - int(background[0]) <= 12:
+        return rgb
+    glow = (blue - red > 12) & (blue > 195) & (green > 150)
+    _, labels = cv2.connectedComponents(glow.astype(np.uint8), connectivity=4)
+    outside = np.unique(np.concatenate((labels[0], labels[-1], labels[:, 0], labels[:, -1])))
+    out = rgb.copy()
+    out[np.isin(labels, outside[outside != 0])] = background
+    return out
+
+
+def open_subbuild(doc, step: dict, last: dict) -> dict | None:
+    """Read consecutive mini-steps drawn directly on pages before attachment.
+
+    Filled panels and page numbers are excluded. If any stage is missing,
+    retain the ordinary boxed-panel evidence instead of substituting a guess.
+    """
+    expected = set(step.get("substeps", ()))
+    if len(expected) < 2 or expected != set(range(1, len(expected) + 1)) or last.get("substeps"):
+        return None
+    stages = {}
+    for source in (step, *step.get("continuations", ())):
+        if source["page"] >= last["page"]:
+            break
+        page = doc[source["page"] - 1]
+        panels = _panels(page)
+        markers = []
+        for block in page.get_text("dict", flags=pymupdf.TEXTFLAGS_TEXT)["blocks"]:
+            for line in block.get("lines", ()):
+                for span in line["spans"]:
+                    label, bounds = span["text"].strip(), pymupdf.Rect(span["bbox"])
+                    if (label.isdecimal() and int(label) in expected and SUBSTEP[0] <= span["size"] <= SUBSTEP[1]
+                            and not any(panel.contains(_centre(bounds)) for panel in panels)):
+                        markers.append((int(label), bounds))
+        if not markers:
+            continue
+        images = [(pymupdf.Rect(info["bbox"]), info) for info in page.get_image_info(xrefs=True)
+                  if info.get("xref") and info.get("bpc", 8) >= 8]
+        images = [(rect, info) for rect, info in images if not any(panel.contains(_centre(rect)) for panel in panels)]
+        for number, bounds in markers:
+            if number in stages:
+                return None
+            right = min((r.x0 for _, r in markers if r.x0 > bounds.x0 + 5), default=page.rect.x1)
+            bottom = min((r.y0 for _, r in markers if abs(r.x0 - bounds.x0) <= 5 and r.y0 > bounds.y0 + 5),
+                         default=page.rect.y1)
+            matched = [(r, info) for r, info in images if bounds.x0 - 1 <= r.x0 and r.x1 <= right + 12
+                       and bounds.y0 - 40 <= r.y0 < bottom and r.y1 <= bottom + 12]
+            if not matched:
+                return None
+            extent = pymupdf.Rect()
+            for rect, _ in matched:
+                extent |= rect
+            rect, info = max(matched, key=lambda item: item[0].get_area())
+            if extent.get_area() < 36 or info["width"] <= 0:
+                return None
+            pts = max(0.33, rect.width / info["width"])
+            crop = (extent + (-6, -6, 6, 6)) & page.rect
+            rgb = _remove_open_build_glow(_composite(page, tuple(crop), pts))
+            stages[number] = {"step": number, "rgb": rgb, "pts_per_px": pts}
+    if stages.keys() != expected:
+        return None
+    ordered = [stages[n] for n in sorted(expected)]
+    return {
+        "rgb": ordered[-1]["rgb"], "pts_per_px": ordered[-1]["pts_per_px"],
+        "count": int(step.get("repeat") or 1), "panel": [0, 0, 0, 0],
+        "substeps": len(ordered), "stages": ordered, "open": True,
+    }
+
+
+def _printed_step_area(page, number: int | None) -> pymupdf.Rect | None:
+    """Limit the search to the column and row of this main step number."""
+    anchors = []
+    for block in page.get_text("dict", flags=pymupdf.TEXTFLAGS_TEXT)["blocks"]:
+        for line in block.get("lines", ()):
+            for span in line["spans"]:
+                label = span["text"].strip()
+                if label.isdecimal() and 23 <= span["size"] <= 31:
+                    anchors.append((int(label), pymupdf.Rect(span["bbox"])))
+    matching = [bounds for n, bounds in anchors if n == number]
+    if len(matching) != 1:
+        return None
+    anchor = matching[0]
+    # The main callout and illustration can extend to the left of the number,
+    # but crossing into the next printed column changes step ownership.
+    left = max((r.x0 for _, r in anchors if r.x0 < anchor.x0 - 45), default=None)
+    right = min((r.x0 for _, r in anchors if r.x0 > anchor.x0 + 45), default=None)
+    x0 = page.rect.x0 if left is None else anchor.x0 - 24
+    x1 = page.rect.x1 if right is None else right - 12
+    y1 = min((r.y0 for _, r in anchors if abs(r.x0 - anchor.x0) <= 45 and r.y0 > anchor.y0 + 15),
+             default=page.rect.y1)
+    return pymupdf.Rect(x0, anchor.y0 - 18, x1, y1) & page.rect
+
+
+def step_pictures(doc, step: dict, *, continuations: bool = True):
+    """Read the final assembly view and the side-build evidence for one step."""
+    page = doc[step["page"] - 1]
+    region = _printed_step_area(page, step.get("number"))
+    if not step.get("pictureBox") and region is None:
+        return None, None, []
+    bounds = pymupdf.Rect(step["pictureBox"]) if step.get("pictureBox") else region
+    area = bounds if region is None else bounds & region
+    rgb, pts = main_model_image_info(page, area, require_drawing=region is not None)
+    if rgb is None and region is not None:
+        rgb, pts = main_model_image_info(page, region, require_drawing=True)
+    if rgb is None:
+        rgb, pts = main_model_image_info(page, bounds)
+    subs = subbuild_images(page, area)
+    if not subs and region is not None and (step.get("substeps") or int(step.get("repeat") or 1) > 1):
+        subs = subbuild_images(page, region)
+    last = last_continuation(step) if continuations else None
+    if last is not None:
+        final, final_pts = main_model_image_info(doc[last["page"] - 1], pymupdf.Rect(last["pictureBox"]))
+        if final is not None:
+            rgb, pts = final, final_pts
+            unit = open_subbuild(doc, step, last)
+            if unit is not None:
+                subs = [unit]
+    return rgb, pts, subs

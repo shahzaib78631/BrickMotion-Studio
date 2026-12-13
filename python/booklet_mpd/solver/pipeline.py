@@ -51,14 +51,6 @@ def _fg_area_ldu2(rgb: np.ndarray | None, pts: float | None) -> float:
 CONTINUATIONS = os.environ.get("BOOKLET_SOLVER_CONTINUATIONS", "1") != "0"
 
 
-def _last_continuation(step: dict) -> dict | None:
-    """The last unnumbered page the step runs on to (extract `continuations`), if it holds a picture."""
-    if not CONTINUATIONS:
-        return None
-    conts = [c for c in step.get("continuations", []) if c.get("pictureBox")]
-    return conts[-1] if conts else None
-
-
 def _post_fit_iou(lib, model_parts: list, rgb: np.ndarray | None, pts: float | None, view,
                   placed: list | None = None, scores: list | None = None) -> float:
     """Bidirectional silhouette IoU of the completed assembly (using DRAWN poses for exploded parts!)
@@ -198,6 +190,7 @@ class FreeRun:
     review: list = field(default_factory=list)        # [(step, reason)] steps needing human review
     parts_report: dict = field(default_factory=dict)
     assemblies: int = 1                               # number of distinct assemblies built
+    separate_steps: list[list[int]] = field(default_factory=list)
 
     @property
     def model(self) -> list:
@@ -217,10 +210,10 @@ def extract(pdf: Path, out_dir: Path) -> tuple[dict, Path]:
 
 
 def run(lib, pdf: Path, extract_data: dict, folder: Path, index: dict, collider=None, client=None,
-        combiner: dict | None = None, max_steps: int | None = None, log=None) -> FreeRun:
+        combiner: dict | None = None, max_steps: int | None = None, log=None, checkpoint=None) -> FreeRun:
     import pymupdf
 
-    from ..rawimages import main_model_image_info, step_rotate_icons, subbuild_images
+    from ..rawimages import step_pictures, step_rotate_icons
     from .parts import read_parts
     from .step import SectionCamera, lookahead, solve
 
@@ -233,23 +226,7 @@ def run(lib, pdf: Path, extract_data: dict, folder: Path, index: dict, collider=
     section = SectionCamera()       # one camera per assembly section
     steps = extract_data["steps"][:max_steps] if max_steps else extract_data["steps"]
     # Pre-read step pictures, foreground LDU^2 areas, and PDF vector rotate/flip icons per step
-    step_pics = []
-    for step in steps:
-        if step.get("pictureBox"):
-            page = doc[step["page"] - 1]
-            rect = pymupdf.Rect(step["pictureBox"])
-            subs = subbuild_images(page, rect)
-            pic = main_model_image_info(page, rect)
-            # A step that runs on over unnumbered pages (side build substeps, then the page putting it on
-            # the model) ends on its last page: that picture is the model after the step.
-            last = _last_continuation(step)
-            if last is not None:
-                cont = main_model_image_info(doc[last["page"] - 1], pymupdf.Rect(last["pictureBox"]))
-                if cont[0] is not None:
-                    pic = cont
-            step_pics.append((*pic, subs))
-        else:
-            step_pics.append((None, None, []))
+    step_pics = [step_pictures(doc, step, continuations=CONTINUATIONS) for step in steps]
     step_fg_areas = [_fg_area_ldu2(r_i, p_i) if r_i is not None else 0.0 for r_i, p_i, _ in step_pics]
 
     # Map each page's vector rotate/flip icons to the closest step on that page (handles 2-step pages cleanly!)
@@ -853,6 +830,18 @@ def run(lib, pdf: Path, extract_data: dict, folder: Path, index: dict, collider=
                 if result.alternatives:
                     step_alts[si] = list(result.alternatives[:4])
                 placed = list(result.placed)
+                if result.view is not None and rgb is not None:
+                    from ..viewfit import BOOKLET_SCALE
+                    from .picture import Picture
+                    from .print_orientation import orient_visible_prints
+                    from .scorer import _is_printed
+
+                    if any(_is_printed(part) for part, _colour, _pose in placed):
+                        pic = Picture.from_rgb(rgb, pts, BOOKLET_SCALE / pts if pts else None)
+                        placed, reoriented = orient_visible_prints(lib, cur_parts, placed, pic, result.view)
+                        if reoriented:
+                            result.placed = placed
+                            row["print_orientations_refined"] = reoriented
                 read_conf = list(read.confidence)
                 for k, sc in enumerate(result.scores):
                     confs.append(part_confidence(sc, result, read_conf[k] if k < len(read_conf) else 0.0, combiner))
@@ -979,6 +968,8 @@ def run(lib, pdf: Path, extract_data: dict, folder: Path, index: dict, collider=
         out.confidences.append(confs)
         out.rows.append(row)
         prev_step_num = step_num
+        if checkpoint:
+            checkpoint(out)
         if log:
             log(row)
 
@@ -1060,6 +1051,7 @@ def run(lib, pdf: Path, extract_data: dict, folder: Path, index: dict, collider=
                 out.review.append((0, f"global_opt:{pass_name}: {type(err).__name__}: {err}"[:120]))
 
     out.assemblies = sum(1 for a in assemblies if a["parts"])
+    out.separate_steps = sorted((sorted(a["step_indices"]) for a in assemblies if a["parts"]), key=lambda g: g[0])
     return out
 
 
@@ -1086,8 +1078,21 @@ def inventory_fallback(lib, doc, extract_data: dict, index: dict, client) -> lis
     return missing or None
 
 
-def write(run_result: FreeRun, path: Path, name: str, threshold: float) -> dict:
+def write(run_result: FreeRun, path: Path, name: str, threshold: float, lib=None) -> dict:
     from ..flagged_mpd import write_flagged_mpd
+    from .place import _world_aabb
+
     marks = [s for s in (run_result.failed_from, run_result.unsupported_from) if s is not None]
+    models = []
+    if lib is not None and len(run_result.separate_steps) > 1:
+        right = None
+        for indexes in run_result.separate_steps:
+            boxes = [bounds for i in indexes for p, _c, m in run_result.groups[i]
+                     if (bounds := _world_aabb(lib, p, m)) is not None]
+            lo = min((box[0][0] for box in boxes), default=0.0)
+            hi = max((box[1][0] for box in boxes), default=0.0)
+            shift = 0.0 if right is None else right + 40.0 - lo
+            models.append((indexes, shift))
+            right = hi + shift
     return write_flagged_mpd(path, name, run_result.groups, run_result.confidences, threshold,
-                             failed_from_step=min(marks) if marks else None)
+                             failed_from_step=min(marks) if marks else None, models=models)

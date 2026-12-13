@@ -10,6 +10,7 @@ import { gunzipSync } from 'node:zlib';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { buildCatalog, parseDatHeader, type CatalogEntry } from '../src/catalog/buildCatalog';
+import { CUSTOM_PARTS, installCustomParts, reportInstall } from './custom-parts';
 
 const ROOT = process.cwd();
 const CACHE = join(ROOT, '.cache');
@@ -76,6 +77,7 @@ async function main() {
     execFileSync('unzip', ['-q', '-o', zip, '-d', PUBLIC], { stdio: 'inherit' });
   }
   if (!existsSync(join(PUBLIC, 'ldraw', 'LDConfig.ldr'))) throw new Error('LDConfig.ldr missing after unzip');
+  reportInstall(installCustomParts(CUSTOM_PARTS, join(PUBLIC, 'ldraw')));
 
   for (const f of ['parts', 'part_categories']) {
     await download(`${RB}${f}.csv.gz`, join(CACHE, `${f}.csv.gz`), 100);

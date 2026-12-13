@@ -868,7 +868,7 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
     const double intro = std::clamp(style.introSeconds >= 0 ? style.introSeconds : 1.0, 0.2, 120.0);
     const double outro = std::clamp(style.outroSeconds >= 0 ? style.outroSeconds : (style.heroOrbit ? 3.0 : 0.5), 0.2, 120.0);
     const double base = std::max(1.0, style.buildSeconds >= 0 ? style.buildSeconds : style.targetSeconds - intro - outro);
-    const double pauseTotal = stepCount > 1 ? std::min(0.25 * (stepCount - 1), 0.2 * base) : 0;
+    const double pauseTotal = style.stepPauses && stepCount > 1 ? std::min(0.25 * (stepCount - 1), 0.2 * base) : 0;
     const double slot = flyingUnits > 0 ? (base - pauseTotal) / flyingUnits : base - pauseTotal;
     flightSeconds = std::clamp(slot * 0.85, 0.35, 0.9);
     webPause = stepCount > 1 ? pauseTotal / (stepCount - 1) : 0;
@@ -1658,7 +1658,7 @@ Timeline buildTimeline(const Model& model, ldraw::PartCache& parts, const Plan& 
       flying += nd.f.frames / fps;
     }
   }
-  const double pause = webPause >= 0 ? webPause : changes > 0 ? std::min(style.stepPause, 0.2 * flying / changes) : 0;
+  const double pause = !style.stepPauses ? 0 : webPause >= 0 ? webPause : changes > 0 ? std::min(style.stepPause, 0.2 * flying / changes) : 0;
   double clock = 0;  // frames
   {
     std::vector<int> last;

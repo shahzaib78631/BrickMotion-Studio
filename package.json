@@ -14,6 +14,7 @@
     "setup:shadow": "tsx scripts/import-shadow-metadata.ts",
     "data:studio-connectivity": "tsx scripts/import-studio-connectivity.ts",
     "update:parts": "tsx scripts/update-parts.ts",
+    "parts:custom": "tsx scripts/custom-parts.ts",
     "data:studio-parts": "tsx scripts/sync-studio-parts.ts",
     "render:eyesight": "tsx scripts/render-eyesight.ts",
     "render:eyesight-anim": "tsx scripts/render-eyesight-animation.ts",

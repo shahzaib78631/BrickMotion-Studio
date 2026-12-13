@@ -22,6 +22,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { dirname, join, relative, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { buildCatalog, parseDatHeader, type CatalogEntry } from '../src/catalog/buildCatalog';
+import { CUSTOM_PARTS, installCustomParts, reportInstall, saveCustomParts } from './custom-parts';
 
 const ROOT = process.cwd();
 const CACHE = join(ROOT, '.cache');
@@ -192,6 +193,18 @@ async function main() {
   console.log(`Parts library: ${dest}`);
   console.log(`  local   ${local} · ${countParts(dest).toLocaleString()} parts`);
 
+  // Save our own parts first: a release with the same part number may replace them below.
+  let restored = 0;
+  if (!args.check && !args.dryRun) {
+    if (dest === DEFAULT_DEST) {
+      const { saved } = saveCustomParts(CUSTOM_PARTS, dest);
+      if (saved.length) console.log(`✓ custom parts saved to data/custom-parts: ${saved.join(', ')} (commit them)`);
+    }
+    const custom = installCustomParts(CUSTOM_PARTS, dest);
+    reportInstall(custom);
+    restored = custom.installed.length;
+  }
+
   if (args.catalogOnly) {
     console.log(`✓ catalog rebuilt: ${rebuildCatalog(dest, dest === DEFAULT_DEST ? undefined : join(dest, '..', 'data'))} parts`);
     return;
@@ -222,6 +235,7 @@ async function main() {
     console.log(`  upstream ${fingerprint.lastModified || 'unknown date'} · ${(fingerprint.size / 1024 / 1024).toFixed(1)} MB`);
     const unchanged = known && known.lastModified === fingerprint.lastModified && known.size === fingerprint.size;
     if (unchanged && cached.localVersion === local && !args.check) {
+      if (restored) console.log(`✓ catalog rebuilt: ${rebuildCatalog(dest, dest === DEFAULT_DEST ? undefined : join(dest, '..', 'data'))} parts`);
       console.log('✓ already up to date (upstream unchanged since the last sync)');
       return;
     }

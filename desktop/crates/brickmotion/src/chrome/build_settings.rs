@@ -131,7 +131,12 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                     });
 
                     // Live rhythm bar of one step: 3 flights, 2 gaps, 1 hold.
-                    paint_rhythm_bar(ui, &t, draft.flight_seconds(), draft.gap, draft.step_pause);
+                    let hold = if draft.pauses_off {
+                        0.0
+                    } else {
+                        draft.step_pause
+                    };
+                    paint_rhythm_bar(ui, &t, draft.flight_seconds(), draft.gap, hold);
 
                     ui.label(
                         RichText::new("Changes below re-time the build.")
@@ -143,6 +148,7 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
 
             // 2. Pace (v3 inset group)
             let pace_enabled = draft.video_seconds <= 0.0;
+            let draft_pauses_off = draft.pauses_off;
             section_header(ui, &t, "Pace", None);
             inset_group(ui, |ui| {
                 let mut preset = pace_preset(draft);
@@ -222,14 +228,20 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
                     0.05,
                     |v| format!("{v:.2} s"),
                     parse_number,
-                    pace_enabled,
+                    pace_enabled && !draft_pauses_off,
                 ) {
                     SliderEvent::Changing => still_dragging = true,
                     SliderEvent::Committed(_) => commit_settings = Some(*draft),
                     SliderEvent::None => {}
                 }
             });
-            if pace_enabled {
+            if draft_pauses_off {
+                footnote(
+                    ui,
+                    &t,
+                    "Pauses are switched off on the timeline, so no step is held.",
+                );
+            } else if pace_enabled {
                 footnote(
                     ui,
                     &t,
@@ -462,6 +474,8 @@ pub fn show(ui: &mut Ui, app: &mut BrickMotionApp, body_max_h: f32) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let defaults = BuildSettings {
                 video_seconds: app.build_settings.draft.video_seconds,
+                // The timeline's own switch, not shown here.
+                pauses_off: app.build_settings.draft.pauses_off,
                 ..BuildSettings::default()
             };
             let is_default =

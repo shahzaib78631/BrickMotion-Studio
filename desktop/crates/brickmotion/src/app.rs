@@ -950,6 +950,9 @@ impl BrickMotionApp {
 
     /// Does what command `id` does; `commands::run` has already checked it is enabled.
     pub(crate) fn execute(&mut self, id: &str) -> bool {
+        if id == "edit.select_all" && chrome::pauses::select_all(self) {
+            return true;
+        }
         let s = self.doc.session();
         match id {
             "file.open" | "model.import" => self.open_dialog(),
@@ -2101,7 +2104,8 @@ impl eframe::App for BrickMotionApp {
             crate::flight_path::keyboard(self, ui.ctx());
             crate::group_path::keyboard(self, ui.ctx());
             chrome::keys_track::delete_key(self, ui.ctx());
-            chrome::timeline::delete_key(self, ui.ctx());
+            chrome::pauses::sync(self, ui.ctx());
+            chrome::pauses::keyboard(self, ui.ctx());
         }
         chrome::camera_panel::escape(self, ui.ctx());
         crate::shortcuts::handle(self, ui.ctx());

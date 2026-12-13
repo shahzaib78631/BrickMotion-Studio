@@ -436,6 +436,7 @@ pub struct BmBuildSettings {
     pub corner: f64,
     pub video_seconds: f64,
     pub join_at_model: bool,
+    pub pauses_off: bool,
 }
 
 #[repr(C)]
@@ -1176,6 +1177,12 @@ unsafe extern "C" {
     ) -> BmChange;
     pub fn bm_session_merge_steps(s: *mut BmSession, first: usize) -> BmChange;
     pub fn bm_session_set_step_pause(s: *mut BmSession, at: usize, seconds: f64) -> BmChange;
+    pub fn bm_session_set_step_pauses(
+        s: *mut BmSession,
+        at: *const usize,
+        seconds: *const f64,
+        n: usize,
+    ) -> BmChange;
     pub fn bm_session_set_step_fields(
         s: *mut BmSession,
         at: usize,
@@ -2247,6 +2254,7 @@ pub const DECLARED: &[&str] = &[
     "bm_session_split_step",
     "bm_session_merge_steps",
     "bm_session_set_step_pause",
+    "bm_session_set_step_pauses",
     "bm_session_stop_auto_direct",
     "bm_session_set_step_fields",
     "bm_session_move_to_step",

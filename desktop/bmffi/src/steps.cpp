@@ -95,6 +95,15 @@ BmChange bm_session_set_step_pause(BmSession* s, size_t at, double seconds) {
   return change(s, [&] { return s->s->setStepPause(at, seconds); });
 }
 
+BmChange bm_session_set_step_pauses(BmSession* s, const size_t* at, const double* seconds, size_t n) {
+  return change(s, [&] {
+    std::vector<std::pair<size_t, double>> pauses;
+    if (at && seconds)
+      for (size_t i = 0; i < n; ++i) pauses.emplace_back(at[i], seconds[i]);
+    return s->s->setStepPauses(pauses);
+  });
+}
+
 BmChange bm_session_set_step_fields(BmSession* s, size_t at, const char* title, const char* notes, double pause_after,
                                     bool pin_order, bool continuing) {
   return change(s, [&] {

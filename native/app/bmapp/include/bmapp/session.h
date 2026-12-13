@@ -145,6 +145,8 @@ class Session {
   Changed setStepFields(size_t at, const StepFields& fields, bool continuing);
   /// How long the build waits after step `at`: 0 not at all; negative as the planner has it.
   Changed setStepPause(size_t at, double seconds);
+  /// The same for several steps at once (step, seconds), as one edit. A step out of range changes nothing.
+  Changed setStepPauses(const std::vector<std::pair<size_t, double>>& pauses);
   MotionFields motionFields(MotionScope scope, size_t step, const PieceList& pieces) const;
   Changed setMotionFields(MotionScope scope, size_t step, const PieceList& pieces, const MotionFields& fields);
   /// Whether a still camera moves in over the Intro, or orbits over the Hero (settings.video

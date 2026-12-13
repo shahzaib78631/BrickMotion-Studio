@@ -59,6 +59,7 @@ struct Style {
   double time = 1;             ///< multiplies every flight's length (2 = twice as slow)
   double gap = 0.05;           ///< seconds between one piece landing and the next leaving
   double stepPause = 0.25;     ///< seconds held where the build moves to its next step (at most a fifth of the build in all)
+  bool stepPauses = true;      ///< false: no pause at any step, whatever `stepPause` or a set length says
   /// The video's length as the web sets it (targetSeconds > 0: on), which then decides the
   /// flights and pauses as the web's one-by-one pacing does (src/anim/pacing.ts choosePacing).
   /// Negative intro/build/outro: not set.

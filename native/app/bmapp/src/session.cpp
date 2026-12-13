@@ -468,7 +468,10 @@ Changed Session::mergeSteps(size_t first) { BM_EDIT(mergeStepsCommand(*impl_, fo
 Changed Session::setStepFields(size_t at, const StepFields& fields, bool continuing) {
   BM_EDIT(setStepFieldsCommand(*impl_, focusedDef(*impl_), at, fields, continuing));
 }
-Changed Session::setStepPause(size_t at, double seconds) { BM_EDIT(setStepPauseCommand(*impl_, focusedDef(*impl_), at, seconds)); }
+Changed Session::setStepPause(size_t at, double seconds) { return setStepPauses({{at, seconds}}); }
+Changed Session::setStepPauses(const std::vector<std::pair<size_t, double>>& pauses) {
+  BM_EDIT(setStepPausesCommand(*impl_, focusedDef(*impl_), pauses));
+}
 MotionFields Session::motionFields(MotionScope scope, size_t step, const PieceList& pieces) const {
   return motionFieldsOf(*impl_, scope, step, pieces);
 }

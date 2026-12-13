@@ -3,7 +3,7 @@
 import numpy as np
 import pymupdf
 
-from booklet_mpd.rawimages import main_model_image_info
+from booklet_mpd.rawimages import main_model_image_info, step_pictures
 
 BG = (212, 236, 252)
 
@@ -80,3 +80,37 @@ def test_text_inside_a_composited_picture_leaves_no_box():
     assert white.mean() < 0.002            # no white patch where the label was
     dark = np.all(rgb < 60, axis=2)
     assert dark[:60, :80].mean() < 0.01    # and the label itself is gone
+
+
+def test_recovers_step_picture_below_incorrect_preview_box():
+    doc = pymupdf.open()
+    page = doc.new_page(width=450, height=430)
+    page.insert_text((22, 132), "34", fontsize=26)
+    page.insert_text((225, 132), "35", fontsize=26)
+    page.insert_image(pymupdf.Rect(30, 32, 100, 96), stream=_png(140, 128, BG))
+    page.insert_image(pymupdf.Rect(47, 185, 170, 256), stream=_png(246, 142, (24, 20, 16)))
+    page.insert_image(pymupdf.Rect(242, 170, 405, 285), stream=_png(326, 230, (180, 18, 20)))
+    rgb, pts, _ = step_pictures(doc, {"page": 1, "number": 34, "pictureBox": [30, 32, 100, 96]})
+    assert rgb.shape == (142, 246, 3)
+    assert np.all(rgb == (24, 20, 16))
+    assert pts == 0.5
+
+
+def test_reads_open_mini_steps_and_final_attachment_from_continuations():
+    doc = pymupdf.open()
+    for text, colour in [("1", (20, 20, 20)), ("2", (12, 12, 140)), ("", (25, 25, 48))]:
+        page = doc.new_page(width=450, height=400)
+        if text:
+            page.insert_text((40, 100), text, fontsize=22)
+        page.insert_image(pymupdf.Rect(71, 115, 210, 206), stream=_png(278, 182, colour))
+    box = [71, 115, 210, 206]
+    step = {"page": 1, "number": 12, "pictureBox": box, "substeps": [1, 2], "repeat": 2,
+            "continuations": [{"page": 2, "pictureBox": box, "substeps": [2]},
+                              {"page": 3, "pictureBox": box, "substeps": []}]}
+    rgb, pts, subs = step_pictures(doc, step)
+    assert np.all(rgb == (25, 25, 48)) and pts == 0.5
+    assert len(subs) == 1 and subs[0]["open"] and subs[0]["count"] == 2
+    assert [stage["step"] for stage in subs[0]["stages"]] == [1, 2]
+    first, second = subs[0]["stages"]
+    assert np.any(first["rgb"][:, :, 2] == 20)
+    assert np.any(second["rgb"][:, :, 2] == 140)

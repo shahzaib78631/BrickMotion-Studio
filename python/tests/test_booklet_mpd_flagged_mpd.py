@@ -1,6 +1,7 @@
 import numpy as np
 
 from booklet_mpd.flagged_mpd import write_flagged_mpd
+from booklet_mpd.solver.mepnet import parse_mpd
 from brickheadz.reconstruct import steps_from_omr
 
 
@@ -38,3 +39,15 @@ def test_round_trips_through_steps_from_omr(tmp_path):
     back = steps_from_omr(str(path))
     assert [[(p, c) for p, c, _ in s] for s in back] == [[("3020", 4), ("3023", 15)], [("3001", 1)]]
     assert np.allclose(back[1][0][2], GROUPS[1][0][2])
+
+
+def test_separate_builds_export_without_losing_booklet_step_numbers(tmp_path):
+    path = tmp_path / "out.mpd"
+    stats = write_flagged_mpd(path, "out", GROUPS, [[0.9, 0.2], [0.8]], 0.5, models=[([0], 0), ([1], 200)])
+    source = path.read_text()
+    files = parse_mpd(source)
+    root = files["out.ldr"]
+    assert [group[0][0] for group in root] == ["out-1.ldr", "out-2.ldr"]
+    assert root[1][0][2][0, 3] == 200
+    assert "0 // BRICKMOTION BOOKLET_STEP 2" in source
+    assert stats == {"parts": 3, "flagged": 1, "steps_flagged": [1]}

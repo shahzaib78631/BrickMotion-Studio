@@ -305,6 +305,8 @@ BMFFI_API BmChange bm_session_split_step(BmSession* s, size_t at, const uint32_t
 BMFFI_API BmChange bm_session_merge_steps(BmSession* s, size_t first);
 /// How long the build waits after step `at`: 0 not at all; negative as the planner has it.
 BMFFI_API BmChange bm_session_set_step_pause(BmSession* s, size_t at, double seconds);
+/// The same for `n` steps at once, as one edit.
+BMFFI_API BmChange bm_session_set_step_pauses(BmSession* s, const size_t* at, const double* seconds, size_t n);
 BMFFI_API BmChange bm_session_set_step_fields(BmSession* s, size_t at, const char* title, const char* notes,
                                               double pause_after, bool pin_order, bool continuing);
 BMFFI_API BmChange bm_session_move_to_step(BmSession* s, const uint32_t* pieces, size_t n, size_t step);
@@ -478,6 +480,7 @@ typedef struct {
   bool animate_flagged;
   double pieces_per_second, gap, step_pause, clearance, corner, video_seconds;
   bool join_at_model;
+  bool pauses_off;
 } BmBuildSettings;
 
 BMFFI_API BmBuildSettings bm_session_build_settings(const BmSession* s);

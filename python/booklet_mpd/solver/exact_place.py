@@ -380,6 +380,7 @@ def score_candidates_calibrated(lib, scorer: ModelScorer, drawn_placed: list, pa
     """Score candidates using ModelScorer's calibrated Lab planes, dark+light edges, and change mask.
     Batches all placements per unique part rotation through C++ `bm_score_sprites` (~500x faster)."""
     from . import native_bridge
+    from .arrow_placement import propose_arrow_lifts
     from .scorer import _is_printed
     if not cands:
         return []
@@ -402,6 +403,8 @@ def score_candidates_calibrated(lib, scorer: ModelScorer, drawn_placed: list, pa
     out: list[Scored | None] = [None] * len(cands)
     use_cpp = native_bridge.available()
     arrow_axes = _scorer_arrow_axes(scorer) if any(d > 0 for d in deltas) else []
+    max_lift = max(deltas, default=0.0)
+    directed = scorer.picture.directed_arrows if max_lift > 0 else ()
     back = scorer.view.matrix.T if pushes else None
 
     for rk, items in groups.items():
@@ -450,6 +453,12 @@ def score_candidates_calibrated(lib, scorer: ModelScorer, drawn_placed: list, pa
                                 move = back @ np.array([du / v_sc, dv / v_sc, 0.0])
                                 rows0.append(r0_b + int(round(dv))); cols0.append(c0_b + int(round(du))); dds.append(dd_b)
                                 metas_push.append((idx, float(ldu), 1.0, move))
+            if directed:
+                origins = np.array([m[:3, 3] for _idx, _cand, m in items])
+                for i, lift, move in propose_arrow_lifts(lib, scorer.view, part, items[0][2][:3, :3], origins, directed, max_lift):
+                    idx, _cand, _m = items[i]
+                    trans_list.append(origins[i] + move)
+                    metas_tr.append((idx, lift, 1.0, move))
             metas = metas_tr + metas_push
             if trans_list:
                 t_arr = np.asarray(trans_list, dtype=np.float64)
@@ -527,17 +536,28 @@ def _drawn_entries(placed: list, scores: list) -> list:
     return [(p, c, drawn_pose(sc) if sc is not None else m) for (p, c, m), sc in zip(placed, scores)]
 
 
-def _hidden_backside_penalty(lib, scorer: ModelScorer, placed: list, vis_counts: list[int]) -> float:
+def _hidden_backside_penalty(lib, scorer: ModelScorer, placed: list, vis_counts: list[int], groups=()) -> float:
     """Smooth zero-cliff penalty for hiding >78% of a newly placed part behind the existing model on
     an in-place step (0 at `HIDDEN_FRAC`, ramping linearly with occlusion depth so deeply hidden
     backside cheats like 40350 s27 3666:0 cannot ride a 2-px rim error while genuinely partially-
     occluded parts like 41605 s13 22885:71 at 23% visibility suffer zero discontinuity)."""
     if not placed or not vis_counts:
         return 0.0
+    unit_pixels = {}
+    if groups:
+        from .render import render
+
+        for group in groups:
+            if len(group) <= 1:
+                continue
+            _, labels = render(lib, [placed[k] for k in group], scorer.view, scorer.shape)
+            counts = np.bincount(labels[labels >= 0], minlength=len(group))
+            unit_pixels.update(zip(group, counts))
     pen = 0.0
-    for (p, _c, m), vis in zip(placed, vis_counts):
+    for i, ((p, _c, m), vis) in enumerate(zip(placed, vis_counts)):
         sp = part_sprite(lib, p, np.asarray(m, float)[:3, :3], scorer.view)
         tot = int(sp.mask.sum())
+        tot = min(tot, unit_pixels.get(i, tot))
         if tot < 80:
             continue
         thr = HIDDEN_FRAC * float(tot)
@@ -1487,11 +1507,11 @@ def exact_polish(lib, scorer: ModelScorer, base: list, state: State, candidate_f
             if check_valid and (collides or connected < min_connected):
                 return -1e18
             sc_v, vis_v = scorer.score_and_vis(lay)
-            return sc_v - _hidden_backside_penalty(lib, scorer, lay, vis_v) + MATE_TIE_WEIGHT * float(mates)
+            return sc_v - _hidden_backside_penalty(lib, scorer, lay, vis_v, state.groups) + MATE_TIE_WEIGHT * float(mates)
         if check_valid and moved_idxs and _breaks_support(placed, lay, moved_idxs):
             return -1e18
         sc_v, vis_v = scorer.score_and_vis(lay)
-        return sc_v - _hidden_backside_penalty(lib, scorer, lay, vis_v)
+        return sc_v - _hidden_backside_penalty(lib, scorer, lay, vis_v, state.groups)
 
     best_val = eval_layout(placed, check_valid=False)
 

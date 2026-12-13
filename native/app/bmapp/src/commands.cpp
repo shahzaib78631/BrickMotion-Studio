@@ -1174,24 +1174,32 @@ Changed mergeStepsCommand(Session::Impl& s, const std::string& def, size_t first
   return swapCommand(s, Edit::MergeSteps, "Merge Steps", def, std::move(after));
 }
 
-Changed setStepPauseCommand(Session::Impl& s, const std::string& def, size_t at, double seconds) {
+Changed setStepPausesCommand(Session::Impl& s, const std::string& def, const std::vector<std::pair<size_t, double>>& pauses) {
   const Def* d = s.source.def(def);
-  if (!d || at >= d->steps.size() || !std::isfinite(seconds)) return unchanged(s);
+  if (!d || pauses.empty()) return unchanged(s);
+  for (const auto& [at, seconds] : pauses)
+    if (at >= d->steps.size() || !std::isfinite(seconds)) return unchanged(s);
   Def after = *d;
-  Json& extra = after.steps[at].extra;
-  if (!extra.is_object()) extra = Json::object();
-  extra.erase("pauseAfter");
-  extra.erase("noPause");
-  if (seconds >= 0) {
+  bool differs = false, deleted = true;
+  for (const auto& [at, seconds] : pauses) {
+    Json extra = after.steps[at].extra.is_object() ? after.steps[at].extra : Json::object();
+    extra.erase("pauseAfter");
+    extra.erase("noPause");
     const double held = std::round(std::min(seconds, 10.0) * 10) / 10;
-    extra["noPause"] = true;  // the pause the planner puts after a step
-    if (held > 0) extra["pauseAfter"] = held;
+    if (seconds >= 0) {
+      extra["noPause"] = true;  // the pause the planner puts after a step
+      if (held > 0) extra["pauseAfter"] = held;
+    }
+    if (seconds != 0) deleted = false;
+    if (extra == (d->steps[at].extra.is_object() ? d->steps[at].extra : Json::object())) continue;
+    after.steps[at].extra = std::move(extra);
+    differs = true;
   }
-  if (after.steps[at].extra == d->steps[at].extra) return unchanged(s);
+  if (!differs) return unchanged(s);
   Command c;
   c.kind = Edit::StepFields;
-  c.name = seconds == 0 ? "Delete Pause" : "Change Pause";
-  c.stepIndex = at;
+  c.name = std::string(deleted ? "Delete Pause" : "Change Pause") + (pauses.size() > 1 ? "s" : "");
+  c.stepIndex = pauses.front().first;
   c.wholeDefs.push_back({def, positionOf(s.source, def), *d, std::move(after)});
   return push(s, std::move(c));
 }
@@ -2209,6 +2217,7 @@ BuildSettings buildSettingsOf(const Session::Impl& s) {
   if (const auto it = build.find("cleanGrownUnits"); it != build.end() && it->is_boolean()) b.cleanGrownUnits = it->get<bool>();
   if (const auto it = build.find("animateFlagged"); it != build.end() && it->is_boolean()) b.animateFlagged = it->get<bool>();
   if (const auto it = build.find("joinAtModel"); it != build.end() && it->is_boolean()) b.joinAtModel = it->get<bool>();
+  if (const auto it = build.find("pausesOff"); it != build.end() && it->is_boolean()) b.pausesOff = it->get<bool>();
   readNumber(build, "piecesPerSecond", 0.25, 12, b.piecesPerSecond);
   readNumber(build, "gap", 0, 2, b.gap);
   readNumber(build, "stepPause", 0, 5, b.stepPause);
@@ -2233,6 +2242,7 @@ Changed setBuildSettingsCommand(Session::Impl& s, const BuildSettings& b) {
   if (b.cleanGrownUnits) build["cleanGrownUnits"] = true;
   if (b.animateFlagged) build["animateFlagged"] = true;
   if (b.joinAtModel) build["joinAtModel"] = true;
+  if (b.pausesOff) build["pausesOff"] = true;
   const auto number = [&](const char* key, double value, double standard) {
     if (value != standard) build[key] = std::round(value * 1000) / 1000;
   };
@@ -2243,7 +2253,11 @@ Changed setBuildSettingsCommand(Session::Impl& s, const BuildSettings& b) {
   number("corner", b.corner, d.corner);
   setFieldObject(native, "build", build);
   setFieldObject(after, "native", native);
-  return updateSettings(s, Edit::BuildSettings, "Change Build Settings", before, std::move(after));
+  BuildSettings switched = buildSettingsOf(s);
+  const bool turned = switched.pausesOff != b.pausesOff;
+  switched.pausesOff = b.pausesOff;
+  const char* name = turned && switched == b ? (b.pausesOff ? "Turn Pauses Off" : "Turn Pauses On") : "Change Build Settings";
+  return updateSettings(s, Edit::BuildSettings, name, before, std::move(after));
 }
 Changed turnWaitingPartCommand(Session::Impl& s, uint32_t piece, double degrees) {
   if (!std::isfinite(degrees) || piece >= s.refs.size()) return unchanged(s);

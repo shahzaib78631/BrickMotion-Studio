@@ -69,6 +69,8 @@ pub struct BuildSettings {
     pub video_seconds: f64,
     /// Groups with no choice of their own are joined in front of their way in, not beside the model.
     pub join_at_model: bool,
+    /// No pause after any step; the steps' own lengths are kept for when this is off again.
+    pub pauses_off: bool,
 }
 
 impl Default for BuildSettings {
@@ -86,6 +88,7 @@ impl Default for BuildSettings {
             corner: 20.0,
             video_seconds: 0.0,
             join_at_model: false,
+            pauses_off: false,
         }
     }
 }
@@ -105,6 +108,7 @@ impl BuildSettings {
             corner: r.corner,
             video_seconds: r.video_seconds,
             join_at_model: r.join_at_model,
+            pauses_off: r.pauses_off,
         }
     }
     pub(crate) fn to_raw(self) -> sys::BmBuildSettings {
@@ -121,6 +125,7 @@ impl BuildSettings {
             corner: self.corner,
             video_seconds: self.video_seconds,
             join_at_model: self.join_at_model,
+            pauses_off: self.pauses_off,
         }
     }
 

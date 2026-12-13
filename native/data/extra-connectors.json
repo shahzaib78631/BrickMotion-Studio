@@ -3,6 +3,36 @@
   "version": 1,
   "source": "Measured from the LDraw part files for parts that no connector source covers. Each row says where its numbers come from.",
   "parts": {
+    "1621": [
+      {
+        "kind": "rod",
+        "at": [0, -2, 0],
+        "axis": [0, -1, 0],
+        "radius": 4,
+        "length": 44,
+        "note": "parts/s/1621s01.dat: straight candy-cane shaft before the top bend, shared by the printed variant."
+      }
+    ],
+    "1621p01": [
+      {
+        "kind": "rod",
+        "at": [0, -2, 0],
+        "axis": [0, -1, 0],
+        "radius": 4,
+        "length": 44,
+        "note": "parts/1621p01.dat uses the same shaft as 1621."
+      }
+    ],
+    "1621p02": [
+      {
+        "kind": "rod",
+        "at": [0, -2, 0],
+        "axis": [0, -1, 0],
+        "radius": 4,
+        "length": 44,
+        "note": "parts/1621p02.dat uses the same shaft as 1621."
+      }
+    ],
     "6628": [
       {
         "kind": "ball",

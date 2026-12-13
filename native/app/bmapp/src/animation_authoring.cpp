@@ -93,6 +93,7 @@ AnimationAuthoring animationAuthoring(const Session& session) {
   out.style.piecesPerSecond = build.piecesPerSecond;
   out.style.gap = build.gap;
   out.style.stepPause = build.stepPause;
+  out.style.stepPauses = !build.pausesOff;
   out.style.clearance = build.clearance;
   out.style.corner = build.corner;
   out.style.animateFlagged = build.animateFlagged;
@@ -109,6 +110,11 @@ AnimationAuthoring animationAuthoring(const Session& session) {
   const auto* visible = source.def(focusedDef(current));
   if (visible)
     for (const auto& step : visible->steps) {
+      if (build.pausesOff) {
+        out.holds.push_back(-1);
+        out.noPause.push_back(false);
+        continue;
+      }
       out.holds.push_back(bounded(step.extra, "pauseAfter", -1, 0, 10));
       const auto none = step.extra.is_object() ? step.extra.find("noPause") : step.extra.end();
       out.noPause.push_back(step.extra.is_object() && none != step.extra.end() && none->is_boolean() && none->get<bool>());
@@ -519,6 +525,8 @@ void retimeAnimation(const bm::Model& model, const bm::plan::Plan& plan, bm::pla
   int previousSourceEnd = 0, previousEnd = 0, delay = 0;
   const int betweenFlights = static_cast<int>(std::lround(authored.style.gap * authored.style.fps));
   bool skipPause = false;
+  // The longest planned pause left after the flight before: set by a step whose pause was chosen.
+  int longestPause = -1;
   for (size_t i = 0; i < count; ++i) {
     auto& flight = timeline.flights[i];
     const int sourceStart = flight.startFrame;
@@ -556,6 +564,9 @@ void retimeAnimation(const bm::Model& model, const bm::plan::Plan& plan, bm::pla
     int wait = std::max(0, sourceStart - previousSourceEnd);
     // The pause chosen for the step is the whole of it.
     if (skipPause) wait = delay > 0 ? 0 : std::min(wait, betweenFlights);
+    // Other pauses of such a step, where the build leaves it for a while or inside its submodels,
+    // are never longer than the one chosen. (A wait may be a frame over the gap from rounding.)
+    else if (longestPause >= 0 && wait > betweenFlights + longestPause + 1) wait = betweenFlights + longestPause;
     flight.startFrame = previousEnd + wait + delay;
     retimeFlight(flight, frames, motion);
     previousSourceEnd = sourceEnd;
@@ -568,6 +579,9 @@ void retimeAnimation(const bm::Model& model, const bm::plan::Plan& plan, bm::pla
     if (step < last.size() && last[step] == i && authored.holds[step] >= 0)
       delay = static_cast<int>(std::lround(authored.style.fps * authored.holds[step]));
     if (step < last.size() && last[step] == i && authored.noPause[step]) skipPause = true;
+    longestPause = step < last.size() && authored.noPause[step]
+                       ? static_cast<int>(std::lround(authored.style.fps * std::max(0.0, authored.holds[step])))
+                       : -1;
   }
   const auto remap = [&](int frame) {
     if (frame <= 0) return 0;

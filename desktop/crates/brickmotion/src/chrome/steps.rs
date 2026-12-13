@@ -604,6 +604,7 @@ pub fn show_editor(ui: &mut Ui, app: &mut BrickMotionApp) {
                 .show(ui, |ui| {
                     ui.set_width(280.0);
                     ui.spacing_mut().item_spacing.y = 8.0;
+                    let pauses_off = app.timeline.pauses.off();
                     let Some(ed) = app.steps.editor.as_mut() else {
                         return;
                     };
@@ -674,12 +675,16 @@ pub fn show_editor(ui: &mut Ui, app: &mut BrickMotionApp) {
                                 .corner_radius(5)
                                 .inner_margin(Margin::symmetric(6, 2))
                                 .show(ui, |ui| {
-                                    let dv = ui.add(
+                                    let dv = ui.add_enabled(
+                                        !pauses_off,
                                         DragValue::new(&mut ed.fields.pause_after)
                                             .range(0.0..=10.0)
                                             .speed(0.1)
                                             .fixed_decimals(1)
                                             .suffix(" s"),
+                                    );
+                                    let dv = dv.on_disabled_hover_text(
+                                        "Pauses are switched off on the timeline",
                                     );
                                     if dv.changed() {
                                         ed.fields.pause_after =

@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 
 import cv2
@@ -133,6 +133,14 @@ class Picture:
     arrows: np.ndarray            # bool
 
     factor: float = 1.0           # working pixels per source pixel
+
+    @cached_property
+    def directed_arrows(self):
+        from .arrow_placement import directed_arrows
+
+        if os.environ.get("BOOKLET_SOLVER_DIRECTED_ARROWS", "1") == "0":
+            return ()
+        return directed_arrows(self.rgb, self.arrows)
 
     @classmethod
     def from_rgb(cls, rgb: np.ndarray, pts_per_px: float | None = None, px_per_ldu: float | None = None,

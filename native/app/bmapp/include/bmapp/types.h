@@ -217,6 +217,10 @@ struct BuildSettings {
   double videoSeconds = 0;
   /// Where groups the author says nothing of are joined: in front of their way in, not beside the model.
   bool joinAtModel = false;
+  /// No pause after any step, whatever the steps and `stepPause` say; their lengths are kept.
+  bool pausesOff = false;
+
+  bool operator==(const BuildSettings&) const = default;
 };
 
 /// Where a group's pieces are joined: as the project says, or on their own spot beside the model,

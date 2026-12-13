@@ -16,7 +16,7 @@ import pymupdf
 
 from ..baseline import group_context, group_visible
 from ..pairing import find_pairs
-from ..rawimages import main_model_image_info, subbuild_images
+from ..rawimages import step_pictures
 from ..truth import build_scoped_steps
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -148,8 +148,9 @@ def cases(set_number: str, with_images: bool = True, max_parts: int = 400) -> li
         if len(visible[gi]) + len(added) > max_parts:
             continue
         case = Case(set_number, bidx[0], step["number"], step["page"], shown[gi], context[gi], added, files.pop())
-        if with_images and step.get("pictureBox"):
-            case.rgb, case.pts_per_px = main_model_image_info(doc[step["page"] - 1], pymupdf.Rect(step["pictureBox"]))
-            case.subbuilds = subbuild_images(doc[step["page"] - 1], pymupdf.Rect(step["pictureBox"]))
+        if doc is not None:
+            from .pipeline import CONTINUATIONS
+
+            case.rgb, case.pts_per_px, case.subbuilds = step_pictures(doc, step, continuations=CONTINUATIONS)
         out.append(case)
     return out

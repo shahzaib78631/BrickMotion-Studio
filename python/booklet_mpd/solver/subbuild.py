@@ -190,6 +190,9 @@ def _solve_unit_staged(lib, spec: dict, canon_views: list, scale: float, bases: 
     per_copy = spec["per_copy"]
     if len(stages) < 2 or len(per_copy) < 3:
         return None
+    # Open-page builds often show a partial layer with the same colour as
+    # later additions. Keep alternate prefixes and favour the smallest fit.
+    part_cost, stage_keep, beam_width = (0.12, 6, 16) if spec.get("open") else (0.0, 3, 8)
     all_codes = spec["codes"]
     # Per-stage colour presence with cross-stage relative-area noise filter:
     # A colour that only has tiny anti-aliasing/shadow hits in stage t (<20% of its peak pixel count
@@ -574,7 +577,8 @@ def _solve_unit_staged(lib, spec: dict, canon_views: list, scale: float, bases: 
             # discourages stacking 2-high on one half of a plate when a flush 1-plate layer fits!
             added_ys = [float(np.asarray(m, float)[1, 3]) for _p, _c, m in ps[len(parts_in):]]
             y_spread_pen = (0.14 if (not is_exp and len(added_ys) >= 2 and (max(added_ys) - min(added_ys)) >= 6.0) else 0.0)
-            return ms_v + 0.22 * mates_dens - y_spread_pen + 0.12 * cov_new + (0.08 if (ex_v >= 0.85 and pr_v >= 0.88) else 0.0)
+            added_cost = part_cost * (len(ps) - len(parts_in))
+            return ms_v + 0.22 * mates_dens - added_cost - y_spread_pen + 0.12 * cov_new + (0.08 if (ex_v >= 0.85 and pr_v >= 0.88) else 0.0)
 
         candidates_out.sort(key=lambda x: -_stage_rank(x))
         dedup, seen_o = [], set()
@@ -583,7 +587,7 @@ def _solve_unit_staged(lib, spec: dict, canon_views: list, scale: float, bases: 
             if gk not in seen_o:
                 seen_o.add(gk)
                 dedup.append(item)
-            if len(dedup) >= 3:
+            if len(dedup) >= stage_keep:
                 break
         return dedup
 
@@ -628,7 +632,7 @@ def _solve_unit_staged(lib, spec: dict, canon_views: list, scale: float, bases: 
                 grown = _grow_on_stage([a], rem0, st0, cv, cols0, cols0,
                                        max_add=max(1, len(per_copy) - 1), min_rem=1, is_stage0=True)
                 for p_g, r_g, ms_g, exp_g, prec_g in grown:
-                    beams.append((ms_g, p_g, r_g, cv, exp_g, prec_g))
+                    beams.append((ms_g - part_cost * (len(p_g) - 1), p_g, r_g, cv, exp_g, prec_g))
     if not beams:
         return None
 
@@ -661,7 +665,7 @@ def _solve_unit_staged(lib, spec: dict, canon_views: list, scale: float, bases: 
         out_b.sort(key=lambda x: -x[0])
         return out_b[:limit]
 
-    beams = _dedupe_beams(beams, limit=8)
+    beams = _dedupe_beams(beams, limit=beam_width)
 
     # --- Intermediate stages 1 .. K-2 ---
     for ti in range(1, K - 1):
@@ -678,9 +682,10 @@ def _solve_unit_staged(lib, spec: dict, canon_views: list, scale: float, bases: 
             grown = _grow_on_stage(p_b, r_b, st_t, cv_b, cols_t, new_cols_t,
                                    max_add=max(1, len(r_b)), min_rem=0, is_stage0=False)
             for p_g, r_g, ms_g, exp_g, prec_g in grown:
-                next_beams.append((cum_ms + ms_g, p_g, r_g, cv_b, min(min_e, exp_g), min(min_p, prec_g)))
+                added_cost = part_cost * (len(p_g) - len(p_b))
+                next_beams.append((cum_ms + ms_g - added_cost, p_g, r_g, cv_b, min(min_e, exp_g), min(min_p, prec_g)))
         if next_beams:
-            beams = _dedupe_beams(next_beams, limit=8)
+            beams = _dedupe_beams(next_beams, limit=beam_width)
 
     # --- Final stage K-1: solve ALL remaining parts with exact placement + joint polish ---
     st_f = stages[-1]

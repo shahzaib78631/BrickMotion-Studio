@@ -30,6 +30,7 @@ pub mod notices;
 pub mod parts;
 pub mod parts_lane;
 pub mod path_group;
+pub mod pauses;
 pub mod preferences;
 pub mod properties;
 pub mod queue_panel;

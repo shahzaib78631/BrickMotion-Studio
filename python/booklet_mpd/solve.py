@@ -23,6 +23,7 @@ def main(argv=None) -> int:
     ap.add_argument("pdf", type=Path)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--report", type=Path)
+    ap.add_argument("--checkpoint", type=Path, help="write a rolling partial MPD after each booklet step")
     ap.add_argument("--max-steps", type=int)
     ap.add_argument("--no-oracle", action="store_true", help="bounding-box collisions instead of the exact mesh oracle")
     ap.add_argument("--quiet", action="store_true")
@@ -31,6 +32,10 @@ def main(argv=None) -> int:
 
     if args.max_steps is not None and args.max_steps < 1:
         ap.error("--max-steps must be positive")
+    if args.checkpoint is not None and any(
+        args.checkpoint.resolve() == path.resolve() for path in (args.pdf, args.out, args.report) if path is not None
+    ):
+        ap.error("--checkpoint must use a path distinct from the input, output and report")
     import pymupdf
     import re
     from .smallset.pdf_profile import PROFILE
@@ -98,15 +103,35 @@ def main(argv=None) -> int:
         client = None
     collider = Collider(lib, use_oracle=not args.no_oracle)
     log = None if args.quiet else (lambda row: print(json.dumps(row), file=sys.stderr, flush=True))
+    checkpoint = None
+    if args.checkpoint is not None:
+        args.checkpoint.parent.mkdir(parents=True, exist_ok=True)
+
+        def checkpoint(partial):
+            import tempfile
+
+            with tempfile.NamedTemporaryFile(dir=args.checkpoint.parent, delete=False) as stream:
+                pending = Path(stream.name)
+            try:
+                from .flagged_mpd import write_flagged_mpd
+
+                marks = [len(partial.groups) + 1]
+                marks.extend(step for step in (partial.failed_from, partial.unsupported_from) if step is not None)
+                write_flagged_mpd(pending, args.out.stem, partial.groups, partial.confidences,
+                                  confidence.threshold(), failed_from_step=min(marks))
+                pending.replace(args.checkpoint)
+            finally:
+                pending.unlink(missing_ok=True)
+
     try:
         result = pipeline.run(lib, args.pdf, data, folder, element_index(), collider=collider, client=client,
-                              max_steps=args.max_steps, log=log)
+                              max_steps=args.max_steps, log=log, checkpoint=checkpoint)
     finally:
         collider.close()
     empty = not any(result.groups)
     if empty and result.failed_from is None:
         result.failed_from = 1
-    written = pipeline.write(result, args.out, args.out.stem, confidence.threshold())
+    written = pipeline.write(result, args.out, args.out.stem, confidence.threshold(), lib=lib)
     report = {"pdf": str(args.pdf), "steps": len(result.groups), "written": written,
               "incomplete_from_step": result.failed_from, "parts_reading": result.parts_report,
               "unsupported_from_step": result.unsupported_from, "review": result.review,

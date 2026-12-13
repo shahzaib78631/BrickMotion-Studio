@@ -2,6 +2,7 @@
 // one step, drawn by the viewport and read by the planner.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -386,6 +387,83 @@ double spread(const std::vector<double>& values) {
 }
 
 }  // namespace
+
+TEST_CASE("pauses off takes every pause out and keeps the lengths", "[bmapp][build-settings]") {
+  const bool standard = GENERATE(false, true);
+  const bool fixedLength = GENERATE(false, true);
+  const bool chosen = GENERATE(false, true);
+  CAPTURE(standard, fixedLength, chosen);
+  bmapp::Session session;
+  {
+    bmapp::Session blank;
+    blankWithParts(blank);
+    auto json = nlohmann::json::parse(blank.projectBytes());
+    auto& settings = json.contains("plan") && json["plan"].contains("settings") ? json["plan"]["settings"] : json["settings"];
+    if (fixedLength) settings["video"]["targetSeconds"] = 12;
+    REQUIRE(session.openBytes(json.dump(), "pauses.brickmotion").ok);
+  }
+  REQUIRE((session.buildSettings().videoSeconds > 0) == fixedLength);
+  bmapp::Viewport viewport(session);
+  if (!viewport.ok()) SKIP("no Metal device");
+  viewport.resize(200, 150, 1);
+  viewport.setPreferences({});
+  if (chosen) REQUIRE(session.setStepPauses({{0, 1.5}}).refused.empty());
+  const auto plan = [&](bool off) {
+    auto build = session.buildSettings();
+    build.standardPlanner = standard;
+    build.pausesOff = off;
+    REQUIRE(session.setBuildSettings(build).refused.empty());
+    CHECK(session.buildSettings().pausesOff == off);
+    viewport.requestPlan();
+    viewport.draw(nullptr);
+    finishPlan(viewport);
+    const auto timeline = viewport.buildTimeline();
+    REQUIRE(timeline.version == session.version());
+    return timeline;
+  };
+  const auto longest = [](const bmapp::BuildTimeline& t) {
+    double gap = 0;
+    for (size_t i = 1; i < t.flights.size(); ++i) gap = std::max(gap, t.flights[i].start - t.flights[i - 1].end);
+    return gap;
+  };
+  const auto on = plan(false);
+  CHECK(session.projectBytes().find("pausesOff") == std::string::npos);
+  const auto off = plan(true);
+  CHECK(session.undoName() == "Turn Pauses Off");
+  bmapp::Session reopened;
+  REQUIRE(reopened.openBytes(session.projectBytes(), "pauses.brickmotion").ok);
+  CHECK(reopened.buildSettings().pausesOff);
+  CHECK(longest(on) > (chosen ? 1.4 : 0.15));
+  CHECK(longest(off) < 0.12);  // the gap kept between any two parts, in whole frames
+  CHECK(session.stepFields(0).pauseAfter == (chosen ? 1.5 : 0.0));
+  CHECK(plan(false).duration == Catch::Approx(on.duration).margin(1e-6));
+}
+
+TEST_CASE("a step's deleted pause also goes where the build leaves the step and comes back", "[bmapp][build-settings]") {
+  bmapp::Session session;
+  REQUIRE(session.open(std::string(BM_REPO) + "/samples/helicopter/helicopter.mpd").ok);
+  bmapp::Viewport viewport(session);
+  if (!viewport.ok()) SKIP("no Metal device");
+  viewport.resize(200, 150, 1);
+  viewport.setPreferences({});
+  // The waits over the gap between parts that follow a flight of the second step.
+  const auto waits = [&] {
+    viewport.requestPlan();
+    viewport.draw(nullptr);
+    finishPlan(viewport);
+    const auto t = viewport.buildTimeline();
+    REQUIRE(t.version == session.version());
+    int found = 0;
+    for (size_t i = 0; i + 1 < t.flights.size(); ++i) {
+      const double wait = t.flights[i + 1].start - t.flights[i].end;
+      if (t.flights[i].step == 1 && wait > 0.12 && wait < 0.4) ++found;  // longer: a side build joins
+    }
+    return found;
+  };
+  CHECK(waits() > 1);
+  REQUIRE(session.setStepPauses({{1, 0}}).refused.empty());
+  CHECK(waits() == 0);
+}
 
 TEST_CASE("each build setting changes the planned build on its own", "[bmapp][build-settings]") {
   bmapp::Session session;

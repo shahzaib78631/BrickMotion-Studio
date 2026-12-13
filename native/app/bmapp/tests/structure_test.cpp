@@ -99,6 +99,32 @@ TEST_CASE("timeline split and new-step moves preserve order and undo atomically"
   CHECK(plan(s).dump() == original);
 }
 
+TEST_CASE("several steps' pauses change as one edit", "[bmapp][structure]") {
+  Fixture f;
+  bmapp::Session& s = f.s;
+  const auto original = plan(s).dump();
+  const size_t depth = s.undoDepth();
+
+  REQUIRE(s.setStepPauses({{0, 1.5}, {1, 0}}).refused.empty());
+  CHECK(s.undoDepth() == depth + 1);
+  CHECK(s.undoName() == "Change Pauses");
+  CHECK(plan(s)["steps"][0]["pauseAfter"] == 1.5);
+  CHECK(plan(s)["steps"][0]["noPause"] == true);
+  CHECK_FALSE(plan(s)["steps"][1].contains("pauseAfter"));
+  CHECK(plan(s)["steps"][1]["noPause"] == true);
+  s.undo();
+  CHECK(plan(s).dump() == original);
+
+  // Nothing to do, or a step that is not there: no edit at all.
+  s.setStepPauses({});
+  s.setStepPauses({{0, 1}, {99, 1}});
+  CHECK(plan(s).dump() == original);
+  CHECK(s.undoDepth() == depth);
+
+  s.setStepPauses({{0, 0}, {1, 0}});
+  CHECK(s.undoName() == "Delete Pauses");
+}
+
 TEST_CASE("step fields coalesce while continuing", "[bmapp][structure]") {
   Fixture f;
   bmapp::Session& s = f.s;

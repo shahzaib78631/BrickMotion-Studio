@@ -505,6 +505,7 @@ def step_callouts(step: dict) -> list[tuple[int, dict]]:
 
 
 COMPOSITE_HINGES: dict[str, tuple[str, str]] = {
+    "1927": ("2429", "2430"),
     "73983": ("2429", "2430"),
     "2429c01": ("2429", "2430"),
     "3937c01": ("3937", "3938"),

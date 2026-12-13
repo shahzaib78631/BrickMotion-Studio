@@ -13,6 +13,7 @@ import os
 import numpy as np
 
 from ..viewfit import BOOKLET_SCALE, ORIENTATIONS
+from .arrow_placement import contact_arrow_support
 from .edges import NEAR_INK, ink_distance
 from .exact_place import _drawn_entries, arrow_misalign_cost, exact_polish, solve_step_exact
 from .candidates import candidates
@@ -43,6 +44,7 @@ class StepResult:
 
 VIEWS = 8
 MIN_ARROW_PIXELS = 25     # working-resolution red stroke pixels before floating parts are considered
+STUD_ARROW_WEIGHT = 0.65  # maximum directed-contact bonus in normalized image-score units
 RANKED = 4
 EDGE_REG_WEIGHT = 1.0
 UPRIGHT_BONUS = 0.0
@@ -220,7 +222,7 @@ def _units(lib, parts: list, subbuilds: list[dict]) -> tuple[list, list]:
             })
         specs.append({"per_copy": per_copy, "count": n, "picture": pic, "codes": codes,
                       "classes": pic.classes(codes), "ink": ink, "on_ink": ink <= NEAR_INK,
-                      "stages": stages, "cache": {}})
+                      "stages": stages, "open": bool(subbuilds[pi].get("open")), "cache": {}})
     return specs, left
 
 
@@ -501,7 +503,8 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
     extra_cand_cache: dict = {}
     n_model0 = len(model0)
 
-    deltas = DELTAS if exploded or int(picture.arrows.sum()) >= MIN_ARROW_PIXELS else (0.0,)
+    arrows = picture.directed_arrows
+    deltas = DELTAS if exploded or arrows or int(picture.arrows.sum()) >= MIN_ARROW_PIXELS else (0.0,)
     pushes = picture.arrow_axes() if PUSH and deltas != (0.0,) else []
     on_ink = ink_dist <= NEAR_INK
     # On in-place steps building onto an existing model (`base` non-empty and no arrows), physically
@@ -561,6 +564,8 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
             key = "canon"
             if key not in spec["cache"]:
                 ubudget = 14.0 if len(spec.get("stages") or []) >= 3 else 10.0
+                if spec.get("open"):
+                    ubudget *= 3
                 spec["cache"][key] = solve_unit(lib, spec, uv, candidate_fn, DELTAS, collider, time_budget=ubudget)
                 if collider is not None:
                     collider.set_model(model0)
@@ -801,6 +806,14 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
         if fixed_camera and EXACT_PLACE:
             # Oracle / locked camera: keep exact view; optionally break close beam ties with zero-shot DINOv2!
             norm = max(1.0, float((picture.foreground & ~picture.arrows).sum()))
+            unadjusted = {}
+            if arrows:
+                head = states[:10]
+                for st in head:
+                    unadjusted[id(st)] = float(st.total)
+                    drawn = _drawn_entries(st.placed, st.scores)
+                    st.total += STUD_ARROW_WEIGHT * norm * contact_arrow_support(lib, reg.view, st.placed, drawn, arrows)
+                states = sorted(head, key=lambda st: -st.total) + states[10:]
             if len(states) >= 2:
                 dino_w = float(os.environ.get("BOOKLET_SOLVER_DINO_W", "0.65"))
                 if dino_w > 0.0:
@@ -818,7 +831,8 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
                                 order_f = sorted(range(top_k_f), key=lambda i: -(float(top_sts[i].total) + dino_w * norm * float(d_adj[i])))
                                 states = [top_sts[i] for i in order_f] + states[top_k_f:]
             sc_norm = float(states[0].total) / norm
-            return sc_norm, Registration(reg.view, sc_norm, classes.shape, reg.orientation_index), states
+            quality = unadjusted.get(id(states[0]), float(states[0].total)) / norm
+            return sc_norm, Registration(reg.view, quality, classes.shape, reg.orientation_index), states
         reg2 = completed(reg, states[0], scales, subpixel=bool(deltas == (0.0,) and len(base) >= 3))
         # the picture shows the model AFTER the step: registering the model before it lets the new
         # parts' silhouette pull the camera off. Alternate placement and completed re-registration.
@@ -901,7 +915,8 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
                         # (so a true high-IoU upright layout beats a mismatched overdraw), while keeping
                         # unbiased `val_rc / norm_rc + 1.0` in `reg2.score` for SectionCamera continuity!
                         unbiased_rc = val_rc / norm_rc + 1.0
-                        comb_rc = unbiased_rc + 0.50 * rc_iou + rc_mates_bonus + arrow_bonus - mixed_flush_pen
+                        contact_bonus = STUD_ARROW_WEIGHT * contact_arrow_support(lib, rc_v.view, st.placed, drawn_rc, arrows)
+                        comb_rc = unbiased_rc + 0.50 * rc_iou + rc_mates_bonus + arrow_bonus + contact_bonus - mixed_flush_pen
                         item_rc = (comb_rc, unbiased_rc, rc_v, st)
                         if best_rc_item is None or item_rc[0] > best_rc_item[0]:
                             best_rc_item = item_rc
@@ -930,7 +945,8 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
                         collider.set_model(model0)
                         mb_i = 0.015 * min(int(collider.layout_check(st_i.placed)[2]), 8)
                     unb_sh = val_sh / norm_sh + 1.0
-                    comb_sh = unb_sh + 0.50 * iou_sh + mb_i - m_pen_i
+                    contact_bonus = STUD_ARROW_WEIGHT * contact_arrow_support(lib, best_rcv.view, st_i.placed, drawn_sh, arrows)
+                    comb_sh = unb_sh + 0.50 * iou_sh + mb_i + contact_bonus - m_pen_i
                     if comb_sh > cr_i:
                         recentered[idx_rc] = (comb_sh, unb_sh, best_rcv, st_i)
                 recentered.sort(key=lambda x: -x[0])
@@ -983,6 +999,7 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
             # exploded steps (so evaluate() never erases next_scorer from place_under()!)
             from .exact_place import _hidden_backside_penalty, _non_ortho_penalty, _physical_bonus, _state_float_cost
             scorer2 = ModelScorer(lib, model0, picture, reg2.view, codes, prev_rgb=prev_rgb, prev_pts=prev_pts)
+            contact_weight = STUD_ARROW_WEIGHT * float(scorer2.fg.sum() + scorer2.ink_fg.sum()) if arrows else 0.0
             ns2 = (_make_next_scorer(lib, model0, reg2.view, next_rgb, next_pts, codes)
                    if (next_rgb is not None and deltas != (0.0,) and len(states) >= 2 and model0) else None)
             raw_s2 = []
@@ -990,7 +1007,7 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
                 drawn = _drawn_entries(st.placed, st.scores)
                 if deltas == (0.0,):
                     cur_s2, vis_s2 = scorer2.score_and_vis(drawn)
-                    hid_s2 = _hidden_backside_penalty(lib, scorer2, st.placed, vis_s2)
+                    hid_s2 = _hidden_backside_penalty(lib, scorer2, st.placed, vis_s2, st.groups)
                     mat_s2 = _physical_bonus(collider, model0, st.placed)
                 else:
                     cur_s2 = float(scorer2.score(drawn))
@@ -1000,7 +1017,8 @@ def solve(lib, base: list, parts: list[tuple[str, int]], rgb: np.ndarray, pts_pe
                     for (_p, _c, m_i), s in zip(st.placed, st.scores)
                 )
                 nv_s2 = float(ns2.score_seated_in_next(st.placed)) if ns2 is not None else 0.0
-                raw_s2.append((cur_s2, cur_s2 - pen_s2, nv_s2, st))
+                contact_bonus = contact_weight * contact_arrow_support(lib, reg2.view, st.placed, drawn, arrows)
+                raw_s2.append((cur_s2, cur_s2 - pen_s2 + contact_bonus, nv_s2, st))
             use_nv2 = ns2 is not None and any(nv > 0.0 for _, _, nv, _ in raw_s2)
             scored_states = []
             for cur_s2, adj_s2, nv_s2, st in raw_s2:

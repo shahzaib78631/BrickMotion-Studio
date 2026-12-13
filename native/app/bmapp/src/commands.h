@@ -111,8 +111,8 @@ Changed moveStepCommand(Session::Impl& s, const std::string& def, size_t from, s
 Changed splitStepCommand(Session::Impl& s, const std::string& def, size_t at, const std::vector<uint32_t>& pieces);
 Changed splitStepAtCommand(Session::Impl& s, const std::string& def, size_t step, size_t firstItem);
 Changed mergeStepsCommand(Session::Impl& s, const std::string& def, size_t first);
-/// How long the build waits after step `at`: 0 not at all; negative as the planner has it.
-Changed setStepPauseCommand(Session::Impl& s, const std::string& def, size_t at, double seconds);
+/// How long the build waits after each of these steps, as one edit: 0 not at all; negative as the planner has it.
+Changed setStepPausesCommand(Session::Impl& s, const std::string& def, const std::vector<std::pair<size_t, double>>& pauses);
 Changed setStepFieldsCommand(Session::Impl& s, const std::string& def, size_t at, const StepFields& fields, bool continuing);
 MotionFields motionFieldsOf(const Session::Impl& s, MotionScope scope, size_t step, const PieceList& pieces);
 Changed setMotionFieldsCommand(Session::Impl& s, MotionScope scope, size_t step, const PieceList& pieces, const MotionFields& fields);

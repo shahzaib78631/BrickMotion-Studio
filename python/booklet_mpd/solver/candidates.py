@@ -106,6 +106,7 @@ def candidates(lib, part: str, base: list, cat=None) -> list[dict]:
     from . import native_bridge
     from .joints import joint_candidates
     from .technic import technic_candidates
+    from .threaded_parts import threaded_candidates
 
     out = stud_candidates(part, base, cat)
     out += joint_candidates(part, base, cat)
@@ -114,6 +115,7 @@ def candidates(lib, part: str, base: list, cat=None) -> list[dict]:
         out += eng.candidates(part, base)
     else:
         out += technic_candidates(lib, part, base)
+    out += threaded_candidates(lib, part, base)
     out += flush_candidates(lib, part, base)
     return dedupe_poses(out)
 

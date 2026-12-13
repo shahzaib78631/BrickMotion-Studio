@@ -66,6 +66,12 @@ pub enum TimelineDrag {
         original: f64,
         seconds: f64,
     },
+    /// The Pauses lane dragged over, choosing what it touches (seconds) with what `base` had.
+    PausePick {
+        base: std::collections::BTreeSet<usize>,
+        from: f64,
+        to: f64,
+    },
     /// A step dragged to another place; it moves once, on release. `at` is the gap it goes in.
     Step {
         step: usize,
@@ -106,7 +112,7 @@ pub struct TimelineState {
     /// What the Side builds lanes have added to `height`, so they never push the Parts lane out of sight.
     side_build_height: f32,
     pub show_diagnostics: bool,
-    focused_hold: Option<(usize, usize)>,
+    pub pauses: super::pauses::Pauses,
     pub last_lanes_rect: Option<Rect>,
     pub last_ruler_rect: Option<Rect>,
     pub last_camera_rect: Option<Rect>,
@@ -130,7 +136,7 @@ impl Default for TimelineState {
             minimized: false,
             side_build_height: 0.0,
             show_diagnostics: false,
-            focused_hold: None,
+            pauses: super::pauses::Pauses::default(),
             last_lanes_rect: None,
             last_ruler_rect: None,
             last_camera_rect: None,
@@ -699,7 +705,7 @@ impl TimelineState {
             // Nothing out of sight may keep a drag or answer ⌫.
             self.drag = None;
             self.scrubbing = false;
-            self.focused_hold = None;
+            self.pauses.clear();
             self.last_lanes_rect = None;
             self.last_ruler_rect = None;
             self.last_camera_rect = None;
@@ -949,6 +955,7 @@ fn timeline_body(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect
                     );
 
                     // 2c. Pauses
+                    let mut pause_row = None;
                     split_row(
                         ui,
                         heads.width(),
@@ -958,9 +965,18 @@ fn timeline_body(ui: &mut Ui, app: &mut BrickMotionApp, heads: Rect, lanes: Rect
                         |ui, hr| sub_head(ui, &t, hr, sub_bg, "Pauses"),
                         |ui, lr| {
                             ui.painter().rect_filled(lr, 0.0, sub_bg);
-                            pauses_lane(ui, app, lr, dur);
+                            pause_row = Some(lr);
                         },
                     );
+
+                    if let Some(lr) = pause_row {
+                        let hr = Rect::from_min_max(
+                            pos2(lr.left() - heads.width(), lr.top()),
+                            lr.left_bottom(),
+                        );
+                        super::pauses::head(ui, app, hr);
+                        super::pauses::lane(ui, app, lr, dur);
+                    }
 
                     // 2d. Side builds (one lane per depth, stacked into non-overlapping sub-rows),
                     // then submodels built in place.
@@ -1531,6 +1547,7 @@ fn handle_navigation_and_drags(
             app.timeline.drag,
             Some(
                 TimelineDrag::Hold { .. }
+                    | TimelineDrag::PausePick { .. }
                     | TimelineDrag::Step { .. }
                     | TimelineDrag::StepTime { .. }
                     | TimelineDrag::Trim { .. }
@@ -1593,6 +1610,11 @@ fn handle_navigation_and_drags(
                             original,
                             seconds,
                         });
+                    }
+                    TimelineDrag::PausePick { base, from, .. } => {
+                        let to = app.timeline.view.time_at(local_x, dur);
+                        super::pauses::pick_between(app, &base, from, to);
+                        app.timeline.drag = Some(TimelineDrag::PausePick { base, from, to });
                     }
                     TimelineDrag::Step { step, .. } => {
                         let at = app.transport.lanes.as_ref().and_then(|lanes| {
@@ -1727,15 +1749,13 @@ fn handle_navigation_and_drags(
                     super::keys_track::commit_rows(app, &picks, offset)
                 }
                 TimelineDrag::Hold {
-                    step,
-                    original,
-                    seconds,
-                    ..
+                    original, seconds, ..
                 } => {
                     if (seconds - original).abs() >= 0.05 {
-                        commit_hold(app, step, seconds);
+                        super::pauses::commit_picked(app, seconds);
                     }
                 }
+                TimelineDrag::PausePick { .. } => {}
                 TimelineDrag::Step { step, at } => {
                     if let Some(at) = at {
                         super::steps::drop_step(app, step, at);
@@ -1773,52 +1793,6 @@ fn handle_navigation_and_drags(
         }
     } else if app.timeline.scrubbing && !primary_down {
         app.timeline.scrubbing = false;
-    }
-
-    // Keyboard ← / → on a focused hold handle adjust hold by ±0.1 s.
-    if let Some((run_id, step)) = app.timeline.focused_hold
-        && !app.text_focus
-        && app.timeline.drag.is_none()
-    {
-        let left = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowLeft));
-        let right = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowRight));
-        if left || right {
-            let run = app
-                .transport
-                .lanes
-                .as_ref()
-                .and_then(|l| l.runs.iter().find(|r| r.id == run_id).copied());
-            let cur = run.map_or(0.0, |r| r.next - r.end);
-            let next = ((cur + if right { 0.1 } else { -0.1 }) * 10.0).round() / 10.0;
-            commit_hold(app, step, next.clamp(0.0, 10.0));
-        }
-    }
-}
-
-fn commit_hold(app: &mut BrickMotionApp, step: usize, seconds: f64) {
-    let c = app
-        .doc
-        .session()
-        .set_step_pause(step, seconds.clamp(0.0, 10.0));
-    app.edited(c);
-}
-
-/// Delete or Backspace takes the chosen pause out.
-pub fn delete_key(app: &mut BrickMotionApp, ctx: &egui::Context) {
-    let Some((_, step)) = app.timeline.focused_hold else {
-        return;
-    };
-    if app.text_focus
-        || app.timeline.drag.is_some()
-        || app.workspace != crate::Workspace::Animate
-        || app.transport.clock() != Clock::Build
-    {
-        return;
-    }
-    let none = egui::Modifiers::NONE;
-    if ctx.input_mut(|i| i.consume_key(none, Key::Delete) || i.consume_key(none, Key::Backspace)) {
-        app.timeline.focused_hold = None;
-        commit_hold(app, step, 0.0);
     }
 }
 
@@ -2523,7 +2497,7 @@ fn steps_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
                 menu_action = Some((step, StepMenuAction::Motion));
             }
             menu::separator(ui, &t);
-            pause_menu(ui, &t, |seconds| {
+            super::pauses::menu_items(ui, &t, 1, !app.timeline.pauses.off(), |seconds| {
                 menu_action = Some((step, StepMenuAction::Pause(seconds)))
             });
             menu::separator(ui, &t);
@@ -2600,7 +2574,7 @@ fn steps_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
                 };
                 super::motion_panel::open(app, target);
             }
-            StepMenuAction::Pause(seconds) => set_pause(app, step, seconds),
+            StepMenuAction::Pause(seconds) => super::pauses::commit(app, &[(step, seconds)]),
             StepMenuAction::Command(id) => {
                 app.requested.push(id);
             }
@@ -2617,25 +2591,6 @@ enum StepMenuAction {
     Command(&'static str),
 }
 
-fn set_pause(app: &mut BrickMotionApp, step: usize, seconds: f64) {
-    let c = app.doc.session().set_step_pause(step, seconds);
-    app.edited(c);
-}
-
-/// What a step's menu and its pause's menu offer for the pause after it.
-fn pause_menu(ui: &mut Ui, t: &Theme, mut pick: impl FnMut(f64)) {
-    use super::menu;
-    if menu::item(ui, t, Some(Icon::Plus), "1-Second Pause After", None, true) {
-        pick(1.0);
-    }
-    if menu::item(ui, t, None, "Automatic Pause After", None, true) {
-        pick(-1.0);
-    }
-    if menu::item_destructive(ui, t, Some(Icon::Close), "Delete Pause After", true) {
-        pick(0.0);
-    }
-}
-
 fn badge(p: &egui::Painter, t: &Theme, at: egui::Pos2, lane: Rect, text: &str) {
     let g = p.layout_no_wrap(text.to_owned(), FontId::monospace(10.0), t.text1);
     let w = g.size().x + 10.0;
@@ -2647,150 +2602,6 @@ fn badge(p: &egui::Painter, t: &Theme, at: egui::Pos2, lane: Rect, text: &str) {
     p.rect_filled(r, 4.0, t.bg2);
     p.rect_stroke(r, 4.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
     p.galley(r.center() - g.size() / 2.0, g, t.text1);
-}
-
-fn pauses_lane(ui: &mut Ui, app: &mut BrickMotionApp, r: Rect, dur: f64) {
-    let Some(lanes) = app.transport.lanes.clone() else {
-        return;
-    };
-    if dur <= 0.0 || lanes.runs.is_empty() {
-        return;
-    }
-    let t = app.theme;
-    let view = app.timeline.view;
-    let margin = 96.0 * dur / view.logical_width().max(1.0);
-    let vis0 = view.visible_start() * dur - margin;
-    let vis1 = view.visible_end() * dur + margin;
-
-    // Only the last run of each step owns that step's editable hold.
-    let mut last_run: HashMap<i32, usize> = HashMap::new();
-    for run in &lanes.runs {
-        last_run.insert(run.step, run.id);
-    }
-
-    let clip_p = ui.painter_at(r);
-    let mut start_hold: Option<(usize, usize, f32, f64)> = None;
-    let mut focus_hold: Option<(usize, usize)> = None;
-    let mut menu_pause: Option<(usize, f64)> = None;
-
-    for run in &lanes.runs {
-        let dragging_this = matches!(&app.timeline.drag, Some(TimelineDrag::Hold { run: rid, .. }) if *rid == run.id);
-        if !dragging_this && (run.next < vis0 || run.end > vis1) {
-            continue;
-        }
-        let gap = run.next - run.end;
-        if !dragging_this && gap < 0.12 {
-            continue;
-        }
-        let step_opt = usize::try_from(run.step)
-            .ok()
-            .filter(|&s| app.steps.row(s).is_some());
-        let editable = step_opt.is_some() && last_run.get(&run.step) == Some(&run.id);
-
-        let shown_secs = match &app.timeline.drag {
-            Some(TimelineDrag::Hold {
-                run: rid, seconds, ..
-            }) if *rid == run.id => *seconds,
-            _ => gap,
-        };
-        let x0 = r.left() + view.screen_x(run.end, dur) as f32;
-        let x1 = r.left() + view.screen_x(run.end + shown_secs, dur) as f32;
-        let w = (x1 - x0).max(4.0);
-        let strip = Rect::from_min_size(pos2(x0, r.center().y - 6.0), vec2(w, 12.0));
-        if strip.right() < r.left() || strip.left() > r.right() {
-            continue;
-        }
-        let focused = app
-            .timeline
-            .focused_hold
-            .is_some_and(|(rid, _)| rid == run.id);
-        let fill = if dragging_this || focused {
-            t.accent_a(110)
-        } else {
-            Theme::alpha(t.text2, 68)
-        };
-        clip_p.rect_filled(strip, 2.0, fill);
-
-        if editable && let Some(step) = step_opt {
-            let hit = Rect::from_min_size(
-                pos2(strip.left(), r.top() + 2.0),
-                vec2(w.max(12.0), r.height() - 4.0),
-            )
-            .intersect(r);
-            let resp = ui
-                .interact(
-                    hit,
-                    ui.scope_id().with(("tl-hold", run.id)),
-                    Sense::click_and_drag(),
-                )
-                .on_hover_cursor(CursorIcon::ResizeHorizontal);
-            resp.widget_info(|| {
-                WidgetInfo::labeled(
-                    egui::Role::Slider,
-                    true,
-                    format!("Hold after Step {}", step + 1),
-                )
-            });
-            if w >= 6.0 {
-                clip_p.rect_filled(
-                    Rect::from_center_size(
-                        pos2(strip.right() - 2.5, strip.center().y),
-                        vec2(2.0, 8.0),
-                    ),
-                    1.0,
-                    Theme::alpha(t.text1, 90),
-                );
-            }
-            if resp.clicked() || resp.secondary_clicked() {
-                focus_hold = Some((run.id, step));
-            }
-            resp.context_menu(|ui| {
-                super::menu::prepare(ui);
-                pause_menu(ui, &t, |seconds| menu_pause = Some((step, seconds)));
-            });
-            if resp.drag_started()
-                && let Some(pos) = ui
-                    .input(|i| i.pointer.press_origin())
-                    .or_else(|| resp.interact_pointer_pos())
-            {
-                start_hold = Some((run.id, step, pos.x, gap));
-            }
-            if dragging_this {
-                let badge = format!("{shown_secs:.1} s");
-                let bg = Rect::from_center_size(
-                    pos2(strip.right().min(r.right() - 20.0), r.center().y),
-                    vec2(36.0, 16.0),
-                );
-                clip_p.rect_filled(bg, 4.0, t.bg2);
-                clip_p.rect_stroke(bg, 4.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
-                clip_p.text(
-                    bg.center(),
-                    Align2::CENTER_CENTER,
-                    badge,
-                    FontId::monospace(10.0),
-                    t.text1,
-                );
-            }
-        }
-    }
-
-    if let Some((run, step, start_x, original)) = start_hold {
-        app.timeline.focused_hold = Some((run, step));
-        app.timeline.drag = Some(TimelineDrag::Hold {
-            run,
-            step,
-            start_x,
-            original,
-            seconds: original,
-        });
-    } else if let Some((step, seconds)) = menu_pause {
-        app.timeline.focused_hold = None;
-        set_pause(app, step, seconds);
-    } else if let Some(fh) = focus_hold {
-        app.timeline.focused_hold = Some(fh);
-    } else if ui.input(|i| i.pointer.any_click()) {
-        app.timeline.focused_hold = None; // clicked elsewhere
-    }
 }
 
 /// Snaps track: one thin vertical tick at each flight's seat time (`end`), drawn only for visible times.

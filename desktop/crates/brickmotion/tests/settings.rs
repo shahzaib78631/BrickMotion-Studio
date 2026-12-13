@@ -200,6 +200,7 @@ fn restore_defaults_is_one_step() {
         gap: 0.8,
         step_pause: 1.5,
         order: BuildOrder::BottomUp,
+        pauses_off: true,
         ..BuildSettings::default()
     };
     h.state_mut().doc.session().set_build_settings(&custom);
@@ -215,6 +216,8 @@ fn restore_defaults_is_one_step() {
     assert_eq!(after.order, BuildOrder::TakeApart);
     assert!((after.gap - BuildSettings::default().gap).abs() < 1e-6);
     assert!((after.step_pause - BuildSettings::default().step_pause).abs() < 1e-6);
+    // The timeline's switch is not one of this panel's settings.
+    assert!(after.pauses_off);
 }
 
 #[test]
