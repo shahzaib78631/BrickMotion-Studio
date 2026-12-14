@@ -106,6 +106,7 @@ int main(int argc, char** argv) {
   const fs::path input{std::string(args[0])};
   bmtools::ShotOptions shot;
   std::string saveModel;
+  std::string aovDir;
   int detail = -1;
   bmr::FrameOptions options;
   bmr::WorldFrameOptions worldOpt;
@@ -126,6 +127,7 @@ int main(int argc, char** argv) {
       return std::string(args[++i]);
     };
     if (a == "--save-model") saveModel = value();
+    else if (a == "--aov") aovDir = value();
     else if (a == "--no-edges") options.edges = false;
     else if (a == "--no-shadows") { options.shadows = false; worldOpt.shadows = false; }
     else if (a == "--no-ao") options.ambientOcclusion = false;
@@ -429,12 +431,98 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "bmshot: frame %d of %d\n", frame, timeline.frames);
       if (benchFrames > 0) return bench(*renderer, model, benchFrames, width, height, options, &plan, &timeline, frame, out);
     }
+    const bmr::Camera cam = cameraAt(frame);
     bmr::FrameStats s;
     const int draws = options.realtimePathTrace ? std::max(1, rtptFrames) : 1;
-    for (int d = 0; d < draws; d++) s = renderer->draw(cameraAt(frame), options);
+    for (int d = 0; d < draws; d++) s = renderer->draw(cam, options);
     if (!bmr::writePng(renderer->readback(), out)) {
       std::fprintf(stderr, "bmshot: cannot write %s\n", out.c_str());
       return kFailure;
+    }
+    if (!aovDir.empty()) {
+      const fs::path dir{aovDir};
+      std::error_code ec;
+      fs::create_directories(dir, ec);
+      const std::vector<uint32_t> ids = renderer->readbackIds();
+      if (ids.size() == static_cast<size_t>(width) * static_cast<size_t>(height)) {
+        // 1. Raw uint32 instance_id.bin (0 = background, pieceIndex + 1 = piece)
+        {
+          const fs::path binPath = dir / "instance_id.bin";
+          std::FILE* bf = std::fopen(binPath.c_str(), "wb");
+          if (bf) {
+            std::fwrite(ids.data(), sizeof(uint32_t), ids.size(), bf);
+            std::fclose(bf);
+          }
+        }
+        // 2. False-color instance_id.png + exact brick-seam seam_edges.png + per-piece 2D stats
+        const size_t nPieces = model.pieces().size();
+        std::vector<uint32_t> visPixels(nPieces, 0);
+        std::vector<int> minX(nPieces, width), minY(nPieces, height), maxX(nPieces, -1), maxY(nPieces, -1);
+
+        bmr::Image idImg, edgeImg;
+        idImg.width = width; idImg.height = height;
+        idImg.rgba.assign(ids.size() * 4, 0);
+        edgeImg.width = width; edgeImg.height = height;
+        edgeImg.rgba.assign(ids.size() * 4, 0);
+
+        for (int y = 0; y < height; y++) {
+          for (int x = 0; x < width; x++) {
+            const size_t idx = static_cast<size_t>(y) * width + x;
+            const uint32_t v = ids[idx];
+            if (v > 0 && v - 1 < nPieces) {
+              const uint32_t p = v - 1;
+              visPixels[p]++;
+              if (x < minX[p]) minX[p] = x;
+              if (x > maxX[p]) maxX[p] = x;
+              if (y < minY[p]) minY[p] = y;
+              if (y > maxY[p]) maxY[p] = y;
+              // Deterministic perceptual hash color per piece instance
+              uint32_t h = (p + 1u) * 2654435761u;
+              idImg.rgba[idx * 4 + 0] = static_cast<uint8_t>(40 + ((h >> 0) & 0xFF) * 215 / 255);
+              idImg.rgba[idx * 4 + 1] = static_cast<uint8_t>(40 + ((h >> 8) & 0xFF) * 215 / 255);
+              idImg.rgba[idx * 4 + 2] = static_cast<uint8_t>(40 + ((h >> 16) & 0xFF) * 215 / 255);
+              idImg.rgba[idx * 4 + 3] = 255;
+            } else {
+              idImg.rgba[idx * 4 + 3] = 255;
+            }
+            const bool diffR = (x + 1 < width) && (ids[idx + 1] != v);
+            const bool diffD = (y + 1 < height) && (ids[idx + width] != v);
+            const uint8_t e = (diffR || diffD) ? 255 : 0;
+            edgeImg.rgba[idx * 4 + 0] = e;
+            edgeImg.rgba[idx * 4 + 1] = e;
+            edgeImg.rgba[idx * 4 + 2] = e;
+            edgeImg.rgba[idx * 4 + 3] = 255;
+          }
+        }
+        bmr::writePng(idImg, (dir / "instance_id.png").string());
+        bmr::writePng(edgeImg, (dir / "seam_edges.png").string());
+
+        // 3. Exact camera + per-piece 6-DoF LDU ground truth meta.json
+        const fs::path metaPath = dir / "meta.json";
+        if (std::FILE* mf = std::fopen(metaPath.c_str(), "wb")) {
+          const auto& b = renderer->scene().bounds;
+          std::fprintf(mf, "{\n");
+          std::fprintf(mf, "  \"width\": %d, \"height\": %d,\n", width, height);
+          std::fprintf(mf, "  \"camera\": {\"eye\": [%.4f, %.4f, %.4f], \"target\": [%.4f, %.4f, %.4f], \"fovY\": %.6f, \"aspect\": %.6f, \"azimuth\": %.6f, \"elevation\": %.6f},\n",
+                       cam.eye.x, cam.eye.y, cam.eye.z, cam.target.x, cam.target.y, cam.target.z, cam.fovY, cam.aspect, orbit.azimuth, orbit.elevation);
+          std::fprintf(mf, "  \"bounds\": {\"min\": [%.3f, %.3f, %.3f], \"max\": [%.3f, %.3f, %.3f]},\n",
+                       b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z);
+          std::fprintf(mf, "  \"pieces\": [\n");
+          for (size_t i = 0; i < nPieces; i++) {
+            const bm::Piece& pc = model.pieces()[i];
+            const auto& m = pc.world.r.m;
+            std::fprintf(mf, "    {\"index\": %zu, \"part\": \"%s\", \"color\": %d, \"pos\": [%.4f, %.4f, %.4f], \"rot\": [%.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f], \"visible_pixels\": %u, \"bbox\": [%d, %d, %d, %d]}%s\n",
+                         i, pc.part.c_str(), pc.color, pc.world.t.x, pc.world.t.y, pc.world.t.z,
+                         m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8],
+                         visPixels[i],
+                         visPixels[i] ? minX[i] : -1, visPixels[i] ? minY[i] : -1,
+                         visPixels[i] ? maxX[i] : -1, visPixels[i] ? maxY[i] : -1,
+                         (i + 1 < nPieces) ? "," : "");
+          }
+          std::fprintf(mf, "  ]\n}\n");
+          std::fclose(mf);
+        }
+      }
     }
     size_t skipped = 0, placeholders = 0;
     for (const auto& [g, k] : renderer->scene().where) {

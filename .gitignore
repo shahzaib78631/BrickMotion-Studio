@@ -16,3 +16,9 @@ output
 # patch leftovers
 *.orig
 *.rej
+
+# Synthetic LEGO perception training data & Python bytecode
+data/lego_perception_*/
+data/lego_snot_clusters/
+__pycache__/
+*.pyc

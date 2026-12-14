@@ -379,6 +379,21 @@ uint32_t Renderer::pick(int x, int y) {
   return id == 0 ? UINT32_MAX : id - 1;
 }
 
+std::vector<uint32_t> Renderer::readbackIds() {
+  Impl& impl = *impl_;
+  if (!impl.drewFrame || impl.width < 1 || impl.height < 1) return {};
+  @autoreleasepool {
+    if (!impl.idsReady) impl.drawIds();
+  }
+  if (!impl.idsReady) return {};
+  std::vector<uint32_t> out(static_cast<size_t>(impl.width) * static_cast<size_t>(impl.height), 0);
+  [impl.ids getBytes:out.data()
+         bytesPerRow:static_cast<NSUInteger>(impl.width) * sizeof(uint32_t)
+          fromRegion:MTLRegionMake2D(0, 0, static_cast<NSUInteger>(impl.width), static_cast<NSUInteger>(impl.height))
+         mipmapLevel:0];
+  return out;
+}
+
 void Renderer::Impl::drawIds() {
   id<MTLDevice> dev = device->device;
   if (!ids || static_cast<int>(ids.width) != width || static_cast<int>(ids.height) != height) {

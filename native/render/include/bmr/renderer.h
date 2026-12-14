@@ -159,6 +159,9 @@ class Renderer {
   /// none, outside the picture, or before any frame. The first call after a frame draws the
   /// pieces' numbers once; later calls read them.
   uint32_t pick(int x, int y);
+  /// Full-frame piece-ID map (row 0 at top): 0 for background, pieceIndex + 1 for a piece.
+  /// Empty before any frame is drawn.
+  std::vector<uint32_t> readbackIds();
   /// Exactly these pieces are selected (outlined in the accent colour, even where hidden
   /// behind others). Unknown pieces are ignored.
   void select(const std::vector<uint32_t>& pieces);
